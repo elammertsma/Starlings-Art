@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Starlings",
+    "slug": "starlings",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./Kinderdijk.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": false,
+    "splash": {
+      "image": "./Kinderdijk.png",
+      "resizeMode": "cover",
+      "backgroundColor": "#000000"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.watchstarlings.app",
+      "requireFullScreen": true,
+      "infoPlist": {
+        "NSMotionUsageDescription": "Device motion is used to tilt the flock of birds.",
+        "UIRequiresFullScreen": true
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./Kinderdijk.png",
+        "backgroundColor": "#1a0a05"
+      },
+      "package": "com.watchstarlings.app"
+    },
+    "web": {
+      "favicon": "./Kinderdijk.png",
+      "name": "Starlings",
+      "shortName": "Starlings",
+      "description": "3D Sunset Murmuration — a GPU-powered starling simulation",
+      "themeColor": "#000000",
+      "backgroundColor": "#000000",
+      "bundler": "metro"
+    },
+    "plugins": []
+  }
+}

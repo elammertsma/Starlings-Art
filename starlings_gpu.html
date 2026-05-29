@@ -1,0 +1,3060 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Sunset Murmuration</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/three@0.128.0/examples/js/objects/Reflector.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Include GPUComputationRenderer -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/misc/GPUComputationRenderer.js"></script>
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+        }
+
+        #webgl-container {
+            display: block;
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        #ui-bottom-left {
+            gap: 12px;
+        }
+
+        #fps-counter {
+            color: rgba(255, 216, 184, 1.0);
+            font-weight: bold;
+            font-size: 12px;
+            opacity: 0.6;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+            pointer-events: none;
+        }
+
+        #bird-toggle,
+        #pretty-toggle {
+            border: none;
+            cursor: pointer;
+            color: rgba(255, 216, 184, 1.0);
+            opacity: 0.6;
+            align-items: center;
+            transition: opacity 0.2s;
+        }
+
+        #bird-toggle {
+            display: flex;
+        }
+
+        #bird-toggle:hover,
+        #pretty-toggle:hover {
+            opacity: 1;
+        }
+
+        #slider-container {
+            z-index: 20;
+            display: none;
+            align-items: center;
+        }
+
+        #slider-background {
+            background: rgba(255, 216, 184, 0.2);
+            backdrop-filter: blur(4px);
+            padding: 8px 12px;
+            border: 1px solid rgba(255, 216, 184, 0.3);
+            align-items: center;
+        }
+
+        #bird-slider {
+            width: 120px;
+            cursor: pointer;
+            accent-color: rgba(255, 216, 184, 0.8);
+        }
+
+        #ui-top-left {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 12px;
+            visibility: auto;
+        }
+
+        #debug-toggle {
+            background-color: rgba(105, 89, 76, 0.4);
+            backdrop-filter: blur(4px);
+            border: none;
+            cursor: pointer;
+            color: rgba(255, 216, 184, 0.6);
+            opacity: 0.8;
+            display: none;
+            align-items: center;
+            transition: opacity 0.2s;
+        }
+
+        #debug-toggle:hover {
+            opacity: 1;
+        }
+
+        #debug-panel {
+            display: none;
+            background: rgba(105, 89, 76, 0.6);
+            backdrop-filter: blur(8px);
+            padding: 12px;
+            border: 1px solid rgba(255, 216, 184, 0.2);
+            border-radius: 8px;
+            color: rgba(255, 216, 184, 0.9);
+            font-family: monospace;
+            font-size: 11px;
+            min-width: 180px;
+            pointer-events: none;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="webgl-container"></div>
+    <div id="ui-top-left">
+        <button id="debug-toggle" class="p-2 rounded-lg w-10 h-10" title="Toggle Debug Info">
+            <i data-lucide="layout-list"></i>
+        </button>
+        <div id="debug-panel" class="mt-2">
+            <div class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters</div>
+            <div>BIRD_SIZE: <span id="val-bird-size">--</span></div>
+            <div>SEP_DIST_SQ: <span id="val-sep-dist">--</span></div>
+            <div>COH_DIST_SQ: <span id="val-coh-dist">--</span></div>
+            <div>COH_WEIGHT: <span id="val-coh-weight">--</span></div>
+            <div>MIN_SPEED: <span id="val-min-speed">--</span></div>
+            <div>MAX_SPEED: <span id="val-max-speed">--</span></div>
+            <div>MAX_TURN: <span id="val-max-turn">--</span></div>
+        </div>
+    </div>
+    <div id="ui-bottom-left"
+        class="absolute bottom-4 left-4 z-20 pointer-events-auto flex flex-col items-start justify-start text-left group">
+        <div class="flex flex-col gap-2 justify-start text-left items-left w-fit">
+            <div id="fps-counter" class="hidden group-hover:block">FPS: -- <br />Birds: -- </div>
+            <div class="flex flex-row gap-2 justify-start items-left">
+                <button id="bird-toggle" class="px-2 rounded-lg" title="Adjust Bird Count">
+                    <i data-lucide="bird" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                </button>
+                <div id="slider-container" class="flex flex-row gap-2">
+                    <div id="slider-background" class="flex rounded-lg h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+                        <input type="range" id="bird-slider">
+                    </div>
+                    <button id="pretty-toggle" class="flex px-2 rounded-lg block" title="Reset Bird Count">
+                        <i data-lucide="scale" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="ui-bottom-right" class="absolute bottom-[10px] right-[15px] z-20 flex flex-col items-end gap-2 hidden">
+            <div
+                class="water-control bg-[rgba(105,89,76,0.4)] backdrop-blur-[4px] p-2 rounded-lg border border-[rgba(255,216,184,0.1)] flex flex-col gap-1 min-w-[180px]">
+                <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider">Canal Width:
+                    <span id="val-water-width">200</span></div>
+                <input type="range" id="water-width-slider" min="10" max="1000" value="200"
+                    class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
+
+                <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal
+                    Length: <span id="val-water-length">400</span></div>
+                <input type="range" id="water-length-slider" min="10" max="2000" value="400"
+                    class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
+
+                <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal X:
+                    <span id="val-water-x">0</span></div>
+                <input type="range" id="water-x-slider" min="-1000" max="1000" value="0"
+                    class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
+
+                <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal Y:
+                    <span id="val-water-y">0</span></div>
+                <input type="range" id="water-y-slider" min="-500" max="500" value="0"
+                    class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
+
+                <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal Z:
+                    <span id="val-water-z">0</span></div>
+                <input type="range" id="water-z-slider" min="-1000" max="1000" value="0"
+                    class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
+
+                <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal
+                    Rotation: <span id="val-water-rotation">0</span>°</div>
+                <input type="range" id="water-rotation-slider" min="0" max="360" value="0"
+                    class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
+
+                <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal
+                    Tilt: <span id="val-water-tilt">0</span>°</div>
+                <input type="range" id="water-tilt-slider" min="-90" max="90" value="0"
+                    class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
+
+                <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Reflection
+                    Opacity: <span id="val-water-reflection">0.5</span></div>
+                <input type="range" id="water-reflection-slider" min="0" max="1" step="0.01" value="0.5"
+                    class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
+            </div>
+        </div>
+
+        <script>
+            // --- Configuration & Variables ---
+            const DEBUG_WIND = false; // Toggle to visualize wind plane and vector
+            const DEBUG_TURBULENCE_BALL = false;
+            const DEBUG_TARGETS = false;
+            const DEBUG_BOUNDARIES = false;
+            const DEBUG_WATER = false; // Set to true to see the water wireframe
+
+            const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+
+            // --- Quality --- //
+            const RENDER_SCALE = 1.0; // 1.0. Higher scale for better anti-aliasing for birds gaussian blur
+            const ANTI_ALIASING_SAMPLES = 1; // 1. Samples used for hardware-level anti-aliasing for initial bird render
+
+            // --- Performance & Sampling --- //
+            const MAX_BIRDS = isMobile ? 262144 / 3 : 262144 // 262144. (512x512 max capacity)
+            const STARTING_BIRDS = MAX_BIRDS / 4;
+            const STARTING_BIRDS_RADIUS = STARTING_BIRDS / 500; // 70. How large the sphere of birds is at the start.
+            let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
+            const PRETTY_NUMBER = 22000; // The number of birds that looks good at large resolutions
+            let PRETTY_MODE = true; // Default to Pretty Mode on
+            const WIDTH = 512; // A confusing name for the calculation of the birds "texture" as a SQRT
+
+            // Sampling controls how many birds each bird "sees" per frame.
+            // Higher MAX_CHECKS = more accurate flocking but lower FPS.
+            // Higher NUM_NEIGHBORS = more complex social behavior but heavier shader.
+            const MAX_CHECKS = isMobile ? 53 : 73; // Increased for better density awareness
+            const NUM_NEIGHBORS = isMobile ? 5 : 10;
+            const SAMPLING_STRIDE = 731; // Use a larger prime to avoid sampling bias with spawn groups
+
+            // -- Bird population control -- //
+            let LESS_BIRDS = isMobile ? 100 : 500; // Reduce birds by this many per second when below MIN_FPS_PCT
+            let MORE_BIRDS = isMobile ? 800 : 4000; // Increase birds by this many per second when above MAX_FPS_PCT
+            const LESS_BIRDS_PCT = 0.01;
+            const MORE_BIRDS_PCT = 0.05;
+
+            // --- Target FPS --- //
+            // These are percentages of the max FPS measured in the first 3 seconds
+            let MIN_FPS = 60; // Dynamically adjusted based on actual performance.
+            const MIN_FPS_PCT = isMobile ? 0.75 : 0.5; // Under this percentage, birds are removed.
+            const MAX_FPS_PCT = isMobile ? 0.95 : 0.95; // Above this percentage, birds are added.
+
+            // --- Bird Properties --- //
+            let BIRD_SIZE = 1.0;
+            const BIRD_SIZE_FACTOR = 1.3 // 1.0 Multiplier for the bird size
+
+            let MIN_SPEED = 0.7; // 0.4
+            let MAX_SPEED = 1.4; // 0.9
+            const MAX_FORCE = 0.05; // 0.1
+            let MAX_TURN_ANGLE = 0.06; // 0.06
+            const PREDATOR_WEIGHT = 5.0; // 1.0 to force any clouds apart
+
+            // -- Bird lighting parameters -- //
+            const BODY_SHININESS = 0.0;
+            const BODY_SPEC_STRENGTH = 0.0;
+            const BODY_REFLECT_STRENGTH = 0.05;
+            const WING_BOTTOM_SHININESS = 0.0;
+            const WING_BOTTOM_SPEC_STRENGTH = 0.05;
+            const WING_BOTTOM_REFLECT_STRENGTH = 0.2; // 0.2
+            const FOG_DENSITY = 0.0012; // 0.0012
+
+            // -- Bird blur settings -- //
+            const BIRD_BLUR = 0.2; // 0.12 seens to match the background image's unsharpness.
+            const MOTION_BLUR_SIZE = 0;
+
+            // -- Bird behavior -- //
+            let SEPARATION_DIST_SQ = 2500.0;  // 3500.0. The space between birds. Causes "bees" effect if value is too high
+            const SEPARATION_WEIGHT = 15.0; // 15.0. Higher value than others to give priority and prevent clumping
+            const ALIGNMENT_DIST_SQ = 350.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
+            const ALIGNMENT_WEIGHT = 14.0; // 12.0. Causes uniformity if value is too high.
+            const BANKING_ALIGNMENT_WEIGHT = 800.0; // 0.4. How much birds try to match their neighbors' banking
+            const BANKING_INTENSITY = 100.0; // 22.0. How much birds bank into turns
+            const MAX_BANKING = 2.35619; // 135 degrees. Limit to 90 degrees to prevent upside-down flight.
+            const BANKING_RESPONSIVENESS = 0.02; // 0.1. How quickly birds reach their target banking angle
+            const ALIGNMENT_DEV = 0.0; // 0.1 The percentage deviation of the alignment force. Not sure how much this really does.
+            let COHESION_DIST_SQ = 2500.0;  // 4000.0. From how far birds get pulled together.
+            let COHESION_WEIGHT = 0.40;  // 0.05. Causes clumping if value is too high.
+            const STRAGGLER_DIST_SQ = 50.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers but doesn't seem to work.
+            const STRAGGLER_FORCE = 5.0; // 5.0
+
+            // -- Targets -- //
+            const TARGET_WEIGHT = 0.8; // 0.6. This is the attraction to the targets
+            let TARGET_SPEED_MULT = 1.5; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
+            const TARGET_FLIP_LOW = 5000; // speed at which targets A and B swap places.
+            const TARGET_FLIP_HIGH = 15000;
+
+            // -- Turbulence -- //
+            const TURBULENCE_WEIGHT = 0.12; // 0.18. Nice balance of undulations. Anything more causes chaos.
+            const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
+            const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
+
+            // --- Water Configuration ---
+            let WATER_WIDTH = 2500;
+            let WATER_LENGTH = 400;
+            let WATER_X = 0;
+            let WATER_Y = 0; // Dynamically calculated
+            let WATER_Z = 0;
+            let WATER_ROTATION = 0;
+            let WATER_TILT = 13; // 13. Ensures that the reflections look further away
+            let WATER_REFLECTION = 1.0;
+            const REFLECTION_BLUR_H = 2; // 1 or 2. Integers only.
+            const REFLECTION_BLUR_V = 24; // 12+ looks amazing, matching the reflections of reeds in the photo. Integers only.
+            let waterReflector;
+            let waterWireframe;
+            let currentVarYoffset = 0;
+
+            // --- Boundary Configuration ---
+            // To configure how far the birds fly horizontally, adjust these multipliers.
+            // BOUNDARY_X is calculated dynamically based on screen size using these values.
+            const BOUNDARY_WEIGHT = 0.05; // 20. Keeps birds in bounds without being too jarring.
+            const BOUNDARY_STRICTNESS = 0.05; // Exponential growth factor for boundary force
+            const BOUNDARY_Z_MIN = -200; // -300
+            const BOUNDARY_Z_MAX = 50; // -50
+            const CAMERA_FOV = 90; // 70
+            // Vertical boundaries
+            // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
+            // BOUNDARY_HEIGHT is the total height of the box.
+            // To lower the bottom while keeping the top in place, increase height and decrease offset.
+            let BOUNDARY_Y_OFFSET = 0; // Dynamically set based on screen width, which influences horizon height.
+            const BASE_BOUNDARY_HEIGHT = 110; // 170
+            let BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
+            const BOUNDARY_WIDTH_MULT = 1.4; // X% of screen width (e.g., for mobile)
+            const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // Cap width at X% of screen height (for ultra-wide screens)
+            const BOUNDARY_TILT_ANGLE = -10; // Positive values tilt the bounding box down at the front (degrees)
+            const CAMERA_ANGLE = -34.2; // -34.2. Tilt the camera up at the front so that birds don't fly at the camera
+            const CAMERA_Y = 10;
+            const CAMERA_Z = 180;
+
+            let BOUNDARY_X = 0; // This value is overwritten dynamically in updateBoundaries()
+            let BOUNDARY_Y = 0;  // Unused. The Y boundaries are calculated by BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT
+
+            function updateBoundaries() {
+                const container = document.getElementById('webgl-container');
+                let width = window.innerWidth;
+                let height = window.innerHeight;
+
+                if (container && container.clientWidth > 0 && container.clientHeight > 0) {
+                    width = container.clientWidth;
+                    height = container.clientHeight;
+                } else if (width === 0 || height === 0) {
+                    // Avoid updating with invalid dimensions
+                    return;
+                }
+
+                const aspect = width / height;
+                const fovRad = (80 * Math.PI) / 180;
+                // Use a distance that represents the middle of the flock's Z range (approx 370 units from camera)
+                const avgDist = 180 - (BOUNDARY_Z_MIN + BOUNDARY_Z_MAX) / 2;
+                const visibleHeight = 2 * avgDist * Math.tan(fovRad / 2);
+                const visibleWidth = visibleHeight * aspect;
+
+                // BOUNDARY_X to be slightly wider than the width for mobile, capped at X% of the height for widescreen.
+                const targetBoundaryX = visibleWidth * BOUNDARY_WIDTH_MULT;
+                const maxBoundaryX = visibleHeight * BOUNDARY_HEIGHT_CAP_MULT;
+
+                BOUNDARY_X = Math.min(targetBoundaryX, maxBoundaryX);
+                BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
+                if (aspect < 1) {
+                    BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT + (1 - aspect) * BASE_BOUNDARY_HEIGHT * 0.3;
+                }
+
+                // Y offset -80 (higher) on narrow screens where horizon is higher, down to -100 on wide screens.
+                currentVarYoffset = (2752 / 1536) >= (width / height) ? 0 : (((2752 / 1536) - (width / height)) / (width / height) * 230);
+                BOUNDARY_Y_OFFSET = 180 + currentVarYoffset * 0.5;
+
+                const waterYSlider = document.getElementById('water-y-slider');
+                const sliderValY = waterYSlider ? parseFloat(waterYSlider.value) : 0;
+                WATER_Y = (sliderValY - 26) + currentVarYoffset * 1.0;
+
+                if (waterReflector) {
+                    waterReflector.position.y = WATER_Y;
+                    if (waterWireframe) waterWireframe.position.y = WATER_Y;
+                }
+                const valWaterY = document.getElementById('val-water-y');
+                if (valWaterY) valWaterY.textContent = WATER_Y.toFixed(1);
+
+                updateDynamicParameters();
+
+                // Set a "nice" level of birds depending on the number of physical pixels. (MAX_BIRDS already checks mobile.)
+                const dpr = window.devicePixelRatio || 1;
+                const pixels = (width * dpr) * (height * dpr);
+                const prettyRatio = Math.min(pixels / (3440 * 1440), 1.0);
+                const oldPretty = PRETTY_BIRDS;
+                PRETTY_BIRDS = Math.round(prettyRatio * PRETTY_NUMBER);
+
+                if (PRETTY_BIRDS !== oldPretty) {
+                    PERF_CAP_HIT = false; // Screen size changed, reset cap
+                    PERF_CAP_BIRDS = MAX_BIRDS;
+                    updateSliderMax();
+                }
+
+                if (PRETTY_MODE) {
+                    userBirdCount = PRETTY_BIRDS;
+                    const birdSlider = document.getElementById('bird-slider');
+                    if (birdSlider) birdSlider.value = birdCountToSlider(userBirdCount);
+                }
+
+                if (DEBUG_BOUNDARIES && window.boundaryHelper) {
+                    const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
+                    // BOUNDARY_X is the half-width in the shader. 
+                    // The debug box scale should be BOUNDARY_X * 2 to match the shader's [-BOUNDARY_X, BOUNDARY_X] range.
+                    // DO NOT CHANGE THIS
+                    window.boundaryLine.scale.set(BOUNDARY_X, BOUNDARY_HEIGHT * 2, depth * 2);
+
+                    // Hinge at BOUNDARY_Z_MIN, Y is centered at BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2
+                    window.boundaryHelper.position.set(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2, BOUNDARY_Z_MIN);
+                    // Move the box forward by half depth so its rear face is at the hinge
+                    window.boundaryLine.position.set(0, 0, depth / 2);
+                    window.boundaryHelper.rotation.x = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+                }
+            }
+
+            // --- Slider Mapping Functions --- //
+            // These functions map between a linear slider (0-1000) and a logarithmic bird count (1-MAX_BIRDS)
+            function birdCountToSlider(count) {
+                if (count <= 1) return 0;
+                // (MAX_BIRDS * (val / 1000) ** 0.8)
+                return 1000 * ((count / MAX_BIRDS) ** 0.5);
+                // return 1000 * Math.log(count) / Math.log(MAX_BIRDS);
+            }
+
+            function sliderToBirdCount(val) {
+                if (val <= 0) return 1;
+                if (val >= 1000) return MAX_BIRDS;
+                return Math.round(MAX_BIRDS * (val / 1000) ** 2);
+            }
+
+            let scene, camera, renderer;
+            let gpuCompute;
+            let velocityVariable, positionVariable;
+            let positionUniforms, velocityUniforms;
+            let birdMesh;
+            let birdRenderTarget, blurRenderTarget1, blurRenderTarget2;
+            let blurMaterial, compositeMaterial;
+            let fullScreenQuad, quadScene, quadCamera;
+            let activeBoids = STARTING_BIRDS;
+            let userBirdCount = PRETTY_BIRDS;
+            let PERF_CAP_HIT = false;
+            let PERF_CAP_BIRDS = MAX_BIRDS;
+            let lastUserInteractionTime = 0;
+
+            function updateSliderMax() {
+                const birdSlider = document.getElementById('bird-slider');
+                if (birdSlider) {
+                    if (PERF_CAP_HIT) {
+                        birdSlider.max = birdCountToSlider(PERF_CAP_BIRDS);
+                    } else {
+                        birdSlider.max = 1000;
+                    }
+                }
+            }
+
+            // --- Bird Slider Logic ---
+            window.addEventListener('load', () => {
+                if (typeof lucide !== 'undefined') {
+                    lucide.createIcons();
+                }
+
+                const birdToggle = document.getElementById('bird-toggle');
+                const prettyToggle = document.getElementById('pretty-toggle');
+                const sliderContainer = document.getElementById('slider-container');
+                const birdSlider = document.getElementById('bird-slider');
+                const debugToggle = document.getElementById('debug-toggle');
+                const debugPanel = document.getElementById('debug-panel');
+
+                if (birdToggle && sliderContainer && birdSlider) {
+                    birdToggle.addEventListener('click', () => {
+                        const isHidden = window.getComputedStyle(sliderContainer).display === 'none';
+                        if (isHidden) {
+                            // Opening slider
+                            sliderContainer.style.display = 'flex';
+                            // Set range to 0-1000 for logarithmic mapping
+                            birdSlider.min = 0;
+                            updateSliderMax();
+                            birdSlider.step = 1;
+                            birdSlider.value = birdCountToSlider(userBirdCount);
+                        } else {
+                            // Closing slider
+                            sliderContainer.style.display = 'none';
+                        }
+                    });
+
+                    birdSlider.addEventListener('input', () => {
+                        const newVal = sliderToBirdCount(parseFloat(birdSlider.value));
+                        userBirdCount = newVal;
+                        PRETTY_MODE = false; // Manual adjustment breaks pretty mode
+                        PERF_CAP_HIT = false; // Allow increasing again after manual adjustment
+                        PERF_CAP_BIRDS = MAX_BIRDS;
+                        updateSliderMax();
+                        lastUserInteractionTime = performance.now(); // Track interaction to prevent immediate re-cap
+                        updateDynamicParameters();
+                    });
+
+                    // Hide slider when clicking outside
+                    document.addEventListener('click', (event) => {
+                        const isClickInsideSlider = sliderContainer.contains(event.target);
+                        const isClickOnToggle = birdToggle.contains(event.target);
+
+                        if (!isClickInsideSlider && !isClickOnToggle) {
+                            sliderContainer.style.display = 'none';
+                        }
+                    });
+                }
+
+                if (debugToggle && debugPanel) {
+                    debugToggle.addEventListener('click', () => {
+                        const isHidden = window.getComputedStyle(debugPanel).display === 'none';
+                        debugPanel.style.display = isHidden ? 'block' : 'none';
+                        if (isHidden) updateDynamicParameters();
+                    });
+                }
+
+                if (prettyToggle) {
+                    prettyToggle.addEventListener('click', () => {
+                        PRETTY_MODE = true;
+                        PERF_CAP_HIT = false; // Reset on pretty mode
+                        PERF_CAP_BIRDS = MAX_BIRDS;
+                        updateSliderMax();
+                        userBirdCount = PRETTY_BIRDS;
+                        updateDynamicParameters();
+                        if (birdSlider) {
+                            birdSlider.value = birdCountToSlider(userBirdCount);
+                        }
+                    });
+                }
+
+                // --- Water Slider Logic ---
+                const waterWidthSlider = document.getElementById('water-width-slider');
+                const waterLengthSlider = document.getElementById('water-length-slider');
+                const waterXSlider = document.getElementById('water-x-slider');
+                const waterYSlider = document.getElementById('water-y-slider');
+                const waterZSlider = document.getElementById('water-z-slider');
+                const waterRotationSlider = document.getElementById('water-rotation-slider');
+                const waterTiltSlider = document.getElementById('water-tilt-slider');
+                const waterReflectionSlider = document.getElementById('water-reflection-slider');
+
+                const valWaterWidth = document.getElementById('val-water-width');
+                const valWaterLength = document.getElementById('val-water-length');
+                const valWaterX = document.getElementById('val-water-x');
+                const valWaterY = document.getElementById('val-water-y');
+                const valWaterZ = document.getElementById('val-water-z');
+                const valWaterRotation = document.getElementById('val-water-rotation');
+                const valWaterTilt = document.getElementById('val-water-tilt');
+                const valWaterReflection = document.getElementById('val-water-reflection');
+
+                function updateWaterGeometry() {
+                    if (waterReflector) {
+                        waterReflector.geometry.dispose();
+                        const newGeo = new THREE.PlaneGeometry(WATER_WIDTH, WATER_LENGTH);
+                        waterReflector.geometry = newGeo;
+                        if (waterWireframe) {
+                            waterWireframe.geometry.dispose();
+                            waterWireframe.geometry = new THREE.EdgesGeometry(newGeo);
+                        }
+                    }
+                }
+
+                if (waterWidthSlider && valWaterWidth) {
+                    waterWidthSlider.addEventListener('input', () => {
+                        WATER_WIDTH = parseFloat(waterWidthSlider.value);
+                        valWaterWidth.textContent = WATER_WIDTH;
+                        updateWaterGeometry();
+                    });
+                }
+
+                if (waterLengthSlider && valWaterLength) {
+                    waterLengthSlider.addEventListener('input', () => {
+                        WATER_LENGTH = parseFloat(waterLengthSlider.value);
+                        valWaterLength.textContent = WATER_LENGTH;
+                        updateWaterGeometry();
+                    });
+                }
+
+                if (waterXSlider && valWaterX) {
+                    waterXSlider.addEventListener('input', () => {
+                        WATER_X = parseFloat(waterXSlider.value);
+                        valWaterX.textContent = WATER_X;
+                        if (waterReflector) {
+                            waterReflector.position.x = WATER_X;
+                            if (waterWireframe) waterWireframe.position.x = WATER_X;
+                        }
+                    });
+                }
+
+                if (waterYSlider && valWaterY) {
+                    waterYSlider.addEventListener('input', () => {
+                        const sliderVal = parseFloat(waterYSlider.value);
+                        WATER_Y = (sliderVal - 10) + currentVarYoffset;
+                        valWaterY.textContent = WATER_Y.toFixed(1);
+                        if (waterReflector) {
+                            waterReflector.position.y = WATER_Y;
+                            if (waterWireframe) waterWireframe.position.y = WATER_Y;
+                        }
+                    });
+                }
+
+                if (waterZSlider && valWaterZ) {
+                    waterZSlider.addEventListener('input', () => {
+                        WATER_Z = parseFloat(waterZSlider.value);
+                        valWaterZ.textContent = WATER_Z;
+                        if (waterReflector) {
+                            waterReflector.position.z = WATER_Z;
+                            if (waterWireframe) waterWireframe.position.z = WATER_Z;
+                        }
+                    });
+                }
+
+                if (waterRotationSlider && valWaterRotation) {
+                    waterRotationSlider.addEventListener('input', () => {
+                        WATER_ROTATION = parseFloat(waterRotationSlider.value);
+                        valWaterRotation.textContent = WATER_ROTATION;
+                        if (waterReflector) {
+                            waterReflector.rotation.z = WATER_ROTATION * Math.PI / 180;
+                            if (waterWireframe) waterWireframe.rotation.z = waterReflector.rotation.z;
+                        }
+                    });
+                }
+
+                if (waterTiltSlider && valWaterTilt) {
+                    waterTiltSlider.addEventListener('input', () => {
+                        WATER_TILT = parseFloat(waterTiltSlider.value);
+                        valWaterTilt.textContent = WATER_TILT;
+                        if (waterReflector) {
+                            waterReflector.rotation.x = -Math.PI / 2 + (WATER_TILT * Math.PI / 180);
+                            if (waterWireframe) waterWireframe.rotation.x = waterReflector.rotation.x;
+                        }
+                    });
+                }
+
+                if (waterReflectionSlider && valWaterReflection) {
+                    waterReflectionSlider.addEventListener('input', () => {
+                        WATER_REFLECTION = parseFloat(waterReflectionSlider.value);
+                        valWaterReflection.textContent = WATER_REFLECTION.toFixed(2);
+                        if (waterReflector) {
+                            waterReflector.material.uniforms.opacity.value = WATER_REFLECTION;
+                        }
+                    });
+                }
+            });
+
+            // Wind variables
+            const ENABLE_WIND = false;
+
+            let windActive = false;
+            let windTimer = Math.random() * 5000 + 5000; // 5 to 10 seconds initially
+            let windVector = new THREE.Vector3();
+            let windPlanePoint = new THREE.Vector3();
+            let windPlaneNormal = new THREE.Vector3();
+            let windStartPoint = new THREE.Vector3();
+            let windEndPoint = new THREE.Vector3();
+            let windSpeed = 0;
+            let windMaxForce = 1;
+
+            let windDebugPlane, windDebugArrow;
+
+            // Turbulence variables
+            const TURB_ROT_SPEED_MIN = 0.02;
+            const TURB_ROT_SPEED_MAX = 0.2;
+            const TURB_ROT_ACCEL_MAX = 0.03;
+            const TURB_ROT_DIR_CHANGE_MAX = 0.1;
+
+            let turbAngularVel = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(TURB_ROT_SPEED_MIN);
+            let turbTargetAngularVel = turbAngularVel.clone();
+            let turbRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2));
+            let turbDebugBall;
+            let debugTargetA, debugTargetB;
+
+            // Target A rotation variables
+            const TARGET_A_ROT_SPEED_MIN = 0.01;
+            const TARGET_A_ROT_SPEED_MAX = 0.1;
+            const TARGET_A_ROT_ACCEL_MAX = 0.02;
+            const TARGET_A_ROT_DIR_CHANGE_MAX = 0.08;
+
+            let targetAAngularVel = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(TARGET_A_ROT_SPEED_MIN);
+            let targetATargetAngularVel = targetAAngularVel.clone();
+            let targetARotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2));
+            const targetAOffset = Math.random() * 10000;
+
+            // Target B rotation variables
+            const TARGET_B_ROT_SPEED_MIN = 0.01;
+            const TARGET_B_ROT_SPEED_MAX = 0.1;
+            const TARGET_B_ROT_ACCEL_MAX = 0.02;
+            const TARGET_B_ROT_DIR_CHANGE_MAX = 0.08;
+
+            let targetBAngularVel = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(TARGET_B_ROT_SPEED_MIN);
+            let targetBTargetAngularVel = targetBAngularVel.clone();
+            let targetBRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2));
+            const targetBOffset = Math.random() * 10000;
+
+            // Target swapping logic
+            let targetSwapTimer = Math.random() * (TARGET_FLIP_HIGH - TARGET_FLIP_LOW) + TARGET_FLIP_LOW; // 3 to 10 seconds
+            let targetAWeight = 0.5;
+            let targetBWeight = 1.0;
+            let targetAWeightStart = 0.5;
+            let targetBWeightStart = 1.0;
+            let targetAWeightTarget = 0.5;
+            let targetBWeightTarget = 1.0;
+            let targetTransitionTimer = 0;
+            const tempPosA = new THREE.Vector3();
+            const tempPosB = new THREE.Vector3();
+
+            // Interaction variables
+            let tiltVector = new THREE.Vector3();
+            let predatorActive = false;
+            let predatorTimeout = null;
+            const mouse = new THREE.Vector2();
+
+            // FPS tracking
+            let MEASURED_FPS = 0;
+            // let MIN_FPS = 0; Is set in config.
+            let MAX_FPS = 0;
+            let isMeasuringFPS = true;
+            let measurementStartTime = performance.now();
+
+            let sustainedFpsValue = 0;
+            let sustainedFpsStartTime = 0;
+            let isTrackingSustainedFps = false;
+
+            let lastTime = performance.now();
+            let frames = 0;
+            const fpsCounterEl = document.getElementById('fps-counter');
+
+            let mainSceneRenderTarget, darkenMaterial;
+
+            // --- GPGPU Shaders ---
+
+            const fragmentShaderPosition = `
+            uniform float time;
+            uniform float activeBoids;
+            
+            uniform vec4 windData1; // xyz: planePoint, w: maxForce
+            uniform vec4 windData2; // xyz: planeNormal, w: active (1 or 0)
+            uniform vec3 windDir;
+
+            float rand(vec2 co){
+                return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
+            }
+
+            void main() {
+                vec2 uv = gl_FragCoord.xy / resolution.xy;
+                float myIndex = floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x);
+                
+                if (myIndex >= activeBoids) {
+                    gl_FragColor = texture2D(texturePosition, uv);
+                    return;
+                }
+
+                vec4 posData = texture2D(texturePosition, uv);
+                vec3 pos = posData.xyz;
+                float affinity = posData.w;
+                vec3 vel = texture2D(textureVelocity, uv).xyz;
+                
+                vec3 windDisplacement = vec3(0.0);
+                    if (windData2.w > 0.5) {
+                        float dist = dot(pos - windData1.xyz, windData2.xyz);
+                        if (abs(dist) < 30.0) {
+                            float forceMult = 1.0 - (abs(dist) / 30.0);
+                            windDisplacement = windDir * (windData1.w * forceMult);
+                        }
+                    }
+                    pos += vel + windDisplacement;
+
+                gl_FragColor = vec4(pos, affinity);
+            }
+        `;
+
+            function getFragmentShaderVelocity() {
+                let updateNearestCode = "";
+                for (let i = 0; i < NUM_NEIGHBORS; i++) {
+                    updateNearestCode += `if (maxIdx == ${i}) { nearestDists[${i}] = distSq; nearestDiffs[${i}] = diff; nearestVels[${i}] = oVel; }\n`;
+                    if (i < NUM_NEIGHBORS - 1) updateNearestCode += "                                    else ";
+                }
+
+                let findMaxCode = `int maxIdx = 0;\n                                float maxDist = nearestDists[0];\n`;
+                for (let i = 1; i < NUM_NEIGHBORS; i++) {
+                    findMaxCode += `                                if (nearestDists[${i}] > maxDist) { maxIdx = ${i}; maxDist = nearestDists[${i}]; }\n`;
+                }
+
+                let initNearestCode = "";
+                for (let i = 0; i < NUM_NEIGHBORS; i++) {
+                    initNearestCode += `                nearestDists[${i}] = 1000000.0; nearestDiffs[${i}] = vec3(0.0); nearestVels[${i}] = vec4(0.0);\n`;
+                }
+
+                return `
+            #define WIDTH ${WIDTH.toFixed(1)}
+            #define iWIDTH ${WIDTH}
+            
+            uniform float uMaxSpeed;
+            uniform float uMinSpeed;
+            uniform float uMaxTurnAngle;
+            uniform float uSeparationDistSq;
+            uniform float uCohesionDistSq;
+            uniform float uCohesionWeight;
+            uniform float uTurbulenceWeight;
+
+            #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
+            #define MAX_CHECKS ${MAX_CHECKS}
+            #define SAMPLING_STRIDE ${SAMPLING_STRIDE.toFixed(1)}
+            #define NUM_NEIGHBORS ${NUM_NEIGHBORS}
+            #define ALIGNMENT_DEV ${ALIGNMENT_DEV.toFixed(3)}
+            
+            #define ALIGNMENT_DIST_SQ ${ALIGNMENT_DIST_SQ.toFixed(2)}
+            #define STRAGGLER_DIST_SQ ${STRAGGLER_DIST_SQ.toFixed(2)}
+            #define STRAGGLER_FORCE ${STRAGGLER_FORCE.toFixed(2)}
+            
+            #define SEPARATION_WEIGHT ${SEPARATION_WEIGHT.toFixed(2)}
+            #define ALIGNMENT_WEIGHT ${ALIGNMENT_WEIGHT.toFixed(2)}
+            #define BANKING_ALIGNMENT_WEIGHT ${BANKING_ALIGNMENT_WEIGHT.toFixed(2)}
+            #define BANKING_INTENSITY ${BANKING_INTENSITY.toFixed(2)}
+            #define MAX_BANKING ${MAX_BANKING.toFixed(2)}
+            #define BANKING_RESPONSIVENESS ${BANKING_RESPONSIVENESS.toFixed(2)}
+            #define COHESION_WEIGHT ${COHESION_WEIGHT.toFixed(2)}
+            #define COHESION_PEAK_MAG 1.0
+            #define BOUNDARY_WEIGHT ${BOUNDARY_WEIGHT.toFixed(4)}
+            #define BOUNDARY_STRICTNESS ${BOUNDARY_STRICTNESS.toFixed(4)}
+            #define TARGET_WEIGHT ${TARGET_WEIGHT.toFixed(2)}
+            #define TURBULENCE_WEIGHT ${TURBULENCE_WEIGHT.toFixed(2)}
+            #define TURBULENCE_SPEED ${TURBULENCE_SPEED.toFixed(2)}
+            #define TURBULENCE_FREQUENCY ${TURBULENCE_FREQUENCY.toFixed(4)}
+            #define PREDATOR_WEIGHT ${PREDATOR_WEIGHT.toFixed(2)}
+            
+            uniform float time;
+            uniform vec2 mousePos;
+            uniform float cameraZ;
+            uniform float tanFovHalf;
+            uniform float aspect;
+            uniform float uCameraAngle;
+            uniform vec3 tilt;
+            uniform vec4 boundsData; // x: boundsX, y: boundsYMin, z: boundsYMax, w: boundsZMin
+            uniform float boundsZMax;
+            uniform float boundsTiltAngle;
+            uniform vec3 targetA;
+            uniform vec3 targetB;
+            uniform float uTargetAWeight;
+            uniform float uTargetBWeight;
+            uniform mat3 targetARotationMatrix;
+            uniform mat3 targetBRotationMatrix;
+            uniform float predatorActive;
+            uniform float activeBoids;
+            uniform mat3 turbRotationMatrix;
+
+            // Pseudo-random function
+            float rand(vec2 co){
+                return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
+            }
+
+            void main() {
+                float myIndex = floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x);
+                vec2 uv = gl_FragCoord.xy / resolution.xy;
+
+                if (myIndex >= activeBoids) {
+                    gl_FragColor = texture2D(textureVelocity, uv);
+                    return;
+                }
+                
+                vec4 velData = texture2D(textureVelocity, uv);
+                vec3 vel = velData.xyz;
+                float rawBanking = velData.w;
+                float currentBanking = mod(abs(rawBanking), 5.0) * sign(rawBanking);
+                float affinity = texture2D(texturePosition, uv).w;
+                vec3 pos = texture2D(texturePosition, uv).xyz;
+                
+                // Nearest neighbor tracking
+                float nearestDists[NUM_NEIGHBORS];
+                vec3 nearestDiffs[NUM_NEIGHBORS];
+                vec4 nearestVels[NUM_NEIGHBORS];
+                
+${initNearestCode}
+
+                // Precompute loop invariants
+                float birdStride = SAMPLING_STRIDE + mod(myIndex, 127.0);
+                float timeStep = floor(time * 60.0 + mod(myIndex, 60.0) / 60.0);
+                float baseIdx = myIndex + timeStep * birdStride;
+
+                // Bounded Flocking Loop to prevent shader compiler crash
+                for (int i = 0; i < MAX_CHECKS; i++) {
+                    float fi = float(i);
+                    // Dynamic sampling: use a sliding window over the flock sequence.
+                    // We add a small random jitter to the sampling index to prevent "striping"
+                    // and ensure that over time, every bird is eventually seen.
+                    float jitter = rand(uv + time + fi) * 10.0;
+                    float checkIdx = mod(baseIdx + fi * birdStride + jitter, activeBoids);
+                    float y = floor(checkIdx / resolution.x);
+                    float x = mod(checkIdx, resolution.x);
+                    
+                    vec2 ref = vec2(x + 0.5, y + 0.5) / resolution.xy;
+                    vec3 oPos = texture2D(texturePosition, ref).xyz;
+                    vec4 oVel = texture2D(textureVelocity, ref);
+
+                    if (checkIdx != myIndex) {
+                        vec3 diff = pos - oPos;
+                        float distSq = dot(diff, diff);
+
+                        if (distSq > 0.0000001) {
+                            // Maintain nearest neighbors
+${findMaxCode}
+
+                            if (distSq < maxDist) {
+${updateNearestCode}
+                            }
+                        } else {
+                            // Perfect overlap case: force them into the nearest neighbor list with a tiny distance
+                            // to ensure they separate.
+${findMaxCode}
+                            float tinyDistSq = 0.0000001;
+                            if (tinyDistSq < maxDist) {
+                                // We need to provide a fake 'diff' that isn't zero
+                                vec3 fakeDiff = vec3(rand(uv + time), rand(uv + time + 1.0), rand(uv + time + 2.0)) - 0.5;
+                                if (length(fakeDiff) < 0.0001) fakeDiff = vec3(1.0, 0.0, 0.0);
+                                vec3 diff = normalize(fakeDiff) * 0.001;
+                                float distSq = tinyDistSq;
+${updateNearestCode}
+                            }
+                        }
+                    }
+                }
+
+                vec3 acc = vec3(0.0);
+
+                // Separation
+                vec3 totalSepSteer = vec3(0.0);
+                for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                    if (nearestDists[j] < uSeparationDistSq) {
+                        float dist = sqrt(nearestDists[j]);
+                        // Quadratic falloff for separation (smoother than quintic)
+                        // This makes the force start acting earlier and more gently,
+                        // preventing the "clumping" that leads to sudden "poofing".
+                        float ratio = 1.0 - (dist / sqrt(uSeparationDistSq));
+                        float weight = pow(ratio, 2.0); 
+                        
+                        vec3 desired = (nearestDiffs[j] / dist) * uMaxSpeed;
+                        vec3 steer = desired - vel;
+                        
+                        // Individual neighbor separation cap
+                        float steerLen = length(steer);
+                        if (steerLen > MAX_FORCE) steer = (steer / steerLen) * MAX_FORCE;
+                        
+                        totalSepSteer += steer * weight;
+                    }
+                }
+                acc += totalSepSteer * SEPARATION_WEIGHT;
+                
+                // Alignment
+                vec3 avgAliVel = vec3(0.0);
+                float aliCount = 0.0;
+                for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                    if (nearestDists[j] < ALIGNMENT_DIST_SQ) {
+                        avgAliVel += nearestVels[j].xyz;
+                        aliCount += 1.0;
+                    }
+                }
+                if (aliCount > 0.0) {
+                    avgAliVel /= aliCount;
+                    float len = length(avgAliVel);
+                    if (len > 0.0001) {
+                        float birdRand = rand(uv + 7.89);
+                        float interval = 0.5 + 4.5 * birdRand; // 1 to 10 seconds (since 1s = 0.5 time units)
+                        float timeStep = floor(time / interval);
+                        
+                        float rx = (rand(uv + vec2(timeStep, 0.13)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float ry = (rand(uv + vec2(timeStep, 0.27)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float rz = (rand(uv + vec2(timeStep, 0.41)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float rlen = (rand(uv + vec2(timeStep, 0.55)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        
+                        vec3 desired = avgAliVel;
+                        desired.x += desired.x * rx;
+                        desired.y += desired.y * ry;
+                        desired.z += desired.z * rz;
+                        
+                        float newLen = length(desired);
+                        if (newLen > 0.0001) {
+                            desired = (desired / newLen) * len * (1.0 + rlen);
+                        }
+                        
+                        // The difference between the resulting alignment velocity and the bird's current velocity should be used to compute the force
+                        vec3 steer = desired - vel;
+                        float force = length(steer);
+                        if (force > MAX_FORCE) steer = (steer / force) * MAX_FORCE;
+                        acc += steer * ALIGNMENT_WEIGHT;
+                    }
+                }
+
+                // Cohesion
+                vec3 totalCohDiff = vec3(0.0);
+                float cohCount = 0.0;
+                for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                    if (nearestDists[j] < uCohesionDistSq) {
+                        totalCohDiff += -nearestDiffs[j];
+                        cohCount += 1.0;
+                    }
+                }
+                if (cohCount > 0.0) {
+                    vec3 avgCohDiff = totalCohDiff / cohCount;
+                    float cohLenSq = dot(avgCohDiff, avgCohDiff);
+                    
+                    // Only apply cohesion if the center of mass is far enough away
+                    // to prevent birds from clumping too tightly
+                    float minCohDistSq = STRAGGLER_DIST_SQ;
+                    
+                    if (cohLenSq > minCohDistSq) {
+                        float cohLen = sqrt(cohLenSq);
+                        
+                        // Increase cohesion weight for stragglers (birds far from their neighbors' center of mass)
+                        // Normal distance is around sqrt(SEPARATION_DIST_SQ) = 20.
+                        // If cohLen is 60, they are 40 units away from the center of mass.
+                        float stragglerFactor = clamp((cohLen - sqrt(minCohDistSq)) / 40.0, 0.0, 1.0);
+                        float currentCohWeight = uCohesionWeight * (1.0 + stragglerFactor * STRAGGLER_FORCE);
+                        
+                        vec3 desired = (avgCohDiff / cohLen) * uMaxSpeed;
+                        vec3 steer = desired - vel;
+                        float steerLen = length(steer);
+                        if (steerLen > MAX_FORCE) steer = (steer / steerLen) * MAX_FORCE;
+                        acc += steer * currentCohWeight;
+                    }
+                }
+
+                // Target Attraction
+                vec3 desA = targetA - pos;
+                vec3 desB = targetB - pos;
+                
+                // Add per-bird jitter to the targets to prevent "line" formation
+                vec3 targetJitter = vec3(rand(uv + 0.1), rand(uv + 0.2), rand(uv + 0.3)) * 30.0 - 15.0;
+                desA += targetJitter;
+                desB += targetJitter;
+                
+                float desALen = length(desA);
+                if (desALen > 0.0001) {
+                    vec3 steerA = (desA / desALen) * uMaxSpeed - vel;
+                    float forceA = length(steerA);
+                    if (forceA > MAX_FORCE) steerA = (steerA / forceA) * MAX_FORCE;
+                    acc += steerA * uTargetAWeight * TARGET_WEIGHT * (1.0 - affinity);
+                }
+                
+                float desBLen = length(desB);
+                if (desBLen > 0.0001) {
+                    vec3 steerB = (desB / desBLen) * uMaxSpeed - vel;
+                    float forceB = length(steerB);
+                    if (forceB > MAX_FORCE) steerB = (steerB / forceB) * MAX_FORCE;
+                    acc += steerB * uTargetBWeight * TARGET_WEIGHT * affinity;
+                }
+
+                // Box-Aligned Transformations
+                vec3 boxLocalPos = pos;
+                boxLocalPos.z -= boundsData.w; // Shift to hinge point (far Z)
+                
+                // Apply tilt
+                float cosT = cos(-boundsTiltAngle);
+                float sinT = sin(-boundsTiltAngle);
+                float hingeY = (boundsData.y + boundsData.z) * 0.5;
+                boxLocalPos.y -= hingeY;
+                float localY = boxLocalPos.y * cosT - boxLocalPos.z * sinT;
+                float localZ = boxLocalPos.y * sinT + boxLocalPos.z * cosT;
+                boxLocalPos.y = localY + hingeY;
+                boxLocalPos.z = localZ;
+                
+                // Turbulence (Box-Aligned)
+                // We use a slightly different coordinate system for turbulence to ensure it's present at the top.
+                // By adding an offset based on the boundary height, we shift the phase of the sine waves.
+                vec3 tPos = boxLocalPos * turbRotationMatrix;
+                vec3 turb = vec3(0.0);
+                float tTime = time * TURBULENCE_SPEED;
+                float tFreq = TURBULENCE_FREQUENCY;
+                
+                // Ensure turbulence is present at the top by using coordinates that don't zero out there
+                float yCoord = tPos.y - boundsData.y; // Height from bottom
+                
+                turb.x = sin(yCoord * tFreq + tTime) * cos(tPos.z * tFreq * 1.1 + tTime * 0.7);
+                turb.y = cos(tPos.x * tFreq * 0.9 + tTime * 1.2) * sin(tPos.z * tFreq + tTime * 0.8);
+                turb.z = sin(tPos.x * tFreq * 1.2 + tTime * 0.9) * cos(yCoord * tFreq * 0.8 + tTime * 1.1);
+                
+                // Rotate turb back to box space
+                turb = turbRotationMatrix * turb;
+                
+                // Rotate turb back to world space
+                float cosT_inv = cos(boundsTiltAngle);
+                float sinT_inv = sin(boundsTiltAngle);
+                float turbWorldY = turb.y * cosT_inv - turb.z * sinT_inv;
+                float turbWorldZ = turb.y * sinT_inv + turb.z * cosT_inv;
+                turb.y = turbWorldY;
+                turb.z = turbWorldZ;
+                
+                // Ensure turbulence is present and slightly more intense at the top to prevent "flattening"
+                float heightFactor = clamp((yCoord / (boundsData.z - boundsData.y)), 0.0, 1.0);
+                acc += turb * uTurbulenceWeight * (1.0 + heightFactor * 0.5);
+
+                // Boundaries
+                float distOutside = 0.0;
+                if (boxLocalPos.x < -boundsData.x) distOutside = max(distOutside, -boundsData.x - boxLocalPos.x);
+                if (boxLocalPos.x > boundsData.x) distOutside = max(distOutside, boxLocalPos.x - boundsData.x);
+                if (boxLocalPos.y < boundsData.y) distOutside = max(distOutside, boundsData.y - boxLocalPos.y);
+                if (boxLocalPos.y > boundsData.z) distOutside = max(distOutside, boxLocalPos.y - boundsData.z);
+                if (boxLocalPos.z < 0.0) distOutside = max(distOutside, -boxLocalPos.z);
+                if (boxLocalPos.z > (boundsZMax - boundsData.w)) distOutside = max(distOutside, boxLocalPos.z - (boundsZMax - boundsData.w));
+
+                if (distOutside > 0.0001) {
+                    // Calculate center of the bounding box in local space
+                    vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, (boundsZMax - boundsData.w) * 0.5);
+                    
+                    // Direction toward the center in local space
+                    vec3 dirToCenterLocal = centerLocal - boxLocalPos;
+                    
+                    // Rotate back to world space
+                    vec3 dirToCenterWorld = dirToCenterLocal;
+                    float worldY = dirToCenterLocal.y * cosT_inv - dirToCenterLocal.z * sinT_inv;
+                    float worldZ = dirToCenterLocal.y * sinT_inv + dirToCenterLocal.z * cosT_inv;
+                    dirToCenterWorld.y = worldY;
+                    dirToCenterWorld.z = worldZ;
+                    
+                    vec3 desired = normalize(dirToCenterWorld) * uMaxSpeed;
+                    vec3 steer = desired - vel;
+                    
+                    // Exponential increase based on BOUNDARY_STRICTNESS
+                    float forceMult = exp(distOutside * BOUNDARY_STRICTNESS) - 1.0;
+                    // Cap forceMult to avoid floating point overflow if they get too far
+                    forceMult = min(forceMult, 1000.0);
+                    
+                    float bLen = length(steer);
+                    if (bLen > MAX_FORCE) steer = (steer / bLen) * MAX_FORCE;
+                    
+                    acc += steer * BOUNDARY_WEIGHT * forceMult;
+                }
+
+                // Tilt
+                acc += tilt;
+
+                // Predator
+                if (predatorActive > 0.5) {
+                    float mx = mousePos.x;
+                    float my = mousePos.y;
+                    float sinA = sin(uCameraAngle);
+                    float cosA = cos(uCameraAngle);
+                    
+                    float v_wx = mx * tanFovHalf * aspect;
+                    float v_wy = my * tanFovHalf * cosA + sinA;
+                    float v_wz = my * tanFovHalf * sinA - cosA;
+                    
+                    float t = (pos.z - cameraZ) / v_wz;
+                    vec3 effectivePredator = vec3(t * v_wx, t * v_wy, pos.z);
+                    
+                    vec3 pd = pos - effectivePredator;
+                    float pdSq = dot(pd, pd);
+                    if (pdSq > 0.0001 && pdSq < 22500.0) {
+                        float pLen = sqrt(pdSq);
+                        float pushWeight = (1.0 - (pLen / 150.0)) * PREDATOR_WEIGHT;
+                        vec3 flee = vec3(pd.x, pd.y, 0.0); // Flee mostly in XY plane
+                        float fLen = length(flee);
+                        if (fLen > 0.0001) {
+                            flee = (flee / fLen) * uMaxSpeed - vel;
+                            float fForce = length(flee);
+                            if (fForce > MAX_FORCE) flee = (flee / fForce) * MAX_FORCE;
+                            acc += flee * pushWeight;
+                        }
+                    }
+                }
+
+                // Global acceleration cap to prevent "explosions" / "spitting out"
+                // This ensures that even with high weights, a bird can only change 
+                // its velocity by a reasonable amount per frame.
+                float accLen = length(acc);
+                if (accLen > MAX_FORCE) acc = (acc / accLen) * MAX_FORCE;
+
+                vec3 oldVel = vel;
+                float oldVLen = length(oldVel);
+
+                vel += acc;
+                float vLen = length(vel);
+
+                // Turn angle limit
+                if (oldVLen > 0.0001 && vLen > 0.0001) {
+                    float dotVal = dot(oldVel, vel) / (oldVLen * vLen);
+                    dotVal = clamp(dotVal, -1.0, 1.0);
+                    float angle = acos(dotVal);
+                    
+                    float maxTurn = uMaxTurnAngle;
+
+                    if (angle > maxTurn) {
+                        vec3 crossVec = cross(oldVel, vel);
+                        float crossLen = length(crossVec);
+                        if (crossLen > 0.0001) {
+                            crossVec /= crossLen;
+                        } else {
+                            crossVec = abs(oldVel.x) < abs(oldVel.y) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+                            crossVec = normalize(crossVec - dot(crossVec, oldVel) * oldVel / (oldVLen * oldVLen));
+                        }
+
+                        float cosT = cos(maxTurn);
+                        float sinT = sin(maxTurn);
+                        vel = oldVel * cosT + cross(crossVec, oldVel) * sinT + crossVec * dot(crossVec, oldVel) * (1.0 - cosT);
+                        vel = normalize(vel) * vLen;
+                    }
+                }
+
+                // Speed limits
+                vLen = length(vel);
+                if (vLen > uMaxSpeed) {
+                    vel = (vel / vLen) * uMaxSpeed;
+                } else if (vLen < uMinSpeed) {
+                    if (vLen > 0.0001) {
+                        vel = (vel / vLen) * uMinSpeed;
+                    } else {
+                        vel = vec3(uMinSpeed, 0.0, 0.0);
+                    }
+                }
+
+                // Calculate banking based on actual lateral velocity change
+                // We want the bird to bank into the turn
+                vec3 actualDeltaV = vel - oldVel;
+                
+                vec3 birdZ = normalize(vel);
+                vec3 birdUp = vec3(0.0, 1.0, 0.0);
+                
+                // Stable up vector to prevent flipping at vertical
+                float verticality = abs(birdZ.y);
+                if (verticality > 0.9) {
+                    vec3 horizontalDir = normalize(vec3(birdZ.x, 0.0, birdZ.z));
+                    if (length(vec3(birdZ.x, 0.0, birdZ.z)) < 0.0001) horizontalDir = vec3(0.0, 0.0, 1.0);
+                    float blend = smoothstep(0.9, 1.0, verticality);
+                    vec3 targetUp = birdZ.y > 0.0 ? -horizontalDir : horizontalDir;
+                    birdUp = normalize(mix(birdUp, targetUp, blend));
+                }
+                
+                vec3 birdX = cross(birdUp, birdZ);
+                float xLen = length(birdX);
+                if (xLen < 0.0001) {
+                    birdUp = vec3(1.0, 0.0, 0.0);
+                    birdX = normalize(cross(birdUp, birdZ));
+                } else {
+                    birdX /= xLen;
+                }
+                
+                // Banking from lateral acceleration (using actual velocity change)
+                float bankingFromAcc = dot(actualDeltaV, birdX) * BANKING_INTENSITY;
+                
+                // Alignment of banking: birds try to match the banking of neighbors
+                float avgAliBanking = 0.0;
+                float aliBankCount = 0.0;
+                for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                    if (nearestDists[j] < ALIGNMENT_DIST_SQ) {
+                        float neighborW = nearestVels[j].w;
+                        float neighborBanking = mod(abs(neighborW), 5.0) * sign(neighborW);
+                        avgAliBanking += neighborBanking;
+                        aliBankCount += 1.0;
+                    }
+                }
+                if (aliBankCount > 0.0) {
+                    avgAliBanking /= aliBankCount;
+                    bankingFromAcc = mix(bankingFromAcc, avgAliBanking, 0.3); // Use a fixed weight for alignment
+                }
+                
+                float targetBanking = clamp(bankingFromAcc, -MAX_BANKING, MAX_BANKING);
+                
+                // Leveling force: birds prefer to be upright
+                targetBanking *= 0.8; // Increased leveling force (was 0.8)
+
+                float newBanking = mix(currentBanking, targetBanking, BANKING_RESPONSIVENESS);
+
+                // Add a tiny bit of random noise to velocity to break symmetry (moved here to avoid banking jitter)
+                vel += (vec3(rand(uv + time), rand(uv + time + 1.0), rand(uv + time + 2.0)) - 0.5) * 0.01;
+
+                // Pack force flag into banking for the vertex shader
+                // 50% MAX_FORCE is 0.05. If force is below this, we set a flag.
+                // We use 10.0 as a safe offset since banking is in [-1.2, 1.2]
+                float forceLow = (length(acc) < MAX_FORCE * 0.5) ? 10.0 : 0.0;
+                float packedBanking = newBanking + (newBanking >= 0.0 ? forceLow : -forceLow);
+
+                gl_FragColor = vec4(vel, packedBanking);
+            }
+        `;
+            }
+
+            // --- Rendering Shaders ---
+
+            const birdVS = `
+            attribute vec2 reference;
+            uniform sampler2D texturePosition;
+            uniform sampler2D textureVelocity;
+            uniform float uActiveBoids;
+            uniform float uMaxBoids;
+            uniform float uUserLimit;
+            uniform float uBirdSize;
+            uniform float uIs2D;
+            uniform float uFadeWindow;
+            uniform float time;
+            uniform vec2 resolution;
+            uniform float uBirdBlur;
+            uniform float uMotionBlurSize;
+            uniform vec2 uScreenResolution;
+            
+            #define MAX_SPEED 0.7
+            
+            varying vec3 vNormal;
+            varying vec3 vLightDir;
+            varying vec3 vViewDir;
+            varying float vDepth;
+            varying float vAlpha;
+            varying float vFresnel;
+
+            uniform vec3 uLightPos;
+
+            void main() {
+                float myIndex = floor(reference.y * resolution.y) * resolution.x + floor(reference.x * resolution.x);
+                // Rolling fade: birds fade in/out based on their index relative to uActiveBoids
+                // We use uFadeWindow to create a smooth transition at the leading edge
+                vAlpha = clamp((uActiveBoids - myIndex) / max(1.0, uFadeWindow), 0.0, 1.0);
+                
+                if (myIndex >= uMaxBoids) {
+                    vAlpha = 0.0;
+                }
+
+                if (vAlpha <= 0.0) {
+                    gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // Clip it
+                    return;
+                }
+
+                vec4 posData = texture2D(texturePosition, reference);
+                vec3 pos = posData.xyz;
+                vec4 velData = texture2D(textureVelocity, reference);
+                vec3 rawVel = velData.xyz;
+                float rawBanking = velData.w;
+                float forceLow = abs(rawBanking) > 5.0 ? 1.0 : 0.0;
+                float banking = mod(abs(rawBanking), 5.0) * sign(rawBanking);
+                vec3 vel = rawVel;
+                if (length(vel) < 0.0001) vel = vec3(0.0, 0.0, 1.0);
+                vel = normalize(vel);
+
+                // Gliding behavior: stop flapping when flying downward at > 35 degrees with low force
+                // sin(35) is approx 0.5736
+                float downward = smoothstep(-0.5, -0.6, vel.y);
+                float isGliding = downward * forceLow;
+
+                // Construct rotation matrix from velocity
+                vec3 zAxis = vel;
+                vec3 up = vec3(0.0, 1.0, 0.0);
+                
+                // Stable up vector to prevent flipping at vertical
+                float verticality = abs(zAxis.y);
+                if (verticality > 0.9) {
+                    vec3 horizontalDir = normalize(vec3(zAxis.x, 0.0, zAxis.z));
+                    if (length(vec3(zAxis.x, 0.0, zAxis.z)) < 0.0001) horizontalDir = vec3(0.0, 0.0, 1.0);
+                    float blend = smoothstep(0.9, 1.0, verticality);
+                    vec3 targetUp = zAxis.y > 0.0 ? -horizontalDir : horizontalDir;
+                    up = normalize(mix(up, targetUp, blend));
+                }
+                
+                vec3 xAxis = cross(up, zAxis);
+                float xLen = length(xAxis);
+                if (xLen < 0.0001) {
+                    up = vec3(1.0, 0.0, 0.0);
+                    xAxis = cross(up, zAxis);
+                    xLen = length(xAxis);
+                }
+                xAxis /= xLen;
+                vec3 yAxis = cross(zAxis, xAxis);
+
+                // Apply banking
+                // Rotate xAxis and yAxis around zAxis
+                // banking is positive for right bank (right wing down)
+                float cosB = cos(banking);
+                float sinB = sin(banking);
+                vec3 xAxisBanked = xAxis * cosB - yAxis * sinB;
+                vec3 yAxisBanked = xAxis * sinB + yAxis * cosB;
+
+                mat3 rot = mat3(xAxisBanked, yAxisBanked, zAxis);
+
+                // Flapping Animation
+                float birdIndex = myIndex;
+                // Improved hash for better randomization
+                float hash = fract(sin(birdIndex * 12.9898 + birdIndex * 0.123) * 43758.5453);
+                float hash2 = fract(sin(birdIndex * 78.233 + 1.0) * 31415.9265);
+                
+                // Adjusted durations: flap more often, rest less
+                float flapDuration = 8.0 + hash * 12.0; // 8 to 20s
+                float restDuration = 1.0 + hash2 * 7.0; // 1 to 8s
+                float totalCycle = flapDuration + restDuration;
+                // Much larger time offset to ensure no periodic synchronization
+                float timeInCycle = mod(time + hash * 1000.0, totalCycle);
+
+                // Faster, more energetic flapping
+                float flapSpeed = 30.0 + hash * 15.0;
+                // Smooth transition at BOTH start and end of cycle to prevent snapping
+                float cycleFlapping = smoothstep(0.0, 0.5, timeInCycle) * smoothstep(0.0, 0.5, flapDuration - timeInCycle);
+
+                // Influence from speed and ascending Y
+                // Add per-bird randomness to thresholds to prevent global flickering
+                float speed = length(rawVel);
+                float speedThreshold = MAX_SPEED * (0.5 + hash * 0.2); // Random threshold between 0.5 and 0.7
+                float highSpeed = smoothstep(speedThreshold, speedThreshold + 0.1, speed);
+                
+                float ascendThreshold = 0.1 + hash2 * 0.4; // Random threshold between 0.1 and 0.5
+                float ascending = smoothstep(ascendThreshold, ascendThreshold + 0.2, rawVel.y); 
+                
+                float isFlapping = max(cycleFlapping, max(ascending, highSpeed)) * (1.0 - isGliding);
+
+                // Flap amount based on position.x (wings)
+                float wingMask = smoothstep(0.35, 0.6, abs(position.x));
+                float flap = sin(time * flapSpeed + hash * 6.28) * isFlapping * wingMask * abs(position.x) * 0.5;
+                float bounce = sin(time * flapSpeed + hash * 6.28) * isFlapping * 0.05;
+
+                // Bouncing and wing effect for flapping
+                vec3 birdPos = position * uBirdSize;
+                
+                if (uIs2D > 0.5) {
+                    // Flatten the bird for 2D mode (deprecated?)
+                    // Keep X (wingspan) and Z (length), flatten Y (height)
+                    birdPos.y = 0.0;
+                }
+
+                birdPos.y += (flap + bounce) * uBirdSize;
+
+                vec3 worldPos = rot * birdPos + pos;
+                
+                vec4 mvPosition = modelViewMatrix * vec4(worldPos, 1.0);
+                gl_Position = projectionMatrix * mvPosition;
+                
+                // Motion Blur (Stretch)
+                float motionFactor = clamp(speed / MAX_SPEED, 0.0, 1.0);
+                if (uMotionBlurSize > 0.0) {
+                    // Project velocity to screen space
+                    // Using a larger dt for more visible streak length
+                    vec4 posPrev = projectionMatrix * modelViewMatrix * vec4(worldPos - rawVel * 0.05, 1.0);
+                    vec2 screenMotion = (gl_Position.xy / gl_Position.w - posPrev.xy / posPrev.w);
+                    
+                    // Stretch weight: more stretch for the tail (position.z < 0)
+                    // position.z ranges from -2.3 to 1.0
+                    float stretchWeight = clamp((0.5 - position.z) / 2.8, 0.0, 1.0);
+                    
+                    // Apply stretch backwards along the motion vector
+                    gl_Position.xy -= screenMotion * stretchWeight * uMotionBlurSize * 2.0 * gl_Position.w;
+
+                    // Fade out the tail of the stretch to simulate blur
+                    vAlpha *= (1.0 - stretchWeight * 0.8 * motionFactor);
+                    
+                    // Add a bit of lateral expansion to simulate "fat" blur
+                    vec2 perpMotion = vec2(-screenMotion.y, screenMotion.x);
+                    gl_Position.xy += perpMotion * (stretchWeight - 0.5) * uMotionBlurSize * 0.15 * gl_Position.w;
+                }
+                
+                // Lighting and Fog in View Space for stability
+                vNormal = normalMatrix * (rot * normal);
+                vLightDir = (viewMatrix * vec4(uLightPos, 1.0)).xyz - mvPosition.xyz;
+                vViewDir = -mvPosition.xyz;
+                vDepth = -mvPosition.z;
+                
+                // Fresnel for softening edges
+                // Use a power function on the Fresnel term (1.0 - dot(N,V)) to keep the center solid
+                // while providing a smooth, darkening blur at the edges.
+                // When moving fast, we lower the power to make the bird look blurrier.
+                // We also scale the power by resolution to keep the blur size consistent in pixels.
+                float fresnelTerm = 1.0 - max(0.0, dot(normalize(vNormal), normalize(vViewDir)));
+                float resScale = uScreenResolution.y / 1080.0;
+                float basePower = mix(4.0, 1.5, motionFactor * clamp(uMotionBlurSize, 0.0, 1.0));
+                // Adjust power by uBirdBlur and resolution scale
+                float fresnelPower = (basePower / max(0.1, uBirdBlur)) / max(0.5, resScale);
+                vFresnel = 1.0 - pow(fresnelTerm, fresnelPower);
+
+            }
+        `;
+
+            const birdFS = `
+            varying vec3 vNormal;
+            varying vec3 vLightDir;
+            varying vec3 vViewDir;
+            varying float vDepth;
+            varying float vAlpha;
+            varying float vFresnel;
+            
+            // Glossiness Uniforms
+            uniform float uBodyShininess;
+            uniform float uBodySpecStrength;
+            uniform float uBodyReflectStrength;
+            uniform float uWingBottomShininess;
+            uniform float uWingBottomSpecStrength;
+            uniform float uWingBottomReflectStrength;
+            
+            uniform float uIs2D;
+            uniform float uBirdBlur;
+            uniform vec3 fogColor;
+            uniform float fogDensity;
+            uniform sampler2D uEnvMap;
+
+            void main() {
+                if (vAlpha <= 0.001) discard;
+
+                // Lighting parameters (View Space)
+                vec3 lightColor = vec3(0.922, 0.478, 0.357) * 1.0; // 1.2. Warm peach: vec3(0.922, 0.478, 0.357) // More center-sun yellow: vec3(0.996, 0.592, 0.345) // Directional light color
+                vec3 ambient = vec3(0.29, 0.16, 0.29) * 0.4; // Purple
+                vec3 emissive = vec3(0.017, 0.017, 0.017) * 0.0; // Dark gray
+                vec3 baseColor = vec3(0.64, 0.44, 0.27) * 0.1; // Brown
+
+                float currentShininess = uBodyShininess;
+                float currentSpecStrength = uBodySpecStrength;
+                float currentReflectStrength = uBodyReflectStrength;
+
+                // Underside of wings: light beige
+                // We use a simple heuristic for "underside" based on normal.y in view space or local pos
+                // Local pos is not passed anymore, but we can use vNormal.y
+                if (vNormal.y < -0.2) {
+                    baseColor = vec3(0.949, 0.698, 0.588) * 0.01;
+                    emissive = vec3(0.949, 0.698, 0.588) * 0.0;
+                    
+                    currentShininess = uWingBottomShininess;
+                    currentSpecStrength = uWingBottomSpecStrength;
+                    currentReflectStrength = uWingBottomReflectStrength;
+                }
+
+                if (uIs2D > 0.5) {
+                    // Flat shading for 2D mode
+                    gl_FragColor = vec4((baseColor + ambient) * 0.25, vAlpha);
+                    return;
+                }
+
+                // View Space lighting calculation
+                vec3 normal = normalize(vNormal);
+                if (!gl_FrontFacing) normal = -normal;
+                
+                vec3 lightDir = normalize(vLightDir);
+                float diff = max(dot(normal, lightDir), 0.0);
+                
+                // Specular highlights (Blinn-Phong)
+                vec3 viewDir = normalize(vViewDir);
+                vec3 halfDir = normalize(lightDir + viewDir);
+                float spec = pow(max(dot(normal, halfDir), 0.0), currentShininess + 0.0001);
+                vec3 specular = lightColor * spec * currentSpecStrength;
+
+                // Environment reflection
+                vec3 reflectDir = reflect(-viewDir, normal);
+                vec2 envUV = reflectDir.xy * 0.5 + 0.5;
+                vec3 reflection = texture2D(uEnvMap, envUV).rgb;
+                
+                float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0);
+                vec3 finalBase = mix(baseColor, reflection, currentReflectStrength + fresnel * 0.3); // 0.3
+
+                vec3 finalColor = emissive + finalBase * (ambient + lightColor * diff) + specular;
+
+                // Bloom/Scattering effect
+                // Strongest when bird is directly between camera and light (forward scattering)
+                // We use a high power to create a localized "glow" around the sun's direction
+                float alignment = pow(max(0.0, dot(-viewDir, lightDir)), 10.0); // 13. Higher values = smaller radius
+                // Combine base glow with a rim boost for a more volumetric feel
+                vec3 bloom = vec3(0.937, 0.329, 0.161) * alignment * (1.0 + vFresnel * 4.0) * 0.18; // 0.18. Higher values = brighter bloom // pale yellow: vec3(0.961, 0.808, 0.545) // orange: vec3(0.937, 0.329, 0.161)
+                finalColor += bloom;
+
+                // Apply Exponential Fog
+                // float fogFactor = exp2( - fogDensity * vDepth );
+                float fogDist = 1.0; // Higher makes fog start further away
+                float fogFactor = exp2( - pow(fogDensity, 2.0) * pow(vDepth, 2.0) * 1.12 ) * fogDist; // 1.12. Higher is more fog and closer
+                fogFactor = clamp( fogFactor, 0.0, 1.0 );
+                
+                // Gaussian blur will handle the softness, so we use a sharper alpha here
+                // but still keep a bit of fresnel for volume
+                float finalAlpha = vAlpha * mix(1.0, vFresnel, 0.2);
+                gl_FragColor = vec4( mix( fogColor, finalColor, fogFactor ), finalAlpha );
+            }
+        `;
+
+            const blurVS = `
+            varying vec2 vUv;
+            void main() {
+                vUv = uv;
+                gl_Position = vec4(position, 1.0);
+            }
+        `;
+
+            const blurFS = `
+            varying vec2 vUv;
+            uniform sampler2D tDiffuse;
+            uniform vec2 uResolution;
+            uniform vec2 uDirection;
+            uniform float uBlurRadius;
+
+            void main() {
+                vec2 texelSize = 1.0 / uResolution;
+                vec4 color = vec4(0.0);
+                
+                // Gaussian weights for a 9-tap filter
+                float weights[5];
+                weights[0] = 0.227027;
+                weights[1] = 0.1945946;
+                weights[2] = 0.1216216;
+                weights[3] = 0.054054;
+                weights[4] = 0.016216;
+
+                color += texture2D(tDiffuse, vUv) * weights[0];
+
+                for (int i = 1; i < 5; i++) {
+                    vec2 offset = uDirection * texelSize * float(i) * uBlurRadius;
+                    color += texture2D(tDiffuse, vUv + offset) * weights[i];
+                    color += texture2D(tDiffuse, vUv - offset) * weights[i];
+                }
+
+                gl_FragColor = color;
+            }
+        `;
+
+            const compositeFS = `
+            varying vec2 vUv;
+            uniform sampler2D tBirds;
+            void main() {
+                vec4 birdColor = texture2D(tBirds, vUv);
+                gl_FragColor = birdColor;
+            }
+        `;
+
+            const darkenShader = {
+                uniforms: {
+                    'tDiffuse': { value: null }, // Background scene
+                    'tBirds': { value: null },   // Blurred birds texture
+                },
+                vertexShader: blurVS,
+                fragmentShader: `
+                uniform sampler2D tDiffuse;
+                uniform sampler2D tBirds;
+                varying vec2 vUv;
+
+                void main() {
+                    vec4 base = texture2D(tDiffuse, vUv);
+                    vec4 blend = texture2D(tBirds, vUv);
+
+                    // Only apply darken where the bird exists (alpha > 0)
+                    vec3 darken = min(base.rgb, blend.rgb);
+                    
+                    // Use the bird's alpha to transition between background and darken
+                    gl_FragColor = vec4(mix(base.rgb, darken, blend.a), base.a);
+                }
+            `
+            };
+
+            let gpuInitialized = false;
+
+            function updateDynamicParameters() {
+
+                // scaleFactor of 0.5 is square root.
+                const scaleFactor = 0.5 * 0.35;
+
+                // BIRD_SIZE: 0.1 to 1.0, SQRT relationship, largest at 1 bird.
+                // t = (effectiveBoids - 1) / (MAX_BIRDS - 1)
+                // BIRD_SIZE = 1.0 - (1.0 - 0.2) * sqrt(t)
+                const effectiveBoids = Math.min(MAX_BIRDS, Math.max(1, smoothActiveBoids));
+                const t = Math.max(0, Math.min(1, (effectiveBoids - 1) / (MAX_BIRDS - 1)));
+                BIRD_SIZE = 1.0 - (1.0 - 0.3) * (t ** scaleFactor); // Bird size is between 0.3 and 1.0
+
+                const sepCohMin = 2000;
+                const sepCohMax = 2500;
+                // SEPARATION_DIST_SQ: high at 1 bird, low at max birds.
+                SEPARATION_DIST_SQ = sepCohMin + (sepCohMax - sepCohMin) * (1 - (t ** scaleFactor));
+
+                // COHESION_DIST_SQ: high at 1 bird, low at max birds.
+                COHESION_DIST_SQ = sepCohMin + (sepCohMax - sepCohMin) * (1 - (t ** scaleFactor));
+
+                // COHESION_WEIGHT: high at 1 bird, low at max birds.
+                const cohWeightMin = 0.30;
+                const cohWeightMax = 1.80;
+                COHESION_WEIGHT = cohWeightMin + (cohWeightMax - cohWeightMin) * (1 - (t ** scaleFactor));
+
+                // Downstream effects based on BIRD_SIZE
+                // MIN_SPEED: larger birds move faster
+                const minSpeedMin = 0.4;
+                const minSpeedMax = 0.8;
+                MIN_SPEED = minSpeedMax - (minSpeedMax - minSpeedMin) * (1 - ((BIRD_SIZE - 0.3) / 0.7));
+
+                // MAX_SPEED: larger birds move faster
+                const maxSpeedMin = 0.8;
+                const maxSpeedMax = 2.5;
+                MAX_SPEED = maxSpeedMax - (maxSpeedMax - maxSpeedMin) * (1 - ((BIRD_SIZE - 0.3) / 0.7));
+
+                // MAX_TURN_ANGLE: largest birds turn slower
+                MAX_TURN_ANGLE = 0.8 - 0.77 * ((BIRD_SIZE - 0.3) / 0.7);
+
+                // Turbulence weight: less turbulence for smaller birds
+                const turbWeight = 0.06 + 0.05 * (1 - (t ** scaleFactor));
+
+                // Update uniforms if initialized
+                if (gpuInitialized) {
+                    velocityUniforms["uMinSpeed"].value = MIN_SPEED;
+                    velocityUniforms["uMaxSpeed"].value = MAX_SPEED;
+                    velocityUniforms["uMaxTurnAngle"].value = MAX_TURN_ANGLE;
+                    velocityUniforms["uSeparationDistSq"].value = SEPARATION_DIST_SQ;
+                    velocityUniforms["uCohesionDistSq"].value = COHESION_DIST_SQ;
+                    velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
+                    velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
+                }
+                if (birdMesh) {
+                    birdMesh.material.uniforms.uBirdSize.value = BIRD_SIZE * BIRD_SIZE_FACTOR;
+                }
+
+                // Update debug panel if visible
+                const debugPanel = document.getElementById('debug-panel');
+                if (debugPanel && window.getComputedStyle(debugPanel).display !== 'none') {
+                    const birdSizeEl = document.getElementById('val-bird-size');
+                    const sepDistEl = document.getElementById('val-sep-dist');
+                    const cohDistEl = document.getElementById('val-coh-dist');
+                    const cohWeightEl = document.getElementById('val-coh-weight');
+                    const minSpeedEl = document.getElementById('val-min-speed');
+                    const maxSpeedEl = document.getElementById('val-max-speed');
+                    const maxTurnEl = document.getElementById('val-max-turn');
+
+                    if (birdSizeEl) birdSizeEl.textContent = BIRD_SIZE.toFixed(3);
+                    if (sepDistEl) sepDistEl.textContent = SEPARATION_DIST_SQ.toFixed(1);
+                    if (cohDistEl) cohDistEl.textContent = COHESION_DIST_SQ.toFixed(1);
+                    if (cohWeightEl) cohWeightEl.textContent = COHESION_WEIGHT.toFixed(3);
+                    if (minSpeedEl) minSpeedEl.textContent = MIN_SPEED.toFixed(3);
+                    if (maxSpeedEl) maxSpeedEl.textContent = MAX_SPEED.toFixed(3);
+                    if (maxTurnEl) maxTurnEl.textContent = MAX_TURN_ANGLE.toFixed(3);
+                }
+            }
+
+            function initComputeRenderer() {
+                gpuCompute = new THREE.GPUComputationRenderer(WIDTH, WIDTH, renderer);
+
+                const dtPosition = gpuCompute.createTexture();
+                const dtVelocity = gpuCompute.createTexture();
+
+                fillPositionTexture(dtPosition);
+                fillVelocityTexture(dtVelocity);
+
+                velocityVariable = gpuCompute.addVariable("textureVelocity", getFragmentShaderVelocity(), dtVelocity);
+                positionVariable = gpuCompute.addVariable("texturePosition", fragmentShaderPosition, dtPosition);
+
+                gpuCompute.setVariableDependencies(velocityVariable, [positionVariable, velocityVariable]);
+                gpuCompute.setVariableDependencies(positionVariable, [positionVariable, velocityVariable]);
+
+                velocityUniforms = velocityVariable.material.uniforms;
+                velocityUniforms["time"] = { value: 0.0 };
+                velocityUniforms["mousePos"] = { value: new THREE.Vector2() };
+                velocityUniforms["cameraZ"] = { value: 180.0 };
+                velocityUniforms["uCameraAngle"] = { value: 0.0 };
+                velocityUniforms["tanFovHalf"] = { value: Math.tan(CAMERA_FOV / 2 * Math.PI / 180) };
+                velocityUniforms["aspect"] = { value: 1.0 };
+                velocityUniforms["predatorActive"] = { value: 0.0 };
+                velocityUniforms["tilt"] = { value: new THREE.Vector3() };
+                velocityUniforms["boundsData"] = { value: new THREE.Vector4(BOUNDARY_X, BOUNDARY_Y_OFFSET, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT, BOUNDARY_Z_MIN) };
+                velocityUniforms["boundsZMax"] = { value: BOUNDARY_Z_MAX };
+                velocityUniforms["boundsTiltAngle"] = { value: BOUNDARY_TILT_ANGLE * Math.PI / 180 };
+                velocityUniforms["targetA"] = { value: new THREE.Vector3() };
+                velocityUniforms["targetB"] = { value: new THREE.Vector3() };
+                velocityUniforms["uTargetAWeight"] = { value: targetAWeight };
+                velocityUniforms["uTargetBWeight"] = { value: targetBWeight };
+                velocityUniforms["targetARotationMatrix"] = { value: new THREE.Matrix3() };
+                velocityUniforms["targetBRotationMatrix"] = { value: new THREE.Matrix3() };
+                velocityUniforms["activeBoids"] = { value: activeBoids };
+                velocityUniforms["turbRotationMatrix"] = { value: new THREE.Matrix3() };
+                velocityUniforms["uMinSpeed"] = { value: MIN_SPEED };
+                velocityUniforms["uMaxSpeed"] = { value: MAX_SPEED };
+                velocityUniforms["uMaxTurnAngle"] = { value: MAX_TURN_ANGLE };
+                velocityUniforms["uSeparationDistSq"] = { value: SEPARATION_DIST_SQ };
+                velocityUniforms["uCohesionDistSq"] = { value: COHESION_DIST_SQ };
+                velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
+                velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
+
+                positionUniforms = positionVariable.material.uniforms;
+                positionUniforms["time"] = { value: 0.0 };
+                positionUniforms["activeBoids"] = { value: activeBoids };
+
+                positionUniforms["windData1"] = { value: new THREE.Vector4() };
+                positionUniforms["windData2"] = { value: new THREE.Vector4() };
+                positionUniforms["windDir"] = { value: new THREE.Vector3() };
+
+                const error = gpuCompute.init();
+                if (error !== null) {
+                    throw new Error("GPGPU Error: " + error);
+                } else {
+                    gpuInitialized = true;
+                }
+            }
+
+            function initWaterReflector() {
+                try {
+                    if (typeof THREE.Reflector === 'function') {
+                        const container = document.getElementById('webgl-container');
+                        const width = container ? container.clientWidth : window.innerWidth;
+                        const height = container ? container.clientHeight : window.innerHeight;
+                        const dpr = renderer.getPixelRatio();
+
+                        const geometryWater = new THREE.PlaneGeometry(WATER_WIDTH, WATER_LENGTH);
+                        waterReflector = new THREE.Reflector(geometryWater, {
+                            clipBias: 0.003,
+                            textureWidth: width * dpr,
+                            textureHeight: height * dpr,
+                            color: 0xeb8a60 // Sunset tint - eb795b warm peach - 56342e warm brown (desaturates the reflection a bit)
+                        });
+
+                        // Override the material to support transparency
+                        const oldMaterial = waterReflector.material;
+                        waterReflector.material = new THREE.ShaderMaterial({
+                            uniforms: {
+                                color: { value: oldMaterial.uniforms.color.value },
+                                tDiffuse: { value: oldMaterial.uniforms.tDiffuse.value },
+                                tBackground: { value: scene.background },
+                                tBackgroundRepeat: { value: scene.background ? scene.background.repeat : new THREE.Vector2(1, 1) },
+                                tBackgroundOffset: { value: scene.background ? scene.background.offset : new THREE.Vector2(0, 0) },
+                                textureMatrix: { value: oldMaterial.uniforms.textureMatrix.value },
+                                opacity: { value: WATER_REFLECTION },
+                                resolution: { value: new THREE.Vector2(width * dpr, height * dpr) }
+                            },
+                            vertexShader: `
+                            uniform mat4 textureMatrix;
+                            varying vec4 vUv;
+                            varying vec2 vScreenUv;
+                            void main() {
+                                vUv = textureMatrix * vec4( position, 1.0 );
+                                vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 );
+                                gl_Position = projectionMatrix * mvPosition;
+                                vScreenUv = (gl_Position.xy / gl_Position.w) * 0.5 + 0.5;
+                            }
+                        `,
+                            fragmentShader: `
+                            uniform vec3 color;
+                            uniform sampler2D tDiffuse;
+                            uniform sampler2D tBackground;
+                            uniform vec2 tBackgroundRepeat;
+                            uniform vec2 tBackgroundOffset;
+                            uniform float opacity;
+                            uniform vec2 resolution;
+                            varying vec4 vUv;
+                            varying vec2 vScreenUv;
+
+                            float getLuminosity(vec3 c) {
+                                return dot(c, vec3(0.3, 0.59, 0.11));
+                            }
+
+                            void main() {
+                                vec2 uv = vUv.xy / vUv.w;
+                                vec2 texelSize = 1.0 / resolution;
+                                float blurScale = resolution.y / 1080.0;
+                                
+                                vec3 sumColor = vec3(0.0);
+                                vec3 maxColor = vec3(0.0);
+                                float maxLum = 0.0;
+                                float sumLum = 0.0;
+                                float totalSamples = ${(REFLECTION_BLUR_H * REFLECTION_BLUR_V).toFixed(1)};
+
+                                for (int i = ${-Math.floor(REFLECTION_BLUR_H / 2)}; i <= ${-Math.floor(REFLECTION_BLUR_H / 2) + REFLECTION_BLUR_H - 1}; i++) {
+                                    for (int j = ${-Math.floor(REFLECTION_BLUR_V / 2)}; j <= ${-Math.floor(REFLECTION_BLUR_V / 2) + REFLECTION_BLUR_V - 1}; j++) {
+                                        vec2 offset = vec2(float(i), float(j)) * texelSize * blurScale;
+                                        vec4 s = texture2D(tDiffuse, uv + offset);
+                                        float l = 3.5 * pow(getLuminosity(s.rgb), 1.0); // 3.5 / Higher = darker // 1.0 / lower = darker
+                                        
+                                        if (l > maxLum) {
+                                            maxLum = l;
+                                            maxColor = s.rgb;
+                                        }
+                                        sumLum += l;
+                                        sumColor += s.rgb;
+                                    }
+                                }
+                                
+                                float avgLum = sumLum / totalSamples;
+                                vec3 avgColor = sumColor / totalSamples;
+                                
+                                // Mix average and max for a balanced reflection
+                                float combinedLum = mix(avgLum, maxLum, 0.1);
+                                combinedLum = smoothstep(0.15, 0.4, combinedLum); // 0.1 / 0.5
+                                vec3 combinedColor = mix(avgColor, maxColor, 0.99);
+                                
+                                // Sharpen the reflection alpha
+                                float birdIntensity = clamp(pow(combinedLum, 0.3), 0.0, 1.0);
+                                birdIntensity = pow(birdIntensity, 4.5); // 4.5 / Increases constrast
+                                
+                                // Tint the reflected color with the sunset color
+                                // We use the actual bird colors now, including bloom
+                                vec3 finalColor = combinedColor * 1.6; // 1.6 / Higher = more color
+                                
+                                // Sample the background at the reflected UV to get the "clean" sky
+                                vec2 bgReflectedUv = vec2(1.0 - uv.x, uv.y) * tBackgroundRepeat + tBackgroundOffset;
+                                
+                                // Sample background to get the yellow channel for alpha masking
+                                vec4 bgColor = texture2D(tBackground, bgReflectedUv);
+                                float bgYellow = mix(bgColor.r, bgColor.g, 0.5);
+                                float bgLum = getLuminosity(bgColor.rgb);
+
+                                // Inverse linear relationship: high blue = low alpha, low blue = high alpha
+                                // Also mask out dark areas (low luminosity) as reflections shouldn't appear there
+                                float bgAlpha = smoothstep(0.0, 0.4, bgYellow) * smoothstep(0.0, 0.6, bgLum);
+                                
+                                // Ensure it's perfectly transparent if intensity is zero
+                                float finalAlpha = birdIntensity * opacity * bgAlpha;
+                                
+                                gl_FragColor = vec4(finalColor, finalAlpha);
+                            }
+                        `,
+                            transparent: true,
+                            blending: THREE.NormalBlending,
+                            depthWrite: false // false 
+                        });
+
+                        // Ensure the render target has an alpha channel
+                        if (waterReflector.renderTarget) {
+                            waterReflector.renderTarget.texture.format = THREE.RGBAFormat;
+                        }
+
+                        // Enable layer 1 for the reflection camera so it sees ONLY the birds
+                        if (waterReflector.camera) {
+                            waterReflector.camera.layers.set(1); // ONLY reflect birds (layer 1)
+                        }
+
+                        // Override onBeforeRender to ensure background is white during reflection pass
+                        // This makes the original luminosity-based shader work (treating white as transparent)
+                        const originalOnBeforeRender = waterReflector.onBeforeRender.bind(waterReflector);
+                        const blackColor = new THREE.Color(0x000000);
+                        const tempColor = new THREE.Color();
+                        waterReflector.onBeforeRender = function (renderer, scene, camera) {
+                            const oldBackground = scene.background;
+                            const oldClearAlpha = renderer.getClearAlpha();
+                            renderer.getClearColor(tempColor);
+                            const oldClearColor = tempColor.clone();
+
+                            // Ensure the reflector's internal camera sees layer 1 (birds)
+                            const virtualCamera = this.camera || this.virtualCamera;
+                            let oldVirtualMask;
+                            if (virtualCamera) {
+                                oldVirtualMask = virtualCamera.layers.mask;
+                                virtualCamera.layers.set(1);
+                            }
+
+                            // Temporarily enable layer 0 for birds as a fallback
+                            birdMesh.layers.enable(0);
+
+                            // Use black background for reflection pass to capture bird colors/bloom
+                            scene.background = null;
+                            renderer.setClearColor(blackColor, 0);
+
+                            // Call original Reflector logic with explicit arguments
+                            originalOnBeforeRender(renderer, scene, camera);
+
+                            // Restore
+                            birdMesh.layers.disable(0);
+                            if (virtualCamera) {
+                                virtualCamera.layers.mask = oldVirtualMask;
+                            }
+                            scene.background = oldBackground;
+                            renderer.setClearColor(oldClearColor, oldClearAlpha);
+                        };
+
+                        waterReflector.position.set(WATER_X, WATER_Y, WATER_Z);
+                        waterReflector.rotation.x = -Math.PI / 2 + (WATER_TILT * Math.PI / 180);
+                        waterReflector.rotation.z = WATER_ROTATION * Math.PI / 180;
+                        waterReflector.frustumCulled = false; // Ensure it renders even if not directly in main camera view
+
+                        waterReflector.layers.set(0); // Ensure reflector mesh is on layer 0
+                        scene.add(waterReflector);
+
+                        if (DEBUG_WATER) {
+                            const wireframeGeo = new THREE.EdgesGeometry(geometryWater);
+                            const wireframeMat = new THREE.LineBasicMaterial({ color: 0x00ffff });
+                            waterWireframe = new THREE.LineSegments(wireframeGeo, wireframeMat);
+                            waterWireframe.position.copy(waterReflector.position);
+                            waterWireframe.rotation.copy(waterReflector.rotation);
+                            scene.add(waterWireframe);
+                        }
+                    } else {
+                        console.warn("THREE.Reflector not found. Reflection disabled.");
+                    }
+                } catch (e) {
+                    console.error("Failed to initialize Reflector:", e);
+                }
+            }
+
+            function fillPositionTexture(texture) {
+                const theArray = texture.image.data;
+                const localCenterZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
+                const hingeY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2;
+                const tiltRad = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+                const cosT = Math.cos(tiltRad);
+                const sinT = Math.sin(tiltRad);
+
+                const worldCenterZ = BOUNDARY_Z_MIN + localCenterZ * cosT;
+                const worldCenterY = hingeY - localCenterZ * sinT;
+
+                for (let k = 0, kl = theArray.length; k < kl; k += 4) {
+                    const radius = STARTING_BIRDS_RADIUS * Math.cbrt(Math.random());
+                    const theta = Math.random() * 2 * Math.PI;
+                    const phi = Math.acos(2 * Math.random() - 1);
+
+                    theArray[k + 0] = radius * Math.sin(phi) * Math.cos(theta);
+                    theArray[k + 1] = worldCenterY + radius * Math.sin(phi) * Math.sin(theta);
+                    theArray[k + 2] = worldCenterZ + radius * Math.cos(phi);
+                    theArray[k + 3] = Math.random(); // Store affinity in W
+                }
+            }
+
+            function fillVelocityTexture(texture) {
+                const theArray = texture.image.data;
+                let vx, vy, vz;
+                const getRandomDir = () => {
+                    let x = Math.random() - 0.5;
+                    let y = Math.random() - 0.5;
+                    let z = -Math.random() * 0.5; // Only negative or zero Z
+                    let l = Math.sqrt(x * x + y * y + z * z);
+                    if (l < 0.0001) return [0, 0, -1];
+                    return [x / l, y / l, z / l];
+                };
+
+                // Initial group direction - chosen once for all birds
+                [vx, vy, vz] = getRandomDir();
+
+                for (let k = 0, kl = theArray.length; k < kl; k += 4) {
+                    theArray[k + 0] = vx * MIN_SPEED;
+                    theArray[k + 1] = vy * MIN_SPEED;
+                    theArray[k + 2] = vz * MIN_SPEED;
+                    theArray[k + 3] = 0.0; // Initial banking
+                }
+            }
+
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        isIntersecting = true;
+                        resumeSimulation();
+                    } else {
+                        isIntersecting = false;
+                        pauseSimulation();
+                    }
+                });
+            }, { threshold: 0.1 });
+
+            function init() {
+                const container = document.getElementById('webgl-container');
+                const width = container.clientWidth;
+                const height = container.clientHeight;
+
+                const rtWidth = width * window.devicePixelRatio * RENDER_SCALE;
+                const rtHeight = height * window.devicePixelRatio * RENDER_SCALE;
+
+                scene = new THREE.Scene();
+                // We handle fog manually in the shader, but keep it here for reference
+                scene.fog = new THREE.FogExp2(0x8C708C, 0.00);
+
+                camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 0.1, 1000);
+                camera.position.z = CAMERA_Z;
+                camera.position.y = CAMERA_Y;
+                // Tilt the camera up
+                camera.rotation.x = -CAMERA_ANGLE * Math.PI / 180;
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                renderer.setSize(width, height);
+                container.appendChild(renderer.domElement);
+
+                // Load background image into WebGL
+                const backgroundTexture = new THREE.TextureLoader().load('Kinderdijk.png', (texture) => {
+                    updateBackgroundCover(texture, width, height);
+                });
+                scene.background = backgroundTexture;
+
+                if (DEBUG_BOUNDARIES) {
+                    const boundaryGroup = new THREE.Group();
+                    const boxGeom = new THREE.BoxGeometry(1, 1, 1);
+                    const edges = new THREE.EdgesGeometry(boxGeom);
+                    const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.5 }));
+                    boundaryGroup.add(line);
+                    scene.add(boundaryGroup);
+                    window.boundaryHelper = boundaryGroup;
+                    window.boundaryLine = line;
+                }
+
+                renderer.domElement.addEventListener('webglcontextlost', (event) => {
+                    event.preventDefault();
+                    isPaused = true;
+                    gpuInitialized = false;
+                    document.getElementById('fps-counter').innerText = "WebGL Context Lost. Attempting to restore...";
+                    console.warn("WebGL Context Lost");
+                }, false);
+
+                renderer.domElement.addEventListener('webglcontextrestored', () => {
+                    console.log("WebGL Context Restored");
+                    // Re-initialize water reflector as it has its own render targets
+                    if (waterReflector) {
+                        scene.remove(waterReflector);
+                        if (waterWireframe) scene.remove(waterWireframe);
+                        initWaterReflector();
+                    }
+                    resetSimulationState(); // This re-initializes the compute renderer
+                    resumeSimulation();
+                }, false);
+
+                updateBoundaries();
+                initComputeRenderer();
+
+                // Create Bird Geometry
+                // Geometry is created at unit size and scaled in the shader by uBirdSize
+                const geometry = new THREE.BufferGeometry();
+                const vertices = new Float32Array([
+                    // Body Front (Nose to Mid)
+                    // Top-Left: Nose, Mid-Top, Mid-Left
+                    0, 0, 1.0, 0, 0.18, 0.0, -0.3, 0, 0.0,
+                    // Top-Right: Nose, Mid-Right, Mid-Top
+                    0, 0, 1.0, 0.3, 0, 0.0, 0, 0.18, 0.0,
+                    // Bottom-Left: Nose, Mid-Left, Mid-Bottom
+                    0, 0, 1.0, -0.3, 0, 0.0, 0, -0.18, 0.0,
+                    // Bottom-Right: Nose, Mid-Bottom, Mid-Right
+                    0, 0, 1.0, 0, -0.18, 0.0, 0.3, 0, 0.0,
+
+                    // Body Back (Mid to Tail-base)
+                    // Top-Left: Tail-base, Mid-Left, Mid-Top
+                    0, 0, -1.5, -0.3, 0, 0.0, 0, 0.18, 0.0,
+                    // Top-Right: Tail-base, Mid-Top, Mid-Right
+                    0, 0, -1.5, 0, 0.18, 0.0, 0.3, 0, 0.0,
+                    // Bottom-Left: Tail-base, Mid-Bottom, Mid-Left
+                    0, 0, -1.5, 0, -0.18, 0.0, -0.3, 0, 0.0,
+                    // Bottom-Right: Tail-base, Mid-Right, Mid-Bottom
+                    0, 0, -1.5, 0.3, 0, 0.0, 0, -0.18, 0.0,
+
+                    // Wings (3D)
+                    // Left Wing Top
+                    -0.3, 0.04, 0.7, -0.3, 0.04, -0.7, -5.0, 0, -0.9,
+                    // Left Wing Bottom
+                    -0.3, -0.04, 0.7, -5.0, 0, -0.9, -0.3, -0.04, -0.7,
+                    // Right Wing Top
+                    0.3, 0.04, 0.7, 5.0, 0, -0.9, 0.3, 0.04, -0.7,
+                    // Right Wing Bottom
+                    0.3, -0.04, 0.7, 0.3, -0.04, -0.7, 5.0, 0, -0.9,
+
+                    // Tail (3D)
+                    // Tail Top
+                    -1.4, 0.04, -2.3, 0, 0, -1.5, 1.4, 0.04, -2.3,
+                    // Tail Bottom
+                    -1.4, -0.04, -2.3, 1.4, -0.04, -2.3, 0, 0, -1.5
+
+                ]);
+                geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+
+                const normals = new Float32Array(vertices.length);
+                for (let i = 0; i < vertices.length; i += 9) {
+                    const p1 = new THREE.Vector3(vertices[i], vertices[i + 1], vertices[i + 2]);
+                    const p2 = new THREE.Vector3(vertices[i + 3], vertices[i + 4], vertices[i + 5]);
+                    const p3 = new THREE.Vector3(vertices[i + 6], vertices[i + 7], vertices[i + 8]);
+
+                    const v1 = new THREE.Vector3().subVectors(p2, p1);
+                    const v2 = new THREE.Vector3().subVectors(p3, p1);
+                    const n = new THREE.Vector3().crossVectors(v1, v2).normalize();
+
+                    normals[i] = normals[i + 3] = normals[i + 6] = n.x;
+                    normals[i + 1] = normals[i + 4] = normals[i + 7] = n.y;
+                    normals[i + 2] = normals[i + 5] = normals[i + 8] = n.z;
+                }
+                geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+
+                const instancedGeometry = new THREE.InstancedBufferGeometry();
+                instancedGeometry.setAttribute('position', geometry.getAttribute('position'));
+                instancedGeometry.setAttribute('normal', geometry.getAttribute('normal'));
+                instancedGeometry.instanceCount = activeBoids;
+
+                const references = new Float32Array(MAX_BIRDS * 2);
+                for (let i = 0; i < MAX_BIRDS; i++) {
+                    const x = (i % WIDTH) + 0.5;
+                    const y = Math.floor(i / WIDTH) + 0.5;
+                    references[i * 2] = x / WIDTH;
+                    references[i * 2 + 1] = y / WIDTH;
+                }
+                instancedGeometry.setAttribute('reference', new THREE.InstancedBufferAttribute(references, 2));
+
+                const material = new THREE.ShaderMaterial({
+                    uniforms: {
+                        texturePosition: { value: null },
+                        textureVelocity: { value: null },
+                        uActiveBoids: { value: activeBoids },
+                        uMaxBoids: { value: activeBoids },
+                        uUserLimit: { value: activeBoids },
+                        uBirdSize: { value: BIRD_SIZE },
+                        uIs2D: { value: 0.0 },
+                        uFadeWindow: { value: 1000.0 },
+                        time: { value: 0.0 },
+                        resolution: { value: new THREE.Vector2(WIDTH, WIDTH) },
+                        uLightPos: { value: new THREE.Vector3(0.0, WATER_Y, -1000000.0) }, // Directional light postion
+                        fogColor: { value: new THREE.Color(0xeb7a5b) }, // Was warm peach 0xeb7a5b or cloud lavender 0x8C708C
+                        fogDensity: { value: FOG_DENSITY },
+                        uEnvMap: { value: backgroundTexture },
+                        // Glossiness Uniforms (Modify constants at the top of the script to change these)
+                        uBodyShininess: { value: BODY_SHININESS },
+                        uBodySpecStrength: { value: BODY_SPEC_STRENGTH },
+                        uBodyReflectStrength: { value: BODY_REFLECT_STRENGTH },
+                        uWingBottomShininess: { value: WING_BOTTOM_SHININESS },
+                        uWingBottomSpecStrength: { value: WING_BOTTOM_SPEC_STRENGTH },
+                        uWingBottomReflectStrength: { value: WING_BOTTOM_REFLECT_STRENGTH },
+                        uBirdBlur: { value: BIRD_BLUR },
+                        uMotionBlurSize: { value: MOTION_BLUR_SIZE },
+                        uScreenResolution: { value: new THREE.Vector2(rtWidth, rtHeight) }
+                    },
+                    vertexShader: birdVS,
+                    fragmentShader: birdFS,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    blending: THREE.NormalBlending,
+                    depthWrite: true // Keep on for visible depth of darker foreground birds against lighter background birds
+                });
+
+                birdMesh = new THREE.Mesh(instancedGeometry, material);
+                birdMesh.frustumCulled = false;
+                birdMesh.geometry.instanceCount = MAX_BIRDS; // Always draw max, shader handles visibility
+                birdMesh.layers.set(1);
+                scene.add(birdMesh);
+
+                // Gaussian Blur Setup
+                // Use higher resolution and MSAA for birds to prevent aliasing
+                birdRenderTarget = new THREE.WebGLMultisampleRenderTarget(rtWidth, rtHeight, {
+                    format: THREE.RGBAFormat,
+                    samples: ANTI_ALIASING_SAMPLES
+                });
+                blurRenderTarget1 = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
+                blurRenderTarget2 = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
+
+                blurMaterial = new THREE.ShaderMaterial({
+                    uniforms: {
+                        tDiffuse: { value: null },
+                        uResolution: { value: new THREE.Vector2(rtWidth, rtHeight) },
+                        uDirection: { value: new THREE.Vector2(1, 0) },
+                        uBlurRadius: { value: BIRD_BLUR * RENDER_SCALE * window.devicePixelRatio * (height / 1080) }
+                    },
+                    vertexShader: blurVS,
+                    fragmentShader: blurFS,
+                    depthTest: false,
+                    depthWrite: true // false
+                });
+
+                compositeMaterial = new THREE.ShaderMaterial({
+                    uniforms: {
+                        tBirds: { value: null }
+                    },
+                    vertexShader: blurVS,
+                    fragmentShader: compositeFS,
+                    transparent: true,
+                    blending: THREE.NormalBlending,
+                    depthTest: false,
+                    depthWrite: true // false
+                });
+
+                fullScreenQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), compositeMaterial);
+                fullScreenQuad.frustumCulled = false;
+
+                quadScene = new THREE.Scene();
+                quadScene.add(fullScreenQuad);
+                quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+                mainSceneRenderTarget = new THREE.WebGLRenderTarget(width, height);
+                darkenMaterial = new THREE.ShaderMaterial(darkenShader);
+
+                // Move water reflector creation to the end of init to ensure birds are created first
+                initWaterReflector();
+
+                if (DEBUG_WIND) {
+                    const planeGeo = new THREE.PlaneGeometry(400, 400);
+                    const planeMat = new THREE.MeshBasicMaterial({ color: 0x00ffff, side: THREE.DoubleSide, transparent: true, opacity: 0.3, wireframe: true });
+                    windDebugPlane = new THREE.Mesh(planeGeo, planeMat);
+                    windDebugPlane.visible = false;
+                    scene.add(windDebugPlane);
+
+                    const cylinderGeo = new THREE.CylinderGeometry(2, 2, 1, 8);
+                    cylinderGeo.rotateX(Math.PI / 2);
+                    const cylinderMat = new THREE.MeshBasicMaterial({ color: 0xff00ff });
+                    windDebugArrow = new THREE.Mesh(cylinderGeo, cylinderMat);
+                    windDebugArrow.visible = false;
+                    scene.add(windDebugArrow);
+                }
+
+                if (DEBUG_TURBULENCE_BALL) {
+                    const ballGeo = new THREE.IcosahedronGeometry(150, 2);
+                    const ballMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, wireframe: true, transparent: true, opacity: 0.15 });
+                    turbDebugBall = new THREE.Mesh(ballGeo, ballMat);
+
+                    const axesHelper = new THREE.AxesHelper(180);
+                    turbDebugBall.add(axesHelper);
+
+                    scene.add(turbDebugBall);
+                }
+
+                if (DEBUG_TARGETS) {
+                    const geoA = new THREE.SphereGeometry(5, 8, 8);
+                    const matA = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+                    debugTargetA = new THREE.Mesh(geoA, matA);
+                    scene.add(debugTargetA);
+
+                    const geoB = new THREE.SphereGeometry(5, 8, 8);
+                    const matB = new THREE.MeshBasicMaterial({ color: 0x0000ff });
+                    debugTargetB = new THREE.Mesh(geoB, matB);
+                    scene.add(debugTargetB);
+                }
+
+                window.addEventListener('resize', onWindowResize);
+
+                const domEl = renderer.domElement;
+                domEl.addEventListener('mousemove', onPointerMove);
+                domEl.addEventListener('mousedown', onPointerDown);
+                domEl.addEventListener('mouseup', onPointerUp);
+                domEl.addEventListener('mouseleave', onPointerUp);
+
+                domEl.addEventListener('touchmove', onPointerMove, { passive: true });
+                domEl.addEventListener('touchstart', onPointerDown, { passive: true });
+                domEl.addEventListener('touchend', onPointerUp, { passive: true });
+
+                if (window.DeviceOrientationEvent) {
+                    window.addEventListener('deviceorientation', handleOrientation);
+                }
+
+                observer.observe(container);
+                updateDynamicParameters();
+            }
+
+            let lastFrameTime = performance.now();
+            let isPaused = false;
+            let isIntersecting = true;
+            let animationFrameId = null;
+
+            function pauseSimulation() {
+                if (isPaused) return;
+                isPaused = true;
+                if (animationFrameId) {
+                    cancelAnimationFrame(animationFrameId);
+                    animationFrameId = null;
+                }
+            }
+
+            function resetSimulationState() {
+                // Reset fading state to trigger a fresh fade-in
+                // We do this BEFORE the potentially slow GPU operations to ensure 
+                // that if a frame DOES leak out, it has alpha=0.
+                smoothActiveBoids = 0;
+                smoothFadeWindow = 0;
+                window.lastEffectiveTarget = 0;
+                window.isMovingState = true;
+                window.isSpawningState = true;
+
+                // If not initialized (e.g. after context loss), do full init
+                if (!gpuInitialized) {
+                    initComputeRenderer();
+                    return;
+                }
+
+                // Instead of re-initializing everything (which recompiles shaders and causes freezes),
+                // we just reset the data in the existing render targets.
+                if (gpuCompute && velocityVariable && positionVariable) {
+                    try {
+                        const dtPosition = gpuCompute.createTexture();
+                        const dtVelocity = gpuCompute.createTexture();
+
+                        fillPositionTexture(dtPosition);
+                        fillVelocityTexture(dtVelocity);
+
+                        // Reset both render targets for each variable to ensure double buffering starts fresh.
+                        // This is much faster than re-creating the entire GPUComputationRenderer.
+                        if (renderer.copyTextureToTexture) {
+                            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtPosition, positionVariable.renderTargets[0].texture);
+                            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtPosition, positionVariable.renderTargets[1].texture);
+                            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtVelocity, velocityVariable.renderTargets[0].texture);
+                            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtVelocity, velocityVariable.renderTargets[1].texture);
+                        } else {
+                            // Fallback for older Three.js versions if copyTextureToTexture is missing
+                            initComputeRenderer();
+                        }
+                    } catch (e) {
+                        console.warn("Fast GPU reset failed, falling back to full re-init", e);
+                        initComputeRenderer();
+                    }
+                } else {
+                    initComputeRenderer();
+                }
+            }
+
+            let lastHiddenTime = performance.now();
+
+            function resumeSimulation() {
+                if (!isPaused || !isIntersecting || document.hidden) return;
+                isPaused = false;
+                lastFrameTime = performance.now();
+                physicsAccumulator = 0; // Reset accumulator to prevent large jumps
+
+                // Reset FPS measurement on resume to avoid stale data or resume-lag impact
+                lastTime = performance.now();
+                frames = 0;
+                isMeasuringFPS = true;
+                measurementStartTime = performance.now();
+                MEASURED_FPS = 0;
+                isTrackingSustainedFps = false;
+
+                animate();
+            }
+
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden) {
+                    lastHiddenTime = performance.now();
+                    pauseSimulation();
+                } else {
+                    const hiddenDuration = performance.now() - lastHiddenTime;
+                    // If hidden for more than 5 seconds, reset simulation to avoid glitches
+                    // like birds clumping or "exploding" from the origin.
+                    if (hiddenDuration > 5000) {
+                        resetSimulationState();
+                    }
+                    resumeSimulation();
+                }
+            });
+
+            let physicsAccumulator = 0;
+            const PHYSICS_STEP = 1000 / 60;
+
+            let smoothActiveBoids = 0; // Start at 0 to allow initial birds to fade in
+            window.lastActiveBoids = STARTING_BIRDS;
+            window.highestVisibleBoids = STARTING_BIRDS;
+            window.isSpawningState = true;
+            window.isMovingState = true;
+            let smoothFadeWindow = 20000.0; // Set for 5s fade-in at 4000 birds/s
+            let predatorFactor = 0.0; // Faded version of predatorActive
+            function animate() {
+                if (isPaused) return;
+                try {
+                    animationFrameId = requestAnimationFrame(animate);
+
+                    const now = performance.now();
+                    let frameDelta = now - lastFrameTime;
+                    if (frameDelta > 100) frameDelta = 100; // Cap at 100ms to prevent spiral of death
+                    lastFrameTime = now;
+                    let dynamicBirdSize = 0.8;
+
+                    physicsAccumulator += frameDelta;
+
+                    let didCompute = false;
+                    while (physicsAccumulator >= PHYSICS_STEP) {
+                        physicsAccumulator -= PHYSICS_STEP;
+
+                        if (gpuInitialized) {
+                            const time = performance.now() * 0.0005;
+
+                            const effectiveTarget = Math.min(activeBoids, userBirdCount);
+                            const isChanging = Math.abs(effectiveTarget - (window.lastEffectiveTarget || 0)) > 1;
+
+                            if (isChanging) {
+                                window.isMovingState = true;
+                                window.isSpawningState = effectiveTarget > (window.lastEffectiveTarget || 0);
+                            }
+                            window.lastEffectiveTarget = effectiveTarget;
+
+                            let targetFadeWindow = 0.0;
+                            let targetSmooth = effectiveTarget + 1.0;
+
+                            if (window.isMovingState) {
+                                // Duration: 7s for spawn, 2s for despawn
+                                const totalDuration = window.isSpawningState ? 7.0 : 2.0;
+                                // Use the larger of current count or target count to determine rate
+                                const baseCount = Math.max(effectiveTarget, smoothActiveBoids - smoothFadeWindow);
+                                // Rate to move the "opaque edge" across the entire flock in totalDuration
+                                // Plus we need to move the "fade window" too.
+                                // If uFadeWindow = baseCount, then targetSmooth = 2 * baseCount.
+                                // Rate = (2 * baseCount) / totalDuration.
+                                const rate = Math.max(1000, (baseCount * 2.0) / totalDuration);
+
+                                targetFadeWindow = baseCount;
+                                targetSmooth = effectiveTarget + targetFadeWindow;
+
+                                if (Math.abs(smoothActiveBoids - targetSmooth) < 10 && Math.abs(smoothFadeWindow - targetFadeWindow) < 10) {
+                                    window.isMovingState = false;
+                                }
+                            } else {
+                                // Steady state: slowly settle to 0 fade window for performance
+                                targetFadeWindow = 0.0;
+                                targetSmooth = effectiveTarget + 1.0;
+                            }
+
+                            // Determine step size
+                            // Use a base rate for settling, or the transition rate
+                            const currentRate = window.isMovingState ?
+                                Math.max(1000, (Math.max(effectiveTarget, smoothActiveBoids - smoothFadeWindow) * 2.0) / (window.isSpawningState ? 7.0 : 2.0)) :
+                                MORE_BIRDS;
+                            const step = currentRate * (PHYSICS_STEP / 1000.0);
+
+                            // Update smoothActiveBoids and smoothFadeWindow in sync
+                            const diff = targetSmooth - smoothActiveBoids;
+                            if (Math.abs(diff) < step) smoothActiveBoids = targetSmooth;
+                            else smoothActiveBoids += Math.sign(diff) * step;
+
+                            const fadeWindowDiff = targetFadeWindow - smoothFadeWindow;
+                            if (Math.abs(fadeWindowDiff) < step) smoothFadeWindow = targetFadeWindow;
+                            else smoothFadeWindow += Math.sign(fadeWindowDiff) * step;
+
+                            // Ensure we simulate all birds that are even partially visible
+                            const simulationCount = Math.min(MAX_BIRDS, Math.max(STARTING_BIRDS, smoothActiveBoids));
+
+                            if (birdMesh && birdMesh.material.uniforms.uFadeWindow) {
+                                birdMesh.material.uniforms.uFadeWindow.value = Math.max(0.001, smoothFadeWindow);
+                                birdMesh.material.uniforms.uMaxBoids.value = effectiveTarget + 1.0;
+                                birdMesh.material.uniforms.uActiveBoids.value = smoothActiveBoids;
+                                birdMesh.material.uniforms.uBirdBlur.value = BIRD_BLUR;
+                            }
+
+                            if (blurMaterial) {
+                                // Scale blur radius based on resolution and devicePixelRatio
+                                // Reference resolution is 1080p height at dpr=1
+                                const blurScale = window.devicePixelRatio * (window.innerHeight / 1080);
+                                blurMaterial.uniforms.uBlurRadius.value = BIRD_BLUR * RENDER_SCALE * blurScale;
+                            }
+
+                            // Update GPGPU Uniforms with the actual simulation count
+                            velocityUniforms["activeBoids"].value = simulationCount;
+                            positionUniforms["activeBoids"].value = simulationCount;
+
+                            // Fade predator factor for smooth transitions
+                            const predatorTarget = predatorActive ? 1.0 : 0.0;
+                            const predatorStep = 0.5 * (PHYSICS_STEP / 1000.0); // Fade over 0.2s
+                            if (Math.abs(predatorTarget - predatorFactor) < predatorStep) predatorFactor = predatorTarget;
+                            else predatorFactor += Math.sign(predatorTarget - predatorFactor) * predatorStep;
+
+                            // Update GPGPU Uniforms
+                            velocityUniforms["time"].value = time;
+                            velocityUniforms["mousePos"].value.copy(mouse);
+                            velocityUniforms["cameraZ"].value = camera.position.z;
+                            velocityUniforms["uCameraAngle"].value = camera.rotation.x;
+                            velocityUniforms["tanFovHalf"].value = Math.tan((camera.fov / 2) * Math.PI / 180);
+                            velocityUniforms["aspect"].value = camera.aspect;
+                            velocityUniforms["predatorActive"].value = predatorFactor;
+                            velocityUniforms["tilt"].value.copy(tiltVector);
+                            velocityUniforms["boundsData"].value.set(BOUNDARY_X, BOUNDARY_Y_OFFSET, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT, BOUNDARY_Z_MIN);
+                            velocityUniforms["boundsZMax"].value = BOUNDARY_Z_MAX;
+                            velocityUniforms["boundsTiltAngle"].value = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+
+                            // Ensure fading birds are still processed by compute shaders
+                            const computeActiveBoids = Math.max(activeBoids, smoothActiveBoids);
+                            velocityUniforms["activeBoids"].value = computeActiveBoids;
+                            positionUniforms["activeBoids"].value = computeActiveBoids;
+
+                            // Adjust frequency based on boundary size to keep target speed constant
+                            // Reduced frequencies so birds have time to reach the wider boundaries
+                            const freqAX = 35 / BOUNDARY_X * TARGET_SPEED_MULT * 1.1;
+                            const freqAY = 16 / (BOUNDARY_HEIGHT / 2) * TARGET_SPEED_MULT * 0.9;
+                            const freqBX = 42 / BOUNDARY_X * TARGET_SPEED_MULT * 1.9;
+                            const freqBY = 28 / (BOUNDARY_HEIGHT / 2) * TARGET_SPEED_MULT * 2.1;
+
+                            const timeA = time + targetAOffset;
+                            const timeB = time + targetBOffset;
+
+                            // Target randomization logic
+                            targetSwapTimer -= PHYSICS_STEP;
+                            if (targetSwapTimer <= 0) {
+                                targetAWeightStart = targetAWeight;
+                                targetBWeightStart = targetBWeight;
+                                targetAWeightTarget = (Math.random() * 2.0 - 1.0); // -1 to 1
+                                targetBWeightTarget = (Math.random() * 2.0 - 1.0); // -1 to 1
+                                targetTransitionTimer = 1000; // 1000ms transition
+                                targetSwapTimer = Math.random() * (TARGET_FLIP_HIGH - TARGET_FLIP_LOW) + TARGET_FLIP_LOW;
+                            }
+
+                            if (targetTransitionTimer > 0) {
+                                targetTransitionTimer -= PHYSICS_STEP;
+                                const t = 1.0 - Math.max(0, targetTransitionTimer) / 1000;
+                                // Smoothstep or linear? Let's go with smoothstep for nicer transitions
+                                const smoothT = t * t * (3 - 2 * t);
+                                targetAWeight = targetAWeightStart + (targetAWeightTarget - targetAWeightStart) * smoothT;
+                                targetBWeight = targetBWeightStart + (targetBWeightTarget - targetBWeightStart) * smoothT;
+                            }
+
+                            const tiltAngle = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+                            const sTilt = Math.sin(tiltAngle);
+                            const cTilt = Math.cos(tiltAngle);
+
+                            // Target A in local space
+                            const targetALocalY = Math.cos(timeA * freqAY) * BOUNDARY_HEIGHT * 0.45;
+                            const targetALocalZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5 + Math.sin(timeA * 0.3) * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.45;
+
+                            tempPosA.set(
+                                Math.sin(timeA * freqAX) * BOUNDARY_X * 0.9,
+                                (BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5) + targetALocalY * cTilt - targetALocalZ * sTilt,
+                                targetALocalY * sTilt + targetALocalZ * cTilt + BOUNDARY_Z_MIN
+                            );
+
+                            // Target B in local space
+                            const targetBLocalY = Math.sin(timeB * freqBY) * BOUNDARY_HEIGHT * 0.45;
+                            const targetBLocalZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5 + Math.cos(timeB * 0.4) * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.45;
+
+                            tempPosB.set(
+                                Math.cos(timeB * freqBX) * BOUNDARY_X * 0.9,
+                                (BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5) + targetBLocalY * cTilt - targetBLocalZ * sTilt,
+                                targetBLocalY * sTilt + targetBLocalZ * cTilt + BOUNDARY_Z_MIN
+                            );
+
+                            velocityUniforms["targetA"].value.copy(tempPosA);
+                            velocityUniforms["targetB"].value.copy(tempPosB);
+                            velocityUniforms["uTargetAWeight"].value = targetAWeight;
+                            velocityUniforms["uTargetBWeight"].value = targetBWeight;
+
+                            // Wind logic
+                            if (!ENABLE_WIND) { }
+                            else if (!windActive) {
+                                windTimer -= PHYSICS_STEP;
+                                if (windTimer <= 0) {
+                                    windActive = true;
+                                    let angle = Math.random() * Math.PI * 2;
+                                    windVector.set(Math.cos(angle), 0, Math.sin(angle)).normalize();
+
+                                    let centerZ = (BOUNDARY_Z_MIN + BOUNDARY_Z_MAX) / 2;
+                                    let center = new THREE.Vector3(0, 0, centerZ);
+
+                                    let R = Math.max(BOUNDARY_X, BOUNDARY_Y, Math.abs(BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) / 2) * 2;
+                                    windStartPoint.copy(center).addScaledVector(windVector, -R);
+                                    windEndPoint.copy(center).addScaledVector(windVector, R);
+
+                                    windPlanePoint.copy(windStartPoint);
+
+                                    let randomVec = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
+                                    let axis = randomVec.cross(windVector).normalize();
+                                    // Plane angle to vector is 90 - normal_angle.
+                                    // We want plane angle >= 45. So 90 - normal_angle >= 45 => normal_angle <= 45.
+                                    let tiltAngle = Math.random() * (Math.PI / 4); // 0 to 45 degrees
+                                    windPlaneNormal.copy(windVector).applyAxisAngle(axis, tiltAngle).normalize();
+
+                                    windSpeed = 40 + Math.random() * 80; // units per sec
+                                    windMaxForce = 0.80 + Math.random() * 1.0;
+
+                                    if (DEBUG_WIND) {
+                                        windDebugArrow.visible = true;
+                                        const dist = windStartPoint.distanceTo(windEndPoint);
+                                        windDebugArrow.scale.set(1, 1, dist);
+                                        windDebugArrow.position.copy(windStartPoint).lerp(windEndPoint, 0.5);
+                                        windDebugArrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), windVector);
+                                        windDebugPlane.visible = true;
+                                    }
+                                }
+                            } else {
+                                windPlanePoint.addScaledVector(windVector, windSpeed * (PHYSICS_STEP / 1000.0));
+
+                                if (DEBUG_WIND) {
+                                    windDebugPlane.position.copy(windPlanePoint);
+                                    windDebugPlane.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), windPlaneNormal);
+                                }
+
+                                if (windPlanePoint.distanceTo(windStartPoint) > windEndPoint.distanceTo(windStartPoint)) {
+                                    windActive = false;
+                                    windTimer = Math.random() * 8000 + 5000; // 5 to 13 seconds
+                                    if (DEBUG_WIND) {
+                                        windDebugPlane.visible = false;
+                                        windDebugArrow.visible = false;
+                                    }
+                                }
+                            }
+
+                            positionUniforms["windData1"].value.set(windPlanePoint.x, windPlanePoint.y, windPlanePoint.z, windMaxForce);
+                            positionUniforms["windData2"].value.set(windPlaneNormal.x, windPlaneNormal.y, windPlaneNormal.z, windActive ? 1.0 : 0.0);
+                            positionUniforms["windDir"].value.copy(windVector);
+
+                            positionUniforms["time"].value = time;
+
+                            // Target A Rotation Logic
+                            let randomAxisChangeA = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(TARGET_A_ROT_DIR_CHANGE_MAX);
+                            targetATargetAngularVel.add(randomAxisChangeA);
+                            let targetSpeedA = targetATargetAngularVel.length();
+                            if (targetSpeedA < TARGET_A_ROT_SPEED_MIN) targetATargetAngularVel.setLength(TARGET_A_ROT_SPEED_MIN);
+                            if (targetSpeedA > TARGET_A_ROT_SPEED_MAX) targetATargetAngularVel.setLength(TARGET_A_ROT_SPEED_MAX);
+
+                            let accelA = new THREE.Vector3().subVectors(targetATargetAngularVel, targetAAngularVel);
+                            let accelLenA = accelA.length();
+                            if (accelLenA > TARGET_A_ROT_ACCEL_MAX) {
+                                accelA.multiplyScalar(TARGET_A_ROT_ACCEL_MAX / accelLenA);
+                            }
+                            targetAAngularVel.add(accelA);
+
+                            let deltaRotA = new THREE.Quaternion().setFromAxisAngle(targetAAngularVel.clone().normalize(), targetAAngularVel.length() * (PHYSICS_STEP / 1000.0));
+                            targetARotation.multiply(deltaRotA);
+                            targetARotation.normalize();
+
+                            // Target B Rotation Logic
+                            let randomAxisChangeB = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(TARGET_B_ROT_DIR_CHANGE_MAX);
+                            targetBTargetAngularVel.add(randomAxisChangeB);
+                            let targetSpeedB = targetBTargetAngularVel.length();
+                            if (targetSpeedB < TARGET_B_ROT_SPEED_MIN) targetBTargetAngularVel.setLength(TARGET_B_ROT_SPEED_MIN);
+                            if (targetSpeedB > TARGET_B_ROT_SPEED_MAX) targetBTargetAngularVel.setLength(TARGET_B_ROT_SPEED_MAX);
+
+                            let accelB = new THREE.Vector3().subVectors(targetBTargetAngularVel, targetBAngularVel);
+                            let accelLenB = accelB.length();
+                            if (accelLenB > TARGET_B_ROT_ACCEL_MAX) {
+                                accelB.multiplyScalar(TARGET_B_ROT_ACCEL_MAX / accelLenB);
+                            }
+                            targetBAngularVel.add(accelB);
+
+                            let deltaRotB = new THREE.Quaternion().setFromAxisAngle(targetBAngularVel.clone().normalize(), targetBAngularVel.length() * (PHYSICS_STEP / 1000.0));
+                            targetBRotation.multiply(deltaRotB);
+                            targetBRotation.normalize();
+
+                            let targetAMat4 = new THREE.Matrix4().makeRotationFromQuaternion(targetARotation);
+                            let targetBMat4 = new THREE.Matrix4().makeRotationFromQuaternion(targetBRotation);
+
+                            velocityUniforms["targetARotationMatrix"].value.setFromMatrix4(targetAMat4);
+                            velocityUniforms["targetBRotationMatrix"].value.setFromMatrix4(targetBMat4);
+
+                            // Turbulence Rotation Logic
+                            let randomAxisChange = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(TURB_ROT_DIR_CHANGE_MAX);
+                            turbTargetAngularVel.add(randomAxisChange);
+                            let targetSpeed = turbTargetAngularVel.length();
+                            if (targetSpeed < TURB_ROT_SPEED_MIN) turbTargetAngularVel.setLength(TURB_ROT_SPEED_MIN);
+                            if (targetSpeed > TURB_ROT_SPEED_MAX) turbTargetAngularVel.setLength(TURB_ROT_SPEED_MAX);
+
+                            let accel = new THREE.Vector3().subVectors(turbTargetAngularVel, turbAngularVel);
+                            let accelLen = accel.length();
+                            if (accelLen > TURB_ROT_ACCEL_MAX) {
+                                accel.multiplyScalar(TURB_ROT_ACCEL_MAX / accelLen);
+                            }
+                            turbAngularVel.add(accel);
+
+                            let deltaRot = new THREE.Quaternion().setFromAxisAngle(turbAngularVel.clone().normalize(), turbAngularVel.length() * (PHYSICS_STEP / 1000.0));
+                            turbRotation.multiply(deltaRot);
+                            turbRotation.normalize();
+
+                            if (DEBUG_TURBULENCE_BALL && turbDebugBall) {
+                                turbDebugBall.quaternion.copy(turbRotation);
+                            }
+
+                            let turbMat4 = new THREE.Matrix4().makeRotationFromQuaternion(turbRotation);
+                            velocityUniforms["turbRotationMatrix"].value.setFromMatrix4(turbMat4);
+
+                            if (DEBUG_TARGETS && debugTargetA && debugTargetB) {
+                                debugTargetA.position.copy(velocityUniforms["targetA"].value);
+                                debugTargetB.position.copy(velocityUniforms["targetB"].value);
+                            }
+
+                            // Compute Physics
+                            gpuCompute.compute();
+                            didCompute = true;
+                        }
+                    }
+
+                    // Update dynamic parameters every frame for smooth transitions and real-time debug panel
+                    // Moved outside physics loop to ensure UI updates even if physics is throttled
+                    updateDynamicParameters();
+
+                    if (gpuInitialized) {
+                        // Update Rendering Textures
+                        const posRT = gpuCompute.getCurrentRenderTarget(positionVariable);
+                        const velRT = gpuCompute.getCurrentRenderTarget(velocityVariable);
+
+                        if (posRT && velRT) {
+                            birdMesh.material.uniforms.texturePosition.value = posRT.texture;
+                            birdMesh.material.uniforms.textureVelocity.value = velRT.texture;
+                        }
+                        // Update time every frame for smooth animation
+                        birdMesh.material.uniforms.time.value = performance.now() * 0.001;
+
+                        birdMesh.material.uniforms.uUserLimit.value = userBirdCount;
+
+                        // Dynamic bird size is now handled by updateDynamicParameters()
+
+                        // Update instance count every frame
+                        // birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, Math.ceil(smoothActiveBoids + 200));
+
+                        // Update instance count in larger steps to avoid driver-level flickering
+                        const currentMaxBoids = birdMesh.material.uniforms.uMaxBoids.value;
+                        const targetInstanceCount = Math.ceil(currentMaxBoids / 1000) * 1000 + 2000;
+                        birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
+                    }
+
+                    // 1. Render birds to birdRenderTarget
+                    const oldBackground = scene.background;
+                    scene.background = null;
+                    renderer.setRenderTarget(birdRenderTarget);
+                    renderer.setClearColor(0x000000, 0);
+                    renderer.clear();
+                    camera.layers.set(1);
+                    renderer.render(scene, camera);
+                    scene.background = oldBackground;
+
+                    // 2. Apply Horizontal Blur
+                    fullScreenQuad.material = blurMaterial;
+                    blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;
+                    blurMaterial.uniforms.uDirection.value.set(1, 0);
+                    renderer.setRenderTarget(blurRenderTarget1);
+                    renderer.render(quadScene, quadCamera);
+
+                    // 3. Apply Vertical Blur
+                    blurMaterial.uniforms.tDiffuse.value = blurRenderTarget1.texture;
+                    blurMaterial.uniforms.uDirection.value.set(0, 1);
+                    renderer.setRenderTarget(blurRenderTarget2);
+                    renderer.render(quadScene, quadCamera);
+
+                    // 4. Render main scene (background + water) to a texture
+                    renderer.setRenderTarget(mainSceneRenderTarget);
+                    renderer.setClearColor(0x000000, 1);
+                    renderer.autoClear = true;
+                    camera.layers.set(0);
+                    renderer.render(scene, camera);
+
+                    // 5. Composite background and blurred birds to the screen
+                    renderer.setRenderTarget(null); // Now we target the screen
+                    renderer.autoClear = true;      // We can clear the screen because the shader draws everything
+
+                    fullScreenQuad.material = darkenMaterial;
+                    darkenMaterial.uniforms.tDiffuse.value = mainSceneRenderTarget.texture;
+                    darkenMaterial.uniforms.tBirds.value = blurRenderTarget2.texture;
+
+                    renderer.render(quadScene, quadCamera);
+
+
+                    // FPS Tracking
+                    frames++;
+                    const currentFpsTime = performance.now();
+                    if (currentFpsTime - lastTime >= 200) {
+                        if (gpuInitialized) {
+                            const fps = Math.round((frames * 1000) / (currentFpsTime - lastTime));
+
+                            if (isMeasuringFPS) {
+                                if (fps > MEASURED_FPS) MEASURED_FPS = fps;
+
+                                if (currentFpsTime - measurementStartTime >= 3000) {
+                                    isMeasuringFPS = false;
+                                    MAX_FPS = MEASURED_FPS * MAX_FPS_PCT;
+                                    MIN_FPS = Math.max(MEASURED_FPS * MIN_FPS_PCT, 50); // Ensures that mobile has decent performance, since 60 is usually the max FPS.
+                                    MIN_FPS = Math.min(MIN_FPS, 60); // Ensures that desktop never dips below 60 FPS, while retaining a lower MIN_FPS for mobile.
+                                }
+                            } else {
+                                // If performance improves significantly, recalibrate
+                                // But only if we are not artificially limiting visibility
+                                if (fps > MEASURED_FPS * 1.1 && userBirdCount >= activeBoids) {
+                                    if (!isTrackingSustainedFps) {
+                                        isTrackingSustainedFps = true;
+                                        sustainedFpsValue = fps;
+                                        sustainedFpsStartTime = currentFpsTime;
+                                    } else {
+                                        // If current FPS is lower than what we were tracking, 
+                                        // we reset the timer to this lower (but still improved) value
+                                        if (fps < sustainedFpsValue) {
+                                            sustainedFpsValue = fps;
+                                            sustainedFpsStartTime = currentFpsTime;
+                                        }
+
+                                        if (currentFpsTime - sustainedFpsStartTime >= 3000) {
+                                            MEASURED_FPS = sustainedFpsValue;
+                                            MAX_FPS = MEASURED_FPS * MAX_FPS_PCT;
+                                            MIN_FPS = Math.max(MEASURED_FPS * MIN_FPS_PCT, 50);
+                                            MIN_FPS = Math.min(MIN_FPS, 60);
+                                            isTrackingSustainedFps = false;
+
+                                            // Performance improved significantly, reset cap
+                                            if (PERF_CAP_HIT) {
+                                                PERF_CAP_HIT = false;
+                                                PERF_CAP_BIRDS = MAX_BIRDS;
+                                                updateSliderMax();
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    isTrackingSustainedFps = false;
+                                }
+
+                                const currentMax = PRETTY_MODE ? Math.min(PRETTY_BIRDS, MAX_BIRDS) : MAX_BIRDS;
+
+                                // If we are over the current max (e.g. due to resize or mode change), 
+                                // pull it down without setting the performance cap flag.
+                                if (activeBoids > currentMax) {
+                                    activeBoids = currentMax;
+                                }
+
+                                // Adjust birds in smaller increments since we check more often (5x per second)
+                                LESS_BIRDS = currentMax * LESS_BIRDS_PCT;
+                                MORE_BIRDS = currentMax * MORE_BIRDS_PCT;
+                                const stepMore = MORE_BIRDS / 5;
+                                const stepLess = LESS_BIRDS / 5;
+
+                                if (fps < MIN_FPS && activeBoids > 1000) {
+                                    // Only set performance cap if the user hasn't interacted recently (within 5 seconds)
+                                    if (performance.now() - lastUserInteractionTime > 5000) {
+                                        activeBoids = Math.max(1000, activeBoids - stepLess);
+                                        PERF_CAP_HIT = true;
+                                        PERF_CAP_BIRDS = activeBoids;
+                                        updateSliderMax();
+                                    }
+                                } else if (fps >= MAX_FPS && activeBoids < currentMax && (!PERF_CAP_HIT || performance.now() - lastUserInteractionTime < 5000) && userBirdCount >= activeBoids) {
+                                    // Allow increasing again if FPS is high, even if we needed less before
+                                    // Or if the user just interacted, ignore the cap for a bit
+                                    activeBoids = Math.min(currentMax, activeBoids + stepMore);
+                                }
+                            }
+
+                            fpsCounterEl.innerHTML = `FPS: ${fps} <br />Birds: ${Math.round(Math.min(activeBoids, userBirdCount))}`;
+                        }
+                        frames = 0;
+                        lastTime = currentFpsTime;
+                    }
+                } catch (e) {
+                    console.error(e);
+                    document.getElementById('fps-counter').innerText = "Render Crash: " + e.message;
+                }
+            }
+
+            function updateBackgroundCover(texture, containerWidth, containerHeight) {
+                if (!texture || !texture.image) return;
+
+                const image = texture.image;
+                if (image.width === 0 || image.height === 0) return;
+
+                const aspect = containerWidth / containerHeight;
+                const imageAspect = image.width / image.height;
+
+                if (aspect > imageAspect) {
+                    texture.repeat.set(1, imageAspect / aspect);
+                    texture.offset.set(0, (1 - texture.repeat.y) / 2);
+                } else {
+                    texture.repeat.set(aspect / imageAspect, 1);
+                    texture.offset.set((1 - texture.repeat.x) / 2, 0);
+                }
+
+                if (waterReflector && waterReflector.material.uniforms.tBackgroundRepeat) {
+                    waterReflector.material.uniforms.tBackground.value = texture;
+                    waterReflector.material.uniforms.tBackgroundRepeat.value.copy(texture.repeat);
+                    waterReflector.material.uniforms.tBackgroundOffset.value.copy(texture.offset);
+                }
+            }
+
+            function onWindowResize() {
+                const container = document.getElementById('webgl-container');
+                if (!container) return;
+
+                const width = container.clientWidth;
+                const height = container.clientHeight;
+
+                camera.aspect = width / height;
+                camera.updateProjectionMatrix();
+                renderer.setSize(width, height);
+
+                if (scene.background && scene.background.isTexture) {
+                    updateBackgroundCover(scene.background, width, height);
+                }
+
+                if (waterReflector && waterReflector.renderTarget) {
+                    const dpr = renderer.getPixelRatio();
+                    const w = width * dpr;
+                    const h = height * dpr;
+                    waterReflector.renderTarget.setSize(w, h);
+                    if (waterReflector.material.uniforms.resolution) {
+                        waterReflector.material.uniforms.resolution.value.set(w, h);
+                    }
+                }
+
+                const rtWidth = width * window.devicePixelRatio * RENDER_SCALE;
+                const rtHeight = height * window.devicePixelRatio * RENDER_SCALE;
+                if (birdRenderTarget) birdRenderTarget.setSize(rtWidth, rtHeight);
+                if (mainSceneRenderTarget) mainSceneRenderTarget.setSize(width, height);
+                if (blurRenderTarget1) blurRenderTarget1.setSize(rtWidth, rtHeight);
+                if (blurRenderTarget2) blurRenderTarget2.setSize(rtWidth, rtHeight);
+                if (blurMaterial) blurMaterial.uniforms.uResolution.value.set(rtWidth, rtHeight);
+                if (birdMesh && birdMesh.material.uniforms.uScreenResolution) {
+                    birdMesh.material.uniforms.uScreenResolution.value.set(rtWidth, rtHeight);
+                }
+
+                updateBoundaries();
+            }
+
+            function handleOrientation(event) {
+                let gamma = event.gamma || 0;
+                let beta = event.beta || 0;
+                gamma = Math.max(-45, Math.min(45, gamma));
+                beta = Math.max(-45, Math.min(45, beta));
+                tiltVector.x = gamma * 0.0005;
+                tiltVector.y = -beta * 0.0005;
+            }
+
+            function updatePredatorPosition(clientX, clientY) {
+                const container = document.getElementById('webgl-container');
+                if (!container) return;
+                const rect = container.getBoundingClientRect();
+
+                mouse.x = ((clientX - rect.left) / container.clientWidth) * 2 - 1;
+                mouse.y = -((clientY - rect.top) / container.clientHeight) * 2 + 1;
+            }
+
+            function onPointerMove(e) {
+                if (predatorTimeout) {
+                    clearTimeout(predatorTimeout);
+                    predatorTimeout = null;
+                }
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                updatePredatorPosition(clientX, clientY);
+                predatorActive = true;
+            }
+
+            function onPointerDown(e) {
+                if (predatorTimeout) {
+                    clearTimeout(predatorTimeout);
+                    predatorTimeout = null;
+                }
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                updatePredatorPosition(clientX, clientY);
+                predatorActive = true;
+            }
+
+            function onPointerUp(e) {
+                if (e && (e.type === 'touchend' || e.type === 'touchcancel')) {
+                    if (predatorTimeout) clearTimeout(predatorTimeout);
+                    predatorTimeout = setTimeout(() => {
+                        predatorActive = false;
+                        predatorTimeout = null;
+                    }, 5000);
+                } else {
+                    if (predatorTimeout) {
+                        clearTimeout(predatorTimeout);
+                        predatorTimeout = null;
+                    }
+                    predatorActive = false;
+                }
+            }
+
+            window.addEventListener('message', (event) => {
+                if (event.data && event.data.type === 'pointerEvent') {
+                    const { type, clientX, clientY, pointerType } = event.data.event;
+                    if (type === 'pointermove' || type === 'pointerdown') {
+                        if (predatorTimeout) {
+                            clearTimeout(predatorTimeout);
+                            predatorTimeout = null;
+                        }
+                        updatePredatorPosition(clientX, clientY);
+                        predatorActive = true;
+                    } else if (type === 'pointerup' || type === 'pointerleave' || type === 'pointercancel') {
+                        if (pointerType === 'touch') {
+                            if (predatorTimeout) clearTimeout(predatorTimeout);
+                            predatorTimeout = setTimeout(() => {
+                                predatorActive = false;
+                                predatorTimeout = null;
+                            }, 5000);
+                        } else {
+                            if (predatorTimeout) {
+                                clearTimeout(predatorTimeout);
+                                predatorTimeout = null;
+                            }
+                            predatorActive = false;
+                        }
+                    }
+                }
+            });
+
+            function isWebGLAvailable() {
+                try {
+                    const canvas = document.createElement('canvas');
+                    return !!(window.WebGLRenderingContext && (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')));
+                } catch (e) {
+                    return false;
+                }
+            }
+
+            try {
+                if (!isWebGLAvailable()) {
+                    throw new Error("WebGL is not supported or context was lost. Please refresh the page or restart your browser.");
+                }
+                init();
+                animate();
+            } catch (e) {
+                console.error(e);
+                document.getElementById('fps-counter').innerText = "Crash: " + e.message;
+            }
+
+        </script>
+</body>
+
+</html>
