@@ -3,7 +3,7 @@
     "name": "Starlings",
     "slug": "starlings",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./Kinderdijk.png",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": false,
@@ -17,10 +17,9 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.watchstarlings.app",
+      "bundleIdentifier": "com.starlings.app",
       "requireFullScreen": true,
       "infoPlist": {
-        "NSMotionUsageDescription": "Device motion is used to tilt the flock of birds.",
         "UIRequiresFullScreen": true
       }
     },
@@ -29,17 +28,19 @@
         "foregroundImage": "./Kinderdijk.png",
         "backgroundColor": "#1a0a05"
       },
-      "package": "com.watchstarlings.app"
+      "package": "com.starlings.app"
     },
     "web": {
       "favicon": "./Kinderdijk.png",
       "name": "Starlings",
       "shortName": "Starlings",
-      "description": "3D Sunset Murmuration — a GPU-powered starling simulation",
+      "description": "3D Starling Murmuration at Sunset",
       "themeColor": "#000000",
       "backgroundColor": "#000000",
       "bundler": "metro"
     },
-    "plugins": []
+    "plugins": [
+      "./plugins/withLiveWallpaper"
+    ]
   }
 }

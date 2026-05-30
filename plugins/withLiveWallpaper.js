@@ -1,0 +1,165 @@
+/**
+ * Expo config plugin: Android live wallpaper for the Starlings murmuration.
+ *
+ * Wires up everything needed to offer "Set as live wallpaper" on Android:
+ *   1. Registers StarlingsWallpaperService in AndroidManifest (+ live_wallpaper feature).
+ *   2. Registers LiveWallpaperPackage in MainApplication.
+ *   3. Copies the Kotlin sources, the wallpaper xml, and the HTML/PNG assets into the
+ *      generated android/ project. The wallpaper engine runs without a React context, so it
+ *      loads the HTML directly from android assets (file:///android_asset/...).
+ *
+ * The native package name is resolved from the actual generated MainApplication.kt so the code
+ * always lands in the right package regardless of any app.json package drift.
+ */
+const {
+  withAndroidManifest,
+  withMainApplication,
+  withDangerousMod,
+} = require('@expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
+
+const TEMPLATE_DIR = path.join(__dirname, 'android');
+const KOTLIN_FILES = [
+  'StarlingsWallpaperService.kt',
+  'LiveWallpaperModule.kt',
+  'LiveWallpaperPackage.kt',
+];
+const ASSET_FILES = ['starlings_gpu.html', 'Kinderdijk.png'];
+const SERVICE_NAME = '.StarlingsWallpaperService';
+
+/** Locate the directory containing the generated MainApplication.kt and derive its package. */
+function findMainApplication(platformRoot) {
+  const base = path.join(platformRoot, 'app', 'src', 'main', 'java');
+  let result = null;
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name === 'MainApplication.kt') {
+        const pkg = path.relative(base, dir).split(path.sep).join('.');
+        result = { dir, pkg };
+      }
+    }
+  };
+  if (fs.existsSync(base)) walk(base);
+  return result;
+}
+
+// 1. Register the WallpaperService and declare the live_wallpaper feature.
+const withManifest = (config) =>
+  withAndroidManifest(config, (cfg) => {
+    const manifest = cfg.modResults.manifest;
+    const app = manifest.application[0];
+
+    manifest['uses-feature'] = manifest['uses-feature'] || [];
+    if (
+      !manifest['uses-feature'].some(
+        (f) => f.$ && f.$['android:name'] === 'android.software.live_wallpaper'
+      )
+    ) {
+      manifest['uses-feature'].push({
+        $: {
+          'android:name': 'android.software.live_wallpaper',
+          'android:required': 'false',
+        },
+      });
+    }
+
+    app.service = app.service || [];
+    if (
+      !app.service.some((s) => s.$ && s.$['android:name'] === SERVICE_NAME)
+    ) {
+      app.service.push({
+        $: {
+          'android:name': SERVICE_NAME,
+          'android:label': '@string/app_name',
+          'android:permission': 'android.permission.BIND_WALLPAPER',
+          'android:exported': 'true',
+        },
+        'intent-filter': [
+          {
+            action: [
+              {
+                $: {
+                  'android:name': 'android.service.wallpaper.WallpaperService',
+                },
+              },
+            ],
+          },
+        ],
+        'meta-data': [
+          {
+            $: {
+              'android:name': 'android.service.wallpaper',
+              'android:resource': '@xml/starlings_wallpaper',
+            },
+          },
+        ],
+      });
+    }
+    return cfg;
+  });
+
+// 2. Register the React package (same Kotlin package as MainApplication, so no import needed).
+const withPackageRegistration = (config) =>
+  withMainApplication(config, (cfg) => {
+    const anchor = 'val packages = PackageList(this).packages';
+    if (
+      cfg.modResults.contents.includes(anchor) &&
+      !cfg.modResults.contents.includes('LiveWallpaperPackage()')
+    ) {
+      cfg.modResults.contents = cfg.modResults.contents.replace(
+        anchor,
+        `${anchor}\n            packages.add(LiveWallpaperPackage())`
+      );
+    }
+    return cfg;
+  });
+
+// 3. Copy Kotlin sources, the wallpaper xml, and the HTML/PNG assets.
+const withNativeFiles = (config) =>
+  withDangerousMod(config, [
+    'android',
+    (cfg) => {
+      const platformRoot = cfg.modRequest.platformProjectRoot;
+      const projectRoot = cfg.modRequest.projectRoot;
+
+      const main = findMainApplication(platformRoot);
+      if (!main) {
+        throw new Error(
+          '[withLiveWallpaper] Could not locate MainApplication.kt to resolve the Android package.'
+        );
+      }
+
+      // Kotlin sources -> same package dir as MainApplication.
+      for (const file of KOTLIN_FILES) {
+        const source = fs
+          .readFileSync(path.join(TEMPLATE_DIR, file), 'utf8')
+          .replace(/__PACKAGE__/g, main.pkg);
+        fs.writeFileSync(path.join(main.dir, file), source);
+      }
+
+      // res/xml/starlings_wallpaper.xml
+      const xmlDir = path.join(platformRoot, 'app', 'src', 'main', 'res', 'xml');
+      fs.mkdirSync(xmlDir, { recursive: true });
+      fs.copyFileSync(
+        path.join(TEMPLATE_DIR, 'starlings_wallpaper.xml'),
+        path.join(xmlDir, 'starlings_wallpaper.xml')
+      );
+
+      // assets/ -> loaded directly by the wallpaper engine via file:///android_asset/.
+      const assetsDir = path.join(platformRoot, 'app', 'src', 'main', 'assets');
+      fs.mkdirSync(assetsDir, { recursive: true });
+      for (const asset of ASSET_FILES) {
+        fs.copyFileSync(
+          path.join(projectRoot, asset),
+          path.join(assetsDir, asset)
+        );
+      }
+      return cfg;
+    },
+  ]);
+
+module.exports = (config) =>
+  withNativeFiles(withPackageRegistration(withManifest(config)));

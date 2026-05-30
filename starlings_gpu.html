@@ -34,6 +34,8 @@
 
         #ui-bottom-left {
             gap: 12px;
+            opacity: 0;
+            transition: opacity 0.4s;
         }
 
         #fps-counter {
@@ -46,7 +48,8 @@
         }
 
         #bird-toggle,
-        #pretty-toggle {
+        #pretty-toggle,
+        #wallpaper-toggle {
             border: none;
             cursor: pointer;
             color: rgba(255, 216, 184, 1.0);
@@ -60,7 +63,8 @@
         }
 
         #bird-toggle:hover,
-        #pretty-toggle:hover {
+        #pretty-toggle:hover,
+        #wallpaper-toggle:hover {
             opacity: 1;
         }
 
@@ -162,6 +166,10 @@
                     <button id="pretty-toggle" class="flex px-2 rounded-lg block" title="Reset Bird Count">
                         <i data-lucide="scale" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
                     </button>
+                    <button id="wallpaper-toggle" class="flex px-2 rounded-lg block" title="Set as Live Wallpaper"
+                        style="display:none">
+                        <i data-lucide="image" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                    </button>
                 </div>
             </div>
         </div>
@@ -232,6 +240,20 @@
             let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
             const PRETTY_NUMBER = 22000; // The number of birds that looks good at large resolutions
             let PRETTY_MODE = true; // Default to Pretty Mode on
+
+            // --- Live wallpaper integration (Android) ---
+            // `wallpaper=1` runs in live-wallpaper mode (no on-screen UI, just the birds).
+            // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
+            const STARLINGS_PARAMS = new URLSearchParams(location.search);
+            const WALLPAPER_MODE = STARLINGS_PARAMS.has('wallpaper');
+            const URL_BIRD_COUNT = (() => {
+                const raw = parseInt(STARLINGS_PARAMS.get('birds'), 10);
+                return Number.isFinite(raw) && raw > 0 ? Math.min(raw, MAX_BIRDS) : null;
+            })();
+            if (URL_BIRD_COUNT !== null) {
+                PRETTY_MODE = false; // Honor the explicit count instead of auto pretty-sizing.
+            }
+
             const WIDTH = 512; // A confusing name for the calculation of the birds "texture" as a SQRT
 
             // Sampling controls how many birds each bird "sees" per frame.
@@ -447,7 +469,7 @@
             let blurMaterial, compositeMaterial;
             let fullScreenQuad, quadScene, quadCamera;
             let activeBoids = STARTING_BIRDS;
-            let userBirdCount = PRETTY_BIRDS;
+            let userBirdCount = URL_BIRD_COUNT !== null ? URL_BIRD_COUNT : PRETTY_BIRDS;
             let PERF_CAP_HIT = false;
             let PERF_CAP_BIRDS = MAX_BIRDS;
             let lastUserInteractionTime = 0;
@@ -468,6 +490,48 @@
                 if (typeof lucide !== 'undefined') {
                     lucide.createIcons();
                 }
+
+                // --- UI Bottom-Left fade logic ---
+                const uiBottomLeft = document.getElementById('ui-bottom-left');
+                let uiHideTimer = null;
+                let uiIsHovering = false;
+
+                function showUI() {
+                    if (uiHideTimer) { clearTimeout(uiHideTimer); uiHideTimer = null; }
+                    uiBottomLeft.style.transition = 'opacity 0.4s';
+                    uiBottomLeft.style.opacity = '1';
+                    if (!uiIsHovering) startUIHideTimer();
+                }
+
+                function startUIHideTimer() {
+                    if (uiHideTimer) clearTimeout(uiHideTimer);
+                    uiHideTimer = setTimeout(() => {
+                        uiBottomLeft.style.transition = 'opacity 2s';
+                        uiBottomLeft.style.opacity = '0';
+                        uiHideTimer = null;
+                    }, 3000);
+                }
+
+                // In live-wallpaper mode the controls must never surface (touches still drive the
+                // birds via the predator listeners on the renderer element). Hide the overlay and
+                // skip the reveal listeners entirely.
+                if (WALLPAPER_MODE) {
+                    uiBottomLeft.style.display = 'none';
+                } else {
+                    document.addEventListener('click', showUI);
+                    document.addEventListener('touchstart', showUI, { passive: true });
+                }
+
+                uiBottomLeft.addEventListener('mouseenter', () => {
+                    uiIsHovering = true;
+                    showUI();
+                    if (uiHideTimer) { clearTimeout(uiHideTimer); uiHideTimer = null; }
+                });
+
+                uiBottomLeft.addEventListener('mouseleave', () => {
+                    uiIsHovering = false;
+                    startUIHideTimer();
+                });
 
                 const birdToggle = document.getElementById('bird-toggle');
                 const prettyToggle = document.getElementById('pretty-toggle');
@@ -533,6 +597,24 @@
                         updateDynamicParameters();
                         if (birdSlider) {
                             birdSlider.value = birdCountToSlider(userBirdCount);
+                        }
+                    });
+                }
+
+                // --- Live wallpaper button (Android native only) ---
+                // Revealed only when the native wrapper reports the device supports live wallpapers,
+                // and never inside the wallpaper itself.
+                const wallpaperToggle = document.getElementById('wallpaper-toggle');
+                const wallpaperSupported = STARLINGS_PARAMS.has('wallpaperSupported') ||
+                    window.__STARLINGS_WALLPAPER_SUPPORTED__;
+                if (wallpaperToggle && !WALLPAPER_MODE && wallpaperSupported) {
+                    wallpaperToggle.style.display = 'flex';
+                    wallpaperToggle.addEventListener('click', () => {
+                        if (window.ReactNativeWebView) {
+                            window.ReactNativeWebView.postMessage(JSON.stringify({
+                                type: 'setLiveWallpaper',
+                                birdCount: Math.round(userBirdCount)
+                            }));
                         }
                     });
                 }
