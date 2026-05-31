@@ -28,8 +28,19 @@
             left: 0;
             z-index: 1;
         }
+        #ui-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            padding: 16px;
+            pointer-events: none; /* Allow clicks to pass through by default, enable on interactive elements */
+        }
         #ui-bottom-left {
             gap: 12px;
+        }
+        #ui-bottom-left, #ui-bottom-right {
             opacity: 0;
             transition: opacity 0.4s;
         }
@@ -41,18 +52,20 @@
             text-shadow: 0 1px 2px rgba(0,0,0,0.8);
             pointer-events: none;
         }
-        #bird-toggle, #pretty-toggle, #wallpaper-toggle {
+        /* Unified icon-button styling shared by every overlay button */
+        #bird-toggle, #pretty-toggle, #wallpaper-toggle, #info-toggle, #info-close {
             border: none;
+            background: none;
             cursor: pointer;
             color: rgba(255, 216, 184, 1.0);
             opacity: 0.6;
             align-items: center;
             transition: opacity 0.2s;
         }
-        #bird-toggle {
+        #bird-toggle, #info-toggle {
             display: flex;
         }
-        #bird-toggle:hover, #pretty-toggle:hover, #wallpaper-toggle:hover {
+        #bird-toggle:hover, #pretty-toggle:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
             opacity: 1;
         }
         #slider-container {
@@ -60,12 +73,88 @@
             display: none;
             align-items: center;
         }
-        #slider-background {
+        /* Unified translucent panel styling shared by the slider container and the info modal */
+        #slider-background, #info-modal {
             background: rgba(255, 216, 184, 0.2);
             backdrop-filter: blur(4px);
-            padding: 8px 12px;
+            -webkit-backdrop-filter: blur(4px);
             border: 1px solid rgba(255, 216, 184, 0.3);
+        }
+        #slider-background {
+            padding: 8px 12px;
             align-items: center;
+        }
+        /* Info modal */
+        #info-modal {
+            display: none;
+            z-index: 30;
+            border-radius: 8px;
+            padding: 16px 18px;
+            color: rgba(255, 216, 184, 0.95);
+            font-size: 13px;
+            line-height: 1.55;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+            pointer-events: auto;
+        }
+        #info-modal-app-content, #info-modal-close-bar {
+            border-color: rgba(255, 216, 184, 0.4);
+        }
+        /* Pale-gold scrollbar matching the modal text and icons */
+        #info-modal-body {
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 216, 184, 0.5) transparent;
+        }
+        #info-modal-body::-webkit-scrollbar {
+            width: 8px;
+        }
+        #info-modal-body::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        #info-modal-body::-webkit-scrollbar-thumb {
+            background-color: rgba(255, 216, 184, 0.5);
+            border-radius: 4px;
+        }
+        #info-modal-body::-webkit-scrollbar-thumb:hover {
+            background-color: rgba(255, 216, 184, 0.7);
+        }
+        #info-modal p {
+            margin: 0 0 12px 0;
+        }
+        #info-modal p:last-child {
+            margin-bottom: 0;
+        }
+        #info-modal strong {
+            color: rgba(255, 216, 184, 1.0);
+        }
+        /* Desktop: popup just above the info icon, fades like the other overlays */
+        #info-modal.desktop {
+            position: fixed;
+            right: 16px;
+            bottom: 72px;
+            max-width: 340px;
+            max-height: 70vh;
+            opacity: 0;
+            transition: opacity 0.4s;
+        }
+        /* Mobile (app or web): scrollable modal centered on screen */
+        #info-modal.mobile {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: min(85vw, 440px);
+            max-height: 75vh;
+        }
+        #info-close {
+            display: flex;
+            padding: 2px;
+        }
+        #info-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 25;
+            background: rgba(0, 0, 0, 0.35);
         }
         #bird-slider {
             width: 120px;
@@ -90,6 +179,7 @@
         #debug-toggle {
             background-color: rgba(105, 89, 76, 0.4);
             backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
             border: none;
             cursor: pointer;
             color: rgba(255, 216, 184, 0.6);
@@ -105,6 +195,7 @@
             display: none;
             background: rgba(105, 89, 76, 0.6);
             backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
             padding: 12px;
             border: 1px solid rgba(255, 216, 184, 0.2);
             border-radius: 8px;
@@ -120,76 +211,97 @@
 <body>
 
     <div id="webgl-container"></div>
-    <div id="ui-top-left">
-        <button id="debug-toggle" class="p-2 rounded-lg w-10 h-10" title="Toggle Debug Info">
-            <i data-lucide="layout-list"></i>
-        </button>
-        <div id="debug-panel" class="mt-2">
-            <div class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters</div>
-            <div>BIRD_SIZE: <span id="val-bird-size">--</span></div>
-            <div>SEP_DIST_SQ: <span id="val-sep-dist">--</span></div>
-            <div>COH_DIST_SQ: <span id="val-coh-dist">--</span></div>
-            <div>COH_WEIGHT: <span id="val-coh-weight">--</span></div>
-            <div>MIN_SPEED: <span id="val-min-speed">--</span></div>
-            <div>MAX_SPEED: <span id="val-max-speed">--</span></div>
-            <div>MAX_TURN: <span id="val-max-turn">--</span></div>
+    
+    <div id="ui-container" class="flex justify-between items-end">
+        <div id="ui-top-left" class="flex pointer-events-auto">
+            <button id="debug-toggle" class="p-2 rounded-lg w-10 h-10" title="Toggle Debug Info">
+                <i data-lucide="layout-list"></i>
+            </button>
+            <div id="debug-panel" class="mt-2">
+                <div class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters</div>
+                <div>BIRD_SIZE: <span id="val-bird-size">--</span></div>
+                <div>SEP_DIST_SQ: <span id="val-sep-dist">--</span></div>
+                <div>COH_DIST_SQ: <span id="val-coh-dist">--</span></div>
+                <div>COH_WEIGHT: <span id="val-coh-weight">--</span></div>
+                <div>MIN_SPEED: <span id="val-min-speed">--</span></div>
+                <div>MAX_SPEED: <span id="val-max-speed">--</span></div>
+                <div>MAX_TURN: <span id="val-max-turn">--</span></div>
+            </div>
         </div>
-    </div>
 
-    <div id="ui-bottom-left" class="absolute bottom-4 left-4 z-20 pointer-events-auto flex flex-col items-start justify-start text-left group">
-        <div class="flex flex-col gap-2 justify-start text-left items-left w-fit">
-            <div id="fps-counter" class="hidden group-hover:block">FPS: -- <br />Birds: -- </div>
-            <div class="flex flex-row gap-2 justify-start items-center">
-                <button id="bird-toggle" class="pr-0 rounded-lg" title="Adjust Bird Count">
-                    <div class="flex gap-2 items-center">
-                        <i data-lucide="bird" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
-                        <div id="bird-chase" class="w-fit h-fit text-left align-middle text-[12px] font-bold drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                            Click here for more birds<br />or chase them with your mouse!
+        <div id="ui-bottom-left" class="relative z-20 pointer-events-auto flex flex-col items-start justify-start text-left group">
+            <div class="flex flex-col gap-2 justify-start text-left items-left w-fit">
+                <div id="fps-counter" class="hidden group-hover:block">FPS: -- <br />Birds: -- </div>
+                <div class="flex flex-row gap-2 justify-start items-center">
+                    <button id="bird-toggle" class="pr-0 rounded-lg" title="Adjust Bird Count">
+                        <div class="flex flex-wrap overflow-hidden gap-2 items-center">
+                            <i data-lucide="bird" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                            <div id="bird-chase" class="w-fit h-fit text-left align-middle text-[12px] font-bold drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+                                Click here for more birds<br />or chase them with your mouse!
+                            </div>
                         </div>
-                    </div>
-                </button>
+                    </button>
 
-                <div id="slider-container" class="flex flex-row gap-2">
-                    <div id="slider-background" class="flex rounded-lg h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                        <input type="range" id="bird-slider">
+                    <div id="slider-container" class="flex flex-row gap-2">
+                        <div id="slider-background" class="flex rounded-lg h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+                            <input type="range" id="bird-slider">
+                        </div>
+                        <button id="pretty-toggle" class="flex rounded-lg block" title="Reset Bird Count">
+                            <i data-lucide="scale" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                        </button>
                     </div>
-                    <button id="pretty-toggle" class="flex rounded-lg block" title="Reset Bird Count">
-                        <i data-lucide="scale" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
-                    </button>
-                    <button id="wallpaper-toggle" class="flex rounded-lg block" title="Set as Live Wallpaper"
-                        style="display:none">
-                        <i data-lucide="image" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
-                    </button>
                 </div>
             </div>
         </div>
-    </div>
 
-    <div id="ui-bottom-right" class="absolute bottom-[10px] right-[15px] z-20 flex flex-col items-end gap-2 hidden">
-        <div class="water-control bg-[rgba(105,89,76,0.4)] backdrop-blur-[4px] p-2 rounded-lg border border-[rgba(255,216,184,0.1)] flex flex-col gap-1 min-w-[180px]">
-            <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider">Canal Width: <span id="val-water-width">200</span></div>
-            <input type="range" id="water-width-slider" min="10" max="1000" value="200" class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
-            
-            <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal Length: <span id="val-water-length">400</span></div>
-            <input type="range" id="water-length-slider" min="10" max="2000" value="400" class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
-            
-            <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal X: <span id="val-water-x">0</span></div>
-            <input type="range" id="water-x-slider" min="-1000" max="1000" value="0" class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
+        <div id="ui-bottom-right" class="flex bottom-4 right-4 z-20 pointer-events-auto flex flex-row items-center gap-2">
+            <button id="wallpaper-toggle" class="flex rounded-lg block" title="Set as Live Wallpaper" style="display:none">
+                <i data-lucide="image" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+            </button>
+            <button id="info-toggle" class="flex rounded-lg block" title="About this scene">
+                <i data-lucide="info" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+            </button>
+        </div>
 
-            <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal Y: <span id="val-water-y">0</span></div>
-            <input type="range" id="water-y-slider" min="-500" max="500" value="0" class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
-
-            <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal Z: <span id="val-water-z">0</span></div>
-            <input type="range" id="water-z-slider" min="-1000" max="1000" value="0" class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
-
-            <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal Rotation: <span id="val-water-rotation">0</span>°</div>
-            <input type="range" id="water-rotation-slider" min="0" max="360" value="0" class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
-
-            <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Canal Tilt: <span id="val-water-tilt">0</span>°</div>
-            <input type="range" id="water-tilt-slider" min="-90" max="90" value="0" class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
-
-            <div class="text-[rgba(255,216,184,0.8)] text-[10px] font-bold uppercase tracking-wider mt-1">Reflection Opacity: <span id="val-water-reflection">0.5</span></div>
-            <input type="range" id="water-reflection-slider" min="0" max="1" step="0.01" value="0.5" class="w-full accent-[rgba(255,216,184,0.8)] cursor-pointer">
+        <div id="info-backdrop"></div>
+        <div id="info-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
+            <div id="info-modal-close-bar" class="flex flex-none items-center justify-end items-center border-b pb-2">
+                <button id="info-close" title="Close">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div id="info-modal-body" class="flex-1 min-h-0 overflow-y-auto py-2 px-1">
+                <p>
+                    <em>Just before dusk, tens of thousands of starlings rise as one. They fold and pour across the sky 
+                    in a single undulating shape: a <strong>murmuration</strong>. No leader, no plan, and no mistakes. 
+                    Just meditative, pulsing and swirling elegance - each bird aligning with its closest neighbours, 
+                    while the flock yet behaves like a single mesmerizing organism. As one, they turn the last light of 
+                    the day into beautiful aerial dance.</em>
+                </p>
+                <p>
+                    This is a real-time, GPU-driven recreation of that phenomenon, set over the windmills of 
+                    <strong>Kinderdijk</strong> in the Netherlands, a UNESCO landscape of nineteen 18th-century mills 
+                    strung along the polder canals. Here, it is imagined by AI as it might have looked before the throngs 
+                    of tourists: still water, setting sun, and a sky alive with starlings. Sights like this were once 
+                    ordinary across the Netherlands, and even today great murmurations still gather over Dutch cities 
+                    like my college city of Utrecht on late autumn evenings, swirling above the rooftops before settling 
+                    to roost. I used to watch them from my dorm room 20 years ago and now, living far away and in a wave 
+                    of nostalgia, I decided to recreate their majestic, hypnotizing display.
+                </p>
+                <p>
+                    This simulation can be pretty intense for your phone, especially with larger flocks. Tap the scales 
+                    to get a more battery-friendly, balanced experience or turn it up and use your phone as a 
+                    hand-warmer!
+                </p>
+            </div>
+            <div id="info-modal-app-content" class="flex-none flex flex-row gap-4 items-center border-t pt-2">
+                <div class="flex">
+                    <i data-lucide="smartphone" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                </div>
+                <div class="flex">
+                    <p id="info-app-promo"><strong>Coming soon:</strong> the <strong>Starlings</strong> Android app, where you can make this your <strong>live wallpaper</strong>!</p>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -205,19 +317,39 @@
         const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
         // --- Quality --- //
-        const RENDER_SCALE = 0.9; // 1.0. Higher scale for better anti-aliasing for birds gaussian blur
-        const ANTI_ALIASING_SAMPLES = 2; // 1. Samples used for hardware-level anti-aliasing for initial bird render
+        // Combining lower render scale with antialiasing produces a nice result.
+        // This causes the birds to match the softness of the background photo, without much impact on FPS.
+        // Rendering the birds at lower res blurs them to match the background while AA prevents shimmering from jagged edges.
+        // This reduces the need for an expensive blur shader on the birds themselves.
+        // Without these two settings, the birds look very sharp and out of place compared to the background.
+        const RENDER_SCALE = 0.9; // 0.9. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
+        const ANTI_ALIASING_SAMPLES = 2; // 2. Samples used for hardware-level anti-aliasing for initial bird render
+        // Cap the device pixel ratio used to size the offscreen render targets (bird MSAA buffer,
+        // blur ping-pong buffers, main scene target). The visible canvas is already capped at 2x
+        // (renderer.setPixelRatio below), so rendering these heavy fragment passes above 2x is work
+        // the display can never show. On a 3x-DPR phone this cuts those passes' pixel count by ~45%
+        // with no visible quality loss (the birds are MSAA'd and intentionally gaussian-blurred).
+        // The blur radius scaling uses the same value so the look stays identical.
+        const EFFECTIVE_DPR = Math.min(window.devicePixelRatio, 2);
 
         // -- Bird blur settings -- //
-        const BIRD_BLUR = 0.10; // 0.1 - 0.2 seems to match the background image's unsharpness.
-        const MOTION_BLUR_SIZE = 0;
+        // Despite the above, a small amount of gaussian blur on the birds themselves still helps them blend in with the background, especially at higher resolutions where the render scale reduction is less effective.
+        const BIRD_BLUR = 0.2; // 0.1 - 0.2 seems to match the background image's unsharpness.
+        const MOTION_BLUR_SIZE = 0; // 0. It was ugly and doesn't seem to work at all at the moment. Failed experiment worth revisiting later to add "cinematic" motion blur.
         
         // --- Performance & Sampling --- //
+        // The MAX_BIRDS is technically 262,144 (a 512x512 texture) but in practice the performance degrades
+        // sharply as you approach that number, especially on mobile - so set a lower cap for mobile devices.
+        // The dynamic PRETTY_BIRDS variable then sets a "nice" number of birds based on the screen resolution,
+        // which is much more effective at maintaining good performance across a wide range of devices while
+        // still looking great.
+        // We set a low starting number for a smooth FPS and then quickly ramp up to the PRETTY_BIRDS count,
+        // stopping if the FPS drops too much and scaling back down in smaller steps to a smooth FPS.
         const MAX_BIRDS = isMobile ? 262144 / 4 : 262144 // 262144. (512x512 max capacity)
         const STARTING_BIRDS = MAX_BIRDS / 6;
         const STARTING_BIRDS_RADIUS = STARTING_BIRDS / 500; // 70. How large the sphere of birds is at the start.
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
-        const PRETTY_NUMBER = 22000; // The number of birds that looks good at large resolutions
+        const PRETTY_NUMBER = 22000; // The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
         // --- Live wallpaper integration (Android) ---
@@ -233,63 +365,63 @@
             PRETTY_MODE = false; // Honor the explicit count instead of auto pretty-sizing.
         }
 
-        const WIDTH = 512; // A confusing name for the calculation of the birds "texture" as a SQRT
+        const WIDTH = 512; // Squared = 262,144 max birds. It's a confusing name for the calculation of the birds "texture" as a SQRT
         
         // Sampling controls how many birds each bird "sees" per frame.
         // Higher MAX_CHECKS = more accurate flocking but lower FPS.
         // Higher NUM_NEIGHBORS = more complex social behavior but heavier shader.
         const MAX_CHECKS = isMobile ? 53 : 73; // 53 : 73 / Increased for better density awareness
         const NUM_NEIGHBORS = isMobile ? 5 : 7; // 5 : 7 / Higher = increased realism as birds watch more neighbors
-        const SAMPLING_STRIDE = 731; // Use a larger prime to avoid sampling bias with spawn groups
+        const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
         // -- Bird population control -- //
-        let LESS_BIRDS = isMobile ? 100 : 500; // Reduce birds by this many per second when below MIN_FPS_PCT
-        let MORE_BIRDS = isMobile ? 800 : 4000; // Increase birds by this many per second when above MAX_FPS_PCT
-        const LESS_BIRDS_PCT = 0.01;
-        const MORE_BIRDS_PCT = 0.05;
+        let LESS_BIRDS = isMobile ? 100 : 500; // Dynamically set by LESS_BIRDS_PCT below. 
+        let MORE_BIRDS = isMobile ? 800 : 4000; // Dynamically set by MORE_BIRDS_PCT below.
+        const LESS_BIRDS_PCT = 0.01; // Reduce birds by this many per second when below MIN_FPS_PCT.
+        const MORE_BIRDS_PCT = 0.05; // Increase birds by this many per second when above MAX_FPS_PCT.
 
         // --- Target FPS --- //
-        // These are percentages of the max FPS measured in the first 3 seconds
+        // These are percentages of the max FPS measured in the first 3 seconds (the inital calibration window)
         let MIN_FPS = 60; // Dynamically adjusted based on actual performance.
         const MIN_FPS_PCT = isMobile ? 0.75 : 0.6; // Under this percentage, birds are removed.
-        const MAX_FPS_PCT = isMobile ? 0.95 : 0.95; // Above this percentage, birds are added.
+        const MAX_FPS_PCT = isMobile ? 0.95 : 0.95; // Above this percentage, birds are added, up to the lowest value between PRETTY_BIRDS if active, the bird count slider if adjusted, or URL_BIRD_COUNT if specified.
 
         // --- Bird Properties --- //
         let BIRD_SIZE = 1.0; 
-        const BIRD_SIZE_FACTOR = 1.3 // 1.0 Multiplier for the bird size
+        const BIRD_SIZE_FACTOR = 1.3 // 1.3 Multiplier for the bird size
         
-        let MIN_SPEED = 0.7; // 0.4
-        let MAX_SPEED = 1.4; // 0.9
-        const MAX_FORCE = 0.05; // 0.1
+        let MIN_SPEED = 0.7; // 0.7
+        let MAX_SPEED = 1.4; // 1.4
+        const MAX_FORCE = 0.05; // 0.05
         let MAX_TURN_ANGLE = 0.06; // 0.06
-        const PREDATOR_WEIGHT = 5.0; // 1.0 to force any clouds apart
+        const PREDATOR_WEIGHT = 5.0; // 5.0 to force any clouds apart
 
         // -- Bird lighting parameters -- //
-        const BODY_SHININESS = 0.0;
-        const BODY_SPEC_STRENGTH = 0.05; // 0.0
-        const BODY_REFLECT_STRENGTH = 0.05; // 0.05 / 0.2
-        const WING_BOTTOM_SHININESS = 0.0;
+        const BODY_SHININESS = 0.0; // 0.0
+        const BODY_SPEC_STRENGTH = 0.05; // 0.05
+        const BODY_REFLECT_STRENGTH = 0.05; // 0.05
+        const WING_BOTTOM_SHININESS = 0.0; // 0.0
         const WING_BOTTOM_SPEC_STRENGTH = 0.05; // 0.05
         const WING_BOTTOM_REFLECT_STRENGTH = 0.2; // 0.2
         const FOG_DENSITY = 0.0012; // 0.0012
 
         // -- Bird behavior -- //
-        let SEPARATION_DIST_SQ = 2500.0;  // 3500.0. The space between birds. Causes "bees" effect if value is too high
+        let SEPARATION_DIST_SQ = 2500.0;  // 2500.0. The space between birds. Causes "bees" effect if value is too high
         const SEPARATION_WEIGHT = 15.0; // 15.0. Higher value than others to give priority and prevent clumping
         const ALIGNMENT_DIST_SQ = 350.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
-        const ALIGNMENT_WEIGHT = 14.0; // 12.0. Causes uniformity if value is too high.
-        const BANKING_ALIGNMENT_WEIGHT = 800.0; // 0.4. How much birds try to match their neighbors' banking
-        const BANKING_INTENSITY = 100.0; // 22.0. How much birds bank into turns
-        const MAX_BANKING = 2.35619; // 135 degrees. Limit to 135 degrees to prevent fully upside-down flight.
-        const BANKING_RESPONSIVENESS = 0.02; // 0.1. How quickly birds reach their target banking angle
+        const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
+        const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
+        const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
+        const MAX_BANKING = 2.35619; // 2.35619. Limit to 2.35619 radians (135 degrees) to prevent fully upside-down flight.
+        const BANKING_RESPONSIVENESS = 0.02; // 0.02. How quickly birds reach their target banking angle
         const ALIGNMENT_DEV = 0.0; // 0.1 The percentage deviation of the alignment force. Not sure how much this really does.
-        let COHESION_DIST_SQ = 2500.0;  // 4000.0. From how far birds get pulled together.
-        let COHESION_WEIGHT = 0.40;  // 0.05. Causes clumping if value is too high.
+        let COHESION_DIST_SQ = 2500.0;  // 2500.0. From how far birds get pulled together.
+        let COHESION_WEIGHT = 0.40;  // 0.40. Causes clumping if value is too high.
         const STRAGGLER_DIST_SQ = 50.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers but doesn't seem to work.
         const STRAGGLER_FORCE = 5.0; // 5.0
 
         // -- Targets -- //
-        const TARGET_WEIGHT = 0.8; // 0.6. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.8; // 0.8. This is the attraction to the targets
         let TARGET_SPEED_MULT = 1.5; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
         const TARGET_FLIP_LOW = 5000; // speed at which targets A and B swap places.
         const TARGET_FLIP_HIGH = 15000;
@@ -396,7 +528,17 @@
 
             updateDynamicParameters();
 
-            // Set a "nice" level of birds depending on the number of physical pixels. (MAX_BIRDS already checks mobile.)
+            // -- STARTING BIRD COUNT -- //
+            //
+            // It always starts targeting PRETTY_BIRDS on load (unless overridden by URL_BIRD_COUNT),
+            // but this allows it to adjust the starting bird count dynamically if the screen
+            // size/orientation changes, which is especially important for mobile.
+            //
+            // Set PRETTY_BIRDS based on my ultra-wide monitor's pixel count as a baseline.
+            // Set a "nice" level of birds (PRETTY_NUMBER) depending on the number of physical pixels.
+            // MAX_BIRDS already checks mobile so no need to do that here, but phones have much higher
+            // pixel density (dpr) so we *do* need to factor that in to avoid crazy numbers of birds
+            // on lower-powered devices.
             const dpr = window.devicePixelRatio || 1;
             const pixels = (width * dpr) * (height * dpr);
             const prettyRatio = Math.min(pixels / (3440 * 1440), 1.0);
@@ -476,47 +618,136 @@
                 lucide.createIcons();
             }
 
-            // --- UI Bottom-Left fade logic ---
-            const uiBottomLeft = document.getElementById('ui-bottom-left');
+            // --- Auto-fading UI overlays (bottom-left controls + bottom-right info) ---
+            const fadePanels = ['ui-bottom-left', 'ui-bottom-right']
+                .map(id => document.getElementById(id))
+                .filter(Boolean);
             let uiHideTimer = null;
             let uiIsHovering = false;
 
             function showUI() {
                 if (uiHideTimer) { clearTimeout(uiHideTimer); uiHideTimer = null; }
-                uiBottomLeft.style.transition = 'opacity 0.4s';
-                uiBottomLeft.style.opacity = '1';
+                fadePanels.forEach(panel => {
+                    panel.style.transition = 'opacity 0.4s';
+                    panel.style.opacity = '1';
+                });
                 if (!uiIsHovering) startUIHideTimer();
             }
 
             function startUIHideTimer() {
                 if (uiHideTimer) clearTimeout(uiHideTimer);
                 uiHideTimer = setTimeout(() => {
-                    uiBottomLeft.style.transition = 'opacity 2s';
-                    uiBottomLeft.style.opacity = '0';
+                    fadePanels.forEach(panel => {
+                        panel.style.transition = 'opacity 2s';
+                        panel.style.opacity = '0';
+                    });
                     uiHideTimer = null;
                 }, 3000);
             }
 
             // In live-wallpaper mode the controls must never surface (touches still drive the
-            // birds via the predator listeners on the renderer element). Hide the overlay and
+            // birds via the predator listeners on the renderer element). Hide the overlays and
             // skip the reveal listeners entirely.
             if (WALLPAPER_MODE) {
-                uiBottomLeft.style.display = 'none';
+                fadePanels.forEach(panel => { panel.style.display = 'none'; });
             } else {
                 document.addEventListener('click', showUI);
                 document.addEventListener('touchstart', showUI, { passive: true });
+
+                fadePanels.forEach(panel => {
+                    panel.addEventListener('mouseenter', () => {
+                        uiIsHovering = true;
+                        showUI();
+                        if (uiHideTimer) { clearTimeout(uiHideTimer); uiHideTimer = null; }
+                    });
+                    panel.addEventListener('mouseleave', () => {
+                        uiIsHovering = false;
+                        startUIHideTimer();
+                    });
+                });
             }
 
-            uiBottomLeft.addEventListener('mouseenter', () => {
-                uiIsHovering = true;
-                showUI();
-                if (uiHideTimer) { clearTimeout(uiHideTimer); uiHideTimer = null; }
-            });
+            // --- Info modal ---
+            const infoToggle = document.getElementById('info-toggle');
+            const infoModal = document.getElementById('info-modal');
+            const infoBackdrop = document.getElementById('info-backdrop');
+            const infoClose = document.getElementById('info-close');
 
-            uiBottomLeft.addEventListener('mouseleave', () => {
-                uiIsHovering = false;
-                startUIHideTimer();
-            });
+            if (infoToggle && infoModal) {
+                // Don't advertise "get the app" to users already inside the native app.
+                if (window.ReactNativeWebView) {
+                    const promo = document.getElementById('info-app-promo');
+                    if (promo) promo.style.display = 'none';
+                }
+
+                if (isMobile) {
+                    // Centered, scrollable modal that stays open until explicitly dismissed.
+                    infoModal.classList.add('mobile');
+
+                    const openModal = (event) => {
+                        event.stopPropagation();
+                        infoModal.style.display = 'flex';
+                        if (infoBackdrop) infoBackdrop.style.display = 'block';
+                    };
+                    const closeModal = () => {
+                        infoModal.style.display = 'none';
+                        if (infoBackdrop) infoBackdrop.style.display = 'none';
+                    };
+
+                    infoToggle.addEventListener('click', openModal);
+                    if (infoClose) infoClose.addEventListener('click', (event) => {
+                        event.stopPropagation();
+                        closeModal();
+                    });
+                    if (infoBackdrop) infoBackdrop.addEventListener('click', closeModal);
+                    // Tapping anywhere outside the modal closes it.
+                    document.addEventListener('click', (event) => {
+                        if (infoModal.style.display === 'flex' &&
+                            !infoModal.contains(event.target) &&
+                            !infoToggle.contains(event.target)) {
+                            closeModal();
+                        }
+                    });
+                } else {
+                    // Desktop popup just above the icon: fades in on hover, out when the
+                    // pointer leaves both the icon and the modal.
+                    infoModal.classList.add('desktop');
+                    let modalHideTimer = null;
+
+                    const showModal = () => {
+                        if (modalHideTimer) { clearTimeout(modalHideTimer); modalHideTimer = null; }
+                        infoModal.style.display = 'flex';
+                        requestAnimationFrame(() => { infoModal.style.opacity = '1'; });
+                    };
+                    const scheduleHide = () => {
+                        if (modalHideTimer) clearTimeout(modalHideTimer);
+                        modalHideTimer = setTimeout(() => {
+                            infoModal.style.opacity = '0';
+                            modalHideTimer = setTimeout(() => {
+                                infoModal.style.display = 'none';
+                                modalHideTimer = null;
+                            }, 400);
+                        }, 200);
+                    };
+
+                    infoToggle.addEventListener('mouseenter', showModal);
+                    infoToggle.addEventListener('click', showModal);
+                    infoToggle.addEventListener('mouseleave', scheduleHide);
+                    infoModal.addEventListener('mouseenter', () => {
+                        if (modalHideTimer) { clearTimeout(modalHideTimer); modalHideTimer = null; }
+                    });
+                    infoModal.addEventListener('mouseleave', scheduleHide);
+                    // The close button dismisses the popup immediately (fades out).
+                    if (infoClose) infoClose.addEventListener('click', () => {
+                        if (modalHideTimer) clearTimeout(modalHideTimer);
+                        infoModal.style.opacity = '0';
+                        modalHideTimer = setTimeout(() => {
+                            infoModal.style.display = 'none';
+                            modalHideTimer = null;
+                        }, 400);
+                    });
+                }
+            }
 
             const birdToggle = document.getElementById('bird-toggle');
             const prettyToggle = document.getElementById('pretty-toggle');
@@ -2197,8 +2428,8 @@ ${updateNearestCode}
             const width = container.clientWidth;
             const height = container.clientHeight;
 
-            const rtWidth = width * window.devicePixelRatio * RENDER_SCALE;
-            const rtHeight = height * window.devicePixelRatio * RENDER_SCALE;
+            const rtWidth = width * EFFECTIVE_DPR * RENDER_SCALE;
+            const rtHeight = height * EFFECTIVE_DPR * RENDER_SCALE;
 
             scene = new THREE.Scene();
             
@@ -2227,7 +2458,7 @@ ${updateNearestCode}
             camera.rotation.x = -CAMERA_ANGLE * Math.PI / 180;
 
             renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setPixelRatio(EFFECTIVE_DPR);
             renderer.setSize(width, height);
             container.appendChild(renderer.domElement);
 
@@ -2458,7 +2689,7 @@ ${updateNearestCode}
             quadScene.add(fullScreenQuad);
             quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-            mainSceneRenderTarget = new THREE.WebGLRenderTarget(width, height);
+            mainSceneRenderTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
             darkenMaterial = new THREE.ShaderMaterial(darkenShader);
 
             // Move water reflector creation to the end of init to ensure birds are created first
@@ -2735,7 +2966,7 @@ ${updateNearestCode}
                         if (blurMaterial) {
                             // Scale blur radius based on resolution and devicePixelRatio
                             // Reference resolution is 1080p height at dpr=1
-                            const blurScale =  (window.innerHeight / 1080) * window.devicePixelRatio; // / window.devicePixelRatio
+                            const blurScale =  (window.innerHeight / 1080) * EFFECTIVE_DPR; // matches EFFECTIVE_DPR used to size the blur target
                             blurMaterial.uniforms.uBlurRadius.value = BIRD_BLUR * RENDER_SCALE * blurScale;
                         }
 
@@ -3218,10 +3449,10 @@ ${updateNearestCode}
                 }
             }
 
-            const rtWidth = width * window.devicePixelRatio * RENDER_SCALE;
-            const rtHeight = height * window.devicePixelRatio * RENDER_SCALE;
+            const rtWidth = width * EFFECTIVE_DPR * RENDER_SCALE;
+            const rtHeight = height * EFFECTIVE_DPR * RENDER_SCALE;
             if (birdRenderTarget) birdRenderTarget.setSize(rtWidth, rtHeight);
-            if (mainSceneRenderTarget) mainSceneRenderTarget.setSize(width, height);
+            if (mainSceneRenderTarget) mainSceneRenderTarget.setSize(rtWidth, rtHeight);
             if (blurRenderTarget1) blurRenderTarget1.setSize(rtWidth, rtHeight);
             if (blurRenderTarget2) blurRenderTarget2.setSize(rtWidth, rtHeight);
             if (blurMaterial) blurMaterial.uniforms.uResolution.value.set(rtWidth, rtHeight);

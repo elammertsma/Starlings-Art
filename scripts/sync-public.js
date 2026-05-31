@@ -1,0 +1,50 @@
+/**
+ * Syncs the master simulation assets from the project root into public/.
+ *
+ * The MASTER copy of each file lives in the project root. The native app loads
+ * them directly from root via require(); the web build serves them from public/.
+ * To avoid maintaining two hand-edited copies, public/ is generated from root.
+ *
+ * Runs automatically before `npm start`, `npm run web`, and `npm run build:web`
+ * (via the prestart / preweb / prebuild:web hooks). Run manually with `npm run sync`.
+ *
+ * If you add another local asset the HTML needs on web, add its filename to
+ * MASTER_FILES below — that's the only list to maintain.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const PUBLIC = path.join(ROOT, 'public');
+
+const MASTER_FILES = ['starlings_gpu.html', 'Kinderdijk.webp'];
+
+fs.mkdirSync(PUBLIC, { recursive: true });
+
+let copied = 0;
+for (const name of MASTER_FILES) {
+  const src = path.join(ROOT, name);
+  const dest = path.join(PUBLIC, name);
+
+  if (!fs.existsSync(src)) {
+    console.warn(`  sync-public: WARNING master file missing: ${name} (skipped)`);
+    continue;
+  }
+
+  // Skip the copy if the destination is already byte-current, so repeated
+  // runs are cheap and don't churn file timestamps.
+  if (fs.existsSync(dest)) {
+    const s = fs.statSync(src);
+    const d = fs.statSync(dest);
+    if (s.size === d.size && d.mtimeMs >= s.mtimeMs) continue;
+  }
+
+  fs.copyFileSync(src, dest);
+  console.log(`  sync-public: ${name} -> public/${name}`);
+  copied++;
+}
+
+if (copied === 0) {
+  console.log('  sync-public: public/ already up to date.');
+}

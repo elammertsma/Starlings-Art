@@ -25,8 +25,24 @@ const KOTLIN_FILES = [
   'LiveWallpaperModule.kt',
   'LiveWallpaperPackage.kt',
 ];
-const ASSET_FILES = ['starlings_gpu.html', 'Kinderdijk.webp'];
+const HTML_FILE = 'starlings_gpu.html';
+// Background images sit next to the HTML and are auto-discovered, so adding a new
+// background option doesn't require editing this plugin. App icons/splash are excluded.
+const IMAGE_EXTS = ['.webp', '.png', '.jpg', '.jpeg', '.gif'];
 const SERVICE_NAME = '.StarlingsWallpaperService';
+
+/** Basenames of images used as app icon/splash/favicon — excluded from wallpaper assets. */
+function iconBasenames(config) {
+  const fields = [
+    config.icon,
+    config.splash && config.splash.image,
+    config.android &&
+      config.android.adaptiveIcon &&
+      config.android.adaptiveIcon.foregroundImage,
+    config.web && config.web.favicon,
+  ];
+  return new Set(fields.filter(Boolean).map((p) => path.basename(p)));
+}
 
 /** Locate the directory containing the generated MainApplication.kt and derive its package. */
 function findMainApplication(platformRoot) {
@@ -151,11 +167,40 @@ const withNativeFiles = (config) =>
       // assets/ -> loaded directly by the wallpaper engine via file:///android_asset/.
       const assetsDir = path.join(platformRoot, 'app', 'src', 'main', 'assets');
       fs.mkdirSync(assetsDir, { recursive: true });
-      for (const asset of ASSET_FILES) {
-        fs.copyFileSync(
-          path.join(projectRoot, asset),
-          path.join(assetsDir, asset)
-        );
+
+      // Always copy the simulation HTML.
+      fs.copyFileSync(
+        path.join(projectRoot, HTML_FILE),
+        path.join(assetsDir, HTML_FILE)
+      );
+
+      // Auto-copy background images sitting next to the HTML (excluding app icons),
+      // so new background options are picked up on every build with no plugin edits.
+      const icons = iconBasenames(cfg);
+      for (const name of fs.readdirSync(projectRoot)) {
+        if (
+          IMAGE_EXTS.includes(path.extname(name).toLowerCase()) &&
+          !icons.has(name)
+        ) {
+          fs.copyFileSync(
+            path.join(projectRoot, name),
+            path.join(assetsDir, name)
+          );
+        }
+      }
+
+      // Also mirror an optional images/ folder (file:///android_asset/images/...),
+      // matching the upstream simulation's layout if you reintroduce subfolders.
+      const imagesDir = path.join(projectRoot, 'images');
+      if (fs.existsSync(imagesDir)) {
+        const destImages = path.join(assetsDir, 'images');
+        fs.mkdirSync(destImages, { recursive: true });
+        for (const name of fs.readdirSync(imagesDir)) {
+          const src = path.join(imagesDir, name);
+          if (fs.statSync(src).isFile()) {
+            fs.copyFileSync(src, path.join(destImages, name));
+          }
+        }
       }
       return cfg;
     },

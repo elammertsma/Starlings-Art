@@ -1,0 +1,161 @@
+# Starlings
+
+> *Just before dusk, tens of thousands of starlings rise as one. They fold and pour across the sky in a single breathing shape: a **murmuration**. No leader, no plan, and no collisions. Each bird watches only its closest neighbours, yet the flock behaves like a single mesmerizing organism, turning the last light of the day into liquid.*
+
+This is a real-time, GPU-driven recreation of that phenomenon, set over the windmills of **Kinderdijk** in the Netherlands — a UNESCO landscape of nineteen 18th-century mills strung along the polder canals, here imagined by AI as it might have looked before the throngs of tourists: still water, low sun, and the sky alive with birds. Sights like this were once ordinary across the Netherlands, and even today great murmurations still gather over Dutch cities like **Utrecht** on late autumn evenings, swirling above the rooftops before settling to roost. I used to watch them from my dorm room 20 years ago and, now living far away and in a wave of nostalgia, I decided to recreate their majestic, hypnotizing display.
+
+**See it live:**
+
+- 🌐 **Web:** [starlingsart.com](https://starlingsart.com)
+- 🤖 **Android:** the **Starlings** app — which can also set the murmuration as your **live wallpaper** (coming soon)
+
+---
+
+## What it does
+
+The simulation can render a murmuration of **more than 250,000 birds** — and while that already dwarfs most real flocks, nature still has us beat: the largest wild murmurations can rarely swell past a *million* starlings.
+
+You never have to think about that number. Starlings **measures your device and picks it for you**, settling on a bird count that looks beautiful *and* runs smoothly on whatever you're watching. A high-end gaming PC can be cranked to the absolute ceiling, a Macbook ducks to a medium number and a mid-range phone quietly lands somewhere sensible — and all of them look gorgeous. The simulation continuously watches its own frame rate and self-corrects in real time, so it never stutters and never wastes the silicon it's given.
+
+### Highlights
+
+- 🐦 **Fully 3D, individually modelled birds** that **flap their wings** when they change direction, accelerate, or climb — and **glide** on the way down.
+- 🌅 **Sunset lighting** that rims each bird in warm light at the right angles, with bloom, subtle specular shine, and depth fog — all tuned to the single background photograph.
+- 💧 **Real reflections on the water** below the birds, reconstructed from the scene itself to match the soft, fixed reflections already painted into the background image — with no foreground image or layers required due to dynamic, programmatic masking.
+- ✋ **You are the predator.** Your finger (or cursor) becomes a threat the flock can see and flee from, causing the birds nearest you to evade together.
+- 🎚️ **Self-tuning performance** that scales the flock to your screen resolution and device speed, so it always looks and performs its best.
+- 📱 **One simulation, everywhere** — web, Android, and iOS — running entirely offline.
+
+---
+
+## How a murmuration emerges
+
+There is no choreographer. The entire dance emerges from each bird obeying a handful of simple urges relative to the neighbours it can actually see, plus the wind, the turbulence of the air, and the plain physical limits of a small body moving fast.
+
+At its heart are **three core principles** of flocking:
+
+- **Separation** — Starlings adjust their flight path to avoid crowding and colliding with adjacent birds. As close together as they may seem at times, they *never* touch.
+- **Alignment** — Each bird continuously steers to match the speed and heading (orientation) of its immediate neighbours.
+- **Cohesion** — Birds are attracted to other birds, naturally causing them to flock and "pulling" them together to keep the overall shape of the murmuration cohesive — *without any leader or "gravitational" pull.* But sometimes other forces, like the wind or a predator causes birds to separate into new murmurations or just a few birds taking a separate happy flight.
+
+Layered on top of those are the touches that make it feel *alive* rather than merely *correct*: a slowly rolling field of **turbulence** that ripples undulations through the flock, gently wandering **attractors** the birds chase like a thermal or some delicious insects, soft **boundaries** that keep the spectacle on-screen, and hard **physical limits** — a maximum turn rate, a top and bottom speed, and a strong preference for staying upright — that stop the motion from ever looking robotic.
+
+---
+
+## The pursuit of realism
+
+Every choice in Starlings balances three goals at once: **visual realism**, a **believable number of birds** for a real murmuration and **great performance**.
+
+**Motion.** Birds never teleport or snap. A per-frame **turn-angle limit** means they sweep through curves like real wings carving air, and they **bank into their turns** — rolling the way a real starling drops a wingtip to carve a corner. Banking even *aligns* between neighbours, so whole sheets of the flock roll together. A gentle levelling force and an "up" vector mean birds essentially **never fly upside-down**, even when the flock tumbles through a near-vertical dive.
+
+**Wings.** Each bird's wings are animated individually. They **flap when they need to** — when climbing, accelerating, or working through a hard turn — and fall into a **glide** when descending with little effort, exactly as a real bird conserves energy on the way down. Flap timing is randomised per bird so the flock never pulses in unison.
+
+**Light.** A single warm, low directional light stands in for the setting sun. Birds catch a **rim of peach light** when they pass between you and the sun, blooming into a soft glow at just the right angle; their undersides pick up a paler tone; a touch of specular shine and environment reflection keeps them from looking flat; and distance fog tinted to the sky slightly melts the farthest birds into the horizon.
+
+**Reflections.** The water below mirrors the flock. The reflection is reconstructed live from the rendered birds and shaped to match the soft, vertically-smeared reflections already present in the background photo. But there is only **one, single image** in the whole scene. There are no layers or foreground images for the reeds. (see the deep-dive below for how).
+
+**Softness.** Real birds at this distance aren't razor-sharp, and neither is the background photograph. So the birds are deliberately **blurred a touch** — a Gaussian pass plus an edge-softening falloff — to sit naturally *within* the image rather than floating on top of it.
+
+---
+
+## Getting started
+
+Starlings is an [Expo](https://expo.dev) app that wraps a single, self-contained WebGL document (`starlings_gpu.html`) in a full-screen WebView on native, and serves it directly on the web. It needs **no backend** and runs **fully offline**.
+
+```sh
+# install
+npm install
+
+# run on web (http://localhost:8081)
+npm run web
+
+# run on a connected Android device / emulator
+npm run android
+```
+
+**Note:** Of course you can host this wherever you want, but I have my environment set up to automatically deploy to Firebase Hosting when I commit to the main GitHub branch, using GitHub Actions. I do this because Firebase Hosting is easy to use, requires almost no setup and has a very permissive free tier (especially for a single-image app like **Starlings**). You can set this CI/CD-style deployment up automatically if and when you initialize and set up Firebase within your environment. Firebase will ask if you would like to build automatically from GitHub and which repo to build from, after which it will do all the hard work of creating a service account for you so you never have to open the Google Cloud Console. As a bonus, it also sets up a workflow that deploys a live preview of every pull request to its own temporary URL, so you can see changes in production before merging them to the main branch.
+
+### The master copy & `MASTER_FILES`
+
+The simulation lives in **one place**: the root files `starlings_gpu.html` and `Kinderdijk.webp` are the **single source of truth**.
+
+- **Native** (Android/iOS) loads them directly from the project root via `require()`.
+- **Web** serves them from `public/`, which is **generated automatically** — never edit those copies because those edits will be lost.
+
+A small sync step ([`scripts/sync-public.js`](scripts/sync-public.js)) copies the master files into `public/` before every web command (`npm start`, `npm run web`, `npm run build:web`). If you ever add another local asset the web build needs, add its filename to the **`MASTER_FILES`** array in that script — that single list is the only thing to maintain. The generated `public/` copies are git-ignored, so the root copies are always the canonical ones.
+
+### Building & deploying
+
+A full, categorised command reference lives in **[`docs/commands.md`](docs/commands.md)** — development, web hosting, Android debug/release, ADB, Firebase, and one-time signing setup. The essentials:
+
+| Command | What it does |
+|---|---|
+| `npm run build:web` | Export the static web bundle to `dist/` |
+| `firebase deploy --only hosting` | Publish `dist/` to [starlingsart.com](https://starlingsart.com) |
+| `npm run deploy:android` | Build a standalone debug APK and install it over ADB |
+| `npm run build:android` | Build a signed release `.aab` for the Play Store |
+| `npm run vendor` | Pull the CDN libraries local for true offline builds |
+
+See [`docs/commands.md`](docs/commands.md) for the complete list, output paths, and signing instructions.
+
+### Make it your own
+
+The simulation is built to be *played with*. Open `starlings_gpu.html` and look at the **configuration block at the top of the script (lines ~197–363)** — dozens of named, commented constants control everything: how tightly the birds pack, how hard they bank, how fast the attractors wander, how much turbulence ripples through, how strong the boundaries push, the colour of the light, the blur of the reflections, and much more. Nudge a value, reload, and watch the flock change personality. It's the fastest way to get a feel for how these forces combine — and how delicate the balance is between "graceful murmuration" and "swarm of angry bees."
+
+**One caveat:** changing the scene is not easy. Replacing the background may seem simple, and swapping out the image is, but it comes with many things that need to be changed. The simulation was built around the Kinderdijk image: the lighting, the location of the water and horizon, the position of the sun, all need to be taken into account. I've tried to make it fairly easy to adjust these things, but it *will* require a lot of tinkering and testing. The debug settings, like `DEBUG_SUN` and `DEBUG_WATER` can certainly help by making them visible.
+
+---
+
+## Under the hood
+
+This is where the pride lives. Getting a quarter-million independent agents to think, turn, bank, flap, reflect, and glow at 60fps in a *web view* took a stack of deliberate tricks.
+
+### Rendering stack
+
+- **Three.js + raw WebGL**, driven by hand-written **GLSL shaders** for every stage.
+- **GPGPU simulation** via `GPUComputationRenderer`: the entire flock's state lives in two floating-point textures — one for **position**, one for **velocity** (each up to **512 × 512 = 262,144** texels, one per bird). Each frame, fragment shaders read those textures, compute new physics, and write them back in a ping-pong buffer. **The CPU never touches a single bird.**
+- A **multi-pass render pipeline**: birds are drawn to their own high-resolution, multisampled target; blurred in two separable Gaussian passes; the background and water are rendered to a second target; and everything is composited together with a custom darken/blend shader. Every render target is sized to the device's **true physical resolution** so it stays crisp on high-DPI phones, not just desktops.
+- Birds are a single **instanced** 3D mesh — body, two wings, and a tail built from a handful of triangles — drawn in **one draw call** for all 262,144 instances, with per-bird position, heading, banking, and wing-flap computed in the vertex shader.
+
+### Performance that tunes itself
+
+On launch, Starlings spends ~3 seconds measuring your device's peak frame rate. From that it derives a target band, then **adds birds while you have headroom and sheds them the instant frames dip** — in small per-frame increments so you never see a pop. If it hits a performance ceiling it remembers it, but it keeps probing, and the moment your device proves it can do more (you closed a background tab, the scene got simpler) it lifts the cap again. The bird count is also seeded from your **screen resolution** — more pixels, more birds — so a phone and a 4K monitor each get a flock that fits.
+
+### Flocking without the impossible math
+
+A naïve flock of *N* birds where everyone checks everyone is *N²* comparisons — for 262,144 birds that's **~68 billion distance checks per frame**. Impossible on normal hardware.
+
+Instead, each bird **randomly samples a few dozen others per frame** (a bounded loop with a prime-strided, time-jittered index so that, over a second, every bird is effectively "seen" by the flock). From those samples it keeps only its handful of **nearest neighbours** and applies the three core forces to them. The result is statistically indistinguishable from true all-pairs flocking, at a *vanishing* fraction of the cost — and it's *why* a quarter-million birds is even possible in a browser.
+
+### The forces, and the honest cheats
+
+Each force acts within its own **radius** and carries its own weight; the shader sums them, then **caps the total acceleration** so no combination can ever fling a bird across the sky:
+
+- **Separation, Alignment, Cohesion** — the three core principles, each with its own falloff. Separation uses a smooth quadratic ramp so birds ease apart instead of "popping"; cohesion quietly boosts itself for stragglers so lost birds hurry back.
+- **Wandering attractors** — two invisible targets drift through the volume on rotating, offset paths, periodically swapping influence. They give the flock somewhere to *go*, like a roost or a thermal, and per-bird jitter on the targets prevents everyone collapsing onto a single line. The simulation works without them but without a *will* of sorts, they're much less interesting. Plus, real murmurations to seem to swirl around certain areas and then be attracted to another nearby spot. This mimics that.
+- **Soft boundaries** — an invisible, slightly tilted box whose size is **computed live from your screen's aspect ratio and field of view**, so the spectacle always fills the frame. The containment force starts gentle and grows **exponentially** the further a bird strays out of bounds, turning escapees back smoothly rather than bouncing them off a wall.
+- **Turbulence** — a rotating 3D noise field that breathes undulation through the flock, slightly stronger near the top so the murmuration never flattens out.
+- **The predator** — your touch or pointer location is projected straight into the 3D scene as a ray and birds within range flee it in the horizontal plane, with the panic fading smoothly in and out.
+
+### Believable bodies
+
+- **Turn-rate limiting** rotates each bird's velocity by at most a fixed angle per frame, so paths curve instead of kinking.
+- **Speed clamping** keeps every bird between a min and max — no freezing, no rockets.
+- **Banking** is derived from each bird's actual sideways acceleration, blended toward its neighbours' banking for coherent rolling sheets, clamped well short of inversion and nudged back toward level — which is what keeps birds **essentially never flying upside-down**.
+- **Dynamic scaling**: as the flock grows or shrinks, each bird's **size, speed, turn rate, cohesion, and turbulence all shift together** — a lone bird is large and languid; a packed quarter-million are small, quick, and tight — so the murmuration reads correctly at every density.
+
+### Reflections from a single image
+
+There is no second "reflection" texture and no second render of the flock from below. Instead, the water surface samples the rendered scene and **detects the sunset sky**: it looks at the region below the horizon for **bright pixels above a luminosity threshold whose red and green channels exceed their blue** — the signature of warm sunset light versus cool sky or shadow. Reflections are drawn **only where that test passes**, then **blurred far more vertically than horizontally** to mimic the long, smeared reflections of the reeds and mills already fixed in the background photograph. The effect is a reflection that feels painted into the same image — because, in a sense, it is.
+
+### Light, bloom, and the setting sun
+
+A single warm directional light far behind the scene plays the sun. Birds receive diffuse shading, a hint of **specular** shine and **environment reflection** (sampled from the background itself), and a **forward-scattering bloom** that flares when a bird sits between you and the sun — strongest at a narrow angle, so the glow sweeps across the flock as it turns. Distance **fog**, tinted to the sky, dissolves the farthest birds into the horizon. And because the photo it lives in is soft, each bird is finished with a gentle **blur and edge falloff** so it belongs to the scene rather than sitting on top of it.
+
+---
+
+## Tech stack
+
+React Native · Expo · `react-native-webview` · Three.js (r128) · WebGL · GLSL / GPGPU · Firebase Hosting (web) · Android live wallpaper service.
+
+No backend. No network calls at runtime. Just math, light, and very many birds.
