@@ -4,11 +4,11 @@
     "slug": "starlings",
     "version": "1.0.0",
     "orientation": "default",
-    "icon": "./Kinderdijk.png",
+    "icon": "./Kinderdijk_icon_512.png",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": false,
     "splash": {
-      "image": "./Kinderdijk.png",
+      "image": "./Kinderdijk_icon_512.png",
       "resizeMode": "cover",
       "backgroundColor": "#000000"
     },
@@ -25,13 +25,13 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./Kinderdijk.png",
+        "foregroundImage": "./Kinderdijk_icon_512.png",
         "backgroundColor": "#1a0a05"
       },
       "package": "com.starlings.app"
     },
     "web": {
-      "favicon": "./Kinderdijk.png",
+      "favicon": "./Kinderdijk_icon_512.png",
       "name": "Starlings",
       "shortName": "Starlings",
       "description": "3D Starling Murmuration at Sunset",

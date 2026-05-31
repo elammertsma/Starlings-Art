@@ -25,7 +25,7 @@ const KOTLIN_FILES = [
   'LiveWallpaperModule.kt',
   'LiveWallpaperPackage.kt',
 ];
-const ASSET_FILES = ['starlings_gpu.html', 'Kinderdijk.png'];
+const ASSET_FILES = ['starlings_gpu.html', 'Kinderdijk.webp'];
 const SERVICE_NAME = '.StarlingsWallpaperService';
 
 /** Locate the directory containing the generated MainApplication.kt and derive its package. */

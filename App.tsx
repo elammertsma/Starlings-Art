@@ -23,7 +23,7 @@ const WALLPAPER_SUPPORTED = !!LiveWallpaper?.isSupported;
 const INJECTED_FLAGS = `window.__STARLINGS_WALLPAPER_SUPPORTED__ = ${WALLPAPER_SUPPORTED}; true;`;
 
 // Both files are unpacked to the same cache directory so the relative
-// `Kinderdijk.png` reference in the HTML resolves correctly via file://.
+// `Kinderdijk.webp` reference in the HTML resolves correctly via file://.
 const CACHE_DIR = FileSystem.cacheDirectory + 'starlings/';
 
 async function prepareNativeAssets(): Promise<string> {
@@ -31,13 +31,13 @@ async function prepareNativeAssets(): Promise<string> {
 
   const [htmlAsset, imgAsset] = await Promise.all([
     Asset.fromModule(require('./starlings_gpu.html')).downloadAsync(),
-    Asset.fromModule(require('./Kinderdijk.png')).downloadAsync(),
+    Asset.fromModule(require('./Kinderdijk.webp')).downloadAsync(),
   ]);
 
   const htmlPath = CACHE_DIR + 'starlings_gpu.html';
   await Promise.all([
     FileSystem.copyAsync({ from: htmlAsset.localUri!, to: htmlPath }),
-    FileSystem.copyAsync({ from: imgAsset.localUri!, to: CACHE_DIR + 'Kinderdijk.png' }),
+    FileSystem.copyAsync({ from: imgAsset.localUri!, to: CACHE_DIR + 'Kinderdijk.webp' }),
   ]);
 
   return htmlPath;
