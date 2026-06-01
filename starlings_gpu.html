@@ -465,6 +465,10 @@
         let WATER_ROTATION = 0;
         let WATER_TILT = 13; // 13. Ensures that the reflections look further away
         let WATER_REFLECTION = 1.0;
+        // The reflection re-renders every bird from the mirrored camera, then the water shader blurs
+        // it. Since the result is soft and tinted, we render it below native resolution for a large
+        // fill saving with no perceptible quality loss. 1.0 = native; 0.5 = quarter the pixels.
+        const WATER_REFLECTION_SCALE = 0.8;
         const REFLECTION_BLUR_H = 2; // 1 or 2. Integers only.
         const REFLECTION_BLUR_V = 24; // 12+ looks amazing, matching the reflections of reeds in the photo. Integers only.
         let waterReflector;
@@ -1119,7 +1123,7 @@
         function getFragmentShaderVelocity() {
             let updateNearestCode = "";
             for (let i = 0; i < NUM_NEIGHBORS; i++) {
-                updateNearestCode += `if (maxIdx == ${i}) { nearestDists[${i}] = distSq; nearestDiffs[${i}] = diff; nearestVels[${i}] = oVel; }\n`;
+                updateNearestCode += `if (maxIdx == ${i}) { nearestDists[${i}] = distSq; nearestDiffs[${i}] = diff; nearestRefs[${i}] = ref; }\n`;
                 if (i < NUM_NEIGHBORS - 1) updateNearestCode += "                                    else ";
             }
 
@@ -1130,7 +1134,7 @@
 
             let initNearestCode = "";
             for (let i = 0; i < NUM_NEIGHBORS; i++) {
-                initNearestCode += `                nearestDists[${i}] = 1000000.0; nearestDiffs[${i}] = vec3(0.0); nearestVels[${i}] = vec4(0.0);\n`;
+                initNearestCode += `                nearestDists[${i}] = 1000000.0; nearestDiffs[${i}] = vec3(0.0); nearestRefs[${i}] = vec2(0.0);\n`;
             }
 
             return `
@@ -1211,19 +1215,28 @@
                 vec3 vel = velData.xyz;
                 float rawBanking = velData.w;
                 float currentBanking = mod(abs(rawBanking), 5.0) * sign(rawBanking);
-                float affinity = texture2D(texturePosition, uv).w;
-                vec3 pos = texture2D(texturePosition, uv).xyz;
-                
-                // Nearest neighbor tracking
+                // Single fetch of the position texel; affinity is packed in .w, position in .xyz.
+                vec4 posData = texture2D(texturePosition, uv);
+                float affinity = posData.w;
+                vec3 pos = posData.xyz;
+
+                // Wrap time once so large elapsed values can't blow out float32 precision in the
+                // sampling index / hashes below (recomputing this per loop iteration was wasteful).
+                float tWrapped = mod(time, 300.0);
+
+                // Nearest neighbor tracking. We record each neighbor's texel ref during the sampling
+                // loop and fetch its velocity afterwards (see below), instead of fetching velocity for
+                // every candidate.
                 float nearestDists[NUM_NEIGHBORS];
                 vec3 nearestDiffs[NUM_NEIGHBORS];
+                vec2 nearestRefs[NUM_NEIGHBORS];
                 vec4 nearestVels[NUM_NEIGHBORS];
-                
+
 ${initNearestCode}
 
                 // Precompute loop invariants
                 float birdStride = SAMPLING_STRIDE + mod(myIndex, 127.0);
-                float timeStep = floor(mod(time, 300.0) * 60.0 + mod(myIndex, 60.0) / 60.0);
+                float timeStep = floor(tWrapped * 60.0 + mod(myIndex, 60.0) / 60.0);
                 float baseIdx = myIndex + timeStep * birdStride;
 
                 // Bounded Flocking Loop to prevent shader compiler crash
@@ -1232,7 +1245,7 @@ ${initNearestCode}
                     // Dynamic sampling: use a sliding window over the flock sequence.
                     // We add a small random jitter to the sampling index to prevent "striping"
                     // and ensure that over time, every bird is eventually seen.
-                    float jitter = rand(uv + mod(time, 300.0) + fi) * 10.0;
+                    float jitter = rand(uv + tWrapped + fi) * 10.0;
                     float checkIdx = mod(baseIdx + fi * birdStride + jitter, activeBoids);
                     float y = floor(checkIdx / resolution.x);
                     float x = mod(checkIdx, resolution.x);
@@ -1259,7 +1272,7 @@ ${findMaxCode}
                             float tinyDistSq = 0.0000001;
                             if (tinyDistSq < maxDist) {
                                 // We need to provide a fake 'diff' that isn't zero
-                                vec3 fakeDiff = vec3(rand(uv + mod(time, 300.0)), rand(uv + mod(time, 300.0) + 1.0), rand(uv + mod(time, 300.0) + 2.0)) - 0.5;
+                                vec3 fakeDiff = vec3(rand(uv + tWrapped), rand(uv + tWrapped + 1.0), rand(uv + tWrapped + 2.0)) - 0.5;
                                 if (length(fakeDiff) < 0.0001) fakeDiff = vec3(1.0, 0.0, 0.0);
                                 vec3 diff = normalize(fakeDiff) * 0.001;
                                 float distSq = tinyDistSq;
@@ -1622,7 +1635,7 @@ ${updateNearestCode}
                 float newBanking = mix(currentBanking, targetBanking, BANKING_RESPONSIVENESS);
 
                 // Add a tiny bit of random noise to velocity to break symmetry (moved here to avoid banking jitter)
-                vel += (vec3(rand(uv + mod(mod(time, 300.0), 300.0)), rand(uv + mod(mod(time, 300.0), 300.0) + 1.0), rand(uv + mod(mod(time, 300.0), 300.0) + 2.0)) - 0.5) * 0.01;
+                vel += (vec3(rand(uv + tWrapped), rand(uv + tWrapped + 1.0), rand(uv + tWrapped + 2.0)) - 0.5) * 0.01;
 
                 // Pack force flag into banking for the vertex shader
                 // 50% MAX_FORCE is 0.05. If force is below this, we set a flag.
@@ -2016,6 +2029,9 @@ ${updateNearestCode}
                 'uBirdShadows': { value: BIRD_SHADOWS ? 1.0 : 0.0 }
             },
             vertexShader: blurVS,
+            // Final fullscreen composite to the screen; no depth needed.
+            depthTest: false,
+            depthWrite: false,
             fragmentShader: `
                 uniform sampler2D tDiffuse;
                 uniform sampler2D tBirds;
@@ -2052,6 +2068,10 @@ ${updateNearestCode}
         const _scratchVec3_2 = new THREE.Vector3();
         const _scratchQuat = new THREE.Quaternion();
         const _scratchMat4 = new THREE.Matrix4();
+        // Dedicated scratch objects for the render loop, so we don't allocate every frame.
+        const _scratchSunMatrix = new THREE.Matrix4();
+        const _scratchSunProjected = new THREE.Vector3();
+        const _scratchShadowOffset = new THREE.Vector2();
 
         function updateDynamicParameters() {
 
@@ -2206,12 +2226,15 @@ ${updateNearestCode}
                     const width = container ? container.clientWidth : window.innerWidth;
                     const height = container ? container.clientHeight : window.innerHeight;
                     const dpr = renderer.getPixelRatio();
+                    // Reflection target resolution. Kept below native since the reflection is blurred.
+                    const reflWidth = Math.max(1, Math.round(width * dpr * WATER_REFLECTION_SCALE));
+                    const reflHeight = Math.max(1, Math.round(height * dpr * WATER_REFLECTION_SCALE));
 
                     const geometryWater = new THREE.PlaneGeometry(WATER_WIDTH, WATER_LENGTH);
                     waterReflector = new THREE.Reflector(geometryWater, {
                         clipBias: 0.003, // Try modifying this
-                        textureWidth: width * dpr,
-                        textureHeight: height * dpr,
+                        textureWidth: reflWidth,
+                        textureHeight: reflHeight,
                         color: 0xeb8a60 // eb8a60 lighter sunset tint - Sunset tint - eb795b warm peach - 56342e warm brown (desaturates the reflection a bit)
                     });
 
@@ -2226,7 +2249,7 @@ ${updateNearestCode}
                             tBackgroundOffset: { value: scene.background ? scene.background.offset : new THREE.Vector2(0, 0) },
                             textureMatrix: { value: oldMaterial.uniforms.textureMatrix.value },
                             opacity: { value: WATER_REFLECTION },
-                            resolution: { value: new THREE.Vector2(width * dpr, height * dpr) }
+                            resolution: { value: new THREE.Vector2(reflWidth, reflHeight) }
                         },
                         vertexShader: `
                             uniform mat4 textureMatrix;
@@ -2694,8 +2717,8 @@ ${updateNearestCode}
                 },
                 vertexShader: blurVS,
                 fragmentShader: blurFS,
-                depthTest: true,
-                depthWrite: true // false. Also gets set to false internally if depthTest is false.
+                depthTest: false,  // Fullscreen blur quad covers everything; depth is meaningless here.
+                depthWrite: false
             });
 
             compositeMaterial = new THREE.ShaderMaterial({
@@ -3259,7 +3282,7 @@ ${updateNearestCode}
                     // Update sun matrix
                     sunCamera.updateMatrixWorld();
                     sunCamera.matrixWorldInverse.copy(sunCamera.matrixWorld).invert();
-                    const sunMatrix = new THREE.Matrix4()
+                    const sunMatrix = _scratchSunMatrix
                         .multiplyMatrices(sunCamera.projectionMatrix, sunCamera.matrixWorldInverse);
                     
                     // Update uSunMatrix for ALL materials that use it
@@ -3322,10 +3345,10 @@ ${updateNearestCode}
 
                 // 5. Composite background and blurred birds to the screen
                 if (BIRD_SHADOWS) {
-                    const sunPos = SUN_POSITION.clone().project(camera);
+                    const sunPos = _scratchSunProjected.copy(SUN_POSITION).project(camera);
                     // Shadow moves away from sun. Offset is in UV space (0 to 1)
                     // sunPos is in NDC (-1 to 1)
-                    const shadowOffset = new THREE.Vector2(sunPos.x * 0.0015, sunPos.y * 0.0015); // (sunPos.x * 0.015, sunPos.y * 0.015)
+                    const shadowOffset = _scratchShadowOffset.set(sunPos.x * 0.0015, sunPos.y * 0.0015); // (sunPos.x * 0.015, sunPos.y * 0.015)
                     darkenMaterial.uniforms.uShadowOffset.value.copy(shadowOffset);
                 }
 
