@@ -2937,7 +2937,7 @@ ${updateNearestCode}
         window.highestVisibleBoids = STARTING_BIRDS;
         window.isSpawningState = true;
         window.isMovingState = true;
-        let smoothFadeWindow = 20000.0; // Set for 5s fade-in at 4000 birds/s
+        let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below
         let predatorFactor = 0.0; // Faded version of predatorActive
         function animate() {
             if (isPaused) return;
@@ -2961,62 +2961,59 @@ ${updateNearestCode}
                     if (gpuInitialized) {
 
                         const effectiveTarget = Math.min(activeBoids, userBirdCount);
-                        const isChanging = Math.abs(effectiveTarget - (window.lastEffectiveTarget || 0)) > 1;
-                        
-                        if (isChanging) {
-                            window.isMovingState = true;
-                            window.isSpawningState = effectiveTarget > (window.lastEffectiveTarget || 0);
-                        }
+
+                        // --- Rolling fade: single leading edge + trailing fade band ---
+                        // smoothActiveBoids is the leading edge (uActiveBoids): birds with a
+                        // higher index are invisible. smoothFadeWindow is the width of the band
+                        // (uFadeWindow) over which they fade; the opaque edge sits at
+                        // (smoothActiveBoids - smoothFadeWindow).
+                        //
+                        // The leading edge chases effectiveTarget directly and settles ON it
+                        // (not target + window, as before), while the band bulges during motion
+                        // and collapses to ~0 once settled. Crucially the hard clip (uMaxBoids)
+                        // now rides the leading edge in BOTH directions, so it never amputates
+                        // birds that are mid-fade. That single coupling is what restores
+                        // fade-OUT and removes the spawn pop-in: a bird is revealed/hidden by
+                        // the clip exactly as the soft edge reaches it (alpha ~0), instead of
+                        // appearing/vanishing at the instantaneous target.
+                        const edgeDist = effectiveTarget - smoothActiveBoids; // signed
+                        const spawning = edgeDist >= 0;
+                        const settled = Math.abs(edgeDist) < 1.0 && smoothFadeWindow < 1.0;
+
+                        window.isSpawningState = spawning;
+                        window.isMovingState = !settled;
                         window.lastEffectiveTarget = effectiveTarget;
 
-                        let targetFadeWindow = 0.0;
-                        let targetSmooth = effectiveTarget + 1.0;
+                        // Move the leading edge toward the target. Rate scales with the distance
+                        // still to travel (smooth ease-out) with a floor so it always lands, and
+                        // spawning is gentler than despawning. The spawn rate is also capped near
+                        // the rate at which birds become available (MORE_BIRDS/s during the perf
+                        // ramp) so chunked growth blends into a smooth ramp instead of popping in
+                        // batches. Despawn drops all at once, so it keeps its quicker rate.
+                        const fadeDuration = spawning ? 7.0 : 2.0;
+                        let rate = Math.max(MORE_BIRDS, (Math.abs(edgeDist) * 2.0) / fadeDuration);
+                        if (spawning) rate = Math.min(rate, MORE_BIRDS * 1.5);
+                        const step = rate * (PHYSICS_STEP / 1000.0);
 
-                        if (window.isMovingState) {
-                            // Duration: 7s for spawn, 2s for despawn
-                            const totalDuration = window.isSpawningState ? 7.0 : 2.0;
-                            // Use the larger of current count or target count to determine rate
-                            const baseCount = Math.max(effectiveTarget, smoothActiveBoids - smoothFadeWindow);
-                            // Rate to move the "opaque edge" across the entire flock in totalDuration
-                            // Plus we need to move the "fade window" too.
-                            // If uFadeWindow = baseCount, then targetSmooth = 2 * baseCount.
-                            // Rate = (2 * baseCount) / totalDuration.
-                            const rate = Math.max(1000, (baseCount * 2.0) / totalDuration);
-                            
-                            targetFadeWindow = baseCount;
-                            targetSmooth = effectiveTarget + targetFadeWindow;
-                            
-                            if (Math.abs(smoothActiveBoids - targetSmooth) < 10 && Math.abs(smoothFadeWindow - targetFadeWindow) < 10) {
-                                window.isMovingState = false;
-                            }
-                        } else {
-                            // Steady state: slowly settle to 0 fade window for performance
-                            targetFadeWindow = 0.0;
-                            targetSmooth = effectiveTarget + 1.0;
-                        }
-                        
-                        // Determine step size
-                        // Use a base rate for settling, or the transition rate
-                        const currentRate = window.isMovingState ? 
-                            Math.max(1000, (Math.max(effectiveTarget, smoothActiveBoids - smoothFadeWindow) * 2.0) / (window.isSpawningState ? 7.0 : 2.0)) : 
-                            MORE_BIRDS;
-                        const step = currentRate * (PHYSICS_STEP / 1000.0);
-                        
-                        // Update smoothActiveBoids and smoothFadeWindow in sync
-                        const diff = targetSmooth - smoothActiveBoids;
-                        if (Math.abs(diff) < step) smoothActiveBoids = targetSmooth;
-                        else smoothActiveBoids += Math.sign(diff) * step;
+                        if (Math.abs(edgeDist) <= step) smoothActiveBoids = effectiveTarget;
+                        else smoothActiveBoids += Math.sign(edgeDist) * step;
 
-                        const fadeWindowDiff = targetFadeWindow - smoothFadeWindow;
-                        if (Math.abs(fadeWindowDiff) < step) smoothFadeWindow = targetFadeWindow;
-                        else smoothFadeWindow += Math.sign(fadeWindowDiff) * step;
-                        
-                        // Ensure we simulate all birds that are even partially visible
+                        // Band is as wide as the remaining travel (so it always lands crisp),
+                        // capped to one step of rate so a large change stays a soft moving edge
+                        // rather than fading the whole flock uniformly. Collapses to 0 once settled.
+                        const targetWindow = settled ? 0.0 : Math.min(Math.abs(edgeDist) + step, rate);
+                        const windowDiff = targetWindow - smoothFadeWindow;
+                        if (Math.abs(windowDiff) <= step) smoothFadeWindow = targetWindow;
+                        else smoothFadeWindow += Math.sign(windowDiff) * step;
+
+                        // Simulate every bird that is even partially visible (the leading edge
+                        // covers the fade band on both spawn and despawn).
                         const simulationCount = Math.min(MAX_BIRDS, Math.max(STARTING_BIRDS, smoothActiveBoids));
-                        
+
                         if (birdMesh && birdMesh.material.uniforms.uFadeWindow) {
                             birdMesh.material.uniforms.uFadeWindow.value = Math.max(0.001, smoothFadeWindow);
-                            birdMesh.material.uniforms.uMaxBoids.value = effectiveTarget + 1.0;
+                            // Clip rides the leading edge so it never cuts inside the fade band.
+                            birdMesh.material.uniforms.uMaxBoids.value = smoothActiveBoids + 1.0;
                             birdMesh.material.uniforms.uActiveBoids.value = smoothActiveBoids;
                             birdMesh.material.uniforms.uBirdBlur.value = BIRD_BLUR;
                         }
