@@ -1252,7 +1252,6 @@ ${initNearestCode}
                     
                     vec2 ref = vec2(x + 0.5, y + 0.5) / resolution.xy;
                     vec3 oPos = texture2D(texturePosition, ref).xyz;
-                    vec4 oVel = texture2D(textureVelocity, ref);
 
                     if (checkIdx != myIndex) {
                         vec3 diff = pos - oPos;
@@ -1280,6 +1279,13 @@ ${updateNearestCode}
                             }
                         }
                     }
+                }
+
+                // Fetch velocities only for the final neighbors. Deferring this out of the sampling
+                // loop turns ~MAX_CHECKS velocity fetches into NUM_NEIGHBORS, cutting texture bandwidth
+                // in the heaviest shader with bit-identical results.
+                for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                    nearestVels[j] = texture2D(textureVelocity, nearestRefs[j]);
                 }
 
                 vec3 acc = vec3(0.0);

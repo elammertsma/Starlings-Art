@@ -300,7 +300,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.9.1 build 6<br />
+                    Version 0.9.2 build 7<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -1123,7 +1123,7 @@
         function getFragmentShaderVelocity() {
             let updateNearestCode = "";
             for (let i = 0; i < NUM_NEIGHBORS; i++) {
-                updateNearestCode += `if (maxIdx == ${i}) { nearestDists[${i}] = distSq; nearestDiffs[${i}] = diff; nearestVels[${i}] = oVel; }\n`;
+                updateNearestCode += `if (maxIdx == ${i}) { nearestDists[${i}] = distSq; nearestDiffs[${i}] = diff; nearestRefs[${i}] = ref; }\n`;
                 if (i < NUM_NEIGHBORS - 1) updateNearestCode += "                                    else ";
             }
 
@@ -1134,7 +1134,7 @@
 
             let initNearestCode = "";
             for (let i = 0; i < NUM_NEIGHBORS; i++) {
-                initNearestCode += `                nearestDists[${i}] = 1000000.0; nearestDiffs[${i}] = vec3(0.0); nearestVels[${i}] = vec4(0.0);\n`;
+                initNearestCode += `                nearestDists[${i}] = 1000000.0; nearestDiffs[${i}] = vec3(0.0); nearestRefs[${i}] = vec2(0.0);\n`;
             }
 
             return `
@@ -1224,9 +1224,12 @@
                 // sampling index / hashes below (recomputing this per loop iteration was wasteful).
                 float tWrapped = mod(time, 300.0);
 
-                // Nearest neighbor tracking
+                // Nearest neighbor tracking. We record each neighbor's texel ref during the sampling
+                // loop and fetch its velocity afterwards (see below), instead of fetching velocity for
+                // every candidate.
                 float nearestDists[NUM_NEIGHBORS];
                 vec3 nearestDiffs[NUM_NEIGHBORS];
+                vec2 nearestRefs[NUM_NEIGHBORS];
                 vec4 nearestVels[NUM_NEIGHBORS];
 
 ${initNearestCode}
@@ -1249,7 +1252,6 @@ ${initNearestCode}
                     
                     vec2 ref = vec2(x + 0.5, y + 0.5) / resolution.xy;
                     vec3 oPos = texture2D(texturePosition, ref).xyz;
-                    vec4 oVel = texture2D(textureVelocity, ref);
 
                     if (checkIdx != myIndex) {
                         vec3 diff = pos - oPos;
@@ -1277,6 +1279,13 @@ ${updateNearestCode}
                             }
                         }
                     }
+                }
+
+                // Fetch velocities only for the final neighbors. Deferring this out of the sampling
+                // loop turns ~MAX_CHECKS velocity fetches into NUM_NEIGHBORS, cutting texture bandwidth
+                // in the heaviest shader with bit-identical results.
+                for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                    nearestVels[j] = texture2D(textureVelocity, nearestRefs[j]);
                 }
 
                 vec3 acc = vec3(0.0);
