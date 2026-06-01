@@ -300,7 +300,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.9.2 build 8<br />
+                    Version 0.9.4 build 11<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -311,7 +311,7 @@
                     </div>
                     <div class="flex-1">
                         <p id="info-modal-app-promo">
-                            <strong>Coming soon:</strong> the <strong>Starlings</strong> Android app, where you can make 
+                            <strong>Coming soon:</strong> the <strong>Starlings Android app</strong>, where you can make 
                             this your <strong>live wallpaper</strong>!
                         </p>
                     </div>
@@ -396,10 +396,24 @@
         const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
         // -- Bird population control -- //
-        let LESS_BIRDS = isMobile ? 100 : 500; // Dynamically set by LESS_BIRDS_PCT below. 
+        let LESS_BIRDS = isMobile ? 100 : 500; // Dynamically set by LESS_BIRDS_PCT below.
         let MORE_BIRDS = isMobile ? 800 : 4000; // Dynamically set by MORE_BIRDS_PCT below.
         const LESS_BIRDS_PCT = 0.01; // Reduce birds by this many per second when below MIN_FPS_PCT.
         const MORE_BIRDS_PCT = 0.05; // Increase birds by this many per second when above MAX_FPS_PCT.
+        // -- Bird count slider animation -- //
+        // Each second the shown flock moves toward the slider target by BIRD_SLIDER_DELTA
+        // of the CURRENT shown count (so growth accelerates as the flock grows, and
+        // shrinking eases off as it empties), but never by fewer than BIRD_SLIDER_MIN_DELTA
+        // birds/second (so the last stretch can't crawl - it always lands). Both directions.
+        const BIRD_SLIDER_DELTA = 0.2;      // grow/shrink by this fraction of the current count per second
+        const BIRD_SLIDER_MIN_DELTA = 50;  // ...but always at least this many birds per second
+        // How long a single bird takes to fade in or out, in seconds. Larger = softer,
+        // more gradual edge; smaller = crisper. (Internally this sets the width of the
+        // moving fade band, scaled to the current edge speed.)
+        const BIRD_FADE_SECONDS = 10.0;
+        // Pause (ms) on a fresh start - initial load or a restart after being hidden - before
+        // the first birds begin fading in, so the scene settles for a beat on an empty sky.
+        const BIRD_FADE_IN_DELAY = 1000;
 
         // How long the sim can be hidden/off-screen before we re-seed the flock on return.
         // Under this, we pause and seamlessly continue; over it, birds start fresh (with a gentle fade-in).
@@ -1666,6 +1680,7 @@ ${updateNearestCode}
             uniform float uBirdSize;
             uniform float uIs2D;
             uniform float uFadeWindow;
+            uniform float uGlobalFade;
             uniform float time;
             uniform vec2 resolution;
             uniform float uBirdBlur;
@@ -1696,6 +1711,11 @@ ${updateNearestCode}
                 if (myIndex >= uMaxBoids) {
                     vAlpha = 0.0;
                 }
+
+                // Global fade envelope: fades the whole flock in from nothing on a fresh
+                // start (and despawn/reset), so even the lowest-index birds - which sit at the
+                // opaque trailing edge and can't fade via the rolling band - ease in over time.
+                vAlpha *= uGlobalFade;
 
                 if (vAlpha <= 0.0) {
                     gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // Clip it
@@ -2066,6 +2086,8 @@ ${updateNearestCode}
         };
 
         let gpuInitialized = false;
+        // The flock's fade-in is held until performance.now() reaches this (set on a fresh start).
+        let birdFadeInAfter = 0;
         let isDebugVisible = false;
         let lastDebugUpdate = 0;
 
@@ -2222,6 +2244,7 @@ ${updateNearestCode}
                 throw new Error("GPGPU Error: " + error);
             } else {
                 gpuInitialized = true;
+                birdFadeInAfter = performance.now() + BIRD_FADE_IN_DELAY;
             }
         }
 
@@ -2636,12 +2659,16 @@ ${updateNearestCode}
                 uniforms: {
                     texturePosition: { value: null },
                     textureVelocity: { value: null },
-                    uActiveBoids: { value: activeBoids },
-                    uMaxBoids: { value: activeBoids },
+                    // Start the visibility edge at 0 so the very first frames render nothing
+                    // and the initial flock fades in via the animate loop (which drives these
+                    // from smoothActiveBoids), instead of popping in as a full batch.
+                    uActiveBoids: { value: 0 },
+                    uMaxBoids: { value: 0 },
                     uUserLimit: { value: activeBoids },
                     uBirdSize: { value: BIRD_SIZE },
                     uIs2D: { value: 0.0 },
-                    uFadeWindow: { value: 1000.0 },
+                    uFadeWindow: { value: 0.001 },
+                    uGlobalFade: { value: 0.0 }, // ramps 0->1 on a fresh start to fade the flock in
                     time: { value: 0.0 },
                     resolution: { value: new THREE.Vector2(WIDTH, WIDTH) },
                     uLightPos: { value: SUN_POSITION }, // Directional light postion
@@ -2855,6 +2882,15 @@ ${updateNearestCode}
             window.lastEffectiveTarget = 0;
             window.isMovingState = true;
             window.isSpawningState = true;
+            birdFadeInAfter = performance.now() + BIRD_FADE_IN_DELAY;
+
+            // Drive the visibility edge to 0 immediately so any frame rendered before the
+            // next animate tick shows nothing (the flock then fades in from 0).
+            if (birdMesh && birdMesh.material.uniforms.uActiveBoids) {
+                birdMesh.material.uniforms.uActiveBoids.value = 0;
+                birdMesh.material.uniforms.uMaxBoids.value = 0;
+                birdMesh.material.uniforms.uFadeWindow.value = 0.001;
+            }
 
             // If not initialized (e.g. after context loss), do full init
             if (!gpuInitialized) {
@@ -2977,34 +3013,35 @@ ${updateNearestCode}
                         // the clip exactly as the soft edge reaches it (alpha ~0), instead of
                         // appearing/vanishing at the instantaneous target.
                         const edgeDist = effectiveTarget - smoothActiveBoids; // signed
-                        const spawning = edgeDist >= 0;
-                        const settled = Math.abs(edgeDist) < 1.0 && smoothFadeWindow < 1.0;
+                        const dt = PHYSICS_STEP / 1000.0;
 
-                        window.isSpawningState = spawning;
-                        window.isMovingState = !settled;
+                        window.isSpawningState = edgeDist > 0;
+                        window.isMovingState = Math.abs(edgeDist) >= 1.0;
                         window.lastEffectiveTarget = effectiveTarget;
 
-                        // Move the leading edge toward the target. Rate scales with the distance
-                        // still to travel (smooth ease-out) with a floor so it always lands, and
-                        // spawning is gentler than despawning. The spawn rate is also capped near
-                        // the rate at which birds become available (MORE_BIRDS/s during the perf
-                        // ramp) so chunked growth blends into a smooth ramp instead of popping in
-                        // batches. Despawn drops all at once, so it keeps its quicker rate.
-                        const fadeDuration = spawning ? 7.0 : 2.0;
-                        let rate = Math.max(MORE_BIRDS, (Math.abs(edgeDist) * 2.0) / fadeDuration);
-                        if (spawning) rate = Math.min(rate, MORE_BIRDS * 1.5);
-                        const step = rate * (PHYSICS_STEP / 1000.0);
+                        // Hold the flock at 0 (empty sky) for BIRD_FADE_IN_DELAY after a fresh
+                        // start before letting the edge move, so the first birds fade in after a beat.
+                        if (now >= birdFadeInAfter) {
+                            // Move the leading edge toward the target. Speed (birds/second) is a
+                            // fraction of the CURRENT shown count - so growth accelerates as the flock
+                            // grows and shrinking eases off as it empties - with an absolute floor so
+                            // the last stretch never crawls. Clamped to the remaining distance so it
+                            // lands exactly on the target.
+                            const edgeSpeed = Math.max(BIRD_SLIDER_MIN_DELTA, BIRD_SLIDER_DELTA * smoothActiveBoids);
+                            const move = Math.min(Math.abs(edgeDist), edgeSpeed * dt);
+                            smoothActiveBoids += Math.sign(edgeDist) * move;
 
-                        if (Math.abs(edgeDist) <= step) smoothActiveBoids = effectiveTarget;
-                        else smoothActiveBoids += Math.sign(edgeDist) * step;
-
-                        // Band is as wide as the remaining travel (so it always lands crisp),
-                        // capped to one step of rate so a large change stays a soft moving edge
-                        // rather than fading the whole flock uniformly. Collapses to 0 once settled.
-                        const targetWindow = settled ? 0.0 : Math.min(Math.abs(edgeDist) + step, rate);
-                        const windowDiff = targetWindow - smoothFadeWindow;
-                        if (Math.abs(windowDiff) <= step) smoothFadeWindow = targetWindow;
-                        else smoothFadeWindow += Math.sign(windowDiff) * step;
+                            // Fade band = how many birds are mid-fade at the edge. At the current edge
+                            // speed a bird crosses it in BIRD_FADE_SECONDS, which is its fade duration.
+                            // The band grows no faster than the edge advances, so the opaque edge
+                            // (smoothActiveBoids - band) can't sweep back over the existing flock when
+                            // growing from a small count (no transparency flash); and it is capped to
+                            // the remaining distance so it collapses to a crisp edge on arrival.
+                            const remaining = Math.abs(effectiveTarget - smoothActiveBoids);
+                            const bandTarget = Math.min(edgeSpeed * BIRD_FADE_SECONDS, remaining);
+                            if (smoothFadeWindow < bandTarget) smoothFadeWindow = Math.min(bandTarget, smoothFadeWindow + move);
+                            else smoothFadeWindow = bandTarget;
+                        }
 
                         // Simulate every bird that is even partially visible (the leading edge
                         // covers the fade band on both spawn and despawn).
@@ -3262,6 +3299,12 @@ ${updateNearestCode}
                     const posRT = gpuCompute.getCurrentRenderTarget(positionVariable);
                     const velRT = gpuCompute.getCurrentRenderTarget(velocityVariable);
                     
+                    // Global fade-in envelope: ramps 0->1 over BIRD_FADE_SECONDS once the
+                    // initial/reset pause ends, fading the whole flock in from an empty sky. This
+                    // is what fades the lowest-index birds (which sit at the opaque trailing edge
+                    // and so can't fade via the rolling band); it rests at 1 during normal use.
+                    const globalFade = Math.max(0, Math.min(1, (now - birdFadeInAfter) / (BIRD_FADE_SECONDS * 1000)));
+
                     // Update all materials
                     [material, sunDepthMaterial, sunDensityMaterial].forEach(m => {
                         if (m && m.uniforms.texturePosition) {
@@ -3271,6 +3314,7 @@ ${updateNearestCode}
                             m.uniforms.uUserLimit.value = userBirdCount;
                             m.uniforms.uActiveBoids.value = smoothActiveBoids;
                             m.uniforms.uMaxBoids.value = material.uniforms.uMaxBoids.value;
+                            m.uniforms.uGlobalFade.value = globalFade;
                         }
                     });
                     
@@ -3444,7 +3488,7 @@ ${updateNearestCode}
                             }
                         }
                         
-                        fpsCounterEl.innerHTML = `FPS: ${fps} <br />Birds: ${Math.round(Math.min(activeBoids, userBirdCount))}`;
+                        fpsCounterEl.innerHTML = `FPS: ${fps} <br />Birds: ${Math.round(smoothActiveBoids)}`;
                     }
                     frames = 0;
                     lastTime = currentFpsTime;
