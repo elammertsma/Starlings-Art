@@ -49,11 +49,14 @@ function download(fileUrl, dest) {
 
     const file = fs.createWriteStream(dest);
     const req = client.get(fileUrl, (res) => {
-      // Follow redirects (unpkg sometimes redirects)
+      // Follow redirects (unpkg/tailwind redirect, sometimes to a relative path).
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         file.close();
         fs.unlink(dest, () => {});
-        download(res.headers.location, dest).then(resolve).catch(reject);
+        // Resolve relative redirect targets (e.g. tailwind's "/3.4.17") against the
+        // current URL so the next request has a full host.
+        const next = new URL(res.headers.location, fileUrl).href;
+        download(next, dest).then(resolve).catch(reject);
         return;
       }
       if (res.statusCode !== 200) {

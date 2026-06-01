@@ -44,8 +44,27 @@ Output: `android/app/build/outputs/apk/debug/app-debug.apk`
 
 Output: `android/app/build/outputs/bundle/release/app-release.aab`
 
-> Requires `android/gradle.properties` to have `STARLINGS_STORE_FILE`, `STARLINGS_STORE_PASSWORD`, `STARLINGS_KEY_ALIAS`, and `STARLINGS_KEY_PASSWORD` set.
-> See [Signing setup](#signing-setup) below.
+> Requires the signing credentials in your **global** `~/.gradle/gradle.properties` — see [Signing setup](#signing-setup-one-time) below.
+> The release build prints the version name + `versionCode` (see [Versioning](#versioning)) so you can confirm it won't clash with a build already in the Play Console, and **drops the `INTERNET` permission** (the app is fully offline via vendored scripts).
+
+---
+
+## Versioning
+
+The version is derived automatically — never hand-edit it:
+
+- **versionName** ← the `.VERSION` file (e.g. `0.9.0`)
+- **versionCode** ← the git commit count (`git rev-list --count HEAD`), a monotonically increasing integer
+
+These are wired through [`app.config.js`](../app.config.js) into `versionName`/`versionCode` and stamped into the `Version X build N` label shown in the app (web via `sync-public.js`, Android via the live-wallpaper plugin, iOS at runtime via `expo.extra`).
+
+| Command | Description |
+|---|---|
+| `npm run version:print` | Print the current version name + versionCode |
+| `npm run verify:android` | After a release build, print the merged manifest's version, targetSdk, and permission list (no bundletool needed) |
+
+> To inspect the AAB itself: `java -jar bundletool.jar dump manifest --bundle=android/app/build/outputs/bundle/release/app-release.aab` ([bundletool releases](https://github.com/google/bundletool/releases)).
+> Note: re-uploading without a new commit reuses the same `versionCode` and Play will reject it — make a commit first.
 
 ---
 
@@ -54,6 +73,8 @@ Output: `android/app/build/outputs/bundle/release/app-release.aab`
 | Command | Description |
 |---|---|
 | `npm run vendor` | Download CDN scripts (Three.js, Tailwind, etc.) into `assets/vendor/` for true offline support |
+
+> Run this **once** (and re-run if the CDN list changes). The release Android app has no `INTERNET` permission, so it relies on these vendored copies — the live-wallpaper plugin rewrites the HTML's CDN `<script>` URLs to the local `assets/vendor/` files and stages them into the app's Android assets at prebuild. Consider committing `assets/vendor/` so builds are reproducible. The web build keeps the CDN URLs.
 
 ---
 
@@ -91,11 +112,24 @@ keytool -genkey -v -keystore starlings-release.jks \
   -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-Add credentials to `android/gradle.properties` (not committed to git):
+Add the credentials to your **global** Gradle properties at `~/.gradle/gradle.properties`
+(Windows: `C:\Users\<you>\.gradle\gradle.properties`) — **not** the project's
+`android/gradle.properties`. The global file survives `expo prebuild --clean` and never
+enters the repo:
 
 ```properties
-STARLINGS_STORE_FILE=../starlings-release.jks
+# Use forward slashes even on Windows (backslashes are escape chars in .properties files)
+STARLINGS_STORE_FILE=C:/Users/you/keystores/starlings-release.jks
 STARLINGS_STORE_PASSWORD=your-store-password
 STARLINGS_KEY_ALIAS=starlings
 STARLINGS_KEY_PASSWORD=your-key-password
 ```
+
+The [`withAndroidRelease`](../plugins/withAndroidRelease.js) config plugin re-wires the release
+`signingConfig` in `android/app/build.gradle` to read these properties on **every** prebuild, so
+the regenerated `android/` folder never needs manual edits. If the properties are absent (e.g. CI
+without secrets), the release build falls back to debug signing instead of failing.
+
+> Because all native config is now reapplied by config plugins, `android/` is fully disposable —
+> `npx expo prebuild -p android --clean` is safe to run anytime and re-derives signing, the
+> SDK/Kotlin versions, the permission set, and the vendored offline assets.

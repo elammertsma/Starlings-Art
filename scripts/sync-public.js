@@ -14,6 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { applyVersionToHtml } = require('./version');
 
 const ROOT = path.join(__dirname, '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -32,7 +33,16 @@ for (const name of MASTER_FILES) {
     continue;
   }
 
-  // Skip the copy if the destination is already byte-current, so repeated
+  // The HTML is stamped with the live version label (which can change via the git
+  // commit count even when the master file is byte-identical), so always regenerate it.
+  if (name.endsWith('.html')) {
+    fs.writeFileSync(dest, applyVersionToHtml(fs.readFileSync(src, 'utf8')));
+    console.log(`  sync-public: ${name} -> public/${name} (version stamped)`);
+    copied++;
+    continue;
+  }
+
+  // Other assets: skip the copy if the destination is already byte-current, so repeated
   // runs are cheap and don't churn file timestamps.
   if (fs.existsSync(dest)) {
     const s = fs.statSync(src);

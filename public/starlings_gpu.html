@@ -99,6 +99,11 @@
         #info-modal-app-content, #info-modal-close-bar {
             border-color: rgba(255, 216, 184, 0.4);
         }
+        #info-warning {
+            color: rgba(255, 216, 184, 0.7);
+            font-size: 11px;
+            font-style: italic;
+        }
         /* Pale-gold scrollbar matching the modal text and icons */
         #info-modal-body {
             scrollbar-width: thin;
@@ -201,7 +206,7 @@
             border-radius: 8px;
             color: rgba(255, 216, 184, 0.9);
             font-family: monospace;
-            font-size: 11px;
+            font-size: 12px;
             min-width: 180px;
             pointer-events: none;
             line-height: 1.6;
@@ -274,32 +279,48 @@
                 <p>
                     <em>Just before dusk, tens of thousands of starlings rise as one. They fold and pour across the sky 
                     in a single undulating shape: a <strong>murmuration</strong>. No leader, no plan, and no mistakes. 
-                    Just meditative, pulsing and swirling elegance - each bird aligning with its closest neighbours, 
+                    Just meditative, pulsing and swirling elegance - each bird aligning with its closest neighbors, 
                     while the flock yet behaves like a single mesmerizing organism. As one, they turn the last light of 
                     the day into beautiful aerial dance.</em>
                 </p>
                 <p>
-                    This is a real-time, GPU-driven recreation of that phenomenon, set over the windmills of 
-                    <strong>Kinderdijk</strong> in the Netherlands, a UNESCO landscape of nineteen 18th-century mills 
-                    strung along the polder canals. Here, it is imagined by AI as it might have looked before the throngs 
-                    of tourists: still water, setting sun, and a sky alive with starlings. Sights like this were once 
-                    ordinary across the Netherlands, and even today great murmurations still gather over Dutch cities 
-                    like my college city of Utrecht on late autumn evenings, swirling above the rooftops before settling 
-                    to roost. I used to watch them from my dorm room 20 years ago and now, living far away and in a wave 
-                    of nostalgia, I decided to recreate their majestic, hypnotizing display.
+                    This is a real-time, GPU-driven recreation of that phenomenon, a massive flock of starlings called a 
+                    murmuration, set over the windmills of <strong>Kinderdijk</strong> in the Netherlands, a UNESCO 
+                    landscape of nineteen 18th-century windmills strung along the polder canals. Here, it is imagined by 
+                    AI as it might have looked before the throngs of tourists: still water, setting sun, and a sky alive 
+                    with starlings. Sights like this were once ordinary across the Netherlands, and even today great 
+                    murmurations still gather over Dutch cities like my college city of Utrecht on late autumn evenings, 
+                    swirling above the rooftops before settling to roost. I used to watch them from my dorm room 20 years 
+                    ago and now, living far away and in a wave of nostalgia, I decided to recreate their majestic, 
+                    hypnotizing display.
                 </p>
-                <p>
+                <p id="info-mobile-warning">
                     This simulation can be pretty intense for your phone, especially with larger flocks. Tap the scales 
                     to get a more battery-friendly, balanced experience or turn it up and use your phone as a 
                     hand-warmer!
                 </p>
+                <p id="info-version">
+                    Version 0.9.0 build 5<br />
+                    Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
+                </p>
             </div>
-            <div id="info-modal-app-content" class="flex-none flex flex-row gap-4 items-center border-t pt-2">
-                <div class="flex">
-                    <i data-lucide="smartphone" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+            <div id="info-modal-app-content" class="flex-none flex flex-col gap-4 items-center border-t pt-2">
+                <div class="flex flex-row gap-4 justify-center items-center">
+                    <div class="flex">
+                        <i data-lucide="smartphone" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                    </div>
+                    <div class="flex-1">
+                        <p id="info-modal-app-promo">
+                            <strong>Coming soon:</strong> the <strong>Starlings</strong> Android app, where you can make 
+                            this your <strong>live wallpaper</strong>!
+                        </p>
+                    </div>
                 </div>
                 <div class="flex">
-                    <p id="info-app-promo"><strong>Coming soon:</strong> the <strong>Starlings</strong> Android app, where you can make this your <strong>live wallpaper</strong>!</p>
+                    <p id="info-modal-app-signup">
+                        Email <a href="mailto:android@starlingsart.com?subject=I want to test!" class="underline" target="_blank" rel="noopener noreferrer">
+                        android@starlingsart.com</a> to become a tester.
+                    </p>
                 </div>
             </div>
         </div>
@@ -379,6 +400,10 @@
         let MORE_BIRDS = isMobile ? 800 : 4000; // Dynamically set by MORE_BIRDS_PCT below.
         const LESS_BIRDS_PCT = 0.01; // Reduce birds by this many per second when below MIN_FPS_PCT.
         const MORE_BIRDS_PCT = 0.05; // Increase birds by this many per second when above MAX_FPS_PCT.
+
+        // How long the sim can be hidden/off-screen before we re-seed the flock on return.
+        // Under this, we pause and seamlessly continue; over it, birds start fresh (with a gentle fade-in).
+        const RESET_AFTER_HIDDEN_MS = 60 * 60 * 1000; // 1 hour
 
         // --- Target FPS --- //
         // These are percentages of the max FPS measured in the first 3 seconds (the inital calibration window)
@@ -676,7 +701,7 @@
             if (infoToggle && infoModal) {
                 // Don't advertise "get the app" to users already inside the native app.
                 if (window.ReactNativeWebView) {
-                    const promo = document.getElementById('info-app-promo');
+                    const promo = document.getElementById('info-modal-app-content');
                     if (promo) promo.style.display = 'none';
                 }
 
@@ -713,6 +738,9 @@
                     // pointer leaves both the icon and the modal.
                     infoModal.classList.add('desktop');
                     let modalHideTimer = null;
+
+                    const warning = document.getElementById('info-mobile-warning');
+                    if (warning) warning.style.display = 'none'; // Hide the mobile-specific battery warning on desktop.
 
                     const showModal = () => {
                         if (modalHideTimer) { clearTimeout(modalHideTimer); modalHideTimer = null; }
@@ -1195,7 +1223,7 @@ ${initNearestCode}
 
                 // Precompute loop invariants
                 float birdStride = SAMPLING_STRIDE + mod(myIndex, 127.0);
-                float timeStep = floor(time * 60.0 + mod(myIndex, 60.0) / 60.0);
+                float timeStep = floor(mod(time, 300.0) * 60.0 + mod(myIndex, 60.0) / 60.0);
                 float baseIdx = myIndex + timeStep * birdStride;
 
                 // Bounded Flocking Loop to prevent shader compiler crash
@@ -1204,7 +1232,7 @@ ${initNearestCode}
                     // Dynamic sampling: use a sliding window over the flock sequence.
                     // We add a small random jitter to the sampling index to prevent "striping"
                     // and ensure that over time, every bird is eventually seen.
-                    float jitter = rand(uv + time + fi) * 10.0;
+                    float jitter = rand(uv + mod(time, 300.0) + fi) * 10.0;
                     float checkIdx = mod(baseIdx + fi * birdStride + jitter, activeBoids);
                     float y = floor(checkIdx / resolution.x);
                     float x = mod(checkIdx, resolution.x);
@@ -1231,7 +1259,7 @@ ${findMaxCode}
                             float tinyDistSq = 0.0000001;
                             if (tinyDistSq < maxDist) {
                                 // We need to provide a fake 'diff' that isn't zero
-                                vec3 fakeDiff = vec3(rand(uv + time), rand(uv + time + 1.0), rand(uv + time + 2.0)) - 0.5;
+                                vec3 fakeDiff = vec3(rand(uv + mod(time, 300.0)), rand(uv + mod(time, 300.0) + 1.0), rand(uv + mod(time, 300.0) + 2.0)) - 0.5;
                                 if (length(fakeDiff) < 0.0001) fakeDiff = vec3(1.0, 0.0, 0.0);
                                 vec3 diff = normalize(fakeDiff) * 0.001;
                                 float distSq = tinyDistSq;
@@ -1594,7 +1622,7 @@ ${updateNearestCode}
                 float newBanking = mix(currentBanking, targetBanking, BANKING_RESPONSIVENESS);
 
                 // Add a tiny bit of random noise to velocity to break symmetry (moved here to avoid banking jitter)
-                vel += (vec3(rand(uv + time), rand(uv + time + 1.0), rand(uv + time + 2.0)) - 0.5) * 0.01;
+                vel += (vec3(rand(uv + mod(mod(time, 300.0), 300.0)), rand(uv + mod(mod(time, 300.0), 300.0) + 1.0), rand(uv + mod(mod(time, 300.0), 300.0) + 2.0)) - 0.5) * 0.01;
 
                 // Pack force flag into banking for the vertex shader
                 // 50% MAX_FORCE is 0.05. If force is below this, we set a flag.
@@ -2860,9 +2888,10 @@ ${updateNearestCode}
                 pauseSimulation();
             } else {
                 const hiddenDuration = performance.now() - lastHiddenTime;
-                // If hidden for more than 5 seconds, reset simulation to avoid glitches
-                // like birds clumping or "exploding" from the origin.
-                if (hiddenDuration > 5000) {
+                // Only re-seed the flock if we were hidden long enough to be worth a fresh start.
+                // For shorter absences we just pause and resume seamlessly (no clumping/exploding,
+                // since resumeSimulation() resets the accumulator and caps frameDelta).
+                if (hiddenDuration > RESET_AFTER_HIDDEN_MS) {
                     resetSimulationState();
                 }
                 resumeSimulation();

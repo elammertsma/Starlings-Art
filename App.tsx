@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NativeModules, Platform, StatusBar, StyleSheet, View } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { Asset } from 'expo-asset';
+import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system';
 import * as SplashScreen from 'expo-splash-screen';
 
@@ -35,8 +36,18 @@ async function prepareNativeAssets(): Promise<string> {
   ]);
 
   const htmlPath = CACHE_DIR + 'starlings_gpu.html';
+
+  // Stamp the version label into the HTML before caching, so iOS shows the same
+  // "Version X build N" as web/Android. Values come from app.config.js via expo.extra.
+  const extra = Constants.expoConfig?.extra ?? {};
+  const versionLabel = `Version ${extra.versionName ?? '0.0.0'} build ${extra.versionCode ?? 1}`;
+  const html = (await FileSystem.readAsStringAsync(htmlAsset.localUri!)).replace(
+    /Version\s+[\w.\-]+\s+build\s+\d+/i,
+    versionLabel
+  );
+
   await Promise.all([
-    FileSystem.copyAsync({ from: htmlAsset.localUri!, to: htmlPath }),
+    FileSystem.writeAsStringAsync(htmlPath, html),
     FileSystem.copyAsync({ from: imgAsset.localUri!, to: CACHE_DIR + 'Kinderdijk.webp' }),
   ]);
 
@@ -60,14 +71,22 @@ export default function App() {
   const webviewRef = useRef<WebView>(null);
 
   useEffect(() => {
+    // Android: the withLiveWallpaper config plugin stages the HTML (with its CDN scripts
+    // rewritten to locally vendored copies) plus the vendor/ and image files into android
+    // assets at build time. Load it straight from there so the app runs fully offline — no
+    // INTERNET permission, no network round-trip. The ?wallpaperSupported param is passed
+    // via URL because injectedJavaScriptBeforeContentLoaded is unreliable with file://.
+    if (Platform.OS === 'android') {
+      const base = 'file:///android_asset/starlings_gpu.html';
+      setUri(WALLPAPER_SUPPORTED ? `${base}?wallpaperSupported=1` : base);
+      return;
+    }
+
+    // iOS: unpack the bundled HTML (+ image) into a cache dir and load from there.
     prepareNativeAssets()
-      // Pass support as a URL param too — Android's injectedJavaScriptBeforeContentLoaded
-      // is unreliable with file://, but URLSearchParams is always available at load.
-      .then((htmlPath) => setUri(WALLPAPER_SUPPORTED ? `${htmlPath}?wallpaperSupported=1` : htmlPath))
+      .then(setUri)
       .catch((err) => {
         console.error('[Starlings] Asset setup failed:', err);
-        // Fallback to the live site if local setup fails.
-        setUri('https://www.unleashing.tech/starlings_gpu.html');
       });
   }, []);
 

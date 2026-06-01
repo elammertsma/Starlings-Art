@@ -18,6 +18,7 @@ const {
 } = require('@expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
+const { applyVersionToHtml } = require('../scripts/version');
 
 const TEMPLATE_DIR = path.join(__dirname, 'android');
 const KOTLIN_FILES = [
@@ -30,6 +31,20 @@ const HTML_FILE = 'starlings_gpu.html';
 // background option doesn't require editing this plugin. App icons/splash are excluded.
 const IMAGE_EXTS = ['.webp', '.png', '.jpg', '.jpeg', '.gif'];
 const SERVICE_NAME = '.StarlingsWallpaperService';
+
+// Locally vendored copies of the CDN scripts (populate with `npm run vendor`).
+const VENDOR_DIR_NAME = 'vendor';
+// Rewrite the HTML's CDN <script> URLs to those local copies so the Android app and
+// live wallpaper run fully offline (letting INTERNET be dropped from the release
+// manifest). The web build keeps the original CDN URLs — only the android_asset copy
+// is rewritten here.
+const VENDOR_REWRITES = [
+  [/https?:\/\/cdn\.tailwindcss\.com[^"']*/g, 'vendor/tailwind.cdn.js'],
+  [/https?:\/\/cdnjs\.cloudflare\.com\/[^"']*?three\.min\.js/g, 'vendor/three.min.js'],
+  [/https?:\/\/unpkg\.com\/three@[^"']*?Reflector\.js/g, 'vendor/Reflector.js'],
+  [/https?:\/\/cdn\.jsdelivr\.net\/[^"']*?GPUComputationRenderer\.js/g, 'vendor/GPUComputationRenderer.js'],
+  [/https?:\/\/unpkg\.com\/lucide@[^"']*/g, 'vendor/lucide.min.js'],
+];
 
 /** Basenames of images used as app icon/splash/favicon — excluded from wallpaper assets. */
 function iconBasenames(config) {
@@ -168,11 +183,31 @@ const withNativeFiles = (config) =>
       const assetsDir = path.join(platformRoot, 'app', 'src', 'main', 'assets');
       fs.mkdirSync(assetsDir, { recursive: true });
 
-      // Always copy the simulation HTML.
-      fs.copyFileSync(
-        path.join(projectRoot, HTML_FILE),
-        path.join(assetsDir, HTML_FILE)
-      );
+      // Copy the simulation HTML, rewriting its CDN <script> URLs to the locally
+      // vendored copies so the wallpaper and app run offline.
+      let html = fs.readFileSync(path.join(projectRoot, HTML_FILE), 'utf8');
+      for (const [pattern, local] of VENDOR_REWRITES) {
+        html = html.replace(pattern, local);
+      }
+      html = applyVersionToHtml(html);
+      fs.writeFileSync(path.join(assetsDir, HTML_FILE), html);
+
+      // Stage the vendored scripts next to the HTML (file:///android_asset/vendor/...).
+      const vendorSrc = path.join(projectRoot, 'assets', VENDOR_DIR_NAME);
+      if (fs.existsSync(vendorSrc)) {
+        const vendorDest = path.join(assetsDir, VENDOR_DIR_NAME);
+        fs.mkdirSync(vendorDest, { recursive: true });
+        for (const name of fs.readdirSync(vendorSrc)) {
+          const src = path.join(vendorSrc, name);
+          if (fs.statSync(src).isFile()) {
+            fs.copyFileSync(src, path.join(vendorDest, name));
+          }
+        }
+      } else {
+        console.warn(
+          '[withLiveWallpaper] assets/vendor not found — run "npm run vendor". The app will not run offline.'
+        );
+      }
 
       // Auto-copy background images sitting next to the HTML (excluding app icons),
       // so new background options are picked up on every build with no plugin edits.

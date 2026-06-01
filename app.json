@@ -28,7 +28,15 @@
         "foregroundImage": "./Starlings_icon_512.png",
         "backgroundColor": "#1a0a05"
       },
-      "package": "com.starlings.app"
+      "package": "com.starlings.app",
+      "blockedPermissions": [
+        "android.permission.INTERNET",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.VIBRATE",
+        "com.android.vending.CHECK_LICENSE"
+      ]
     },
     "web": {
       "favicon": "./Starlings_icon_512.png",
@@ -40,7 +48,19 @@
       "bundler": "metro"
     },
     "plugins": [
-      "./plugins/withLiveWallpaper"
+      "./plugins/withLiveWallpaper",
+      "./plugins/withAndroidRelease",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "kotlinVersion": "1.9.24",
+            "compileSdkVersion": 35,
+            "targetSdkVersion": 35,
+            "buildToolsVersion": "35.0.0"
+          }
+        }
+      ]
     ]
   }
 }
