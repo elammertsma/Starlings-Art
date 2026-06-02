@@ -404,8 +404,8 @@
         const BIRD_SLIDER_DELTA = 0.2;      // grow/shrink by this fraction of the current count per second
         const BIRD_SLIDER_MIN_DELTA = 50;  // ...but always at least this many birds per second
         // (Internally this sets the width of the moving fade band, scaled to the current edge speed.)
-        const BIRD_FADE_SECONDS = 10.0; // How long a single bird takes to fade in or out, in seconds.
-        const BIRD_FADE_IN_DELAY = 1000; // Pause (ms) on initial load or a restart after being hidden
+        const BIRD_FADE_SECONDS = 6.0; // How long a single bird takes to fade in or out, in seconds.
+        const BIRD_FADE_IN_DELAY = 500; // Pause (ms) on initial load or a restart after being hidden
 
         // How long the sim can be hidden/off-screen before we re-seed the flock on return.
         // Under this, we pause and seamlessly continue; over it, birds start fresh (with a gentle fade-in).
