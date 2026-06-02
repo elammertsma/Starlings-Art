@@ -337,21 +337,55 @@
         
         const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
+        // --- Live wallpaper tuning (Android) ---------------------------------------------------
+        // `?wallpaper=1` runs the murmuration as an ambient Android live wallpaper. Since it's a
+        // background, not a focal animation, the knobs below trade a little fidelity for battery.
+        // They ONLY apply in wallpaper mode (each defaults to the normal value otherwise), so the
+        // web/desktop experience is unchanged. These are the constants with the biggest impact on
+        // performance vs. graphical fidelity — tune them here in one place.
+        // NOTE: the wallpaper ALSO renders at a reduced *screen resolution* set natively in
+        // StarlingsWallpaperService.kt (RENDER_SCALE there). That is a separate, lower-level knob;
+        // WALLPAPER_RENDER_SCALE below additionally scales the offscreen render targets.
+        const STARLINGS_PARAMS = new URLSearchParams(location.search);
+        const WALLPAPER_MODE = STARLINGS_PARAMS.has('wallpaper');
+
+        // Render frame-rate cap. A 120Hz panel otherwise runs the full ~8-pass render stack 120x/s
+        // behind the home screen. Physics/compute still step via the accumulator; only the (dominant)
+        // render passes are throttled. 0 = uncapped (web/desktop).
+        const WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? 40 : 0;
+        const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
+
+        // Offscreen render-target scale (bird MSAA + blur ping-pong + main-scene buffers). Lower =
+        // cheaper and softer. Stacks on the native resolution reduction, so keep it gentle.
+        const WALLPAPER_RENDER_SCALE = 0.75;     // non-wallpaper: 0.9
+        // Device-pixel-ratio cap for those offscreen buffers. Lower = fewer fragments per pass.
+        const WALLPAPER_DPR_CAP = 1.5;            // non-wallpaper: 2
+        // Hardware MSAA samples for the initial bird render. 0/1 disables AA (cheapest, shimmery).
+        const WALLPAPER_AA_SAMPLES = 1;         // non-wallpaper: 2
+        // Flocking neighbour sampling in the GPGPU velocity shader — the dominant *compute* cost.
+        // Fewer checks/neighbours = much cheaper, slightly looser flocking.
+        const WALLPAPER_MAX_CHECKS = 53;        // non-wallpaper mobile: 53, desktop: 73
+        const WALLPAPER_NUM_NEIGHBORS = 5;      // non-wallpaper mobile: 5, desktop: 7
+        // Volumetric in-swarm shadows = two extra full scene passes from the sun's POV (expensive).
+        const WALLPAPER_SWARM_SHADOWS = true;   // false drops two render passes per frame
+        // Per-bird drop shadow in the final composite (cheaper; toggle for a small saving).
+        const WALLPAPER_BIRD_SHADOWS = true;
+
         // --- Quality --- //
         // Combining lower render scale with antialiasing produces a nice result.
         // This causes the birds to match the softness of the background photo, without much impact on FPS.
         // Rendering the birds at lower res blurs them to match the background while AA prevents shimmering from jagged edges.
         // This reduces the need for an expensive blur shader on the birds themselves.
         // Without these two settings, the birds look very sharp and out of place compared to the background.
-        const RENDER_SCALE = 0.9; // 0.9. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
-        const ANTI_ALIASING_SAMPLES = 2; // 2. Samples used for hardware-level anti-aliasing for initial bird render
+        const RENDER_SCALE = WALLPAPER_MODE ? WALLPAPER_RENDER_SCALE : 0.9; // 0.9. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
+        const ANTI_ALIASING_SAMPLES = WALLPAPER_MODE ? WALLPAPER_AA_SAMPLES : 2; // 2. Samples used for hardware-level anti-aliasing for initial bird render
         // Cap the device pixel ratio used to size the offscreen render targets (bird MSAA buffer,
         // blur ping-pong buffers, main scene target). The visible canvas is already capped at 2x
         // (renderer.setPixelRatio below), so rendering these heavy fragment passes above 2x is work
         // the display can never show. On a 3x-DPR phone this cuts those passes' pixel count by ~45%
         // with no visible quality loss (the birds are MSAA'd and intentionally gaussian-blurred).
         // The blur radius scaling uses the same value so the look stays identical.
-        const EFFECTIVE_DPR = Math.min(window.devicePixelRatio, 2);
+        const EFFECTIVE_DPR = Math.min(window.devicePixelRatio, WALLPAPER_MODE ? WALLPAPER_DPR_CAP : 2);
 
         // -- Bird blur settings -- //
         // Despite the above, a small amount of gaussian blur on the birds themselves still helps them blend in with the background, especially at higher resolutions where the render scale reduction is less effective.
@@ -373,11 +407,8 @@
         const PRETTY_NUMBER = 22000; // The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
-        // --- Live wallpaper integration (Android) ---
-        // `wallpaper=1` runs in live-wallpaper mode (no on-screen UI, just the birds).
         // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
-        const STARLINGS_PARAMS = new URLSearchParams(location.search);
-        const WALLPAPER_MODE = STARLINGS_PARAMS.has('wallpaper');
+        // (STARLINGS_PARAMS / WALLPAPER_MODE and the wallpaper tuning knobs are defined up top.)
         const URL_BIRD_COUNT = (() => {
             const raw = parseInt(STARLINGS_PARAMS.get('birds'), 10);
             return Number.isFinite(raw) && raw > 0 ? Math.min(raw, MAX_BIRDS) : null;
@@ -391,8 +422,8 @@
         // Sampling controls how many birds each bird "sees" per frame.
         // Higher MAX_CHECKS = more accurate flocking but lower FPS.
         // Higher NUM_NEIGHBORS = more complex social behavior but heavier shader.
-        const MAX_CHECKS = isMobile ? 53 : 73; // 53 : 73 / Increased for better density awareness
-        const NUM_NEIGHBORS = isMobile ? 5 : 7; // 5 : 7 / Higher = increased realism as birds watch more neighbors
+        const MAX_CHECKS = WALLPAPER_MODE ? WALLPAPER_MAX_CHECKS : (isMobile ? 53 : 73); // 53 : 73 / Increased for better density awareness
+        const NUM_NEIGHBORS = WALLPAPER_MODE ? WALLPAPER_NUM_NEIGHBORS : (isMobile ? 5 : 7); // 5 : 7 / Higher = increased realism as birds watch more neighbors
         const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
         // -- Bird population control -- //
@@ -489,8 +520,8 @@
 
         // -- Shadows -- //
         const BIRDS_BLOCK_REFLECTIONS = true;
-        const BIRD_SHADOWS = true; // Also controls volumetric shadows?
-        const SWARM_SHADOWS = true; // New: volumetric shadows within the swarm
+        const BIRD_SHADOWS = WALLPAPER_MODE ? WALLPAPER_BIRD_SHADOWS : true; // Also controls volumetric shadows?
+        const SWARM_SHADOWS = WALLPAPER_MODE ? WALLPAPER_SWARM_SHADOWS : true; // New: volumetric shadows within the swarm
         let VOLUMETRIC_SHADOW_DEPTH = 0.0; // Dynamically calculated based on flock size. Number of birds to reach 0% light
         
         // --- Boundary Configuration ---
@@ -632,7 +663,10 @@
         let birdRenderTarget, blurRenderTarget1, blurRenderTarget2;
         let blurMaterial, compositeMaterial;
         let fullScreenQuad, quadScene, quadCamera;
-        let activeBoids = STARTING_BIRDS;
+        // Wallpaper mode disables the FPS-driven bird adjustment (the render cap would otherwise read
+        // as low FPS and strip the flock), so start activeBoids at the ceiling and let userBirdCount
+        // be the sole limiter — the flock populates to the chosen ?birds=N without the adaptive ramp.
+        let activeBoids = WALLPAPER_MODE ? MAX_BIRDS : STARTING_BIRDS;
         let userBirdCount = URL_BIRD_COUNT !== null ? URL_BIRD_COUNT : PRETTY_BIRDS;
         let PERF_CAP_HIT = false;
         let PERF_CAP_BIRDS = MAX_BIRDS;
@@ -3008,6 +3042,7 @@ ${updateNearestCode}
         });
 
         let physicsAccumulator = 0;
+        let lastRenderTime = 0; // Timestamp of the last GPU render pass, for the wallpaper frame-rate cap.
         // Use 60Hz on mobile/small screens to save performance, 120Hz on desktop for smoothness
         const PHYSICS_STEP = (isMobile || MIN_FPS < 90 || window.innerWidth < 768) ? 1000 / 60 : 1000 / 120;
         let simulationTime = performance.now() * 0.0005;
@@ -3334,6 +3369,14 @@ ${updateNearestCode}
                     }
                 }
 
+                // Frame-rate cap (wallpaper mode): the physics/compute above already advanced via the
+                // accumulator this tick; skip the expensive GPU render passes until a frame is due.
+                // The next rAF was scheduled at the top of animate(), so the loop keeps running.
+                if (RENDER_MIN_INTERVAL > 0 && (now - lastRenderTime) < RENDER_MIN_INTERVAL - 1) {
+                    return;
+                }
+                lastRenderTime = now;
+
                 // Update dynamic parameters once per frame (60Hz) instead of once per physics step (120Hz)
                 // to reduce driver overhead from uniform updates.
                 updateDynamicParameters();
@@ -3468,7 +3511,10 @@ ${updateNearestCode}
                                 MIN_FPS = Math.max(MEASURED_FPS * MIN_FPS_PCT, 50); // Ensures that mobile has decent performance, since 60 is usually the max FPS.
                                 MIN_FPS = Math.min(MIN_FPS, 60); // Ensures that desktop never dips below 60 FPS, while retaining a lower MIN_FPS for mobile.
                             }
-                        } else {
+                        } else if (!WALLPAPER_MODE) {
+                            // Skip FPS-driven bird add/remove in wallpaper mode: the deliberate render
+                            // cap reads as "low FPS" and would otherwise strip the flock down to 1000.
+                            // The user-chosen ?birds=N stays fixed instead.
                             // If performance improves significantly, recalibrate
                             // But only if we are not artificially limiting visibility
                             if (fps > MEASURED_FPS * 1.1 && userBirdCount >= activeBoids) {

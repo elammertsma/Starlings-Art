@@ -6,6 +6,9 @@
       "PowerShell(Copy-Item \"C:\\\\Dev\\\\Starlings\\\\Kinderdijk.webp\" -Destination \"C:\\\\Dev\\\\Starlings\\\\public\\\\Kinderdijk.webp\" -Force)",
       "PowerShell(New-Item -ItemType Directory -Force -Path \"C:\\\\Dev\\\\Starlings\\\\assets\\\\vendor\")",
       "PowerShell(New-Item -ItemType Directory -Force -Path \"C:\\\\Dev\\\\Starlings\\\\scripts\")"
+    ],
+    "additionalDirectories": [
+      "c:\\Users\\elamm\\.claude\\projects\\c--Dev-Starlings\\memory"
     ]
   }
 }
