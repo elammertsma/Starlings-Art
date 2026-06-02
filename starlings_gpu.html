@@ -401,23 +401,15 @@
         const LESS_BIRDS_PCT = 0.01; // Reduce birds by this many per second when below MIN_FPS_PCT.
         const MORE_BIRDS_PCT = 0.05; // Increase birds by this many per second when above MAX_FPS_PCT.
         // -- Bird count slider animation -- //
-        // Each second the shown flock moves toward the slider target by BIRD_SLIDER_DELTA
-        // of the CURRENT shown count (so growth accelerates as the flock grows, and
-        // shrinking eases off as it empties), but never by fewer than BIRD_SLIDER_MIN_DELTA
-        // birds/second (so the last stretch can't crawl - it always lands). Both directions.
         const BIRD_SLIDER_DELTA = 0.2;      // grow/shrink by this fraction of the current count per second
         const BIRD_SLIDER_MIN_DELTA = 50;  // ...but always at least this many birds per second
-        // How long a single bird takes to fade in or out, in seconds. Larger = softer,
-        // more gradual edge; smaller = crisper. (Internally this sets the width of the
-        // moving fade band, scaled to the current edge speed.)
-        const BIRD_FADE_SECONDS = 10.0;
-        // Pause (ms) on a fresh start - initial load or a restart after being hidden - before
-        // the first birds begin fading in, so the scene settles for a beat on an empty sky.
-        const BIRD_FADE_IN_DELAY = 1000;
+        // (Internally this sets the width of the moving fade band, scaled to the current edge speed.)
+        const BIRD_FADE_SECONDS = 10.0; // How long a single bird takes to fade in or out, in seconds.
+        const BIRD_FADE_IN_DELAY = 1000; // Pause (ms) on initial load or a restart after being hidden
 
         // How long the sim can be hidden/off-screen before we re-seed the flock on return.
         // Under this, we pause and seamlessly continue; over it, birds start fresh (with a gentle fade-in).
-        const RESET_AFTER_HIDDEN_MS = 60 * 60 * 1000; // 1 hour
+        const RESET_AFTER_HIDDEN_MS = 6 * 60 * 60 * 1000; // 6 hours
 
         // --- Target FPS --- //
         // These are percentages of the max FPS measured in the first 3 seconds (the inital calibration window)
@@ -426,8 +418,10 @@
         const MAX_FPS_PCT = isMobile ? 0.95 : 0.95; // Above this percentage, birds are added, up to the lowest value between PRETTY_BIRDS if active, the bird count slider if adjusted, or URL_BIRD_COUNT if specified.
 
         // --- Bird Properties --- //
-        let BIRD_SIZE = 1.0; 
+        let BIRD_SIZE = 1.0;
         const BIRD_SIZE_FACTOR = 1.3 // 1.3 Multiplier for the bird size
+        const BIRD_SIZE_VARIANCE = 0.2 // 0.0. Per-bird random size spread. 0.2 = birds spawn up to 20% larger or smaller.
+        const BIRD_WINGSPAN_HALF = 4.0 // Half-wingspan in unit-geometry space (wing tips sit at x = ±4.0). Must match the bird geometry.
         
         let MIN_SPEED = 0.7; // 0.7
         let MAX_SPEED = 1.4; // 1.4
@@ -1159,6 +1153,7 @@
             uniform float uMinSpeed;
             uniform float uMaxTurnAngle;
             uniform float uSeparationDistSq;
+            uniform float uBirdSize;
             uniform float uCohesionDistSq;
             uniform float uCohesionWeight;
             uniform float uTurbulenceWeight;
@@ -1174,6 +1169,8 @@
             #define STRAGGLER_FORCE ${STRAGGLER_FORCE.toFixed(2)}
             
             #define SEPARATION_WEIGHT ${SEPARATION_WEIGHT.toFixed(2)}
+            #define BIRD_SIZE_VARIANCE ${BIRD_SIZE_VARIANCE.toFixed(3)}
+            #define WINGSPAN_HALF ${BIRD_WINGSPAN_HALF.toFixed(2)}
             #define ALIGNMENT_WEIGHT ${ALIGNMENT_WEIGHT.toFixed(2)}
             #define BANKING_ALIGNMENT_WEIGHT ${BANKING_ALIGNMENT_WEIGHT.toFixed(2)}
             #define BANKING_INTENSITY ${BANKING_INTENSITY.toFixed(2)}
@@ -1214,6 +1211,13 @@
             // Pseudo-random function
             float rand(vec2 co){
                 return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
+            }
+
+            // Deterministic per-bird size multiplier in [1 - VARIANCE, 1 + VARIANCE].
+            // Must stay in sync with the same function in the render vertex shader.
+            float birdSizeMul(float index){
+                float h = fract(sin(index * 91.7351 + 13.137) * 24634.6345);
+                return 1.0 + (h * 2.0 - 1.0) * BIRD_SIZE_VARIANCE;
             }
 
             void main() {
@@ -1305,16 +1309,31 @@ ${updateNearestCode}
                 vec3 acc = vec3(0.0);
 
                 // Separation
+                // Wing-tip radius of *this* bird in sim units (geometry half-wingspan,
+                // scaled by the rendered bird size and its per-bird size variance).
+                float selfWing = WINGSPAN_HALF * uBirdSize * birdSizeMul(myIndex);
+                float sepDist = sqrt(uSeparationDistSq);
                 vec3 totalSepSteer = vec3(0.0);
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
                     if (nearestDists[j] < uSeparationDistSq) {
                         float dist = sqrt(nearestDists[j]);
-                        // Quadratic falloff for separation (smoother than quintic)
-                        // This makes the force start acting earlier and more gently,
-                        // preventing the "clumping" that leads to sudden "poofing".
-                        float ratio = 1.0 - (dist / sqrt(uSeparationDistSq));
-                        float weight = pow(ratio, 2.0); 
-                        
+
+                        // Combined wing-tip distance: the center separation at which the two
+                        // birds' wing tips would just touch. The force is held at full strength
+                        // anywhere inside this radius so wings can't overlap, then falls off
+                        // quadratically out to the separation distance.
+                        float oIndex = floor(nearestRefs[j].y * resolution.y) * resolution.x + floor(nearestRefs[j].x * resolution.x);
+                        float coreDist = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(oIndex);
+
+                        float weight;
+                        if (dist <= coreDist) {
+                            weight = 1.0;
+                        } else {
+                            float denom = max(sepDist - coreDist, 0.0001);
+                            float ratio = clamp(1.0 - (dist - coreDist) / denom, 0.0, 1.0);
+                            weight = ratio * ratio;
+                        }
+
                         vec3 desired = (nearestDiffs[j] / dist) * uMaxSpeed;
                         vec3 steer = desired - vel;
                         
@@ -1678,6 +1697,7 @@ ${updateNearestCode}
             uniform float uMaxBoids;
             uniform float uUserLimit;
             uniform float uBirdSize;
+            uniform float uBirdSizeVariance;
             uniform float uIs2D;
             uniform float uFadeWindow;
             uniform float uGlobalFade;
@@ -1701,6 +1721,13 @@ ${updateNearestCode}
             varying vec4 vSunPos;
 
             uniform vec3 uLightPos;
+
+            // Deterministic per-bird size multiplier in [1 - VARIANCE, 1 + VARIANCE].
+            // Must stay in sync with the same function in the velocity compute shader.
+            float birdSizeMul(float index){
+                float h = fract(sin(index * 91.7351 + 13.137) * 24634.6345);
+                return 1.0 + (h * 2.0 - 1.0) * uBirdSizeVariance;
+            }
 
             void main() {
                 float myIndex = floor(reference.y * resolution.y) * resolution.x + floor(reference.x * resolution.x);
@@ -1807,15 +1834,17 @@ ${updateNearestCode}
                 float bounce = sin(time * flapSpeed + hash * 6.28) * isFlapping * 0.05;
 
                 // Bouncing and wing effect for flapping
-                vec3 birdPos = position * uBirdSize;
-                
+                // Per-bird size: global size scaled by this bird's random size variance.
+                float birdSize = uBirdSize * birdSizeMul(myIndex);
+                vec3 birdPos = position * birdSize;
+
                 if (uIs2D > 0.5) {
                     // Flatten the bird for 2D mode (deprecated?)
                     // Keep X (wingspan) and Z (length), flatten Y (height)
                     birdPos.y = 0.0;
                 }
 
-                birdPos.y += (flap + bounce) * uBirdSize;
+                birdPos.y += (flap + bounce) * birdSize;
 
                 vec3 worldPos = rot * birdPos + pos;
                 
@@ -2102,6 +2131,9 @@ ${updateNearestCode}
         const _scratchShadowOffset = new THREE.Vector2();
 
         function updateDynamicParameters() {
+            // Here, we set the dynamic parameters that depend on the number of active birds, 
+            // which can change if the user adjusts the slider or if we are in a fade-in after 
+            // a fresh start.
 
             // scaleFactor of 0.5 is square root.
             const scaleFactor = 0.5 * 0.35;
@@ -2134,15 +2166,24 @@ ${updateNearestCode}
             VOLUMETRIC_SHADOW_DEPTH = 1.0 + 7.0 * birdSizeFactor;
 
             // Downstream effects based on BIRD_SIZE
-            // MIN_SPEED: larger birds move faster
+            // BIRD_SIZE is an average. Individual birds do not fly faster or slower based on 
+            // their own size, but the overall flock parameters shift based on the average size.
+            // MIN_SPEED: flocks of larger birds move faster
             const minSpeedMin = 0.4;
-            const minSpeedMax = 0.8;
+            const minSpeedMax = 1.0;
             MIN_SPEED = minSpeedMax - (minSpeedMax - minSpeedMin) * (1 - birdSizeFactor);
 
-            // MAX_SPEED: larger birds move faster
+            // MAX_SPEED: flocks of larger birds move faster
             const maxSpeedMin = 0.8;
             const maxSpeedMax = 2.5;
             MAX_SPEED = maxSpeedMax - (maxSpeedMax - maxSpeedMin) * (1 - birdSizeFactor);
+
+            // Easy speed multiplier
+            // You can adjust this to adjust the overall speed of the flock. It does cause behavior
+            // changes since the forces are tuned for a certain speed range. Maybe something to fix.
+            const speedMult = 1.0; 
+            MIN_SPEED *= speedMult;
+            MAX_SPEED *= speedMult;
 
             // MAX_TURN_ANGLE: largest birds turn slower
             MAX_TURN_ANGLE = 0.8 - 0.77 * birdSizeFactor;
@@ -2156,6 +2197,7 @@ ${updateNearestCode}
                 velocityUniforms["uMaxSpeed"].value = MAX_SPEED;
                 velocityUniforms["uMaxTurnAngle"].value = MAX_TURN_ANGLE;
                 velocityUniforms["uSeparationDistSq"].value = SEPARATION_DIST_SQ;
+                velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
                 velocityUniforms["uCohesionDistSq"].value = COHESION_DIST_SQ;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
                 velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
@@ -2225,6 +2267,7 @@ ${updateNearestCode}
             velocityUniforms["uMaxSpeed"] = { value: MAX_SPEED };
             velocityUniforms["uMaxTurnAngle"] = { value: MAX_TURN_ANGLE };
             velocityUniforms["uSeparationDistSq"] = { value: SEPARATION_DIST_SQ };
+            velocityUniforms["uBirdSize"] = { value: BIRD_SIZE * BIRD_SIZE_FACTOR };
             velocityUniforms["uCohesionDistSq"] = { value: COHESION_DIST_SQ };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
             velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
@@ -2666,6 +2709,7 @@ ${updateNearestCode}
                     uMaxBoids: { value: 0 },
                     uUserLimit: { value: activeBoids },
                     uBirdSize: { value: BIRD_SIZE },
+                    uBirdSizeVariance: { value: BIRD_SIZE_VARIANCE },
                     uIs2D: { value: 0.0 },
                     uFadeWindow: { value: 0.001 },
                     uGlobalFade: { value: 0.0 }, // ramps 0->1 on a fresh start to fade the flock in
