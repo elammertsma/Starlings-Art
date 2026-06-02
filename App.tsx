@@ -13,7 +13,7 @@ SplashScreen.preventAutoHideAsync();
 // dev/release builds; undefined on web and iOS, so every access is guarded.
 interface LiveWallpaperModule {
   isSupported: boolean;
-  openChooser(birdCount: number): void;
+  openChooser(birdCount: number, quality: string): void;
 }
 const LiveWallpaper: LiveWallpaperModule | undefined =
   Platform.OS === 'android' ? (NativeModules.LiveWallpaper as LiveWallpaperModule | undefined) : undefined;
@@ -59,7 +59,8 @@ function handleMessage(event: WebViewMessageEvent) {
     const msg = JSON.parse(event.nativeEvent.data);
     if (msg?.type === 'setLiveWallpaper' && LiveWallpaper) {
       const count = Number(msg.birdCount);
-      LiveWallpaper.openChooser(Number.isFinite(count) ? count : 0);
+      const quality = typeof msg.quality === 'string' ? msg.quality : '';
+      LiveWallpaper.openChooser(Number.isFinite(count) ? count : 0, quality);
     }
   } catch {
     // Non-JSON messages (e.g. predator pointer events) are not for us; ignore.

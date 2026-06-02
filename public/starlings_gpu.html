@@ -211,6 +211,63 @@
             pointer-events: none;
             line-height: 1.6;
         }
+        /* Quality selector (mobile): top-center, below the notch. Shown via JS only on mobile. */
+        #ui-top-center {
+            position: absolute;
+            top: calc(env(safe-area-inset-top, 0px) + 12px);
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 20;
+            display: none; /* JS flips to flex only in the mobile app (not wallpaper/desktop) */
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            opacity: 0;
+            transition: opacity 0.4s;
+        }
+        /* Translucent gold pills, matching the info modal / slider panel styling */
+        .quality-pill {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 8px;
+            background: rgba(255, 216, 184, 0.2);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 216, 184, 0.3);
+            color: rgba(255, 216, 184, 0.95);
+            font-size: 12px;
+            font-weight: bold;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+            cursor: pointer;
+        }
+        #quality-button { border: none; background: none; padding: 0; cursor: pointer; }
+        #battery-indicator { cursor: default; }
+        .quality-pill-label { opacity: 0.7; font-weight: normal; }
+        #quality-menu {
+            background: rgba(255, 216, 184, 0.2);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 216, 184, 0.3);
+            border-radius: 8px;
+            overflow: hidden;
+            min-width: 150px;
+            color: rgba(255, 216, 184, 0.95);
+            text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+        }
+        #quality-menu.hidden { display: none; }
+        .quality-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            cursor: pointer;
+            font-size: 13px;
+            transition: background 0.15s;
+        }
+        .quality-row:hover { background: rgba(255, 216, 184, 0.15); }
+        .quality-row.active { background: rgba(255, 216, 184, 0.3); font-weight: bold; }
     </style>
 </head>
 <body>
@@ -232,6 +289,23 @@
                 <div>MAX_SPEED: <span id="val-max-speed">--</span></div>
                 <div>MAX_TURN: <span id="val-max-turn">--</span></div>
             </div>
+        </div>
+
+        <div id="ui-top-center" class="pointer-events-auto">
+            <div class="flex flex-row items-center gap-2">
+                <button id="quality-button" type="button" title="Rendering quality">
+                    <span class="quality-pill">
+                        <span class="quality-pill-label">Quality</span>
+                        <span id="quality-current">High</span>
+                        <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                    </span>
+                </button>
+                <div id="battery-indicator" class="quality-pill" title="Relative battery use">
+                    <span class="quality-pill-label">Battery</span>
+                    <span id="battery-icon" class="flex items-center"></span>
+                </div>
+            </div>
+            <div id="quality-menu" class="hidden"></div>
         </div>
 
         <div id="ui-bottom-left" class="relative z-20 pointer-events-auto flex flex-col items-start justify-start text-left group">
@@ -300,7 +374,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.9.5 build 14<br />
+                    Version 0.9.6 build 15<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -337,39 +411,54 @@
         
         const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
-        // --- Live wallpaper tuning (Android) ---------------------------------------------------
-        // `?wallpaper=1` runs the murmuration as an ambient Android live wallpaper. Since it's a
-        // background, not a focal animation, the knobs below trade a little fidelity for battery.
-        // They ONLY apply in wallpaper mode (each defaults to the normal value otherwise), so the
-        // web/desktop experience is unchanged. These are the constants with the biggest impact on
-        // performance vs. graphical fidelity — tune them here in one place.
-        // NOTE: the wallpaper ALSO renders at a reduced *screen resolution* set natively in
-        // StarlingsWallpaperService.kt (RENDER_SCALE there). That is a separate, lower-level knob;
-        // WALLPAPER_RENDER_SCALE below additionally scales the offscreen render targets.
         const STARLINGS_PARAMS = new URLSearchParams(location.search);
         const WALLPAPER_MODE = STARLINGS_PARAMS.has('wallpaper');
 
-        // Render frame-rate cap. A 120Hz panel otherwise runs the full ~8-pass render stack 120x/s
-        // behind the home screen. Physics/compute still step via the accumulator; only the (dominant)
-        // render passes are throttled. 0 = uncapped (web/desktop).
-        const WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? 60 : 0;
-        const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
+        // --- Quality presets -------------------------------------------------------------------
+        // Each mode bundles the constants with the biggest impact on performance vs. fidelity.
+        // EDIT THESE to tune each quality level. They drive the mobile "Quality" dropdown and the
+        // live wallpaper (which runs whichever mode the user last selected). Desktop is NOT affected
+        // — it keeps its own full-fidelity values below (see USE_QUALITY).
+        //   battery: Lucide icon name shown next to "Battery" for relative power use (editable).
+        //   renderScale  : offscreen render-target scale (bird MSAA + blur + main-scene buffers).
+        //   dprCap       : device-pixel-ratio cap for those buffers (fragments per pass).
+        //   aaSamples    : hardware MSAA samples for the bird render (1 ≈ off, cheapest/shimmery).
+        //   maxChecks/numNeighbors : flocking neighbour sampling — the dominant GPGPU compute cost.
+        //   swarmShadows : volumetric in-swarm shadows = two extra full scene passes (expensive).
+        //   birdShadows  : per-bird drop shadow in the final composite (cheaper).
+        //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
+        //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
+        const QUALITY_MODES = {
+            low:    { label: 'Low',    battery: 'leaf',           renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 28, numNeighbors: 4, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
+            medium: { label: 'Medium', battery: 'battery-full', renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 45, numNeighbors: 5, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
+            high:   { label: 'High',   battery: 'battery-low',   renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 53, numNeighbors: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
+            ultra:  { label: 'Ultra',  battery: 'flame',          renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 73, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
+        };
+        const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
+        const QUALITY_STORAGE_KEY = 'starlings_quality';
+        const DEFAULT_QUALITY = 'high'; // Matches the previous mobile defaults.
 
-        // Offscreen render-target scale (bird MSAA + blur ping-pong + main-scene buffers). Lower =
-        // cheaper and softer. Stacks on the native resolution reduction, so keep it gentle.
-        const WALLPAPER_RENDER_SCALE = 0.8;     // non-wallpaper: 0.9
-        // Device-pixel-ratio cap for those offscreen buffers. Lower = fewer fragments per pass.
-        const WALLPAPER_DPR_CAP = 1.5;            // non-wallpaper: 2
-        // Hardware MSAA samples for the initial bird render. 0/1 disables AA (cheapest, shimmery).
-        const WALLPAPER_AA_SAMPLES = 2;         // non-wallpaper: 2
-        // Flocking neighbour sampling in the GPGPU velocity shader — the dominant *compute* cost.
-        // Fewer checks/neighbours = much cheaper, slightly looser flocking.
-        const WALLPAPER_MAX_CHECKS = 53;        // non-wallpaper mobile: 53, desktop: 73
-        const WALLPAPER_NUM_NEIGHBORS = 5;      // non-wallpaper mobile: 5, desktop: 7
-        // Volumetric in-swarm shadows = two extra full scene passes from the sun's POV (expensive).
-        const WALLPAPER_SWARM_SHADOWS = true;   // false drops two render passes per frame
-        // Per-bird drop shadow in the final composite (cheaper; toggle for a small saving).
-        const WALLPAPER_BIRD_SHADOWS = true;
+        // Active mode: ?quality= (passed by the wallpaper) > saved preference > default.
+        const QUALITY = (() => {
+            const fromUrl = STARLINGS_PARAMS.get('quality');
+            if (fromUrl && QUALITY_MODES[fromUrl]) return fromUrl;
+            try {
+                const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
+                if (saved && QUALITY_MODES[saved]) return saved;
+            } catch (e) { /* localStorage may be unavailable */ }
+            return DEFAULT_QUALITY;
+        })();
+        const Q = QUALITY_MODES[QUALITY];
+        // Apply the preset on mobile and in the wallpaper; desktop keeps its own values below.
+        const USE_QUALITY = isMobile || WALLPAPER_MODE;
+        // Show the Quality dropdown only in the on-screen mobile app (never in the wallpaper).
+        const QUALITY_UI = isMobile && !WALLPAPER_MODE;
+
+        // Render frame-rate cap for the wallpaper — per quality mode (see wallpaperFps above). A 120Hz
+        // panel otherwise runs the full ~8-pass render stack 120x/s behind the home screen.
+        // Physics/compute still step via the accumulator; only the (dominant) render passes throttle.
+        const WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? Q.wallpaperFps : 0;
+        const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
 
         // --- Quality --- //
         // Combining lower render scale with antialiasing produces a nice result.
@@ -377,15 +466,15 @@
         // Rendering the birds at lower res blurs them to match the background while AA prevents shimmering from jagged edges.
         // This reduces the need for an expensive blur shader on the birds themselves.
         // Without these two settings, the birds look very sharp and out of place compared to the background.
-        const RENDER_SCALE = WALLPAPER_MODE ? WALLPAPER_RENDER_SCALE : 0.9; // 0.9. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
-        const ANTI_ALIASING_SAMPLES = WALLPAPER_MODE ? WALLPAPER_AA_SAMPLES : 2; // 2. Samples used for hardware-level anti-aliasing for initial bird render
+        const RENDER_SCALE = USE_QUALITY ? Q.renderScale : 0.9; // 0.9. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
+        const ANTI_ALIASING_SAMPLES = USE_QUALITY ? Q.aaSamples : 2; // 2. Samples used for hardware-level anti-aliasing for initial bird render
         // Cap the device pixel ratio used to size the offscreen render targets (bird MSAA buffer,
         // blur ping-pong buffers, main scene target). The visible canvas is already capped at 2x
         // (renderer.setPixelRatio below), so rendering these heavy fragment passes above 2x is work
         // the display can never show. On a 3x-DPR phone this cuts those passes' pixel count by ~45%
         // with no visible quality loss (the birds are MSAA'd and intentionally gaussian-blurred).
         // The blur radius scaling uses the same value so the look stays identical.
-        const EFFECTIVE_DPR = Math.min(window.devicePixelRatio, WALLPAPER_MODE ? WALLPAPER_DPR_CAP : 2);
+        const EFFECTIVE_DPR = Math.min(window.devicePixelRatio, USE_QUALITY ? Q.dprCap : 2);
 
         // -- Bird blur settings -- //
         // Despite the above, a small amount of gaussian blur on the birds themselves still helps them blend in with the background, especially at higher resolutions where the render scale reduction is less effective.
@@ -422,8 +511,8 @@
         // Sampling controls how many birds each bird "sees" per frame.
         // Higher MAX_CHECKS = more accurate flocking but lower FPS.
         // Higher NUM_NEIGHBORS = more complex social behavior but heavier shader.
-        const MAX_CHECKS = WALLPAPER_MODE ? WALLPAPER_MAX_CHECKS : (isMobile ? 53 : 73); // 53 : 73 / Increased for better density awareness
-        const NUM_NEIGHBORS = WALLPAPER_MODE ? WALLPAPER_NUM_NEIGHBORS : (isMobile ? 5 : 7); // 5 : 7 / Higher = increased realism as birds watch more neighbors
+        const MAX_CHECKS = USE_QUALITY ? Q.maxChecks : 73; // 53 : 73 / Increased for better density awareness
+        const NUM_NEIGHBORS = USE_QUALITY ? Q.numNeighbors : 7; // 5 : 7 / Higher = increased realism as birds watch more neighbors
         const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
         // -- Bird population control -- //
@@ -520,8 +609,8 @@
 
         // -- Shadows -- //
         const BIRDS_BLOCK_REFLECTIONS = true;
-        const BIRD_SHADOWS = WALLPAPER_MODE ? WALLPAPER_BIRD_SHADOWS : true; // Also controls volumetric shadows?
-        const SWARM_SHADOWS = WALLPAPER_MODE ? WALLPAPER_SWARM_SHADOWS : true; // New: volumetric shadows within the swarm
+        const BIRD_SHADOWS = USE_QUALITY ? Q.birdShadows : true; // Also controls volumetric shadows?
+        const SWARM_SHADOWS = USE_QUALITY ? Q.swarmShadows : true; // New: volumetric shadows within the swarm
         let VOLUMETRIC_SHADOW_DEPTH = 0.0; // Dynamically calculated based on flock size. Number of birds to reach 0% light
         
         // --- Boundary Configuration ---
@@ -690,7 +779,7 @@
             }
 
             // --- Auto-fading UI overlays (bottom-left controls + bottom-right info) ---
-            const fadePanels = ['ui-bottom-left', 'ui-bottom-right']
+            const fadePanels = ['ui-bottom-left', 'ui-bottom-right', 'ui-top-center']
                 .map(id => document.getElementById(id))
                 .filter(Boolean);
             let uiHideTimer = null;
@@ -913,10 +1002,56 @@
                     if (window.ReactNativeWebView) {
                         window.ReactNativeWebView.postMessage(JSON.stringify({
                             type: 'setLiveWallpaper',
-                            birdCount: Math.round(userBirdCount)
+                            birdCount: Math.round(userBirdCount),
+                            quality: QUALITY // the wallpaper opens with the currently selected mode
                         }));
                     }
                 });
+            }
+
+            // --- Quality selector (mobile app only; hidden in wallpaper mode and on desktop) ---
+            const topCenter = document.getElementById('ui-top-center');
+            if (topCenter && QUALITY_UI) {
+                topCenter.style.display = 'flex';
+
+                const qButton = document.getElementById('quality-button');
+                const qCurrent = document.getElementById('quality-current');
+                const qMenu = document.getElementById('quality-menu');
+                const batteryIcon = document.getElementById('battery-icon');
+
+                // Reflect the active mode on the closed control + battery indicator.
+                qCurrent.textContent = Q.label;
+                batteryIcon.innerHTML = `<i data-lucide="${Q.battery}" class="w-4 h-4"></i>`;
+
+                // Build one row per mode; tapping a different mode persists it and reloads so the
+                // new params (some are baked into the GPGPU shaders at init) take effect cleanly.
+                QUALITY_ORDER.forEach((key) => {
+                    const mode = QUALITY_MODES[key];
+                    const row = document.createElement('div');
+                    row.className = 'quality-row' + (key === QUALITY ? ' active' : '');
+                    row.innerHTML =
+                        `<i data-lucide="${mode.battery}" class="w-4 h-4"></i><span>${mode.label}</span>`;
+                    row.addEventListener('click', (event) => {
+                        event.stopPropagation();
+                        if (key === QUALITY) { qMenu.classList.add('hidden'); return; }
+                        try { localStorage.setItem(QUALITY_STORAGE_KEY, key); } catch (e) { /* ignore */ }
+                        location.reload();
+                    });
+                    qMenu.appendChild(row);
+                });
+
+                qButton.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    qMenu.classList.toggle('hidden');
+                    showUI(); // keep the overlay awake while choosing
+                });
+                // Tapping anywhere outside the control closes the menu.
+                document.addEventListener('click', (event) => {
+                    if (!topCenter.contains(event.target)) qMenu.classList.add('hidden');
+                });
+
+                // Render the battery icon + row icons we just injected.
+                if (typeof lucide !== 'undefined') lucide.createIcons();
             }
 
             // --- Water Slider Logic ---
