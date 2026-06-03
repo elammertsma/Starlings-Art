@@ -50,6 +50,7 @@
     "plugins": [
       "./plugins/withLiveWallpaper",
       "./plugins/withAndroidRelease",
+      "./plugins/withAndroidTv",
       [
         "expo-build-properties",
         {

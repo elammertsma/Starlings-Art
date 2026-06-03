@@ -371,7 +371,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.9.7 build 17<br />
+                    Version 0.9.9 build 18<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -410,6 +410,11 @@
 
         const STARLINGS_PARAMS = new URLSearchParams(location.search);
         const WALLPAPER_MODE = STARLINGS_PARAMS.has('wallpaper');
+        // Android TV / Google TV: the native wrapper passes ?tv=1 when Platform.isTV. There's no
+        // pointer on a TV, so the overlay (which reveals on click/hover) is unreachable; instead we
+        // map the remote's D-pad to the few controls worth changing from the couch (see the TV block
+        // in the load handler). Append ?tv=1 in a desktop browser to preview the behaviour.
+        const IS_TV = STARLINGS_PARAMS.has('tv');
 
         // --- Quality presets -------------------------------------------------------------------
         // Each mode bundles the constants with the biggest impact on performance vs. fidelity.
@@ -1050,6 +1055,74 @@
 
                 // Render the battery icon + row icons we just injected.
                 if (typeof lucide !== 'undefined') lucide.createIcons();
+            }
+
+            // --- Android TV / Google TV: D-pad remote control ---
+            // A TV remote has no pointer, so the hover/click-driven overlay above can't be operated.
+            // Rather than rework every control for focus navigation, drive the same actions the
+            // buttons would, mapped to the D-pad:
+            //   Up / Down    -> step render quality (reloads, since quality bakes into the shaders)
+            //   Left / Right -> fewer / more birds
+            //   Center/Enter -> toggle the info panel
+            // Each action wakes the auto-fading overlay so the change is visible. Other keys
+            // (notably Back) are left untouched so they keep their normal behaviour. Gated on IS_TV,
+            // so nothing here affects phones, the web, or the wallpaper.
+            if (IS_TV) {
+                const stepQuality = (dir) => {
+                    const i = QUALITY_ORDER.indexOf(QUALITY);
+                    const next = Math.min(QUALITY_ORDER.length - 1, Math.max(0, i + dir));
+                    if (QUALITY_ORDER[next] === QUALITY) return; // already at the lowest/highest
+                    try { localStorage.setItem(QUALITY_STORAGE_KEY, QUALITY_ORDER[next]); } catch (e) { /* ignore */ }
+                    location.reload(); // quality params are baked into the GPGPU shaders at init
+                };
+
+                const stepBirds = (dir) => {
+                    if (!birdSlider) return;
+                    // Surface the slider so the count change is visible on screen.
+                    if (sliderContainer) sliderContainer.style.display = 'flex';
+                    if (birdChase) birdChase.style.display = 'none';
+                    birdSlider.min = 0;
+                    birdSlider.step = 1;
+                    updateSliderMax();
+                    const max = parseFloat(birdSlider.max) || 1000;
+                    const cur = birdCountToSlider(userBirdCount);
+                    const nextVal = Math.min(max, Math.max(0, cur + dir * max * 0.08)); // ~8% of range per press
+                    userBirdCount = sliderToBirdCount(nextVal);
+                    PRETTY_MODE = false;        // manual adjustment breaks pretty mode (matches the slider)
+                    PERF_CAP_HIT = false;       // allow growing again after a manual change
+                    PERF_CAP_BIRDS = MAX_BIRDS;
+                    lastUserInteractionTime = performance.now();
+                    updateSliderMax();
+                    birdSlider.value = birdCountToSlider(userBirdCount);
+                    updateDynamicParameters();
+                    showUI();
+                };
+
+                const toggleInfo = () => {
+                    if (!infoToggle || !infoModal) return;
+                    // Reuse the wired-up open/close handlers (mobile centered modal on a TV's UA).
+                    const isOpen = window.getComputedStyle(infoModal).display !== 'none';
+                    if (isOpen) { if (infoClose) infoClose.click(); }
+                    else { infoToggle.click(); }
+                    showUI();
+                };
+
+                // Capture phase + preventDefault so a focused button/slider doesn't also react to
+                // the same press and so the WebView doesn't try its own D-pad focus traversal.
+                window.addEventListener('keydown', (e) => {
+                    switch (e.key) {
+                        case 'ArrowUp':    stepQuality(1);  break;
+                        case 'ArrowDown':  stepQuality(-1); break;
+                        case 'ArrowLeft':  stepBirds(-1);   break;
+                        case 'ArrowRight': stepBirds(1);    break;
+                        case 'Enter': case ' ': toggleInfo(); break;
+                        default: return; // leave Back and everything else alone
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                }, true);
+
+                showUI(); // reveal the overlay once on load so the controls are discoverable
             }
 
             // --- Water Slider Logic ---

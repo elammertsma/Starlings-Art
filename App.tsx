@@ -99,15 +99,21 @@ export default function App() {
     // assets at build time. Load it straight from there so the app runs fully offline — no
     // INTERNET permission, no network round-trip. The ?wallpaperSupported param is passed
     // via URL because injectedJavaScriptBeforeContentLoaded is unreliable with file://.
+    // ?tv=1 lets the HTML swap to D-pad remote controls on Android TV / Google TV (the
+    // overlay is otherwise pointer-driven and unreachable). Platform.isTV maps to the
+    // Android uiMode == 'tv'.
+    const tvParam = Platform.isTV ? 'tv=1' : '';
+
     if (Platform.OS === 'android') {
       const base = 'file:///android_asset/starlings_gpu.html';
-      setUri(WALLPAPER_SUPPORTED ? `${base}?wallpaperSupported=1` : base);
+      const params = [WALLPAPER_SUPPORTED ? 'wallpaperSupported=1' : '', tvParam].filter(Boolean);
+      setUri(params.length ? `${base}?${params.join('&')}` : base);
       return;
     }
 
     // iOS: unpack the bundled HTML (+ image) into a cache dir and load from there.
     prepareNativeAssets()
-      .then(setUri)
+      .then((htmlPath) => setUri(tvParam ? `${htmlPath}?${tvParam}` : htmlPath))
       .catch((err) => {
         console.error('[Starlings] Asset setup failed:', err);
       });
