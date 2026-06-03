@@ -224,9 +224,10 @@ const withNativeFiles = (config) =>
         }
       }
 
-      // Also mirror an optional images/ folder (file:///android_asset/images/...),
-      // matching the upstream simulation's layout if you reintroduce subfolders.
-      const imagesDir = path.join(projectRoot, 'images');
+      // Drop-in icon folder: mirror assets/images/ -> file:///android_asset/images/ (all file
+      // types, incl. .svg). The HTML references these as images/<file>; adding a file there is all
+      // that's needed. (Matches the web build's public/images/ and iOS's cache images/.)
+      const imagesDir = path.join(projectRoot, 'assets', 'images');
       if (fs.existsSync(imagesDir)) {
         const destImages = path.join(assetsDir, 'images');
         fs.mkdirSync(destImages, { recursive: true });

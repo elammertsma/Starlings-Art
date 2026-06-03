@@ -230,7 +230,7 @@
             display: flex;
             align-items: center;
             gap: 6px;
-            padding: 6px 12px;
+            padding: 6px 6px 6px 12px;
             border-radius: 8px;
             background: rgba(255, 216, 184, 0.2);
             backdrop-filter: blur(4px);
@@ -243,7 +243,6 @@
             cursor: pointer;
         }
         #quality-button { border: none; background: none; padding: 0; cursor: pointer; }
-        #battery-indicator { cursor: default; }
         .quality-pill-label { opacity: 0.7; font-weight: normal; }
         #quality-menu {
             background: rgba(255, 216, 184, 0.2);
@@ -252,7 +251,7 @@
             border: 1px solid rgba(255, 216, 184, 0.3);
             border-radius: 8px;
             overflow: hidden;
-            min-width: 150px;
+            min-width: 100px;
             color: rgba(255, 216, 184, 0.95);
             text-shadow: 0 1px 2px rgba(0,0,0,0.8);
         }
@@ -268,6 +267,8 @@
         }
         .quality-row:hover { background: rgba(255, 216, 184, 0.15); }
         .quality-row.active { background: rgba(255, 216, 184, 0.3); font-weight: bold; }
+        /* Custom quality icons: drop-in SVG/PNG art from assets/images/, shown as-is. */
+        .q-icon { width: 18px; height: 18px; object-fit: contain; flex: none; }
     </style>
 </head>
 <body>
@@ -300,10 +301,6 @@
                         <i data-lucide="chevron-down" class="w-4 h-4"></i>
                     </span>
                 </button>
-                <div id="battery-indicator" class="quality-pill" title="Relative battery use">
-                    <span class="quality-pill-label">Battery</span>
-                    <span id="battery-icon" class="flex items-center"></span>
-                </div>
             </div>
             <div id="quality-menu" class="hidden"></div>
         </div>
@@ -374,7 +371,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.9.6 build 15<br />
+                    Version 0.9.7 build 17<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -416,10 +413,12 @@
 
         // --- Quality presets -------------------------------------------------------------------
         // Each mode bundles the constants with the biggest impact on performance vs. fidelity.
-        // EDIT THESE to tune each quality level. They drive the mobile "Quality" dropdown and the
-        // live wallpaper (which runs whichever mode the user last selected). Desktop is NOT affected
-        // — it keeps its own full-fidelity values below (see USE_QUALITY).
-        //   battery: Lucide icon name shown next to "Battery" for relative power use (editable).
+        // EDIT THESE to tune each quality level. They drive the "Quality" dropdown (web + mobile)
+        // and the live wallpaper (which runs whichever mode the user last selected).
+        //   qualIcon     : filename of a drop-in icon in assets/images/ (SVG or PNG). It is copied
+        //                  next to the served HTML under images/ on web, Android, and iOS — just add
+        //                  a file there and reference its name here; no other code changes needed.
+        //   battery      : Lucide icon name shown next to "Battery" for relative power use (editable).
         //   renderScale  : offscreen render-target scale (bird MSAA + blur + main-scene buffers).
         //   dprCap       : device-pixel-ratio cap for those buffers (fragments per pass).
         //   aaSamples    : hardware MSAA samples for the bird render (1 ≈ off, cheapest/shimmery).
@@ -429,14 +428,14 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    battery: 'leaf',           renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 28, numNeighbors: 4, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
-            medium: { label: 'Medium', battery: 'battery-full', renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 45, numNeighbors: 5, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
-            high:   { label: 'High',   battery: 'battery-low',   renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 53, numNeighbors: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
-            ultra:  { label: 'Ultra',  battery: 'flame',          renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 73, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',           renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 28, numNeighbors: 4, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium', renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 45, numNeighbors: 5, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',   renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 53, numNeighbors: 6, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',          renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 73, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
-        const DEFAULT_QUALITY = 'high'; // Matches the previous mobile defaults.
+        const DEFAULT_QUALITY = isMobile ? 'high' : 'ultra'; // sensible per-platform starting point
 
         // Active mode: ?quality= (passed by the wallpaper) > saved preference > default.
         const QUALITY = (() => {
@@ -449,10 +448,9 @@
             return DEFAULT_QUALITY;
         })();
         const Q = QUALITY_MODES[QUALITY];
-        // Apply the preset on mobile and in the wallpaper; desktop keeps its own values below.
-        const USE_QUALITY = isMobile || WALLPAPER_MODE;
-        // Show the Quality dropdown only in the on-screen mobile app (never in the wallpaper).
-        const QUALITY_UI = isMobile && !WALLPAPER_MODE;
+        // The preset applies on every platform (web, mobile, wallpaper). The dropdown is shown
+        // everywhere except inside the wallpaper itself.
+        const QUALITY_UI = !WALLPAPER_MODE;
 
         // Render frame-rate cap for the wallpaper — per quality mode (see wallpaperFps above). A 120Hz
         // panel otherwise runs the full ~8-pass render stack 120x/s behind the home screen.
@@ -466,15 +464,15 @@
         // Rendering the birds at lower res blurs them to match the background while AA prevents shimmering from jagged edges.
         // This reduces the need for an expensive blur shader on the birds themselves.
         // Without these two settings, the birds look very sharp and out of place compared to the background.
-        const RENDER_SCALE = USE_QUALITY ? Q.renderScale : 0.9; // 0.9. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
-        const ANTI_ALIASING_SAMPLES = USE_QUALITY ? Q.aaSamples : 2; // 2. Samples used for hardware-level anti-aliasing for initial bird render
+        const RENDER_SCALE = Q.renderScale; // Per quality mode. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
+        const ANTI_ALIASING_SAMPLES = Q.aaSamples; // Per quality mode. Samples used for hardware-level anti-aliasing for initial bird render
         // Cap the device pixel ratio used to size the offscreen render targets (bird MSAA buffer,
         // blur ping-pong buffers, main scene target). The visible canvas is already capped at 2x
         // (renderer.setPixelRatio below), so rendering these heavy fragment passes above 2x is work
         // the display can never show. On a 3x-DPR phone this cuts those passes' pixel count by ~45%
         // with no visible quality loss (the birds are MSAA'd and intentionally gaussian-blurred).
         // The blur radius scaling uses the same value so the look stays identical.
-        const EFFECTIVE_DPR = Math.min(window.devicePixelRatio, USE_QUALITY ? Q.dprCap : 2);
+        const EFFECTIVE_DPR = Math.min(window.devicePixelRatio, Q.dprCap);
 
         // -- Bird blur settings -- //
         // Despite the above, a small amount of gaussian blur on the birds themselves still helps them blend in with the background, especially at higher resolutions where the render scale reduction is less effective.
@@ -511,8 +509,8 @@
         // Sampling controls how many birds each bird "sees" per frame.
         // Higher MAX_CHECKS = more accurate flocking but lower FPS.
         // Higher NUM_NEIGHBORS = more complex social behavior but heavier shader.
-        const MAX_CHECKS = USE_QUALITY ? Q.maxChecks : 73; // 53 : 73 / Increased for better density awareness
-        const NUM_NEIGHBORS = USE_QUALITY ? Q.numNeighbors : 7; // 5 : 7 / Higher = increased realism as birds watch more neighbors
+        const MAX_CHECKS = Q.maxChecks; // Per quality mode. Higher = better density awareness, lower FPS.
+        const NUM_NEIGHBORS = Q.numNeighbors; // Per quality mode. Higher = increased realism as birds watch more neighbors
         const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
         // -- Bird population control -- //
@@ -609,8 +607,8 @@
 
         // -- Shadows -- //
         const BIRDS_BLOCK_REFLECTIONS = true;
-        const BIRD_SHADOWS = USE_QUALITY ? Q.birdShadows : true; // Also controls volumetric shadows?
-        const SWARM_SHADOWS = USE_QUALITY ? Q.swarmShadows : true; // New: volumetric shadows within the swarm
+        const BIRD_SHADOWS = Q.birdShadows; // Per quality mode. Also controls volumetric shadows?
+        const SWARM_SHADOWS = Q.swarmShadows; // Per quality mode. Volumetric shadows within the swarm
         let VOLUMETRIC_SHADOW_DEPTH = 0.0; // Dynamically calculated based on flock size. Number of birds to reach 0% light
         
         // --- Boundary Configuration ---
@@ -1017,11 +1015,9 @@
                 const qButton = document.getElementById('quality-button');
                 const qCurrent = document.getElementById('quality-current');
                 const qMenu = document.getElementById('quality-menu');
-                const batteryIcon = document.getElementById('battery-icon');
 
-                // Reflect the active mode on the closed control + battery indicator.
+                // Reflect the active mode on the closed control.
                 qCurrent.textContent = Q.label;
-                batteryIcon.innerHTML = `<i data-lucide="${Q.battery}" class="w-4 h-4"></i>`;
 
                 // Build one row per mode; tapping a different mode persists it and reloads so the
                 // new params (some are baked into the GPGPU shaders at init) take effect cleanly.
@@ -1029,8 +1025,10 @@
                     const mode = QUALITY_MODES[key];
                     const row = document.createElement('div');
                     row.className = 'quality-row' + (key === QUALITY ? ' active' : '');
+                    // qualIcon is a drop-in file from assets/images/ (served next to the HTML under
+                    // images/). The battery icon stays a Lucide glyph.
                     row.innerHTML =
-                        `<i data-lucide="${mode.battery}" class="w-4 h-4"></i><span>${mode.label}</span>`;
+                        `<img class="q-icon" src="images/${mode.qualIcon}" alt=""><span>${mode.label}</span>` + (isMobile ? `<i data-lucide="${mode.battery}" class="w-4 h-4 ml-auto pl-4"></i>` : '');
                     row.addEventListener('click', (event) => {
                         event.stopPropagation();
                         if (key === QUALITY) { qMenu.classList.add('hidden'); return; }

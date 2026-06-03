@@ -27,6 +27,12 @@ const INJECTED_FLAGS = `window.__STARLINGS_WALLPAPER_SUPPORTED__ = ${WALLPAPER_S
 // `Kinderdijk.webp` reference in the HTML resolves correctly via file://.
 const CACHE_DIR = FileSystem.cacheDirectory + 'starlings/';
 
+// Drop-in quality icons live in assets/images/. require.context (enabled in metro.config.js)
+// discovers every file there with no per-file requires, so adding an icon needs no code change.
+// They're copied to CACHE_DIR/images/ below; the HTML references them as images/<file>.
+// @ts-ignore - require.context is provided by Metro (transformer.unstable_allowRequireContext)
+const ICON_CONTEXT = (require as any).context('./assets/images', false, /\.(svg|png|jpe?g|gif|webp)$/);
+
 async function prepareNativeAssets(): Promise<string> {
   await FileSystem.makeDirectoryAsync(CACHE_DIR, { intermediates: true });
 
@@ -50,6 +56,22 @@ async function prepareNativeAssets(): Promise<string> {
     FileSystem.writeAsStringAsync(htmlPath, html),
     FileSystem.copyAsync({ from: imgAsset.localUri!, to: CACHE_DIR + 'Kinderdijk.webp' }),
   ]);
+
+  // Copy the drop-in icons into CACHE_DIR/images/ (referenced as images/<file> by the HTML).
+  // Best-effort: a failure here must not block the simulation from loading.
+  try {
+    const imagesDir = CACHE_DIR + 'images/';
+    await FileSystem.makeDirectoryAsync(imagesDir, { intermediates: true });
+    await Promise.all(
+      ICON_CONTEXT.keys().map(async (key: string) => {
+        const asset = await Asset.fromModule(ICON_CONTEXT(key)).downloadAsync();
+        const fileName = key.replace(/^\.\//, '');
+        await FileSystem.copyAsync({ from: asset.localUri!, to: imagesDir + fileName });
+      })
+    );
+  } catch (err) {
+    console.warn('[Starlings] Icon copy failed (quality icons may be missing):', err);
+  }
 
   return htmlPath;
 }

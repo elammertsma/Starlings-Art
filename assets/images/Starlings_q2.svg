@@ -1,0 +1,24 @@
+<svg version="1.2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+	<defs>
+		<image  width="128" height="128" id="img1" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04JH5AAAAAXNSR0IB2cksfwAAADxQTFRFAAAA/9i4/9i4/9i4/9i4/9i4/9i4/9i4/9i4/ti4/9i4/te3/te4/9i4/te4/9i4/9i4/9i4/9i4/ti4FT2VWwAAABR0Uk5TAAFXoJ5qDlZpFRVqVg0NXiQYkZ3aDQafAAAAxklEQVR4nO3buwrCQBAFUOMTRfz/r7QSFMFHfy2WQaJTnOnukp2cdMMumRZRUzFnvYr5ox8AAAAAAADAzwHZcDUz4AEAAAAAAADQDrArvjDzaMIZZgAAAAAAAIC/A9axsI+cA0S1csC5AgAAAAAAALQHHPKBQc7KAeUJAAAAAAAA0B6QBxS54fgl4BJ5CQAAAAAAANAOkA3zQCEHls0AcIt8inwGAAAAAAAAaAfIBrmwjTy6wMgPuEcu/2EBAAAAAAAAMDfgDdijQmAMuuCTAAAAAElFTkSuQmCC"/>
+	</defs>
+	<style>
+		.s0 { fill: #ffd8b8 } 
+	</style>
+	<use id="smile copy 3" href="#img1" x="0" y="0"/>
+	<path id="Shape 5" fill-rule="evenodd" class="s0" d="m112 16v16h-32v-16z"/>
+	<path id="Shape 6" fill-rule="evenodd" class="s0" d="m128 32v16h-32v-16z"/>
+	<path id="Shape 7" fill-rule="evenodd" class="s0" d="m128 48v31h-16v-31z"/>
+	<path id="Shape 8" fill-rule="evenodd" class="s0" d="m128 79v17h-32v-17z"/>
+	<path id="Shape 9" fill-rule="evenodd" class="s0" d="m112 96v16h-32v-16z"/>
+	<path id="Shape 10" fill-rule="evenodd" class="s0" d="m96 112v16h-64v-16z"/>
+	<path id="Shape 11" fill-rule="evenodd" class="s0" d="m48 96v16h-32v-16z"/>
+	<path id="Shape 12" fill-rule="evenodd" class="s0" d="m32 80v16h-32v-16z"/>
+	<path id="Shape 13" fill-rule="evenodd" class="s0" d="m16 48v32h-16v-32z"/>
+	<path id="Shape 14" fill-rule="evenodd" class="s0" d="m32 31v17h-32v-17z"/>
+	<path id="Shape 15" fill-rule="evenodd" class="s0" d="m48 16v15h-32v-15z"/>
+	<path id="Shape 16" fill-rule="evenodd" class="s0" d="m96 0v16h-64v-16z"/>
+	<path id="Shape 17" fill-rule="evenodd" class="s0" d="m80 80v16h-32v-16z"/>
+	<path id="Shape 18" fill-rule="evenodd" class="s0" d="m48 64v16h-16v-16z"/>
+	<path id="Shape 19" fill-rule="evenodd" class="s0" d="m96 64v15h-16v-15z"/>
+</svg>

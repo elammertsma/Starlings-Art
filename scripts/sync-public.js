@@ -55,6 +55,22 @@ for (const name of MASTER_FILES) {
   copied++;
 }
 
+// Drop-in icon folder: copy assets/images/* -> public/images/* so the web build serves them
+// next to the HTML (referenced as images/<file>). Add files there; no code changes needed.
+const IMAGES_SRC = path.join(ROOT, 'assets', 'images');
+const IMAGES_DEST = path.join(PUBLIC, 'images');
+if (fs.existsSync(IMAGES_SRC)) {
+  fs.mkdirSync(IMAGES_DEST, { recursive: true });
+  for (const name of fs.readdirSync(IMAGES_SRC)) {
+    const src = path.join(IMAGES_SRC, name);
+    if (fs.statSync(src).isFile()) {
+      fs.copyFileSync(src, path.join(IMAGES_DEST, name));
+    }
+  }
+  console.log('  sync-public: assets/images/ -> public/images/');
+  copied++;
+}
+
 if (copied === 0) {
   console.log('  sync-public: public/ already up to date.');
 }
