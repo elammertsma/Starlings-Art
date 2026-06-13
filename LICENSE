@@ -1,0 +1,152 @@
+Starlings Non-Commercial License
+Version 1.0
+
+Copyright (c) 2026 Eric Lammertsma (https://unleashing.tech).
+All rights reserved.
+
+This is a "source-available" license. It is NOT an OSI-approved open-source
+license or an FSF free-software license, because it restricts commercial use.
+
+
+------------------------------------------------------------------------------
+1. PLAIN-LANGUAGE SUMMARY (informational, not binding)
+------------------------------------------------------------------------------
+
+You may use, study, modify, and share this software for free, for
+non-commercial purposes, as long as you:
+
+  * keep visible attribution to "Eric Lammertsma, https://unleashing.tech",
+    reachable by the end user through normal interaction with the work; and
+  * keep the copyright and license notices intact.
+
+Any commercial use — by a company, on a monetized website or product, or to
+promote a commercial product or service — requires a separate paid license.
+Contact support@starlingsart.com to purchase one.
+
+This summary is for convenience only. The terms in Sections 2-11 govern.
+
+
+------------------------------------------------------------------------------
+2. DEFINITIONS
+------------------------------------------------------------------------------
+
+"Licensor" means Eric Lammertsma.
+
+"Software" means the source code, shaders, images, 3D models, and other
+materials in this repository that are authored by the Licensor, but EXCLUDES
+the Third-Party Components described in Section 8.
+
+"You" means the individual or legal entity exercising rights under this
+License.
+
+"Non-Commercial Use" means use by a natural person, a non-profit
+organization, or an educational, academic, or research institution, solely
+for purposes that are not primarily intended for or directed toward
+commercial advantage, monetary compensation, or the promotion of any
+commercial product or service. Personal learning, experimentation, research,
+teaching, and unmonetized personal projects are Non-Commercial Use.
+
+"Commercial Use" means any use that is not Non-Commercial Use. Without
+limiting that, Commercial Use includes:
+  (a) any use by, for, or on behalf of a for-profit entity;
+  (b) use on or in any website, application, product, or service that is
+      monetized, sold, or intended to generate revenue;
+  (c) use intended to generate interest in, advertise, or promote any
+      commercial product or service; and
+  (d) incorporating the Software into a product or service that is offered to
+      third parties for a fee.
+
+
+------------------------------------------------------------------------------
+3. GRANT FOR NON-COMMERCIAL USE
+------------------------------------------------------------------------------
+
+Subject to your compliance with this License, the Licensor grants you a
+worldwide, royalty-free, non-exclusive, non-transferable license to use,
+reproduce, modify, and create derivative works of the Software, and to
+distribute the Software and your derivative works, SOLELY for Non-Commercial
+Use.
+
+
+------------------------------------------------------------------------------
+4. ATTRIBUTION
+------------------------------------------------------------------------------
+
+Any use or distribution of the Software or a derivative work — including any
+publicly accessible deployment — must display visible attribution to:
+
+    Eric Lammertsma, https://unleashing.tech
+
+The attribution must be reasonably discoverable by an end user through normal
+interaction with the work (for example, within an "info", "about", or credits
+screen reachable from the main interface). You may not remove, obscure, or
+alter this attribution, and you may not imply that the Licensor endorses you
+or your derivative work.
+
+
+------------------------------------------------------------------------------
+5. RETAIN NOTICES
+------------------------------------------------------------------------------
+
+You must keep this License, the copyright notice above, and all notices for
+Third-Party Components intact in all copies and derivative works of the
+Software.
+
+
+------------------------------------------------------------------------------
+6. COMMERCIAL USE
+------------------------------------------------------------------------------
+
+Commercial Use is NOT granted by this License. To obtain a commercial
+license, contact support@starlingsart.com. Any Commercial Use without a
+separate written commercial license from the Licensor is prohibited.
+
+
+------------------------------------------------------------------------------
+7. TERMINATION
+------------------------------------------------------------------------------
+
+If you breach this License, the rights granted in Section 3 terminate
+automatically. If your breach is curable and you cure it within 30 days of
+becoming aware of it, your rights are reinstated. Sections 8 through 11
+survive termination.
+
+
+------------------------------------------------------------------------------
+8. THIRD-PARTY COMPONENTS
+------------------------------------------------------------------------------
+
+The Software is distributed with third-party components that are licensed
+under their own terms, NOT this License. These include, without limitation,
+three.js (MIT), Tailwind CSS (MIT), and Lucide (ISC). See THIRD-PARTY-NOTICES.md
+for details. Your rights in those components are governed solely by their
+respective licenses, and nothing in this License limits the rights you have
+under them.
+
+
+------------------------------------------------------------------------------
+9. NO TRADEMARK OR BRANDING RIGHTS
+------------------------------------------------------------------------------
+
+This License does not grant any rights in the Licensor's names, logos, or
+branding, including "Starlings" and "starlingsart.com", except for the
+attribution required by Section 4.
+
+
+------------------------------------------------------------------------------
+10. DISCLAIMER OF WARRANTY
+------------------------------------------------------------------------------
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT.
+
+
+------------------------------------------------------------------------------
+11. LIMITATION OF LIABILITY
+------------------------------------------------------------------------------
+
+IN NO EVENT SHALL THE LICENSOR BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
