@@ -587,6 +587,28 @@
         const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
         const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
 
+        // -- Flight realism (new; each reverts to old behavior at the "neutral" value noted) -- //
+        // Change 1: longitudinal speed momentum. Fixes instant "X-wing" speed changes by
+        // rate-limiting how fast a bird's SPEED magnitude can change (direction/turning is
+        // untouched, so the flock shape and the flocking forces are unaffected).
+        const SPEED_MOMENTUM      = 1.0;  // 0.0 = original instant hard clamp (neutral). 1.0 = full momentum.
+        const SPEED_ACCEL_PER_SEC = 0.8;  // speed-up cap as a fraction of the (MAX-MIN) speed range, per second
+        const SPEED_DECEL_PER_SEC = 2.0;  // slow-down cap, same units (faster than accel = flaring to brake)
+        const SPEED_SLOPE_BIAS    = 0.6;  // diving eases accel / climbing tightens it (0 = none, 1 = strong)
+
+        // Change 2: flap harder while actively accelerating (visual effort cue). Render-only.
+        const FLAP_EFFORT_THRESHOLD = 0.0005; // min per-step speed gain that counts as accelerating (1e9 disables)
+        const EFFORT_FLAP_GAIN      = 0.5;    // how strongly acceleration forces a full flap (0.0 = neutral)
+
+        // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
+        const BANKING_PROPORTIONAL  = 1.0;  // 0.0 = original instant saturation (neutral); 1.0 = proportional to turn force
+        const BANKING_FORCE_REF     = 0.03; // turn force giving ~full bank when proportional (tune to taste)
+        const BANKING_DISPLAY_SCALE = 0.5;  // final visible-bank scale; 0.5 ~= 67deg max (1.0 = original 135deg, neutral)
+
+        // Change 4: realistic rear blind zone (starlings have a wide blind area behind the head).
+        // Applied to alignment + cohesion only; separation stays omnidirectional (collision safety).
+        const VISION_BLIND_HALF_ANGLE_DEG = 40.0; // half-width of rear blind cone; 0 = full 360deg vision (neutral)
+
         // --- Water Configuration ---
         let WATER_WIDTH = 2500;
         let WATER_LENGTH = 400; 
@@ -1398,6 +1420,17 @@
             uniform float uCohesionWeight;
             uniform float uTurbulenceWeight;
 
+            // -- Flight realism (new) -- //
+            uniform float uSpeedMomentum;
+            uniform float uSpeedAccelPerSec;
+            uniform float uSpeedDecelPerSec;
+            uniform float uSpeedSlopeBias;
+            uniform float uEffortThreshold;
+            uniform float uBankingProportional;
+            uniform float uBankingForceRef;
+            uniform float uBankingDisplayScale;
+            uniform float uVisionBlindCos;
+
             #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
             #define MAX_CHECKS ${MAX_CHECKS}
             #define SAMPLING_STRIDE ${SAMPLING_STRIDE.toFixed(1)}
@@ -1586,13 +1619,22 @@ ${updateNearestCode}
                 }
                 acc += totalSepSteer * SEPARATION_WEIGHT;
                 
+                // Rear blind zone: starlings have a wide blind area behind the head, so neighbors in
+                // a rear cone are invisible to alignment + cohesion (separation stays omnidirectional
+                // for collision safety). uVisionBlindCos = cos(blind half-angle); 1.0 (0deg) = full vision.
+                vec3 visHeading = (length(vel) > 0.0001) ? normalize(vel) : vec3(0.0, 0.0, 1.0);
+
                 // Alignment
                 vec3 avgAliVel = vec3(0.0);
                 float aliCount = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
                     if (nearestDists[j] < ALIGNMENT_DIST_SQ) {
-                        avgAliVel += nearestVels[j].xyz;
-                        aliCount += 1.0;
+                        vec3 toN = -nearestDiffs[j];
+                        float tnl = length(toN);
+                        if (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos) {
+                            avgAliVel += nearestVels[j].xyz;
+                            aliCount += 1.0;
+                        }
                     }
                 }
                 if (aliCount > 0.0) {
@@ -1631,8 +1673,12 @@ ${updateNearestCode}
                 float cohCount = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
                     if (nearestDists[j] < uCohesionDistSq) {
-                        totalCohDiff += -nearestDiffs[j];
-                        cohCount += 1.0;
+                        vec3 toN = -nearestDiffs[j];
+                        float tnl = length(toN);
+                        if (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos) {
+                            totalCohDiff += -nearestDiffs[j];
+                            cohCount += 1.0;
+                        }
                     }
                 }
                 if (cohCount > 0.0) {
@@ -1838,15 +1884,36 @@ ${updateNearestCode}
 
                 // Speed limits
                 vLen = length(vel);
-                if (vLen > uMaxSpeed) {
-                    vel = (vel / vLen) * uMaxSpeed;
-                } else if (vLen < uMinSpeed) {
-                    if (vLen > 0.0001) {
-                        vel = (vel / vLen) * uMinSpeed;
-                    } else {
-                        vel = vec3(uMinSpeed, 0.0, 0.0);
+                if (uSpeedMomentum < 0.5) {
+                    // ---- Original instant hard clamp (neutral: SPEED_MOMENTUM = 0.0) ----
+                    if (vLen > uMaxSpeed) {
+                        vel = (vel / vLen) * uMaxSpeed;
+                    } else if (vLen < uMinSpeed) {
+                        if (vLen > 0.0001) {
+                            vel = (vel / vLen) * uMinSpeed;
+                        } else {
+                            vel = vec3(uMinSpeed, 0.0, 0.0);
+                        }
                     }
+                } else {
+                    // ---- Longitudinal momentum: rate-limit the SPEED magnitude only ----
+                    // Direction is whatever the forces + turn limiter already produced; we just
+                    // constrain how fast the magnitude eases toward its in-band target. Accel is
+                    // slow (the bird must flap), decel is faster (flaring), and diving eases accel.
+                    vec3 dir = (vLen > 0.0001) ? (vel / vLen)
+                             : ((oldVLen > 0.0001) ? (oldVel / oldVLen) : vec3(1.0, 0.0, 0.0));
+                    float desiredSpeed = clamp(vLen, uMinSpeed, uMaxSpeed);
+                    float oldSpeed = (oldVLen > 0.0001) ? oldVLen : desiredSpeed;
+                    float stepScale = uDelta / 60.0;                     // frame-rate consistent
+                    float spRange   = max(uMaxSpeed - uMinSpeed, 0.001); // flock-size consistent
+                    float slope     = clamp(-dir.y, -1.0, 1.0);          // >0 when descending (diving)
+                    float accelCap  = uSpeedAccelPerSec * spRange * stepScale * max(1.0 + uSpeedSlopeBias * slope, 0.05);
+                    float decelCap  = uSpeedDecelPerSec * spRange * stepScale;
+                    float newSpeed  = oldSpeed + clamp(desiredSpeed - oldSpeed, -decelCap, accelCap);
+                    newSpeed = clamp(newSpeed, uMinSpeed, uMaxSpeed);
+                    vel = dir * mix(desiredSpeed, newSpeed, clamp(uSpeedMomentum, 0.0, 1.0));
                 }
+                vLen = length(vel);
 
                 // Calculate banking based on actual lateral velocity change
                 // We want the bird to bank into the turn
@@ -1886,8 +1953,12 @@ ${updateNearestCode}
                     // This satisfies point 1 (sideways -> max) and point 2 (vertical -> 0)
                     // and point 3 (downward turn -> up to 135)
                     bankingFromAcc = (forceX / (abs(forceX) + max(0.0, forceY) + 0.001)) * MAX_BANKING;
-                    // Scale by magnitude to avoid snapping on tiny movements
-                    bankingFromAcc *= clamp(totalForce * BANKING_INTENSITY, 0.0, 1.0);
+                    // Scale by magnitude. Original (uBankingProportional = 0.0) saturates almost
+                    // instantly; the soft ramp banks proportionally to turn sharpness so gentle
+                    // turns bank gently instead of snapping to the max.
+                    float hardScale = clamp(totalForce * BANKING_INTENSITY, 0.0, 1.0);
+                    float softScale = clamp(totalForce / max(uBankingForceRef, 1e-5), 0.0, 1.0);
+                    bankingFromAcc *= mix(hardScale, softScale, clamp(uBankingProportional, 0.0, 1.0));
                 }
                 
                 // Alignment of banking: birds try to match the banking of neighbors
@@ -1907,7 +1978,8 @@ ${updateNearestCode}
                 }
                 
                 float targetBanking = clamp(bankingFromAcc, -MAX_BANKING, MAX_BANKING);
-                
+                targetBanking *= uBankingDisplayScale; // soften visible roll (1.0 = original 135deg look)
+
                 // Leveling force: birds prefer to be upright
                 targetBanking *= 0.8; // Increased leveling force (was 0.8)
 
@@ -1916,11 +1988,13 @@ ${updateNearestCode}
                 // Add a tiny bit of random noise to velocity to break symmetry (moved here to avoid banking jitter)
                 vel += (vec3(rand(uv + tWrapped), rand(uv + tWrapped + 1.0), rand(uv + tWrapped + 2.0)) - 0.5) * 0.01;
 
-                // Pack force flag into banking for the vertex shader
-                // 50% MAX_FORCE is 0.05. If force is below this, we set a flag.
-                // We use 10.0 as a safe offset since banking is in [-1.2, 1.2]
+                // Pack flags into banking.w for the vertex shader. Offsets are multiples of 5 so
+                // mod(abs(w), 5.0) still decodes banking exactly (|banking| < MAX_BANKING < 5).
+                // forceLow (+10) = below-half-force (glide); effort (+5) = actively gaining speed (flap harder).
                 float forceLow = (length(acc) < MAX_FORCE * 0.5) ? 10.0 : 0.0;
-                float packedBanking = newBanking + (newBanking >= 0.0 ? forceLow : -forceLow);
+                float effort = (vLen - oldVLen > uEffortThreshold) ? 5.0 : 0.0;
+                float flags = forceLow + effort;
+                float packedBanking = newBanking + (newBanking >= 0.0 ? flags : -flags);
 
                 gl_FragColor = vec4(vel, packedBanking);
             }
@@ -1949,7 +2023,8 @@ ${updateNearestCode}
             uniform float uBlockReflections;
             uniform float uBirdShadows;
             uniform mat4 uSunMatrix;
-            
+            uniform float uEffortFlapGain;
+
             #define MAX_SPEED 0.7
             
             varying vec3 vNormal;
@@ -1994,8 +2069,13 @@ ${updateNearestCode}
                 vec4 velData = texture2D(textureVelocity, reference);
                 vec3 rawVel = velData.xyz;
                 float rawBanking = velData.w;
-                float forceLow = abs(rawBanking) > 2.0 ? 1.0 : 0.0;
-                float banking = mod(abs(rawBanking), 5.0) * sign(rawBanking);
+                // Decode flags packed as multiples of 5 (see velocity shader). floor() is robust to
+                // float error because the banking residue (< MAX_BANKING) keeps abs/5 away from integers.
+                float bAbs = abs(rawBanking);
+                float bFlagQ = floor(bAbs / 5.0);            // 0,1,2,3 = flag combo
+                float effort = mod(bFlagQ, 2.0);             // 1.0 if +5 bit set (accelerating)
+                float forceLow = (bFlagQ >= 2.0) ? 1.0 : 0.0; // 1.0 if +10 bit set (low force / glide)
+                float banking = (bAbs - bFlagQ * 5.0) * sign(rawBanking);
                 vec3 vel = rawVel;
                 if (length(vel) < 0.0001) vel = vec3(0.0, 0.0, 1.0);
                 vel = normalize(vel);
@@ -2066,7 +2146,9 @@ ${updateNearestCode}
                 float ascendThreshold = 0.1 + hash2 * 0.4; // Random threshold between 0.1 and 0.5
                 float ascending = smoothstep(ascendThreshold, ascendThreshold + 0.2, rawVel.y); 
                 
-                float isFlapping = max(cycleFlapping, max(ascending, highSpeed)) * (1.0 - isGliding);
+                // Active longitudinal acceleration => flap harder (uEffortFlapGain = 0.0 reproduces today).
+                float baseFlap = max(cycleFlapping, max(ascending, highSpeed));
+                float isFlapping = clamp(baseFlap + effort * uEffortFlapGain, 0.0, 1.0) * (1.0 - isGliding);
 
                 // Flap amount based on position.x (wings)
                 float wingMask = smoothstep(0.35, 0.6, abs(position.x));
@@ -2512,6 +2594,16 @@ ${updateNearestCode}
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
             velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
             velocityUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
+            // -- Flight realism (new) -- //
+            velocityUniforms["uSpeedMomentum"] = { value: SPEED_MOMENTUM };
+            velocityUniforms["uSpeedAccelPerSec"] = { value: SPEED_ACCEL_PER_SEC };
+            velocityUniforms["uSpeedDecelPerSec"] = { value: SPEED_DECEL_PER_SEC };
+            velocityUniforms["uSpeedSlopeBias"] = { value: SPEED_SLOPE_BIAS };
+            velocityUniforms["uEffortThreshold"] = { value: FLAP_EFFORT_THRESHOLD };
+            velocityUniforms["uBankingProportional"] = { value: BANKING_PROPORTIONAL };
+            velocityUniforms["uBankingForceRef"] = { value: BANKING_FORCE_REF };
+            velocityUniforms["uBankingDisplayScale"] = { value: BANKING_DISPLAY_SCALE };
+            velocityUniforms["uVisionBlindCos"] = { value: Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180) };
 
             positionUniforms = positionVariable.material.uniforms;
             positionUniforms["time"] = { value: 0.0 };
@@ -2950,6 +3042,7 @@ ${updateNearestCode}
                     uUserLimit: { value: activeBoids },
                     uBirdSize: { value: BIRD_SIZE },
                     uBirdSizeVariance: { value: BIRD_SIZE_VARIANCE },
+                    uEffortFlapGain: { value: EFFORT_FLAP_GAIN },
                     uIs2D: { value: 0.0 },
                     uFadeWindow: { value: 0.001 },
                     uGlobalFade: { value: 0.0 }, // ramps 0->1 on a fresh start to fade the flock in
