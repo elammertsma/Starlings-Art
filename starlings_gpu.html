@@ -3,7 +3,91 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>3D Sunset Murmuration</title>
+    <title>Starling Murmuration — Live 3D Simulation at Sunset | Starlings Art</title>
+
+    <!-- ============================== SEO / Social ==============================
+         This file IS the site root (served as index.html on starlingsart.com), so the
+         crawlable page content and these tags live here. Keep the primary keywords —
+         "starling", "starlings", "murmuration", "murmurations" — present and natural. -->
+    <meta name="description" content="Watch a real-time, GPU-powered 3D starling murmuration — tens of thousands of starlings swirling at sunset over the windmills of Kinderdijk. Add birds, chase the flock, and discover how the murmuration simulation works.">
+    <meta name="keywords" content="starling, starlings, murmuration, murmurations, starling murmuration, starling murmurations, flocking simulation, boids, bird flocking, Kinderdijk, sunset, WebGL, generative art, live wallpaper">
+    <meta name="author" content="Eric Lammertsma">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <meta name="theme-color" content="#1a0a05">
+    <link rel="canonical" href="https://starlingsart.com/">
+
+    <!-- Open Graph (Facebook, LinkedIn, iMessage, etc.) -->
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Starlings Art">
+    <meta property="og:title" content="Starling Murmuration — Live 3D Simulation at Sunset">
+    <meta property="og:description" content="A real-time, GPU-powered 3D starling murmuration: tens of thousands of starlings swirling at sunset over the windmills of Kinderdijk.">
+    <meta property="og:url" content="https://starlingsart.com/">
+    <meta property="og:image" content="https://starlingsart.com/Kinderdijk.webp">
+    <meta property="og:image:alt" content="A starling murmuration swirling at sunset over the windmills of Kinderdijk.">
+    <meta property="og:locale" content="en_US">
+
+    <!-- Twitter / X card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Starling Murmuration — Live 3D Simulation at Sunset">
+    <meta name="twitter:description" content="A real-time, GPU-powered 3D starling murmuration swirling at sunset over the windmills of Kinderdijk.">
+    <meta name="twitter:image" content="https://starlingsart.com/Kinderdijk.webp">
+
+    <!-- Icons -->
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="Starlings_icon_512.png">
+
+    <!-- Structured data: helps search engines understand the site, the app, and the topic. -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://starlingsart.com/#website",
+          "url": "https://starlingsart.com/",
+          "name": "Starlings Art",
+          "description": "A real-time 3D starling murmuration simulation at sunset over Kinderdijk.",
+          "inLanguage": "en"
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://starlingsart.com/#app",
+          "name": "Starlings — 3D Murmuration Simulation",
+          "url": "https://starlingsart.com/",
+          "applicationCategory": "EntertainmentApplication",
+          "operatingSystem": "Web, Android, iOS",
+          "browserRequirements": "Requires WebGL",
+          "description": "An interactive, GPU-powered simulation of a starling murmuration: tens of thousands of starlings flocking and swirling at sunset over the historic windmills of Kinderdijk in the Netherlands.",
+          "image": "https://starlingsart.com/Kinderdijk.webp",
+          "author": { "@type": "Person", "name": "Eric Lammertsma", "url": "https://www.unleashing.tech" },
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+        },
+        {
+          "@type": "FAQPage",
+          "@id": "https://starlingsart.com/#faq",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "What is a starling murmuration?",
+              "acceptedAnswer": { "@type": "Answer", "text": "A murmuration is the swirling, shape-shifting cloud formed by tens of thousands of starlings flying together at dusk. There is no leader and no plan: each starling simply reacts to its nearest neighbours, and from those countless small decisions a single, fluid, hypnotic shape emerges." }
+            },
+            {
+              "@type": "Question",
+              "name": "How does the murmuration simulation work?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Every starling follows three simple rules first described by Craig Reynolds in 1987 — separation (don't crowd neighbours), alignment (steer the way they steer) and cohesion (drift toward the group). Layered on top are forces of nature: a minimum and maximum airspeed, momentum, a drifting field of wind and turbulence, and a gentle nudge to stay in view. It all runs in real time on the GPU, so tens of thousands of birds can be computed at once." }
+            },
+            {
+              "@type": "Question",
+              "name": "How are the water reflections created?",
+              "acceptedAnswer": { "@type": "Answer", "text": "There is only one image in the scene and no separate foreground layer. The birds are mirrored beneath the waterline and blurred far more vertically than horizontally so they shimmer like real reflections. The reeds appear to occlude those reflections because the shader only draws reflections over the bright, sunlit water — pixels in the white-yellow-orange range — leaving the dark reeds untouched." }
+            }
+          ]
+        }
+      ]
+    }
+    </script>
+    <!-- ========================================================================= -->
+
     <!-- Precompiled Tailwind utilities. Replaces the ~400 KB cdn.tailwindcss.com runtime, which used
          to download and then compile the CSS in the browser on every load. Regenerate with
          `npm run build:css` after changing classes (see tailwind.config.js). -->
@@ -175,6 +259,95 @@
             z-index: 25;
             background: rgba(0, 0, 0, 0.35);
         }
+        /* "How does this simulation work?" / About modal — a large, centered dialog that shares
+           the info modal's translucent-gold look but is bigger and content-led. Same on every
+           platform (it carries the long-form story), and it sits above the info popup. */
+        #about-modal {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: min(92vw, 640px);
+            max-height: 86vh;
+            z-index: 40;
+            border-radius: 12px;
+            padding: 16px 22px;
+            color: rgba(255, 216, 184, 0.95);
+            font-size: 14px;
+            line-height: 1.62;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+            pointer-events: auto;
+            background: rgba(255, 216, 184, 0.2);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 216, 184, 0.3);
+        }
+        #about-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 35;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(2px);
+            -webkit-backdrop-filter: blur(2px);
+            /* #ui-container sets pointer-events:none (inherited), so re-enable here or the
+               click-to-close on the backdrop never fires. */
+            pointer-events: auto;
+        }
+        #about-modal-close-bar { border-color: rgba(255, 216, 184, 0.4); }
+        #about-modal-body {
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 216, 184, 0.5) transparent;
+        }
+        #about-modal-body::-webkit-scrollbar { width: 8px; }
+        #about-modal-body::-webkit-scrollbar-track { background: transparent; }
+        #about-modal-body::-webkit-scrollbar-thumb { background-color: rgba(255, 216, 184, 0.5); border-radius: 4px; }
+        #about-modal-body::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 216, 184, 0.7); }
+        #about-modal h2 {
+            font-size: 20px;
+            font-weight: 700;
+            margin: 0 0 2px 0;
+            color: rgba(255, 216, 184, 1.0);
+        }
+        #about-modal .about-subtitle {
+            font-size: 12.5px;
+            font-style: italic;
+            opacity: 0.85;
+            margin: 0 0 14px 0;
+        }
+        #about-modal h3 {
+            font-size: 15px;
+            font-weight: 700;
+            margin: 18px 0 6px 0;
+            color: rgba(255, 216, 184, 1.0);
+        }
+        #about-modal p { margin: 0 0 12px 0; }
+        #about-modal p:last-child { margin-bottom: 0; }
+        #about-modal em { color: rgba(255, 216, 184, 1.0); }
+        #about-modal strong { color: rgba(255, 216, 184, 1.0); }
+        #about-modal a { text-decoration: underline; color: rgba(255, 216, 184, 1.0); }
+        /* The "How does this simulation work?" link inside the info modal. */
+        #about-link {
+            color: rgba(255, 216, 184, 1.0);
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: underline;
+        }
+        /* Visually hidden, but present in the DOM for screen readers and search engines.
+           The immersive canvas has no on-page text of its own, so this carries the page's
+           <h1> and lead description. Off-screen (not display:none) so it stays crawlable. */
+        .sr-only {
+            position: absolute !important;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
         #bird-slider {
             width: 120px;
             cursor: pointer;
@@ -287,6 +460,19 @@
 </head>
 <body>
 
+    <!-- Crawlable page heading + lead. Visually hidden (the scene fills the screen), but real
+         DOM text so search engines and screen readers have a clear, keyword-true summary. -->
+    <header class="sr-only">
+        <h1>Starling Murmuration — a Real-Time 3D Simulation at Sunset</h1>
+        <p>
+            Starlings Art is an interactive, GPU-powered simulation of a starling murmuration:
+            tens of thousands of starlings flocking and swirling at sunset over the historic
+            windmills of Kinderdijk in the Netherlands. Watch the murmuration shift and pour
+            across the sky in real time, add or chase the starlings, and read how the simulation
+            recreates the science of how real murmurations move as one.
+        </p>
+    </header>
+
     <div id="webgl-container"></div>
     
     <div id="ui-container" class="flex justify-between items-end">
@@ -376,8 +562,11 @@
                     with starlings. Sights like this were once ordinary across the Netherlands, and even today great 
                     murmurations still gather over Dutch cities like my college city of Utrecht on late autumn evenings, 
                     swirling above the rooftops before settling to roost. I used to watch them from my dorm room 20 years 
-                    ago and now, living far away and in a wave of nostalgia, I decided to recreate their majestic, 
+                    ago and now, living far away and in a wave of nostalgia, I decided to recreate their majestic,
                     hypnotizing display.
+                </p>
+                <p>
+                    <a href="/about" id="about-link">How does this simulation work?</a>
                 </p>
                 <p id="info-mobile-warning">
                     This simulation can be pretty intense for your phone, especially with larger flocks. Tap the scales 
@@ -407,6 +596,114 @@
                         android@starlingsart.com</a> to become a tester.
                     </p>
                 </div>
+            </div>
+        </div>
+
+        <!-- "How does this simulation work?" / About modal. Opened from the link in the info modal,
+             and automatically at starlingsart.com/about (see the load handler). Large, centered,
+             scrollable; carries the long-form story and the page's richest crawlable content. -->
+        <div id="about-backdrop"></div>
+        <div id="about-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
+            <div id="about-modal-close-bar" class="flex flex-none items-center justify-between border-b pb-2">
+                <h2>The Starlings Art Murmuration</h2>
+                <button id="about-close" title="Close">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div id="about-modal-body" class="flex-1 min-h-0 overflow-y-auto py-3 px-1">
+                <p class="about-subtitle">A real-time 3D starling murmuration and the science and sleight-of-hand behind it.</p>
+
+                <p>
+                    <em>At dusk the sky over Kinderdijk fills with starlings.</em> They lift from the reeds in
+                    thousands and gather into a <strong>murmuration</strong>, a vast, breathing shape that folds,
+                    stretches and pours across the last light of the day. There is no conductor and no choreography.
+                    Every starling is simply watching its neighbours, and from tens of thousands of tiny, individual
+                    decisions something whole and graceful emerges. This is an attempt to bottle that feeling: a
+                    living simulation in which each bird thinks only for itself, and the flock doesn't think at all.
+                </p>
+
+                <h3>Three simple rules</h3>
+                <p>
+                    The heart of it is older than the computers that run it. In 1987 Craig Reynolds showed that
+                    convincing flocking needs only three rules, applied by every individual to the few neighbours
+                    around it. Call them the <strong>forces of will</strong> or the decisions each starling makes for
+                    itself: <strong>separation</strong>, the urge not to crowd or collide; <strong>alignment</strong>,
+                    the instinct to steer roughly the way the neighbours are steering; and <strong>cohesion</strong>,
+                    the gentle pull back toward the heart of the group. Hold those three in balance and a loose
+                    scattering of points becomes a murmuration.
+                </p>
+
+                <h3>What a starling can actually see</h3>
+                <p>
+                    Real starlings, though, are subtler than the textbook flock and a landmark study of genuine
+                    murmurations over Rome (the STARFLAG project, Ballerini and colleagues, 2008) revealed how. A
+                    starling doesn't respond to every bird within some fixed distance; it tracks a fixed
+                    <em>number</em> of nearest neighbours, around <strong>seven</strong>, however near or far they
+                    drift. This "topological" rule is what lets a murmuration tear open around a falcon and knit
+                    itself whole again. The simulation follows the same idea, each bird reading a handful of true
+                    neighbours rather than a crowd.
+                </p>
+                <p>
+                    It also honours something the classic model ignores: a bird can only act on what it can see.
+                    Starlings have eyes set to the sides of the head and a wide blind region directly behind them, so
+                    here every bird is given that same field of vision. They have a rear blind cone in which neighbours are
+                    simply invisible to it. A starling no longer reacts, impossibly, to a bird tucked behind its own
+                    tail.
+                </p>
+
+                <h3>The forces of nature</h3>
+                <p>
+                    Around those decisions plays a second set of forces, namely the world acting upon the birds.
+                    Each starling has a minimum and a maximum airspeed and transitions smoothly between them. A
+                    <strong>momentum</strong> rule limits how quickly it may gather speed, and lets it shed speed
+                    faster than it builds it, so birds flare to brake and flap harder when they climb or press for
+                    pace. Banking is eased into with a roll that grows with the turn, rather than an instant flip onto
+                    one wingtip. A slow, drifting field of <strong>wind and turbulence</strong> breathes through the
+                    whole flock, giving the murmuration its restless undulation. And a soft, invisible
+                    <strong>encouragement to stay in view</strong> as a gentle bowl of force that strengthens the
+                    further a bird wanders keeps the spectacle on screen without ever bouncing the birds back off a
+                    wall.
+                </p>
+
+                <h3>One image, and the trick of the reeds</h3>
+                <p>
+                    The part that fools almost everyone? There is only <strong>one image</strong> in the
+                    entire scene with no foreground layer at all. The reeds you seem to watch the reflections slip
+                    behind are not a separate picture sitting in front of the water. Every starling is mirrored
+                    beneath the waterline and then blurred — far more <strong>vertically</strong> than horizontally —
+                    so the reflections smear and shimmer downward exactly the way the reeds' own reflections do in
+                    the AI-generated photograph. The occlusion is done entirely in code: the reflection paints each bird only
+                    where it finds <strong>bright, sunlit pixels</strong>, identified as the white-yellow-orange glow of the sky on
+                    the water, and leaves the dark reed silhouettes bare. So the reeds appear to stand in front of
+                    the flock and hide its reflection, when in truth they're all just part of the background.
+                </p>
+
+                <h3>Light, shadow and depth</h3>
+                <p>
+                    A low sun sits far behind the scene, rimming the birds and warming the haze. Deep inside a dense
+                    murmuration the light genuinely dims: volumetric shadowing lets the birds in front shade the birds
+                    behind, so a thick knot of the flock reads as a darker, heavier mass. This is the same darkened look real
+                    murmurations take on when they bunch together. Each bird also casts its own soft drop shadow,
+                    distance fades gently into fog, and because the birds block the sky's glow they even interrupt
+                    their own reflections on the water below. Although these effects are subtle and mostly noticed at
+                    the top and edges of the scene, together it is what sells the illusion that these few
+                    thousand points of light are truly wheeling through open air.
+                </p>
+
+                <h3>Tens to hundreds of thousands, all at once</h3>
+                <p>
+                    But how can this be possible on the web? None of this would move if it were computed the ordinary way. Every starling's position and
+                    heading lives in a texture on your <strong>GPU</strong>, and the flocking is solved in parallel, calculating millions of factors
+                    across thousands of birds on every frame. This is how the scene can hold a murmuration of up to 262,144 
+                    strong and still run smoothly. The flock automatically sizes itself to your device to ensure it runs 
+                    well and still looks great, and you can take part: sweep through the sky and the starlings scatter from you like a
+                    predator, or open the controls to summon more. No two moments ever repeat.
+                </p>
+
+                <p>
+                    <em>Meditate and watch for a while. Like the real thing, it rewards patience. The longer you look, the more
+                    the murmuration seems to be alive.</em>
+                </p>
             </div>
         </div>
     </div>
@@ -983,6 +1280,82 @@
                             modalHideTimer = null;
                         }, 400);
                     });
+                }
+            }
+
+            // --- "How does this simulation work?" / About modal ---
+            // A large centered dialog with the long-form story. Opened from the link in the info
+            // modal, and automatically when the page is reached at /about (or #about). Because the
+            // simulation HTML is served directly as the site root, the URL can be read straight
+            // from location and reflected with the History API for a shareable /about deep link.
+            const aboutModal = document.getElementById('about-modal');
+            const aboutBackdrop = document.getElementById('about-backdrop');
+            const aboutClose = document.getElementById('about-close');
+            const aboutLink = document.getElementById('about-link');
+
+            if (aboutModal) {
+                const openAbout = (updateUrl = true) => {
+                    aboutModal.style.display = 'flex';
+                    if (aboutBackdrop) aboutBackdrop.style.display = 'block';
+                    const body = document.getElementById('about-modal-body');
+                    if (body) body.scrollTop = 0;
+                    // Reflect the deep link so the open modal is shareable as /about. Guarded:
+                    // history/pathname are meaningless when the file is loaded via file:// in the
+                    // native app, so any failure is ignored and the modal still works.
+                    if (updateUrl) {
+                        try {
+                            if (location.pathname !== '/about') {
+                                history.pushState({ about: true }, '', '/about');
+                            }
+                        } catch (e) { /* file:// or restricted history — ignore */ }
+                    }
+                };
+                const closeAbout = (updateUrl = true) => {
+                    aboutModal.style.display = 'none';
+                    if (aboutBackdrop) aboutBackdrop.style.display = 'none';
+                    if (updateUrl) {
+                        try {
+                            if (location.pathname === '/about') {
+                                history.pushState({}, '', '/');
+                            }
+                        } catch (e) { /* ignore */ }
+                    }
+                };
+
+                if (aboutLink) {
+                    aboutLink.addEventListener('click', (event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        // Hand off from the smaller info popup to the larger About modal.
+                        if (infoModal) {
+                            infoModal.style.display = 'none';
+                            if (!isMobile) infoModal.style.opacity = '0';
+                        }
+                        if (infoBackdrop) infoBackdrop.style.display = 'none';
+                        openAbout();
+                    });
+                }
+                if (aboutClose) {
+                    aboutClose.addEventListener('click', (event) => {
+                        event.stopPropagation();
+                        closeAbout();
+                    });
+                }
+                if (aboutBackdrop) aboutBackdrop.addEventListener('click', () => closeAbout());
+                document.addEventListener('keydown', (event) => {
+                    if (event.key === 'Escape' && aboutModal.style.display === 'flex') closeAbout();
+                });
+                // Back/forward between / and /about toggles the modal without reloading.
+                window.addEventListener('popstate', () => {
+                    if (location.pathname === '/about') openAbout(false);
+                    else closeAbout(false);
+                });
+
+                // Deep-link: open automatically at /about (e.g. starlingsart.com/about) or #about.
+                let pathname = '/';
+                try { pathname = location.pathname.replace(/\/+$/, '') || '/'; } catch (e) { /* ignore */ }
+                if (pathname === '/about' || location.hash === '#about') {
+                    openAbout(false);
                 }
             }
 

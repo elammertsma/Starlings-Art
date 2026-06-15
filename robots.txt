@@ -1,0 +1,6 @@
+# Starlings Art — https://starlingsart.com
+# Allow all crawlers full access; the whole site is public.
+User-agent: *
+Allow: /
+
+Sitemap: https://starlingsart.com/sitemap.xml
