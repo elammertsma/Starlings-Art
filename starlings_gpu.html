@@ -416,7 +416,11 @@
         // in the load handler). Append ?tv=1 in a desktop browser to preview the behaviour.
         const IS_TV = STARLINGS_PARAMS.has('tv');
 
-        // --- Quality presets -------------------------------------------------------------------
+        // How long the sim can be hidden/off-screen before we re-seed the flock on return.
+        // Under this, we pause and seamlessly continue; over it, birds start fresh (with a gentle fade-in).
+        const RESET_AFTER_HIDDEN_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+        // -- Quality presets -- //
         // Each mode bundles the constants with the biggest impact on performance vs. fidelity.
         // EDIT THESE to tune each quality level. They drive the "Quality" dropdown (web + mobile)
         // and the live wallpaper (which runs whichever mode the user last selected).
@@ -457,6 +461,11 @@
         // everywhere except inside the wallpaper itself.
         const QUALITY_UI = !WALLPAPER_MODE;
 
+        // --- Target FPS --- //
+        // These are percentages of the max FPS measured in the first 3 seconds (the inital calibration window)
+        let MIN_FPS = 60; // Dynamically adjusted based on actual performance.
+        const MIN_FPS_PCT = isMobile ? 0.75 : 0.6; // Under this percentage, birds are removed.
+        const MAX_FPS_PCT = isMobile ? 0.95 : 0.95; // Above this percentage, birds are added, up to the lowest value between PRETTY_BIRDS if active, the bird count slider if adjusted, or URL_BIRD_COUNT if specified.
         // Render frame-rate cap for the wallpaper — per quality mode (see wallpaperFps above). A 120Hz
         // panel otherwise runs the full ~8-pass render stack 120x/s behind the home screen.
         // Physics/compute still step via the accumulator; only the (dominant) render passes throttle.
@@ -530,17 +539,9 @@
         const BIRD_FADE_SECONDS = 6.0; // How long a single bird takes to fade in or out, in seconds.
         const BIRD_FADE_IN_DELAY = 500; // Pause (ms) on initial load or a restart after being hidden
 
-        // How long the sim can be hidden/off-screen before we re-seed the flock on return.
-        // Under this, we pause and seamlessly continue; over it, birds start fresh (with a gentle fade-in).
-        const RESET_AFTER_HIDDEN_MS = 6 * 60 * 60 * 1000; // 6 hours
 
-        // --- Target FPS --- //
-        // These are percentages of the max FPS measured in the first 3 seconds (the inital calibration window)
-        let MIN_FPS = 60; // Dynamically adjusted based on actual performance.
-        const MIN_FPS_PCT = isMobile ? 0.75 : 0.6; // Under this percentage, birds are removed.
-        const MAX_FPS_PCT = isMobile ? 0.95 : 0.95; // Above this percentage, birds are added, up to the lowest value between PRETTY_BIRDS if active, the bird count slider if adjusted, or URL_BIRD_COUNT if specified.
-
-        // --- Bird Properties --- //
+        // == Bird Properties == //
+        // -- Bird size -- //
         let BIRD_SIZE = 1.0;
         const BIRD_SIZE_FACTOR = 1.3 // 1.3 Multiplier for the bird size
         const BIRD_SIZE_VARIANCE = 0.2 // 0.0. Per-bird random size spread. 0.2 = birds spawn up to 20% larger or smaller.
@@ -554,42 +555,6 @@
         let MAX_SPEED = 1.4; // 1.4
         const MAX_FORCE = 0.05; // 0.05
         let MAX_TURN_ANGLE = 0.04; // 0.06
-        const PREDATOR_WEIGHT = 5.0; // 5.0 to force any clouds apart
-
-        // -- Bird lighting parameters -- //
-        const BODY_SHININESS = 0.0; // 0.0
-        const BODY_SPEC_STRENGTH = 0.05; // 0.05
-        const BODY_REFLECT_STRENGTH = 0.05; // 0.05
-        const WING_BOTTOM_SHININESS = 0.0; // 0.0
-        const WING_BOTTOM_SPEC_STRENGTH = 0.05; // 0.05
-        const WING_BOTTOM_REFLECT_STRENGTH = 0.2; // 0.2
-        const FOG_DENSITY = 0.0012; // 0.0012
-
-        // -- Bird behavior -- //
-        let SEPARATION_DIST_SQ = 2500.0;  // 2500.0. The space between birds. Causes "bees" effect if value is too high
-        const SEPARATION_WEIGHT = 15.0; // 15.0. Higher value than others to give priority and prevent clumping
-        const ALIGNMENT_DIST_SQ = 350.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
-        const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
-        const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
-        const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
-        const MAX_BANKING = 2.35619; // 2.35619. Limit to 2.35619 radians (135 degrees) to prevent fully upside-down flight.
-        const BANKING_RESPONSIVENESS = 0.02; // 0.02. How quickly birds reach their target banking angle
-        const ALIGNMENT_DEV = 0.0; // 0.1 The percentage deviation of the alignment force. Not sure how much this really does.
-        let COHESION_DIST_SQ = 2500.0;  // 2500.0. From how far birds get pulled together.
-        let COHESION_WEIGHT = 0.40;  // 0.40. Causes clumping if value is too high.
-        const STRAGGLER_DIST_SQ = 50.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers but doesn't seem to work.
-        const STRAGGLER_FORCE = 5.0; // 5.0
-
-        // -- Targets -- //
-        const TARGET_WEIGHT = 0.6; // 0.8. This is the attraction to the targets
-        let TARGET_SPEED_MULT = 1.5; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
-        const TARGET_FLIP_LOW = 5000; // speed at which targets A and B swap places.
-        const TARGET_FLIP_HIGH = 15000;
-
-        // -- Turbulence -- //
-        let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
-        const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
-        const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
 
         // -- Flight realism (new; each reverts to old behavior at the "neutral" value noted) -- //
         // Change 1: longitudinal speed momentum. Fixes instant "X-wing" speed changes by
@@ -611,8 +576,57 @@
 
         // Change 4: realistic rear blind zone (starlings have a wide blind area behind the head).
         // Applied to alignment + cohesion only; separation stays omnidirectional (collision safety).
-        const VISION_BLIND_HALF_ANGLE_DEG = 40.0; // half-width of rear blind cone; 0 = full 360deg vision (neutral)
+        const VISION_BLIND_HALF_ANGLE_DEG = 60.0; // 40.0. half-width of rear blind cone; 0 = full 360deg vision (neutral)
 
+
+        // == Bird behavior == //
+        let SEPARATION_DIST_SQ = 2500.0;  // 2500.0. The space between birds. Causes "bees" effect if value is too high
+        const SEPARATION_WEIGHT = 15.0; // 15.0. Higher value than others to give priority and prevent clumping
+        const ALIGNMENT_DIST_SQ = 350.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
+        const ALIGNMENT_WEIGHT = 12.0; // 14.0. Causes uniformity if value is too high.
+        const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
+        const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
+        const MAX_BANKING = 2.35619; // 2.35619. Limit to 2.35619 radians (135 degrees) to prevent fully upside-down flight.
+        const BANKING_RESPONSIVENESS = 0.02; // 0.02. How quickly birds reach their target banking angle
+        const ALIGNMENT_DEV = 0.0; // 0.1 The percentage deviation of the alignment force. Not sure how much this really does.
+        let COHESION_DIST_SQ = 2500.0;  // 2500.0. From how far birds get pulled together.
+        let COHESION_WEIGHT = 0.40;  // 0.40. Causes clumping if value is too high.
+        const STRAGGLER_DIST_SQ = 50.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers but doesn't seem to work.
+        const STRAGGLER_FORCE = 1.0; // 5.0
+
+
+        // == Forces == //
+        // -- Predator -- //
+        const PREDATOR_WEIGHT = 5.0; // 5.0 to force any clouds apart
+
+        // -- Targets -- //
+        const TARGET_WEIGHT = 0.8; // 0.8. This is the attraction to the targets
+        const TARGET_SPEED_MULT = 1.83; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
+        const TARGET_FLIP_LOW = 5000; // speed at which targets A and B swap places randomly between low and high.
+        const TARGET_FLIP_HIGH = 15000;
+
+        // -- Turbulence -- //
+        let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
+        const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
+        const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
+
+
+        // == Lighting & Environment == //
+        // -- Bird lighting parameters -- //
+        const BODY_SHININESS = 0.0; // 0.0
+        const BODY_SPEC_STRENGTH = 0.05; // 0.05
+        const BODY_REFLECT_STRENGTH = 0.05; // 0.05
+        const WING_BOTTOM_SHININESS = 0.0; // 0.0
+        const WING_BOTTOM_SPEC_STRENGTH = 0.05; // 0.05
+        const WING_BOTTOM_REFLECT_STRENGTH = 0.2; // 0.2
+        const FOG_DENSITY = 0.0012; // 0.0012
+
+        // -- Shadows -- //
+        const BIRDS_BLOCK_REFLECTIONS = true;
+        const BIRD_SHADOWS = Q.birdShadows; // Per quality mode. Also controls volumetric shadows?
+        const SWARM_SHADOWS = Q.swarmShadows; // Per quality mode. Volumetric shadows within the swarm
+        let VOLUMETRIC_SHADOW_DEPTH = 0.0; // Dynamically calculated based on flock size. Number of birds to reach 0% light
+        
         // --- Water Configuration ---
         let WATER_WIDTH = 2500;
         let WATER_LENGTH = 400; 
@@ -636,12 +650,7 @@
         const SUN_BRIGHTNESS = 2.0; // 1.0 / Can go higher than 1.0
         const SUN_POSITION = new THREE.Vector3(0.0, WATER_Y, -2500.0);
 
-        // -- Shadows -- //
-        const BIRDS_BLOCK_REFLECTIONS = true;
-        const BIRD_SHADOWS = Q.birdShadows; // Per quality mode. Also controls volumetric shadows?
-        const SWARM_SHADOWS = Q.swarmShadows; // Per quality mode. Volumetric shadows within the swarm
-        let VOLUMETRIC_SHADOW_DEPTH = 0.0; // Dynamically calculated based on flock size. Number of birds to reach 0% light
-        
+
         // --- Boundary Configuration ---
         // To configure how far the birds fly horizontally, adjust these multipliers.
         // BOUNDARY_X is calculated dynamically based on screen size using these values.
@@ -653,10 +662,10 @@
         // WEIGHT = center-seeking strength (0.0 = off/neutral). START = force is zero within this
         // fraction of center->wall, then ramps to the wall.
         // X = horizontal, Y = vertical, Z = depth (toward/away from camera).
-        const BOUNDARY_SOFT_WEIGHT_X = 12.0; // horizontal centering strength - the main knob.
+        const BOUNDARY_SOFT_WEIGHT_X = 8.0; // horizontal centering strength - the main knob.
         const BOUNDARY_SOFT_WEIGHT_Y = 4.0; // vertical centering strength - lowered so birds can dip toward the horizon.
         const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // depth centering strength.
-        const BOUNDARY_SOFT_START_X = 0.3;   // horizontal free-zone fraction.
+        const BOUNDARY_SOFT_START_X = 0.5;   // horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.9;   // vertical free-zone fraction.
         const BOUNDARY_SOFT_START_Z = 0.6;   // depth free-zone fraction.
         const BOUNDARY_Z_MIN = -250; // -200 / Furthest
@@ -2527,8 +2536,8 @@ ${updateNearestCode}
             const numBirdFactor = t ** scaleFactor;
             const birdSizeFactor = (BIRD_SIZE - 0.3) / 0.7;
 
-            const sepCohMin = 2000;
-            const sepCohMax = 2500;
+            const sepCohMin = 2000; // 2000
+            const sepCohMax = 2000; // 2500
             // SEPARATION_DIST_SQ: high at 1 bird, low at max birds.
             SEPARATION_DIST_SQ = sepCohMin + (sepCohMax - sepCohMin) * (1 - numBirdFactor);
             
@@ -2536,8 +2545,8 @@ ${updateNearestCode}
             COHESION_DIST_SQ = sepCohMin + (sepCohMax - sepCohMin) * (1 - numBirdFactor);
 
             // COHESION_WEIGHT: high at 1 bird, low at max birds.
-            const cohWeightMin = 0.30;
-            const cohWeightMax = 1.80;
+            const cohWeightMin = 0.10; // 0.30
+            const cohWeightMax = 1.30; // 1.80
             COHESION_WEIGHT = cohWeightMin + (cohWeightMax - cohWeightMin) * (1 - numBirdFactor);
 
             // Volumetric shadows. Light penetrates deeper in large flocks with small birds.
@@ -2562,7 +2571,7 @@ ${updateNearestCode}
             // MAX_TURN_ANGLE: largest birds turn slower
             MAX_TURN_ANGLE = 0.1 - 0.07 * birdSizeFactor;
 
-            // Turbulence weight: less turbulence for smaller birds
+            // Turbulence weight: less turbulence for larger murmurations (smaller birds)
             TURBULENCE_WEIGHT = 0.06 + 0.05 * (1 - numBirdFactor);
 
             // Update uniforms if initialized
