@@ -4,12 +4,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>3D Sunset Murmuration</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://unpkg.com/three@0.128.0/examples/js/objects/Reflector.js"></script>
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <!-- Include GPUComputationRenderer -->
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/misc/GPUComputationRenderer.js"></script>
+    <!-- Precompiled Tailwind utilities. Replaces the ~400 KB cdn.tailwindcss.com runtime, which used
+         to download and then compile the CSS in the browser on every load. Regenerate with
+         `npm run build:css` after changing classes (see tailwind.config.js). -->
+    <link rel="stylesheet" href="vendor/tailwind.css">
+    <!-- The library <script> tags now live at the bottom of <body> so they don't block first paint
+         (letting the backdrop photo appear right away). These preload hints start the heavy downloads
+         immediately and same-origin, so the scripts are already cached when the parser reaches them.
+         The backdrop is fetched at high priority so the user sees the scene before the flock loads. -->
+    <link rel="preload" as="image" href="Kinderdijk.webp" fetchpriority="high">
+    <link rel="preload" as="script" href="vendor/three.min.js">
+    <link rel="preload" as="script" href="vendor/lucide.min.js">
     <style>
         body, html {
             margin: 0;
@@ -27,6 +32,15 @@
             top: 0;
             left: 0;
             z-index: 1;
+            /* Paint the backdrop photo immediately as a plain CSS image, so the scene is on screen
+               while three.js and the flock load. The WebGL canvas is transparent (renderer alpha:true)
+               until its first frame, which draws this same image as scene.background. cover + center
+               match updateBackgroundCover()'s math, so the CSS-to-WebGL handoff is seamless and the
+               birds simply fade in on top a moment later. */
+            background-image: url('Kinderdijk.webp');
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
         }
         #ui-container {
             position: absolute;
@@ -397,6 +411,16 @@
         </div>
     </div>
 
+    <!-- Locally vendored libraries (see assets/vendor/ + scripts/vendor.js). Loaded here at the
+         bottom of <body>, not in <head>, so the backdrop photo paints before this ~1 MB of JS runs.
+         They are preloaded in <head>, so by the time the parser reaches these tags the bytes are
+         already cached. Order matters: three.js first, then its dependants. They execute before the
+         inline simulation script below (which references THREE at the top level). -->
+    <script src="vendor/three.min.js"></script>
+    <script src="vendor/Reflector.js"></script>
+    <script src="vendor/GPUComputationRenderer.js"></script>
+    <script src="vendor/lucide.min.js"></script>
+
     <script>
         // --- Configuration & Variables ---
         const DEBUG_WIND = false; // Toggle to visualize wind plane and vector
@@ -583,7 +607,7 @@
         let SEPARATION_DIST_SQ = 2500.0;  // 2500.0. The space between birds. Causes "bees" effect if value is too high
         const SEPARATION_WEIGHT = 15.0; // 15.0. Higher value than others to give priority and prevent clumping
         const ALIGNMENT_DIST_SQ = 350.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
-        const ALIGNMENT_WEIGHT = 12.0; // 14.0. Causes uniformity if value is too high.
+        const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
         const MAX_BANKING = 2.35619; // 2.35619. Limit to 2.35619 radians (135 degrees) to prevent fully upside-down flight.
@@ -592,7 +616,7 @@
         let COHESION_DIST_SQ = 2500.0;  // 2500.0. From how far birds get pulled together.
         let COHESION_WEIGHT = 0.40;  // 0.40. Causes clumping if value is too high.
         const STRAGGLER_DIST_SQ = 50.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers but doesn't seem to work.
-        const STRAGGLER_FORCE = 1.0; // 5.0
+        const STRAGGLER_FORCE = 0.0; // 5.0
 
 
         // == Forces == //
@@ -2545,7 +2569,7 @@ ${updateNearestCode}
             COHESION_DIST_SQ = sepCohMin + (sepCohMax - sepCohMin) * (1 - numBirdFactor);
 
             // COHESION_WEIGHT: high at 1 bird, low at max birds.
-            const cohWeightMin = 0.10; // 0.30
+            const cohWeightMin = 0.30; // 0.30
             const cohWeightMax = 1.30; // 1.80
             COHESION_WEIGHT = cohWeightMin + (cohWeightMax - cohWeightMin) * (1 - numBirdFactor);
 

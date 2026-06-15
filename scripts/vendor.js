@@ -35,11 +35,8 @@ const FILES = [
     url: 'https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js',
     name: 'lucide.min.js',
   },
-  {
-    // Tailwind Play CDN — the runtime JS that generates CSS from class names
-    url: 'https://cdn.tailwindcss.com',
-    name: 'tailwind.cdn.js',
-  },
+  // Tailwind is no longer vendored as a runtime CDN script. Its utility classes are precompiled
+  // into assets/vendor/tailwind.css (a ~9 KB static file) by `npm run build:css`. See tailwind.config.js.
 ];
 
 function download(fileUrl, dest) {

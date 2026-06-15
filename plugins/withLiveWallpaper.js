@@ -34,12 +34,11 @@ const SERVICE_NAME = '.StarlingsWallpaperService';
 
 // Locally vendored copies of the CDN scripts (populate with `npm run vendor`).
 const VENDOR_DIR_NAME = 'vendor';
-// Rewrite the HTML's CDN <script> URLs to those local copies so the Android app and
-// live wallpaper run fully offline (letting INTERNET be dropped from the release
-// manifest). The web build keeps the original CDN URLs — only the android_asset copy
-// is rewritten here.
+// The HTML now ships referencing these local `vendor/<file>` paths directly (the web build serves
+// them too, via scripts/sync-public.js), so the app runs fully offline without any rewriting. These
+// rules are a backstop: if a stray third-party CDN URL is ever reintroduced into the HTML, it is
+// rewritten to the local copy here so the android_asset build stays offline-capable.
 const VENDOR_REWRITES = [
-  [/https?:\/\/cdn\.tailwindcss\.com[^"']*/g, 'vendor/tailwind.cdn.js'],
   [/https?:\/\/cdnjs\.cloudflare\.com\/[^"']*?three\.min\.js/g, 'vendor/three.min.js'],
   [/https?:\/\/unpkg\.com\/three@[^"']*?Reflector\.js/g, 'vendor/Reflector.js'],
   [/https?:\/\/cdn\.jsdelivr\.net\/[^"']*?GPUComputationRenderer\.js/g, 'vendor/GPUComputationRenderer.js'],

@@ -71,6 +71,26 @@ if (fs.existsSync(IMAGES_SRC)) {
   copied++;
 }
 
+// Vendored libraries: copy assets/vendor/* -> public/vendor/* so the web build serves three.js,
+// lucide, the GPU compute renderer, and the precompiled Tailwind CSS from our own origin instead
+// of four third-party CDNs. The HTML references them as vendor/<file>. (The native app stages the
+// same folder via plugins/withLiveWallpaper.js.) Regenerate tailwind.css with `npm run build:css`.
+const VENDOR_SRC = path.join(ROOT, 'assets', 'vendor');
+const VENDOR_DEST = path.join(PUBLIC, 'vendor');
+if (fs.existsSync(VENDOR_SRC)) {
+  fs.mkdirSync(VENDOR_DEST, { recursive: true });
+  for (const name of fs.readdirSync(VENDOR_SRC)) {
+    const src = path.join(VENDOR_SRC, name);
+    if (fs.statSync(src).isFile()) {
+      fs.copyFileSync(src, path.join(VENDOR_DEST, name));
+    }
+  }
+  console.log('  sync-public: assets/vendor/ -> public/vendor/');
+  copied++;
+} else {
+  console.warn('  sync-public: WARNING assets/vendor missing — run "npm run vendor" && "npm run build:css".');
+}
+
 if (copied === 0) {
   console.log('  sync-public: public/ already up to date.');
 }
