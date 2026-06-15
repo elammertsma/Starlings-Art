@@ -546,10 +546,14 @@
         const BIRD_SIZE_VARIANCE = 0.2 // 0.0. Per-bird random size spread. 0.2 = birds spawn up to 20% larger or smaller.
         const BIRD_WINGSPAN_HALF = 4.0 // Half-wingspan in unit-geometry space (wing tips sit at x = ±4.0). Must match the bird geometry.
         
+        // Easy speed multiplier
+        // You can adjust this to adjust the overall speed of the flock. It does cause behavior
+        // changes since the forces are tuned for a certain speed range. Maybe something to fix.
+        const SPEED_MULT = 1.2; // 1.0
         let MIN_SPEED = 0.7; // 0.7
         let MAX_SPEED = 1.4; // 1.4
         const MAX_FORCE = 0.05; // 0.05
-        let MAX_TURN_ANGLE = 0.06; // 0.06
+        let MAX_TURN_ANGLE = 0.04; // 0.06
         const PREDATOR_WEIGHT = 5.0; // 5.0 to force any clouds apart
 
         // -- Bird lighting parameters -- //
@@ -592,9 +596,9 @@
         // rate-limiting how fast a bird's SPEED magnitude can change (direction/turning is
         // untouched, so the flock shape and the flocking forces are unaffected).
         const SPEED_MOMENTUM      = 1.0;  // 0.0 = original instant hard clamp (neutral). 1.0 = full momentum.
-        const SPEED_ACCEL_PER_SEC = 0.8;  // speed-up cap as a fraction of the (MAX-MIN) speed range, per second
-        const SPEED_DECEL_PER_SEC = 2.0;  // slow-down cap, same units (faster than accel = flaring to brake)
-        const SPEED_SLOPE_BIAS    = 0.6;  // diving eases accel / climbing tightens it (0 = none, 1 = strong)
+        const SPEED_ACCEL_PER_SEC = 0.6;  // speed-up cap as a fraction of the (MAX-MIN) speed range, per second
+        const SPEED_DECEL_PER_SEC = 1.5;  // slow-down cap, same units (faster than accel = flaring to brake)
+        const SPEED_SLOPE_BIAS    = 0.8;  // diving eases accel / climbing tightens it (0 = none, 1 = strong)
 
         // Change 2: flap harder while actively accelerating (visual effort cue). Render-only.
         const FLAP_EFFORT_THRESHOLD = 0.0005; // min per-step speed gain that counts as accelerating (1e9 disables)
@@ -645,11 +649,18 @@
         const BOUNDARY_STRICTNESS = 0.05; // Exponential growth factor for boundary force
         // Soft containment "bowl" (new): a gentle center-facing nudge that begins INSIDE the box, so
         // birds drift back toward the middle instead of cruising to the wall and bouncing hard off the
-        // exponential force above. Per-axis, so it matches the (wide, shallow) box shape.
-        const BOUNDARY_SOFT_WEIGHT = 12.0; // 0.0 = off (neutral). Center-seeking strength - the main knob.
-        const BOUNDARY_SOFT_START = 0.3;  // force is zero within this fraction of center->wall, then ramps to the wall
-        const BOUNDARY_Z_MIN = -200; // -300 / Furthest
-        const BOUNDARY_Z_MAX = 50; // -50 / Closest
+        // exponential force above. Split per axis so each direction can be tuned independently.
+        // WEIGHT = center-seeking strength (0.0 = off/neutral). START = force is zero within this
+        // fraction of center->wall, then ramps to the wall.
+        // X = horizontal, Y = vertical, Z = depth (toward/away from camera).
+        const BOUNDARY_SOFT_WEIGHT_X = 12.0; // horizontal centering strength - the main knob.
+        const BOUNDARY_SOFT_WEIGHT_Y = 4.0; // vertical centering strength - lowered so birds can dip toward the horizon.
+        const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // depth centering strength.
+        const BOUNDARY_SOFT_START_X = 0.3;   // horizontal free-zone fraction.
+        const BOUNDARY_SOFT_START_Y = 0.9;   // vertical free-zone fraction.
+        const BOUNDARY_SOFT_START_Z = 0.6;   // depth free-zone fraction.
+        const BOUNDARY_Z_MIN = -250; // -200 / Furthest
+        const BOUNDARY_Z_MAX = 0; // 50 / Closest
         const CAMERA_FOV = 90; // 90
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
@@ -1435,8 +1446,8 @@
             uniform float uBankingForceRef;
             uniform float uBankingDisplayScale;
             uniform float uVisionBlindCos;
-            uniform float uBoundarySoftWeight;
-            uniform float uBoundarySoftStart;
+            uniform vec3 uBoundarySoftWeight;
+            uniform vec3 uBoundarySoftStart;
 
             #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
             #define MAX_CHECKS ${MAX_CHECKS}
@@ -1786,7 +1797,7 @@ ${updateNearestCode}
                 // region (within uBoundarySoftStart of center, per axis) and ramps up toward each wall,
                 // so birds drift back to the middle instead of cruising out and bouncing hard off the
                 // exponential wall below. Per-axis so it matches the (wide, shallow) box shape.
-                if (uBoundarySoftWeight > 0.0001) {
+                if (max(max(uBoundarySoftWeight.x, uBoundarySoftWeight.y), uBoundarySoftWeight.z) > 0.0001) {
                     float softHalfX = max(boundsData.x, 0.001);
                     float softCenterY = (boundsData.y + boundsData.z) * 0.5;
                     float softHalfY = max((boundsData.z - boundsData.y) * 0.5, 0.001);
@@ -1799,9 +1810,9 @@ ${updateNearestCode}
                         (boxLocalPos.z - softCenterZ) / softHalfZ
                     );
                     vec3 restoreLocal = -vec3(
-                        sign(nrm.x) * smoothstep(uBoundarySoftStart, 1.0, abs(nrm.x)),
-                        sign(nrm.y) * smoothstep(uBoundarySoftStart, 1.0, abs(nrm.y)),
-                        sign(nrm.z) * smoothstep(uBoundarySoftStart, 1.0, abs(nrm.z))
+                        sign(nrm.x) * smoothstep(uBoundarySoftStart.x, 1.0, abs(nrm.x)),
+                        sign(nrm.y) * smoothstep(uBoundarySoftStart.y, 1.0, abs(nrm.y)),
+                        sign(nrm.z) * smoothstep(uBoundarySoftStart.z, 1.0, abs(nrm.z))
                     );
                     float softStrength = clamp(length(restoreLocal), 0.0, 1.0);
                     if (softStrength > 0.0001) {
@@ -1814,6 +1825,8 @@ ${updateNearestCode}
                         vec3 softSteer = softDesired - vel;
                         float ssLen = length(softSteer);
                         if (ssLen > MAX_FORCE) softSteer = (softSteer / ssLen) * MAX_FORCE;
+                        // Per-axis weight is applied component-wise in world space, so e.g. a lower
+                        // .y lets birds dip vertically without affecting horizontal (.x) / depth (.z).
                         acc += softSteer * uBoundarySoftWeight * softStrength;
                     }
                 }
@@ -2543,15 +2556,11 @@ ${updateNearestCode}
             const maxSpeedMax = 2.5;
             MAX_SPEED = maxSpeedMax - (maxSpeedMax - maxSpeedMin) * (1 - birdSizeFactor);
 
-            // Easy speed multiplier
-            // You can adjust this to adjust the overall speed of the flock. It does cause behavior
-            // changes since the forces are tuned for a certain speed range. Maybe something to fix.
-            const speedMult = 1.0; 
-            MIN_SPEED *= speedMult;
-            MAX_SPEED *= speedMult;
+            MIN_SPEED *= SPEED_MULT;
+            MAX_SPEED *= SPEED_MULT;
 
             // MAX_TURN_ANGLE: largest birds turn slower
-            MAX_TURN_ANGLE = 0.8 - 0.77 * birdSizeFactor;
+            MAX_TURN_ANGLE = 0.1 - 0.07 * birdSizeFactor;
 
             // Turbulence weight: less turbulence for smaller birds
             TURBULENCE_WEIGHT = 0.06 + 0.05 * (1 - numBirdFactor);
@@ -2647,8 +2656,8 @@ ${updateNearestCode}
             velocityUniforms["uBankingForceRef"] = { value: BANKING_FORCE_REF };
             velocityUniforms["uBankingDisplayScale"] = { value: BANKING_DISPLAY_SCALE };
             velocityUniforms["uVisionBlindCos"] = { value: Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180) };
-            velocityUniforms["uBoundarySoftWeight"] = { value: BOUNDARY_SOFT_WEIGHT };
-            velocityUniforms["uBoundarySoftStart"] = { value: BOUNDARY_SOFT_START };
+            velocityUniforms["uBoundarySoftWeight"] = { value: new THREE.Vector3(BOUNDARY_SOFT_WEIGHT_X, BOUNDARY_SOFT_WEIGHT_Y, BOUNDARY_SOFT_WEIGHT_Z) };
+            velocityUniforms["uBoundarySoftStart"] = { value: new THREE.Vector3(BOUNDARY_SOFT_START_X, BOUNDARY_SOFT_START_Y, BOUNDARY_SOFT_START_Z) };
 
             positionUniforms = positionVariable.material.uniforms;
             positionUniforms["time"] = { value: 0.0 };
