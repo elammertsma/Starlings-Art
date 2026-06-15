@@ -4,8 +4,8 @@
 
 | Command | Description |
 |---|---|
-| `npm run start` | Start Metro dev server (scan QR code with Expo Go) |
-| `npm run web` | Start web dev server at localhost:8081 |
+| `npm run start` | Start the Expo/Metro dev server (scan QR code with Expo Go, or press `w` for a quick React-shell web dev server) |
+| `npm run web` | Build the production web bundle and serve it at http://localhost:8080 (Firebase-style catch-all routing — the closest match to what ships) |
 | `npm run android` | Build and run on connected Android device/emulator via Metro (requires device connected) |
 | `npm run ios` | Build and run on connected iOS device/simulator via Metro |
 
@@ -15,7 +15,9 @@
 
 | Command | Description |
 |---|---|
-| `npm run build:web` | Export static web bundle to `dist/` |
+| `npm run build:web` | Assemble the static site into `dist/` (the simulation becomes `index.html`) |
+| `npm run web` | Build `dist/` and preview it locally at http://localhost:8080 with Firebase-style routing |
+| `npx serve dist` | Serve an already-built `dist/` as plain static files — **no** SPA fallback, so unknown paths 404. Prefer `npm run web` (or `firebase serve`) for an accurate preview |
 | `firebase deploy --only hosting` | Deploy `dist/` to Firebase Hosting |
 | `npm run build:web && firebase deploy --only hosting` | Build and deploy in one step |
 | `firebase serve` | Serve Firebase Hosting locally for testing (uses `dist/`) |
@@ -68,13 +70,19 @@ These are wired through [`app.config.js`](../app.config.js) into `versionName`/`
 
 ---
 
-## Vendor scripts (offline CDN assets)
+## Vendor assets (offline libraries + Tailwind)
 
 | Command | Description |
 |---|---|
-| `npm run vendor` | Download CDN scripts (Three.js, Tailwind, etc.) into `assets/vendor/` for true offline support |
+| `npm run vendor` | Download the JS libraries (Three.js, lucide, Reflector, GPUComputationRenderer) into `assets/vendor/` |
+| `npm run build:css` | Recompile `assets/vendor/tailwind.css` from the classes used in the HTML |
 
-> Run this **once** (and re-run if the CDN list changes). The release Android app has no `INTERNET` permission, so it relies on these vendored copies — the live-wallpaper plugin rewrites the HTML's CDN `<script>` URLs to the local `assets/vendor/` files and stages them into the app's Android assets at prebuild. Consider committing `assets/vendor/` so builds are reproducible. The web build keeps the CDN URLs.
+> The HTML loads its libraries from local `vendor/<file>` paths on **all** platforms — no third-party CDNs on web or Android — which removes the cross-origin download waterfall and the in-browser Tailwind compile from page load. `assets/vendor/` is committed so builds are reproducible:
+> - **Web:** `scripts/sync-public.js` copies `assets/vendor/` → `public/vendor/`, and `build:web` carries it into `dist/`.
+> - **Android:** the live-wallpaper plugin stages `assets/vendor/` into the app's Android assets at prebuild (the release app has no `INTERNET` permission). A CDN→vendor URL rewrite remains as a backstop only.
+> - **iOS:** `vendor/tailwind.css` is bundled and unpacked beside the HTML; the JS libraries load from their CDNs (Metro can't bundle `.js` as copyable assets).
+>
+> Run `npm run vendor` **once** (and re-run if the library list changes). `build:css` runs automatically before `build:web` and `prebuild:android`; run it by hand only if you change Tailwind classes and want to preview without a full build.
 
 ---
 
