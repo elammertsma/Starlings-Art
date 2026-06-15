@@ -2934,7 +2934,7 @@ ${updateNearestCode}
             const birdSizeFactor = (BIRD_SIZE - 0.3) / 0.7;
 
             const sepCohMin = 2000; // 2000
-            const sepCohMax = 2000; // 2500
+            const sepCohMax = 2500; // 2500
             // SEPARATION_DIST_SQ: high at 1 bird, low at max birds.
             SEPARATION_DIST_SQ = sepCohMin + (sepCohMax - sepCohMin) * (1 - numBirdFactor);
             
@@ -2943,7 +2943,7 @@ ${updateNearestCode}
 
             // COHESION_WEIGHT: high at 1 bird, low at max birds.
             const cohWeightMin = 0.30; // 0.30
-            const cohWeightMax = 1.30; // 1.80
+            const cohWeightMax = 1.50; // 1.80
             COHESION_WEIGHT = cohWeightMin + (cohWeightMax - cohWeightMin) * (1 - numBirdFactor);
 
             // Volumetric shadows. Light penetrates deeper in large flocks with small birds.
