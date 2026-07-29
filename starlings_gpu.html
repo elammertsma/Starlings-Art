@@ -971,17 +971,64 @@
         const TARGET_SPEED_MULT = 1.83; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
         const TARGET_FLIP_LOW = 5000; // speed at which targets A and B swap places randomly between low and high.
         const TARGET_FLIP_HIGH = 15000;
-        // Each target's path tumbles about the centre of the bird box, driven by the wandering
-        // quaternions below (TARGET_A_ROT_* / TARGET_B_ROT_*), the way the turbulence field already
-        // does. Those quaternions were being integrated and uploaded every physics step but never
-        // read by any shader, so the targets traced the same fixed figure forever.
-        const TARGET_PATH_ROTATION = 1.0; // 0.0 = fixed path (previous behaviour); 1.0 = full tumble
-        // Ceiling on how fast a target may travel, in world units per second. Tumbling remaps which
-        // world axis each of the path's oscillations drives, and the box is ~16x wider than it is
-        // tall: target B's ~6s vertical bob swung onto the horizontal axis would cover ~780 units in
-        // that time and leave the flock behind. This is set just above the fastest the untumbled
-        // paths already move, so it does nothing until a rotation would overrun that.
-        const TARGET_MAX_SPEED = 90.0;
+
+        // -- Target orbits -- //
+        // Each target circles the bird box on an ellipse that hugs the box's own horizontal
+        // footprint (width in X, depth in Z) and sits just OUTSIDE it, so the flock is forever
+        // leaning toward - or shying away from - something it can never actually arrive at.
+        //
+        // The targets used to travel *through* the box interior. A target inside the flock's
+        // reachable volume makes the flock "burst": birds converge on the point, overshoot it
+        // because they cannot brake, spray out the far side, then get reeled back in. Keeping the
+        // attractor out of reach turns that pulse into a sustained lean and stream.
+        //
+        // Sizing the orbit so the flock genuinely cannot arrive at it takes three pieces.
+        //
+        // 1. Birds do not stop at the boundary. The soft bowl and the exponential wall let them
+        //    coast well past it: measured on this build, up to ~125u beyond the depth (Z) wall,
+        //    and essentially 0u beyond the width (X) wall, where the bowl is much stronger. So the
+        //    orbit has to clear the volume birds actually REACH, not the nominal box. These are the
+        //    allowances for that, with headroom over what was measured.
+        const TARGET_ORBIT_OVERSHOOT_X = 60.0;
+        const TARGET_ORBIT_OVERSHOOT_Z = 150.0;
+        // 2. CLEARANCE is the gap left on top of that, in world units.
+        const TARGET_ORBIT_CLEARANCE = 90.0;
+        // 3. The sqrt(2) in orbitSemiAxis*() below is load-bearing, and this is the part that is
+        //    easy to get wrong: simply scaling the half-extents by a "just outside" margin does NOT
+        //    put the ellipse outside the box. The footprint is ~1740 x 250, and an ellipse with that
+        //    same 7:1 aspect cuts straight THROUGH it near 30-45 degrees for any scale below
+        //    sqrt(2) - a 1.18x ellipse has literally zero clearance at 32 degrees. Building the
+        //    semi-axes as sqrt(2) * (reach + clearance) gives the smallest similar ellipse that
+        //    encloses the whole rectangle, corners included. Together these yield a guaranteed
+        //    ~114u gap at the tightest point of the lap.
+        //
+        // Distance costs nothing here: the shader normalises (target - pos), so the pull has no
+        // falloff and a further target simply gives the flock a more coherent, uniform lean. The
+        // orbit ends up wider than the box in proportion, but that is forced by how far birds stray,
+        // and "close" is bounded by that, not by taste.
+        // Orbit pace in world units per second, held CONSTANT along the ellipse (see advanceOrbit).
+        // The ellipse is ~6500 units around, so this sets the lap time (~2 minutes) rather than an
+        // angular rate, and it sits under the birds' own cruise so the flock can stream after a
+        // target along the long sides instead of being left behind. Note the depth wander and the
+        // vertical bob add to this, so the target's total speed runs somewhat above the orbital part.
+        const TARGET_ORBIT_SPEED = 26.0;
+        // The orbit's depth (Z) semi-axis breathes in and out semi-randomly, so the targets don't
+        // trace the same closed loop every lap. Built from incommensurate sinusoids: smooth by
+        // construction, with no period short enough to read as repetition. Expressed as a fraction
+        // of the depth semi-axis and applied OUTWARD only, so it can never eat into the clearance.
+        const TARGET_ORBIT_Z_WANDER = 0.4;
+        // B laps slightly faster than A, so the pair drift in and out of phase over minutes: the
+        // flock alternates between chasing one lure together and being stretched between two.
+        const TARGET_B_ORBIT_SPEED_MULT = 1.35;
+        // Angular head start of B on A, in degrees.
+        const TARGET_ORBIT_SEPARATION_DEG = 120.0;
+        // Vertical bob, as a fraction of the box half-height, and its period in seconds. Driven off
+        // wall-clock rather than orbit angle: constant-speed travel means the angle sweeps fast
+        // around the tight ends of the ellipse and slowly along the flanks, which would make an
+        // angle-driven bob lurch. Kept slow - a fast vertical lure drives the flock into the steep
+        // climb-and-dive churn that closed vertical loops in the first place.
+        const TARGET_ORBIT_Y_AMPLITUDE = 0.75;
+        const TARGET_ORBIT_Y_PERIOD = 52.0;
 
         // -- Turbulence -- //
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
@@ -1768,27 +1815,11 @@
         let debugTargetA, debugTargetB;
         let debugSun;
 
-        // Target A rotation variables
-        const TARGET_A_ROT_SPEED_MIN = 0.01;
-        const TARGET_A_ROT_SPEED_MAX = 0.1;
-        const TARGET_A_ROT_ACCEL_MAX = 0.02;
-        const TARGET_A_ROT_DIR_CHANGE_MAX = 0.08;
-
-        let targetAAngularVel = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(TARGET_A_ROT_SPEED_MIN);
-        let targetATargetAngularVel = targetAAngularVel.clone();
-        let targetARotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2));
-        const targetAOffset = Math.random() * 10000;
-
-        // Target B rotation variables
-        const TARGET_B_ROT_SPEED_MIN = 0.01;
-        const TARGET_B_ROT_SPEED_MAX = 0.1;
-        const TARGET_B_ROT_ACCEL_MAX = 0.02;
-        const TARGET_B_ROT_DIR_CHANGE_MAX = 0.08;
-
-        let targetBAngularVel = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(TARGET_B_ROT_SPEED_MIN);
-        let targetBTargetAngularVel = targetBAngularVel.clone();
-        let targetBRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2));
-        const targetBOffset = Math.random() * 10000;
+        // Where each target currently sits on its orbit, in radians. This is the targets' only
+        // state: the ellipse itself is derived from the live box extents every step, so the orbits
+        // resize with the window without the targets jumping.
+        let targetAOrbitAngle = Math.random() * Math.PI * 2;
+        let targetBOrbitAngle = targetAOrbitAngle + TARGET_ORBIT_SEPARATION_DEG * Math.PI / 180;
 
         // Target swapping logic
         let targetSwapTimer = Math.random() * (TARGET_FLIP_HIGH - TARGET_FLIP_LOW) + TARGET_FLIP_LOW; // 3 to 10 seconds
@@ -1801,47 +1832,56 @@
         let targetTransitionTimer = 0;
         const tempPosA = new THREE.Vector3();
         const tempPosB = new THREE.Vector3();
-        // Previous frame's target positions, for the TARGET_MAX_SPEED rate limit.
-        const prevPosA = new THREE.Vector3();
-        const prevPosB = new THREE.Vector3();
-        let targetPrevValid = false;
-        const _scratchQuatTarget = new THREE.Quaternion();
 
-        // Places a target in world space from its box-local offset (measured from the box centre),
-        // tumbling the path about that centre by `rotation`.
-        //
-        // The rotation is done in NORMALISED box space - each axis divided by its own half-extent -
-        // because the box is enormously anisotropic: ~1740 wide, 110 tall, 250 deep. Rotating raw
-        // world offsets would swing a target's ~780-unit horizontal reach onto the vertical axis and
-        // strand it hundreds of units above the ceiling, dragging the whole flock into the boundary
-        // force. Normalised, the path tumbles freely and every point of it stays inside the box.
-        function placeTarget(out, lx, ly, lz, rotation, halfX, halfY, halfZ, centerY, cTilt, sTilt) {
-            _scratchVec3_2.set(lx / halfX, ly / halfY, lz / halfZ);
-            if (TARGET_PATH_ROTATION > 0.0001) {
-                // Cap the normalised radius so no single axis can exceed the box once rotated
-                // (a corner point has radius ~1.56, which would otherwise overshoot on any axis).
-                const r = _scratchVec3_2.length();
-                if (r > 0.9) _scratchVec3_2.multiplyScalar(0.9 / r);
-                _scratchQuatTarget.identity().slerp(rotation, TARGET_PATH_ROTATION);
-                _scratchVec3_2.applyQuaternion(_scratchQuatTarget);
-            }
-            // Back to world space. The box hinges about its centre in Y and its far edge in Z, so
-            // Z is re-measured from BOUNDARY_Z_MIN before the tilt, matching the compute shader.
-            const zFromMin = _scratchVec3_2.z * halfZ + halfZ;
-            const wy = _scratchVec3_2.y * halfY;
-            out.set(
-                _scratchVec3_2.x * halfX,
-                centerY + wy * cTilt - zFromMin * sTilt,
-                wy * sTilt + zFromMin * cTilt + BOUNDARY_Z_MIN
-            );
+        // Advances an orbit angle so the target travels at a CONSTANT LINEAR SPEED around the
+        // ellipse. A fixed angular rate would not do: the ellipse's semi-axes differ by more than
+        // 7x (the box is ~1740 wide but only ~250 deep), so the same dTheta would rocket the target
+        // along the long sides and crawl it around the ends. Dividing by |dP/dTheta| - the local arc
+        // length per radian - paces it evenly, which is also what keeps it from outrunning the flock.
+        function advanceOrbit(angle, a, b, speed, dt) {
+            const arcPerRadian = Math.hypot(a * Math.sin(angle), b * Math.cos(angle));
+            return angle + (speed * dt) / Math.max(arcPerRadian, 0.001);
         }
 
-        // Rate-limits a target so a tumbled path can never outrun the flock (see TARGET_MAX_SPEED).
-        function limitTargetSpeed(out, prev, maxStep) {
-            _scratchVec3_2.subVectors(out, prev);
-            const d = _scratchVec3_2.length();
-            if (d > maxStep) out.copy(prev).addScaledVector(_scratchVec3_2, maxStep / d);
-            prev.copy(out);
+        // Semi-axes of a target's orbit: the smallest ellipse proportioned to the box that encloses
+        // everywhere a bird can reach, with TARGET_ORBIT_CLEARANCE to spare, corners included.
+        // See the TARGET_ORBIT_OVERSHOOT_* / CLEARANCE comments for why the sqrt(2) is load-bearing.
+        function orbitSemiAxisX(halfX) {
+            return Math.SQRT2 * (halfX + TARGET_ORBIT_OVERSHOOT_X + TARGET_ORBIT_CLEARANCE);
+        }
+        function orbitSemiAxisZ(halfZ) {
+            return Math.SQRT2 * (halfZ + TARGET_ORBIT_OVERSHOOT_Z + TARGET_ORBIT_CLEARANCE);
+        }
+
+        // Smooth, non-repeating factor in [1, 1 + TARGET_ORBIT_Z_WANDER] used to breathe the orbit's
+        // depth outward. Three incommensurate sinusoids, so it wanders without a perceptible period
+        // and without the jumps a re-randomised step target would give. `phase` separates A from B.
+        // `tSec` is elapsed simulation seconds; the component periods are ~43s, ~67s and ~103s.
+        function orbitZWander(tSec, phase) {
+            const w = 0.5 * Math.sin(tSec * 0.146 + phase)
+                    + 0.3 * Math.sin(tSec * 0.0938 + phase * 2.3 + 1.7)
+                    + 0.2 * Math.sin(tSec * 0.061 + phase * 0.7 + 4.1);
+            return 1.0 + TARGET_ORBIT_Z_WANDER * (0.5 + 0.5 * w); // w is in [-1, 1]
+        }
+
+        // Places a target on its elliptical orbit around the box, in world space. The ellipse is
+        // built in box-local space from the box's own width and depth, sits wholly outside the
+        // reachable volume, breathes semi-randomly in depth, and bobs vertically as it laps.
+        function placeTargetOnOrbit(out, angle, zWander, tSec, yPhase, halfX, halfY, halfZ, centerY, cTilt, sTilt) {
+            const lx = orbitSemiAxisX(halfX) * Math.cos(angle);
+            const lzFromCenter = orbitSemiAxisZ(halfZ) * zWander * Math.sin(angle);
+            // Two incommensurate components so the rise and fall never looks metronomic.
+            const wy = 0.75 * Math.sin(tSec * (2.0 * Math.PI / TARGET_ORBIT_Y_PERIOD) + yPhase)
+                     + 0.25 * Math.sin(tSec * (2.0 * Math.PI / (TARGET_ORBIT_Y_PERIOD * 0.61)) + yPhase * 1.9);
+            const ly = halfY * TARGET_ORBIT_Y_AMPLITUDE * wy;
+            // Back to world space. The box hinges about its centre in Y and its far edge in Z, so
+            // Z is re-measured from BOUNDARY_Z_MIN before the tilt, matching the compute shader.
+            const zFromMin = lzFromCenter + halfZ;
+            out.set(
+                lx,
+                centerY + ly * cTilt - zFromMin * sTilt,
+                ly * sTilt + zFromMin * cTilt + BOUNDARY_Z_MIN
+            );
         }
 
         // Interaction variables
@@ -4139,16 +4179,6 @@ ${updateNearestCode}
                         velocityUniforms["activeBoids"].value = computeActiveBoids;
                         positionUniforms["activeBoids"].value = computeActiveBoids;
 
-                        // Adjust frequency based on boundary size to keep target speed constant
-                        // Reduced frequencies so birds have time to reach the wider boundaries
-                        const freqAX = 35 / BOUNDARY_X * TARGET_SPEED_MULT * 1.1;
-                        const freqAY = 16 / (BOUNDARY_HEIGHT / 2) * TARGET_SPEED_MULT * 0.9;
-                        const freqBX = 42 / BOUNDARY_X * TARGET_SPEED_MULT * 1.9;
-                        const freqBY = 28 / (BOUNDARY_HEIGHT / 2) * TARGET_SPEED_MULT * 2.1;
-
-                        const timeA = time + targetAOffset;
-                        const timeB = time + targetBOffset;
-
                         // Target randomization logic
                         targetSwapTimer -= PHYSICS_STEP;
                         if (targetSwapTimer <= 0) {
@@ -4179,31 +4209,26 @@ ${updateNearestCode}
                         const halfZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
                         const boxCenterY = BOUNDARY_Y_OFFSET + halfY;
 
-                        // Path shapes, in box-local coordinates relative to the box centre. Each is
-                        // then tumbled about that centre by its own wandering rotation.
-                        placeTarget(
-                            tempPosA,
-                            Math.sin(timeA * freqAX) * BOUNDARY_X * 0.9,
-                            Math.cos(timeA * freqAY) * BOUNDARY_HEIGHT * 0.45,
-                            Math.sin(timeA * 0.3) * halfZ * 0.9,
-                            targetARotation, halfX, halfY, halfZ, boxCenterY, cTilt, sTilt
-                        );
-                        placeTarget(
-                            tempPosB,
-                            Math.cos(timeB * freqBX) * BOUNDARY_X * 0.9,
-                            Math.sin(timeB * freqBY) * BOUNDARY_HEIGHT * 0.45,
-                            Math.cos(timeB * 0.4) * halfZ * 0.9,
-                            targetBRotation, halfX, halfY, halfZ, boxCenterY, cTilt, sTilt
-                        );
+                        // Orbit geometry, re-derived each step so the paths resize with the window.
+                        const orbitAx = orbitSemiAxisX(halfX);
+                        const orbitDt = PHYSICS_STEP / 1000.0;
+                        const orbitSpeed = TARGET_ORBIT_SPEED * TARGET_SPEED_MULT;
+                        // simulationTime advances at 0.5 units per second, so double it for seconds.
+                        const orbitTimeSec = time * 2.0;
+                        const zWanderA = orbitZWander(orbitTimeSec, 0.0);
+                        const zWanderB = orbitZWander(orbitTimeSec, 2.4);
+                        const orbitAzA = orbitSemiAxisZ(halfZ) * zWanderA;
+                        const orbitAzB = orbitSemiAxisZ(halfZ) * zWanderB;
 
-                        // Keep either target from outrunning the flock once its path is tumbling.
-                        if (!targetPrevValid) {
-                            prevPosA.copy(tempPosA); prevPosB.copy(tempPosB); targetPrevValid = true;
-                        } else {
-                            const maxStep = TARGET_MAX_SPEED * (PHYSICS_STEP / 1000.0);
-                            limitTargetSpeed(tempPosA, prevPosA, maxStep);
-                            limitTargetSpeed(tempPosB, prevPosB, maxStep);
-                        }
+                        targetAOrbitAngle = advanceOrbit(targetAOrbitAngle, orbitAx, orbitAzA, orbitSpeed, orbitDt);
+                        targetBOrbitAngle = advanceOrbit(targetBOrbitAngle, orbitAx, orbitAzB, orbitSpeed * TARGET_B_ORBIT_SPEED_MULT, orbitDt);
+                        // Keep the angles bounded so float precision never coarsens over a long run.
+                        const TWO_PI = Math.PI * 2.0;
+                        targetAOrbitAngle = ((targetAOrbitAngle % TWO_PI) + TWO_PI) % TWO_PI;
+                        targetBOrbitAngle = ((targetBOrbitAngle % TWO_PI) + TWO_PI) % TWO_PI;
+
+                        placeTargetOnOrbit(tempPosA, targetAOrbitAngle, zWanderA, orbitTimeSec, 0.0, halfX, halfY, halfZ, boxCenterY, cTilt, sTilt);
+                        placeTargetOnOrbit(tempPosB, targetBOrbitAngle, zWanderB, orbitTimeSec, 3.1, halfX, halfY, halfZ, boxCenterY, cTilt, sTilt);
 
                         velocityUniforms["targetA"].value.copy(tempPosA);
                         velocityUniforms["targetB"].value.copy(tempPosB);
@@ -4270,44 +4295,6 @@ ${updateNearestCode}
                         positionUniforms["windDir"].value.copy(windVector);
 
                         positionUniforms["time"].value = time;
-
-                        // Target A Rotation Logic
-                        _scratchVec3_1.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(TARGET_A_ROT_DIR_CHANGE_MAX);
-                        targetATargetAngularVel.add(_scratchVec3_1);
-                        let targetSpeedA = targetATargetAngularVel.length();
-                        if (targetSpeedA < TARGET_A_ROT_SPEED_MIN) targetATargetAngularVel.setLength(TARGET_A_ROT_SPEED_MIN);
-                        if (targetSpeedA > TARGET_A_ROT_SPEED_MAX) targetATargetAngularVel.setLength(TARGET_A_ROT_SPEED_MAX);
-
-                        _scratchVec3_1.subVectors(targetATargetAngularVel, targetAAngularVel);
-                        let accelLenA = _scratchVec3_1.length();
-                        if (accelLenA > TARGET_A_ROT_ACCEL_MAX) {
-                            _scratchVec3_1.multiplyScalar(TARGET_A_ROT_ACCEL_MAX / accelLenA);
-                        }
-                        targetAAngularVel.add(_scratchVec3_1);
-
-                        _scratchVec3_1.copy(targetAAngularVel).normalize();
-                        _scratchQuat.setFromAxisAngle(_scratchVec3_1, targetAAngularVel.length() * (PHYSICS_STEP / 1000.0));
-                        targetARotation.multiply(_scratchQuat);
-                        targetARotation.normalize();
-
-                        // Target B Rotation Logic
-                        _scratchVec3_1.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(TARGET_B_ROT_DIR_CHANGE_MAX);
-                        targetBTargetAngularVel.add(_scratchVec3_1);
-                        let targetSpeedB = targetBTargetAngularVel.length();
-                        if (targetSpeedB < TARGET_B_ROT_SPEED_MIN) targetBTargetAngularVel.setLength(TARGET_B_ROT_SPEED_MIN);
-                        if (targetSpeedB > TARGET_B_ROT_SPEED_MAX) targetBTargetAngularVel.setLength(TARGET_B_ROT_SPEED_MAX);
-
-                        _scratchVec3_1.subVectors(targetBTargetAngularVel, targetBAngularVel);
-                        let accelLenB = _scratchVec3_1.length();
-                        if (accelLenB > TARGET_B_ROT_ACCEL_MAX) {
-                            _scratchVec3_1.multiplyScalar(TARGET_B_ROT_ACCEL_MAX / accelLenB);
-                        }
-                        targetBAngularVel.add(_scratchVec3_1);
-
-                        _scratchVec3_1.copy(targetBAngularVel).normalize();
-                        _scratchQuat.setFromAxisAngle(_scratchVec3_1, targetBAngularVel.length() * (PHYSICS_STEP / 1000.0));
-                        targetBRotation.multiply(_scratchQuat);
-                        targetBRotation.normalize();
 
                         // Turbulence Rotation Logic
                         _scratchVec3_1.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(TURB_ROT_DIR_CHANGE_MAX);
