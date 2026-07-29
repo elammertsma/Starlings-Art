@@ -897,7 +897,10 @@
         // bird flapped flat out, forever, except while gliding. These knobs drive the repaired
         // model; each reverts to that always-on beat at the "neutral" value noted.
         const FLAP_CRUISE_AMPLITUDE = 0.55; // beat depth in easy cruise vs. full effort (1.0 = neutral)
-        const FLAP_BANK_GLIDE       = 0.6;  // how much a hard bank eases the beat off (0.0 = neutral)
+        // How much a banked turn adds to effort. A bank raises the load factor (n = 1/cos(phi)), so a
+        // hard turn held LEVEL is expensive; a descending turn pays for itself out of altitude and is
+        // quieted by FLAP_DIVE_GLIDE instead. 1.0 = a 60deg-equivalent level bank commands full effort.
+        const FLAP_BANK_LOAD        = 1.0;  // 0.0 = bank angle has no effect on the beat (neutral)
         const FLAP_DIVE_GLIDE       = 0.75; // how much a steep descent eases the beat off (0.0 = neutral)
         const FLAP_SNAP             = 0.35; // snappier downstroke under load; 0.0 = pure sine (neutral)
         const FLAP_SIZE_FREQUENCY   = 1.0;  // smaller birds beat faster (0.0 = one rate for all, neutral)
@@ -2679,7 +2682,7 @@ ${updateNearestCode}
             uniform float uMinSpeed;
             uniform float uMaxSpeed;
             uniform float uFlapCruiseAmp;
-            uniform float uBankGlide;
+            uniform float uBankLoad;
             uniform float uDiveGlide;
             uniform float uMaxVisibleBank;
             uniform float uFlapSnap;
@@ -2818,20 +2821,40 @@ ${updateNearestCode}
                 // Actively gaining airspeed (flag packed into banking.w by the velocity shader).
                 float effortDemand = effort * uEffortFlapGain;
 
-                float demand = clamp(max(climbDemand, max(cruiseDemand, effortDemand)), 0.0, 1.0);
+                // Banked turns. A bank needs more lift than straight flight - load factor
+                // n = 1 / cos(phi), and induced power grows with n^2 - so a hard turn HELD LEVEL is
+                // among the most expensive things a bird does. But birds rarely pay for a bank out of
+                // muscle: a DESCENDING turn takes the extra lift budget from gravity instead, which
+                // is why a murmuration reads as roll in, sink through the turn, then beat hard on the
+                // way out. So the same bank counts as effort when it is flown level and costs nothing
+                // when it is flown downhill, where the dive relief below already quiets the beat.
+                //
+                // Measured on this build, ~80% of birds banked past 0.7 of maximum are descending and
+                // hard-bankers average a 26-degree dive, so in practice this agrees with the dive
+                // relief most of the time. It differs on the level turns - which is precisely where
+                // flapping *through* the bank is the realistic answer.
+                //
+                // bankFrac is normalised against the bank a bird can ACTUALLY reach: MAX_BANKING is
+                // scaled down by the display scale and the leveling gain long before it is stored, so
+                // dividing by MAX_BANKING itself would top out near 0.4 and never register.
+                float bankFrac = clamp(abs(banking) / max(uMaxVisibleBank, 0.0001), 0.0, 1.0);
+                float bankPhi = bankFrac * 1.0472;                          // up to 60 deg
+                float loadFactor = 1.0 / max(cos(bankPhi), 0.25);           // 1.0 level ... 2.0 at 60 deg
+                float bankLoad = clamp(loadFactor - 1.0, 0.0, 1.0);
+                // How much of the bank's cost gravity is covering.
+                float descentCredit = smoothstep(0.05, 0.5, -climbSin);
+                float bankDemand = bankLoad * (1.0 - descentCredit) * uBankLoad;
+
+                float demand = clamp(max(max(climbDemand, cruiseDemand), max(effortDemand, bankDemand)), 0.0, 1.0);
 
                 // ---- and when does it not need to flap at all? ----
-                // Descending: gravity is doing the work, so the beat eases off with dive angle.
+                // Descending: gravity is doing the work, so the beat eases off with dive angle. This
+                // is what quiets a descending turn, so the bank needs no separate relief term.
                 // isGliding (the existing flag) also requires the bird to be barely steering, and
                 // since the flocking forces sit at the force cap ~96% of the time that almost never
                 // fires on its own - it now deepens a dive-driven glide rather than gating it.
                 float diveRelief = smoothstep(0.15, 0.7, -climbSin) * uDiveGlide;
-                // A hard bank is carved on held-out wings, so the beat eases through the turn and
-                // picks back up on the exit. Normalised against the bank a bird can ACTUALLY reach
-                // (MAX_BANKING is clamped down by the display scale and the leveling gain long
-                // before it is used), otherwise this ratio tops out near 0.4 and never fires.
-                float bankRelief = smoothstep(0.35, 0.85, abs(banking) / max(uMaxVisibleBank, 0.0001)) * uBankGlide;
-                float relief = clamp(max(isGliding, max(diveRelief, bankRelief)), 0.0, 1.0);
+                float relief = clamp(max(isGliding, diveRelief), 0.0, 1.0);
 
                 // Low demand => bursts with pauses between them; high demand => continuous beating.
                 float isFlapping = mix(cycleFlapping, 1.0, demand) * (1.0 - relief);
@@ -3750,7 +3773,7 @@ ${updateNearestCode}
                     uMinSpeed: { value: MIN_SPEED },
                     uMaxSpeed: { value: MAX_SPEED },
                     uFlapCruiseAmp: { value: FLAP_CRUISE_AMPLITUDE },
-                    uBankGlide: { value: FLAP_BANK_GLIDE },
+                    uBankLoad: { value: FLAP_BANK_LOAD },
                     uDiveGlide: { value: FLAP_DIVE_GLIDE },
                     // The bank a bird can actually reach: MAX_BANKING is scaled down by the display
                     // scale and the leveling gain in the velocity shader before it is ever stored.
