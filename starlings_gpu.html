@@ -890,6 +890,18 @@
         const FLAP_EFFORT_THRESHOLD = 0.0005; // min per-step speed gain that counts as accelerating (1e9 disables)
         const EFFORT_FLAP_GAIN      = 0.5;    // how strongly acceleration forces a full flap (0.0 = neutral)
 
+        // Change 2b: the flapping model above never actually ran. It gated on
+        // `MAX_SPEED * (0.5 + hash * 0.2)` against a stale `#define MAX_SPEED 0.7` in the render
+        // shader, while real speeds are 0.7-2.5 - so the speed test was always true, the flap
+        // amount was pinned at 1.0, and the bursts/climb/effort terms were all masked out. Every
+        // bird flapped flat out, forever, except while gliding. These knobs drive the repaired
+        // model; each reverts to that always-on beat at the "neutral" value noted.
+        const FLAP_CRUISE_AMPLITUDE = 0.55; // beat depth in easy cruise vs. full effort (1.0 = neutral)
+        const FLAP_BANK_GLIDE       = 0.6;  // how much a hard bank eases the beat off (0.0 = neutral)
+        const FLAP_DIVE_GLIDE       = 0.75; // how much a steep descent eases the beat off (0.0 = neutral)
+        const FLAP_SNAP             = 0.35; // snappier downstroke under load; 0.0 = pure sine (neutral)
+        const FLAP_SIZE_FREQUENCY   = 1.0;  // smaller birds beat faster (0.0 = one rate for all, neutral)
+
         // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
         const BANKING_PROPORTIONAL  = 1.0;  // 0.0 = original instant saturation (neutral); 1.0 = proportional to turn force
         const BANKING_FORCE_REF     = 0.03; // turn force giving ~full bank when proportional (tune to taste)
@@ -959,6 +971,17 @@
         const TARGET_SPEED_MULT = 1.83; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
         const TARGET_FLIP_LOW = 5000; // speed at which targets A and B swap places randomly between low and high.
         const TARGET_FLIP_HIGH = 15000;
+        // Each target's path tumbles about the centre of the bird box, driven by the wandering
+        // quaternions below (TARGET_A_ROT_* / TARGET_B_ROT_*), the way the turbulence field already
+        // does. Those quaternions were being integrated and uploaded every physics step but never
+        // read by any shader, so the targets traced the same fixed figure forever.
+        const TARGET_PATH_ROTATION = 1.0; // 0.0 = fixed path (previous behaviour); 1.0 = full tumble
+        // Ceiling on how fast a target may travel, in world units per second. Tumbling remaps which
+        // world axis each of the path's oscillations drives, and the box is ~16x wider than it is
+        // tall: target B's ~6s vertical bob swung onto the horizontal axis would cover ~780 units in
+        // that time and leave the flock behind. This is set just above the fastest the untumbled
+        // paths already move, so it does nothing until a rotation would overrun that.
+        const TARGET_MAX_SPEED = 90.0;
 
         // -- Turbulence -- //
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
@@ -1778,6 +1801,48 @@
         let targetTransitionTimer = 0;
         const tempPosA = new THREE.Vector3();
         const tempPosB = new THREE.Vector3();
+        // Previous frame's target positions, for the TARGET_MAX_SPEED rate limit.
+        const prevPosA = new THREE.Vector3();
+        const prevPosB = new THREE.Vector3();
+        let targetPrevValid = false;
+        const _scratchQuatTarget = new THREE.Quaternion();
+
+        // Places a target in world space from its box-local offset (measured from the box centre),
+        // tumbling the path about that centre by `rotation`.
+        //
+        // The rotation is done in NORMALISED box space - each axis divided by its own half-extent -
+        // because the box is enormously anisotropic: ~1740 wide, 110 tall, 250 deep. Rotating raw
+        // world offsets would swing a target's ~780-unit horizontal reach onto the vertical axis and
+        // strand it hundreds of units above the ceiling, dragging the whole flock into the boundary
+        // force. Normalised, the path tumbles freely and every point of it stays inside the box.
+        function placeTarget(out, lx, ly, lz, rotation, halfX, halfY, halfZ, centerY, cTilt, sTilt) {
+            _scratchVec3_2.set(lx / halfX, ly / halfY, lz / halfZ);
+            if (TARGET_PATH_ROTATION > 0.0001) {
+                // Cap the normalised radius so no single axis can exceed the box once rotated
+                // (a corner point has radius ~1.56, which would otherwise overshoot on any axis).
+                const r = _scratchVec3_2.length();
+                if (r > 0.9) _scratchVec3_2.multiplyScalar(0.9 / r);
+                _scratchQuatTarget.identity().slerp(rotation, TARGET_PATH_ROTATION);
+                _scratchVec3_2.applyQuaternion(_scratchQuatTarget);
+            }
+            // Back to world space. The box hinges about its centre in Y and its far edge in Z, so
+            // Z is re-measured from BOUNDARY_Z_MIN before the tilt, matching the compute shader.
+            const zFromMin = _scratchVec3_2.z * halfZ + halfZ;
+            const wy = _scratchVec3_2.y * halfY;
+            out.set(
+                _scratchVec3_2.x * halfX,
+                centerY + wy * cTilt - zFromMin * sTilt,
+                wy * sTilt + zFromMin * cTilt + BOUNDARY_Z_MIN
+            );
+        }
+
+        // Rate-limits a target so a tumbled path can never outrun the flock (see TARGET_MAX_SPEED).
+        function limitTargetSpeed(out, prev, maxStep) {
+            _scratchVec3_2.subVectors(out, prev);
+            const d = _scratchVec3_2.length();
+            if (d > maxStep) out.copy(prev).addScaledVector(_scratchVec3_2, maxStep / d);
+            prev.copy(out);
+        }
 
         // Interaction variables
         let tiltVector = new THREE.Vector3();
@@ -1935,8 +2000,6 @@
             uniform vec3 targetB;
             uniform float uTargetAWeight;
             uniform float uTargetBWeight;
-            uniform mat3 targetARotationMatrix;
-            uniform mat3 targetBRotationMatrix;
             uniform float predatorActive;
             uniform float activeBoids;
             uniform mat3 turbRotationMatrix;
@@ -2570,9 +2633,17 @@ ${updateNearestCode}
             uniform float uBirdShadows;
             uniform mat4 uSunMatrix;
             uniform float uEffortFlapGain;
+            uniform float uMinSpeed;
+            uniform float uMaxSpeed;
+            uniform float uFlapCruiseAmp;
+            uniform float uBankGlide;
+            uniform float uDiveGlide;
+            uniform float uMaxVisibleBank;
+            uniform float uFlapSnap;
+            uniform float uFlapSizeFreq;
 
-            #define MAX_SPEED 0.7
-            
+            #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
+
             varying vec3 vNormal;
             varying vec3 vLightDir;
             varying vec3 vViewDir;
@@ -2671,35 +2742,71 @@ ${updateNearestCode}
                 float hash = fract(sin(birdIndex * 12.9898 + birdIndex * 0.123) * 43758.5453);
                 float hash2 = fract(sin(birdIndex * 78.233 + 1.0) * 31415.9265);
                 
-                // Adjusted durations: flap more often, rest less
+                // Bounding-flight envelope: a starling cruises in bursts of beats separated by
+                // short pauses. This drives the LOW-effort end of the model below.
                 float flapDuration = 8.0 + hash * 12.0; // 8 to 20s
                 float restDuration = 1.0 + hash2 * 7.0; // 1 to 8s
                 float totalCycle = flapDuration + restDuration;
                 // Much larger time offset to ensure no periodic synchronization
                 float timeInCycle = mod(time + hash * 1000.0, totalCycle);
-
-                // Faster, more energetic flapping
-                float flapSpeed = 30.0 + hash * 15.0;
                 // Smooth transition at BOTH start and end of cycle to prevent snapping
                 float cycleFlapping = smoothstep(0.0, 0.5, timeInCycle) * smoothstep(0.0, 0.5, flapDuration - timeInCycle);
 
-                // Influence from speed and ascending Y
-                // Add per-bird randomness to thresholds to prevent global flickering
+                // Wingbeat rate. Smaller birds beat faster. birdSizeMul is a per-bird CONSTANT, so
+                // this spreads the rate across the flock without ever moving a given bird's phase.
+                float flapSpeed = (30.0 + hash * 15.0) / mix(1.0, birdSizeMul(myIndex), uFlapSizeFreq);
+
+                // ---- How hard is this bird working? ----
+                // Driven by the bird's real state against the live speed band, so the whole range
+                // is expressive. (This used to compare against a stale MAX_SPEED of 0.7, which real
+                // speeds always exceed, so every term below was masked out at 1.0.)
                 float speed = length(rawVel);
-                float speedThreshold = MAX_SPEED * (0.5 + hash * 0.2); // Random threshold between 0.5 and 0.7
-                float highSpeed = smoothstep(speedThreshold, speedThreshold + 0.1, speed);
-                
-                float ascendThreshold = 0.1 + hash2 * 0.4; // Random threshold between 0.1 and 0.5
-                float ascending = smoothstep(ascendThreshold, ascendThreshold + 0.2, rawVel.y); 
-                
-                // Active longitudinal acceleration => flap harder (uEffortFlapGain = 0.0 reproduces today).
-                float baseFlap = max(cycleFlapping, max(ascending, highSpeed));
-                float isFlapping = clamp(baseFlap + effort * uEffortFlapGain, 0.0, 1.0) * (1.0 - isGliding);
+                float speedNorm = clamp((speed - uMinSpeed) / max(uMaxSpeed - uMinSpeed, 0.0001), 0.0, 1.0);
+
+                // Sine of the flight-path angle: +1 straight up, -1 straight down.
+                float climbSin = clamp(rawVel.y / max(speed, 0.0001), -1.0, 1.0);
+
+                // Climbing is the most expensive thing a bird does - full effort by ~35 degrees up.
+                float climbDemand = smoothstep(0.0, 0.57, climbSin);
+                // Cruising fast costs more than cruising slow, but only while roughly level:
+                // speed picked up in a dive is free, so it must not read as effort.
+                float levelness = 1.0 - smoothstep(0.2, 0.6, abs(climbSin));
+                float cruiseDemand = speedNorm * levelness;
+                // Actively gaining airspeed (flag packed into banking.w by the velocity shader).
+                float effortDemand = effort * uEffortFlapGain;
+
+                float demand = clamp(max(climbDemand, max(cruiseDemand, effortDemand)), 0.0, 1.0);
+
+                // ---- and when does it not need to flap at all? ----
+                // Descending: gravity is doing the work, so the beat eases off with dive angle.
+                // isGliding (the existing flag) also requires the bird to be barely steering, and
+                // since the flocking forces sit at the force cap ~96% of the time that almost never
+                // fires on its own - it now deepens a dive-driven glide rather than gating it.
+                float diveRelief = smoothstep(0.15, 0.7, -climbSin) * uDiveGlide;
+                // A hard bank is carved on held-out wings, so the beat eases through the turn and
+                // picks back up on the exit. Normalised against the bank a bird can ACTUALLY reach
+                // (MAX_BANKING is clamped down by the display scale and the leveling gain long
+                // before it is used), otherwise this ratio tops out near 0.4 and never fires.
+                float bankRelief = smoothstep(0.35, 0.85, abs(banking) / max(uMaxVisibleBank, 0.0001)) * uBankGlide;
+                float relief = clamp(max(isGliding, max(diveRelief, bankRelief)), 0.0, 1.0);
+
+                // Low demand => bursts with pauses between them; high demand => continuous beating.
+                float isFlapping = mix(cycleFlapping, 1.0, demand) * (1.0 - relief);
+                // ...and shallow beats while cruising, deep ones while working.
+                float flapAmp = isFlapping * mix(uFlapCruiseAmp, 1.0, demand);
+
+                // The stroke phase has to stay continuous. There is no per-bird state in a vertex
+                // shader to integrate a *changing* frequency against, so driving flapSpeed from
+                // demand would jump the wings every time the bird's state moved. Effort therefore
+                // shows through amplitude, duty cycle, and a phase warp that sharpens the
+                // downstroke under load - all of which leave the beat rate itself untouched.
+                float wavePhase = time * flapSpeed + hash * 6.28;
+                float wave = sin(wavePhase + uFlapSnap * demand * sin(wavePhase));
 
                 // Flap amount based on position.x (wings)
                 float wingMask = smoothstep(0.35, 0.6, abs(position.x));
-                float flap = sin(time * flapSpeed + hash * 6.28) * isFlapping * wingMask * abs(position.x) * 0.5;
-                float bounce = sin(time * flapSpeed + hash * 6.28) * isFlapping * 0.05;
+                float flap = wave * flapAmp * wingMask * abs(position.x) * 0.5;
+                float bounce = wave * flapAmp * 0.05;
 
                 // Bouncing and wing effect for flapping
                 // Per-bird size: global size scaled by this bird's random size variance.
@@ -2721,8 +2828,10 @@ ${updateNearestCode}
                 
                 vSunPos = uSunMatrix * vec4(worldPos, 1.0);
                 
-                // Motion Blur (Stretch)
-                float motionFactor = clamp(speed / MAX_SPEED, 0.0, 1.0);
+                // Motion Blur (Stretch). Against the live top speed, so the blur actually tracks
+                // how fast a bird is going - the stale MAX_SPEED 0.7 pinned this at 1.0 for every
+                // bird, blurring the whole flock as if it were permanently flat out.
+                float motionFactor = clamp(speed / max(uMaxSpeed, 0.0001), 0.0, 1.0);
                 if (uMotionBlurSize > 0.0) {
                     // Project velocity to screen space
                     // Using a larger dt for more visible streak length
@@ -3069,6 +3178,10 @@ ${updateNearestCode}
             }
             if (birdMesh) {
                 birdMesh.material.uniforms.uBirdSize.value = BIRD_SIZE * BIRD_SIZE_FACTOR;
+                // The flapping model normalises effort against this band, so it has to track the
+                // same values the compute shader is flying to.
+                birdMesh.material.uniforms.uMinSpeed.value = MIN_SPEED;
+                birdMesh.material.uniforms.uMaxSpeed.value = MAX_SPEED;
             }
 
             // Update debug panel if visible (throttled to ~10Hz)
@@ -3124,8 +3237,6 @@ ${updateNearestCode}
             velocityUniforms["targetB"] = { value: new THREE.Vector3() };
             velocityUniforms["uTargetAWeight"] = { value: targetAWeight };
             velocityUniforms["uTargetBWeight"] = { value: targetBWeight };
-            velocityUniforms["targetARotationMatrix"] = { value: new THREE.Matrix3() };
-            velocityUniforms["targetBRotationMatrix"] = { value: new THREE.Matrix3() };
             velocityUniforms["activeBoids"] = { value: activeBoids };
             velocityUniforms["turbRotationMatrix"] = { value: new THREE.Matrix3() };
             velocityUniforms["uMinSpeed"] = { value: MIN_SPEED };
@@ -3591,6 +3702,18 @@ ${updateNearestCode}
                     uBirdSize: { value: BIRD_SIZE },
                     uBirdSizeVariance: { value: BIRD_SIZE_VARIANCE },
                     uEffortFlapGain: { value: EFFORT_FLAP_GAIN },
+                    // The flapping model measures effort against the live speed band, which shifts
+                    // with flock size - kept in sync by updateDynamicParameters().
+                    uMinSpeed: { value: MIN_SPEED },
+                    uMaxSpeed: { value: MAX_SPEED },
+                    uFlapCruiseAmp: { value: FLAP_CRUISE_AMPLITUDE },
+                    uBankGlide: { value: FLAP_BANK_GLIDE },
+                    uDiveGlide: { value: FLAP_DIVE_GLIDE },
+                    // The bank a bird can actually reach: MAX_BANKING is scaled down by the display
+                    // scale and the leveling gain in the velocity shader before it is ever stored.
+                    uMaxVisibleBank: { value: MAX_BANKING * BANKING_DISPLAY_SCALE * 0.8 },
+                    uFlapSnap: { value: FLAP_SNAP },
+                    uFlapSizeFreq: { value: FLAP_SIZE_FREQUENCY },
                     uIs2D: { value: 0.0 },
                     uFadeWindow: { value: 0.001 },
                     uGlobalFade: { value: 0.0 }, // ramps 0->1 on a fresh start to fade the flock in
@@ -4050,25 +4173,37 @@ ${updateNearestCode}
                         const sTilt = Math.sin(tiltAngle);
                         const cTilt = Math.cos(tiltAngle);
 
-                        // Target A in local space
-                        const targetALocalY = Math.cos(timeA * freqAY) * BOUNDARY_HEIGHT * 0.45;
-                        const targetALocalZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5 + Math.sin(timeA * 0.3) * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.45;
+                        // Box half-extents and centre, for placing each target's path.
+                        const halfX = BOUNDARY_X;
+                        const halfY = BOUNDARY_HEIGHT * 0.5;
+                        const halfZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
+                        const boxCenterY = BOUNDARY_Y_OFFSET + halfY;
 
-                        tempPosA.set(
+                        // Path shapes, in box-local coordinates relative to the box centre. Each is
+                        // then tumbled about that centre by its own wandering rotation.
+                        placeTarget(
+                            tempPosA,
                             Math.sin(timeA * freqAX) * BOUNDARY_X * 0.9,
-                            (BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5) + targetALocalY * cTilt - targetALocalZ * sTilt,
-                            targetALocalY * sTilt + targetALocalZ * cTilt + BOUNDARY_Z_MIN
+                            Math.cos(timeA * freqAY) * BOUNDARY_HEIGHT * 0.45,
+                            Math.sin(timeA * 0.3) * halfZ * 0.9,
+                            targetARotation, halfX, halfY, halfZ, boxCenterY, cTilt, sTilt
                         );
-
-                        // Target B in local space
-                        const targetBLocalY = Math.sin(timeB * freqBY) * BOUNDARY_HEIGHT * 0.45;
-                        const targetBLocalZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5 + Math.cos(timeB * 0.4) * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.45;
-
-                        tempPosB.set(
+                        placeTarget(
+                            tempPosB,
                             Math.cos(timeB * freqBX) * BOUNDARY_X * 0.9,
-                            (BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5) + targetBLocalY * cTilt - targetBLocalZ * sTilt,
-                            targetBLocalY * sTilt + targetBLocalZ * cTilt + BOUNDARY_Z_MIN
+                            Math.sin(timeB * freqBY) * BOUNDARY_HEIGHT * 0.45,
+                            Math.cos(timeB * 0.4) * halfZ * 0.9,
+                            targetBRotation, halfX, halfY, halfZ, boxCenterY, cTilt, sTilt
                         );
+
+                        // Keep either target from outrunning the flock once its path is tumbling.
+                        if (!targetPrevValid) {
+                            prevPosA.copy(tempPosA); prevPosB.copy(tempPosB); targetPrevValid = true;
+                        } else {
+                            const maxStep = TARGET_MAX_SPEED * (PHYSICS_STEP / 1000.0);
+                            limitTargetSpeed(tempPosA, prevPosA, maxStep);
+                            limitTargetSpeed(tempPosB, prevPosB, maxStep);
+                        }
 
                         velocityUniforms["targetA"].value.copy(tempPosA);
                         velocityUniforms["targetB"].value.copy(tempPosB);
@@ -4173,11 +4308,6 @@ ${updateNearestCode}
                         _scratchQuat.setFromAxisAngle(_scratchVec3_1, targetBAngularVel.length() * (PHYSICS_STEP / 1000.0));
                         targetBRotation.multiply(_scratchQuat);
                         targetBRotation.normalize();
-
-                        _scratchMat4.makeRotationFromQuaternion(targetARotation);
-                        velocityUniforms["targetARotationMatrix"].value.setFromMatrix4(_scratchMat4);
-                        _scratchMat4.makeRotationFromQuaternion(targetBRotation);
-                        velocityUniforms["targetBRotationMatrix"].value.setFromMatrix4(_scratchMat4);
 
                         // Turbulence Rotation Logic
                         _scratchVec3_1.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(TURB_ROT_DIR_CHANGE_MAX);
