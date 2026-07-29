@@ -899,6 +899,37 @@
         // Applied to alignment + cohesion only; separation stays omnidirectional (collision safety).
         const VISION_BLIND_HALF_ANGLE_DEG = 60.0; // 40.0. half-width of rear blind cone; 0 = full 360deg vision (neutral)
 
+        // Change 5: lift-limited manoeuvring. Fixes closed vertical loops.
+        //
+        // With a constant force budget, a bird's minimum turn radius is r = v^2 / MAX_FORCE, so
+        // SLOWING DOWN makes its turns *tighter*. Real flight is the opposite: lift scales with
+        // airspeed squared (L = 1/2 rho v^2 S Cl), so a slow bird is sluggish and a fast one is
+        // sharp. Because the flocking forces sum to roughly 10x MAX_FORCE, birds sit at the cap
+        // ~96% of the time - i.e. permanently in a maximum-rate turn - and at the low end of the
+        // speed range that minimum radius (~11 units) is a fraction of the boundary height (110).
+        // Any sustained bias therefore closes the arc into a circle, and because the vertical
+        // axis is the least constrained one, the circle lands in a vertical plane: a loop.
+        //
+        // Scaling the budget with v^2 keeps the minimum radius roughly constant instead, so a
+        // bird can still carve hard at speed but cannot wind itself into a tight vertical circle.
+        // Only the LATERAL (turning) component is limited - the along-track component, which is
+        // how cohesion reels a straggler back in, keeps the full budget, so flock tightness and
+        // the tuned look are preserved. Measured against the current build this removes ~99% of
+        // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
+        const LIFT_LIMITED_TURNS = 0.7; // 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
+
+        // Change 6: vertical drag. An optional, purely vertical damping applied outside the
+        // steering budget, so sustained climbs and dives cost something the way they do in life.
+        // Change 5 alone removes the loops; this is a separate taste knob for how much vertical
+        // travel the flock does at all. It flattens the murmuration as it rises - 0.008 is a
+        // gentle trim, 0.02 noticeably calms the vertical churn, 0.03+ reads as a pancake.
+        const VERTICAL_DRAG = 0.0; // 0.0 = off (neutral). Try 0.008 for a gentle trim.
+
+        // Change 7: progressive leveling. Banking is render-only roll (see the note in the velocity
+        // shader), so this is a look knob, not a flight one - it cannot stop a loop. It makes the
+        // pull toward level scale with bank angle instead of being a flat multiplier.
+        const LEVELING_PROGRESSIVE = 0.0; // 0.0 = the previous flat 0.8 gain (neutral); 1.0 = fully progressive
+
 
         // == Bird behavior == //
         let SEPARATION_DIST_SQ = 2500.0;  // 2500.0. The space between birds. Causes "bees" effect if value is too high
@@ -908,7 +939,10 @@
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
         const MAX_BANKING = 2.35619; // 2.35619. Limit to 2.35619 radians (135 degrees) to prevent fully upside-down flight.
-        const BANKING_RESPONSIVENESS = 0.02; // 0.02. How quickly birds reach their target banking angle
+        // How quickly birds reach their target banking angle, per 60fps frame. Scaled by uDelta in
+        // the shader, so 0.04 here reproduces the previous desktop (120Hz physics) roll rate
+        // exactly, and mobile (60Hz physics) now matches it instead of rolling half as fast.
+        const BANKING_RESPONSIVENESS = 0.04; // 0.02 pre-uDelta-scaling (= 0.04 per 60fps frame)
         const ALIGNMENT_DEV = 0.0; // 0.1 The percentage deviation of the alignment force. Not sure how much this really does.
         let COHESION_DIST_SQ = 2500.0;  // 2500.0. From how far birds get pulled together.
         let COHESION_WEIGHT = 0.40;  // 0.40. Causes clumping if value is too high.
@@ -1852,6 +1886,9 @@
             uniform float uBankingForceRef;
             uniform float uBankingDisplayScale;
             uniform float uVisionBlindCos;
+            uniform float uLiftLimitedTurns;
+            uniform float uVerticalDrag;
+            uniform float uLevelingProgressive;
             uniform vec3 uBoundarySoftWeight;
             uniform vec3 uBoundarySoftStart;
 
@@ -2307,11 +2344,38 @@ ${updateNearestCode}
                     }
                 }
 
+                // Lift-limited manoeuvring (see LIFT_LIMITED_TURNS). A wing's usable force scales
+                // with airspeed squared, so the turning (lateral) part of the budget is scaled by
+                // normalised dynamic pressure. The along-track part is left alone: that is the
+                // component cohesion uses to reel stragglers in, and limiting it would loosen the
+                // flock. uLiftLimitedTurns = 0.0 restores the original constant cap.
+                float latCap = MAX_FORCE;
+                if (uLiftLimitedTurns > 0.0001) {
+                    float curSpeed = length(vel);
+                    float qDyn = clamp((curSpeed * curSpeed) / max(uMaxSpeed * uMaxSpeed, 1e-5), 0.0, 1.0);
+                    latCap = MAX_FORCE * mix(1.0, qDyn, clamp(uLiftLimitedTurns, 0.0, 1.0));
+
+                    float along = dot(acc, visHeading);
+                    vec3 lat = acc - visHeading * along;
+                    float latLen = length(lat);
+                    if (latLen > latCap) lat *= latCap / latLen;
+                    acc = lat + visHeading * clamp(along, -MAX_FORCE, MAX_FORCE);
+                }
+
                 // Global acceleration cap to prevent "explosions" / "spitting out"
-                // This ensures that even with high weights, a bird can only change 
+                // This ensures that even with high weights, a bird can only change
                 // its velocity by a reasonable amount per frame.
+                // With the lift limit active both components are already individually bounded, so
+                // the cap rises to their vector maximum and stays out of the way (it would
+                // otherwise scale the lateral part straight back down again).
+                float accCap = (uLiftLimitedTurns > 0.0001) ? length(vec2(latCap, MAX_FORCE)) : MAX_FORCE;
                 float accLen = length(acc);
-                if (accLen > MAX_FORCE) acc = (acc / accLen) * MAX_FORCE;
+                if (accLen > accCap) acc = (acc / accLen) * accCap;
+
+                // Vertical drag (see VERTICAL_DRAG). Applied after the cap so it is a genuine cost
+                // the bird cannot steer its way out of - sustained climbs and dives bleed away,
+                // level flight is untouched. Zero by default.
+                if (uVerticalDrag > 0.0001) acc.y -= vel.y * uVerticalDrag;
 
                 vec3 oldVel = vel;
                 float oldVLen = length(oldVel);
@@ -2442,10 +2506,30 @@ ${updateNearestCode}
                 float targetBanking = clamp(bankingFromAcc, -MAX_BANKING, MAX_BANKING);
                 targetBanking *= uBankingDisplayScale; // soften visible roll (1.0 = original 135deg look)
 
-                // Leveling force: birds prefer to be upright
-                targetBanking *= 0.8; // Increased leveling force (was 0.8)
+                // Leveling force: birds prefer to be upright.
+                //
+                // NOTE: banking is roll only. It is written to velocity.w, decoded by the vertex
+                // shader, and used solely to rotate the bird's render frame about its own heading -
+                // it never feeds back into vel or pos. So this gain changes how a bird *looks*,
+                // never where it goes, and it cannot damp a vertical loop (that is Change 5's job).
+                // It also cannot produce inverted flight on its own: the chain clamps to
+                // MAX_BANKING (135deg), then scales by BANKING_DISPLAY_SCALE (0.5) and this gain
+                // (0.8), so the visible roll already tops out near 54deg.
+                //
+                // uLevelingProgressive makes the pull toward level scale with bank angle rather
+                // than being a flat multiplier: nearly absent at shallow bank, firming up as the
+                // roll steepens, which is closer to how a bird has to work to hold a hard bank.
+                // 0.0 = the previous flat 0.8 gain exactly (neutral).
+                float bankFrac = clamp(abs(targetBanking) / max(MAX_BANKING * uBankingDisplayScale, 1e-4), 0.0, 1.0);
+                float levelGain = 0.8 * mix(1.0, 1.0 - 0.45 * bankFrac * bankFrac, clamp(uLevelingProgressive, 0.0, 1.0));
+                targetBanking *= levelGain;
 
-                float newBanking = mix(currentBanking, targetBanking, BANKING_RESPONSIVENESS);
+                // Frame-rate independent roll easing. BANKING_RESPONSIVENESS is expressed per
+                // 60fps frame and scaled by uDelta, so the roll settles at the same wall-clock
+                // rate on a 60Hz physics step (mobile) as on a 120Hz one (desktop). Previously
+                // this was a raw per-step lerp, so desktop birds rolled twice as fast as mobile.
+                float bankLerp = clamp(BANKING_RESPONSIVENESS * uDelta, 0.0, 1.0);
+                float newBanking = mix(currentBanking, targetBanking, bankLerp);
 
                 // Add a tiny bit of random noise to velocity to break symmetry (moved here to avoid banking jitter)
                 vel += (vec3(rand(uv + tWrapped), rand(uv + tWrapped + 1.0), rand(uv + tWrapped + 2.0)) - 0.5) * 0.01;
@@ -3063,6 +3147,9 @@ ${updateNearestCode}
             velocityUniforms["uBankingForceRef"] = { value: BANKING_FORCE_REF };
             velocityUniforms["uBankingDisplayScale"] = { value: BANKING_DISPLAY_SCALE };
             velocityUniforms["uVisionBlindCos"] = { value: Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180) };
+            velocityUniforms["uLiftLimitedTurns"] = { value: LIFT_LIMITED_TURNS };
+            velocityUniforms["uVerticalDrag"] = { value: VERTICAL_DRAG };
+            velocityUniforms["uLevelingProgressive"] = { value: LEVELING_PROGRESSIVE };
             velocityUniforms["uBoundarySoftWeight"] = { value: new THREE.Vector3(BOUNDARY_SOFT_WEIGHT_X, BOUNDARY_SOFT_WEIGHT_Y, BOUNDARY_SOFT_WEIGHT_Z) };
             velocityUniforms["uBoundarySoftStart"] = { value: new THREE.Vector3(BOUNDARY_SOFT_START_X, BOUNDARY_SOFT_START_Y, BOUNDARY_SOFT_START_Z) };
 

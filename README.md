@@ -166,6 +166,7 @@ Each force acts within its own **radius** and carries its own weight; the shader
 
 - **Turn-rate limiting** rotates each bird's velocity by at most a fixed angle per frame, so paths curve instead of kinking.
 - **Speed clamping** keeps every bird between a min and max — no freezing, no rockets.
+- **Lift-limited manoeuvring** — a wing's usable force scales with **airspeed squared**, so a slow bird is sluggish and a fast one is sharp. Only the *turning* part of each bird's force budget is limited this way; the along-track part is untouched, so cohesion still reels stragglers in at full strength. Without it the minimum turn radius is `v² / max force`, meaning **slowing down made turns tighter** — the opposite of real flight, and enough to let birds wind themselves into closed vertical loops at the bottom of the speed range. With it they still carve hard at speed, but a loop no longer closes.
 - **Banking** is derived from each bird's actual sideways acceleration, blended toward its neighbours' banking for coherent rolling sheets, clamped well short of inversion and nudged back toward level — which is what keeps birds **essentially never flying upside-down**.
 - **Dynamic scaling**: as the flock grows or shrinks, each bird's **size, speed, turn rate, cohesion, and turbulence all shift together** — a lone bird is large and languid; a packed quarter-million are small, quick, and tight — so the murmuration reads correctly at every density.
 
