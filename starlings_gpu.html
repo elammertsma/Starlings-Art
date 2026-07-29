@@ -574,7 +574,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 1.0.0 build 1<br />
+                    Version 0.9.16 build 38<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -826,7 +826,7 @@
         const STARTING_BIRDS = MAX_BIRDS / 6;
         const STARTING_BIRDS_RADIUS = STARTING_BIRDS / 500; // 70. How large the sphere of birds is at the start.
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
-        const PRETTY_NUMBER = 22000; // The target number of birds that looks good at large resolutions.
+        const PRETTY_NUMBER = 15000; // The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
         // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
@@ -897,10 +897,7 @@
         // bird flapped flat out, forever, except while gliding. These knobs drive the repaired
         // model; each reverts to that always-on beat at the "neutral" value noted.
         const FLAP_CRUISE_AMPLITUDE = 0.55; // beat depth in easy cruise vs. full effort (1.0 = neutral)
-        // How much a banked turn adds to effort. A bank raises the load factor (n = 1/cos(phi)), so a
-        // hard turn held LEVEL is expensive; a descending turn pays for itself out of altitude and is
-        // quieted by FLAP_DIVE_GLIDE instead. 1.0 = a 60deg-equivalent level bank commands full effort.
-        const FLAP_BANK_LOAD        = 1.0;  // 0.0 = bank angle has no effect on the beat (neutral)
+        const FLAP_BANK_GLIDE       = 0.6;  // how much a hard bank eases the beat off (0.0 = neutral)
         const FLAP_DIVE_GLIDE       = 0.75; // how much a steep descent eases the beat off (0.0 = neutral)
         const FLAP_SNAP             = 0.35; // snappier downstroke under load; 0.0 = pure sine (neutral)
         const FLAP_SIZE_FREQUENCY   = 1.0;  // smaller birds beat faster (0.0 = one rate for all, neutral)
@@ -912,7 +909,7 @@
 
         // Change 4: realistic rear blind zone (starlings have a wide blind area behind the head).
         // Applied to alignment + cohesion only; separation stays omnidirectional (collision safety).
-        const VISION_BLIND_HALF_ANGLE_DEG = 60.0; // 40.0. half-width of rear blind cone; 0 = full 360deg vision (neutral)
+        const VISION_BLIND_HALF_ANGLE_DEG = 60.0; // 60.0. half-width of rear blind cone; 40.0 is realistic, but causes stringing. 0 = full 360deg vision (neutral)
 
         // Change 5: lift-limited manoeuvring. Fixes closed vertical loops.
         //
@@ -957,11 +954,11 @@
         // How quickly birds reach their target banking angle, per 60fps frame. Scaled by uDelta in
         // the shader, so 0.04 here reproduces the previous desktop (120Hz physics) roll rate
         // exactly, and mobile (60Hz physics) now matches it instead of rolling half as fast.
-        const BANKING_RESPONSIVENESS = 0.04; // 0.02 pre-uDelta-scaling (= 0.04 per 60fps frame)
-        const ALIGNMENT_DEV = 0.0; // 0.1 The percentage deviation of the alignment force. Not sure how much this really does.
-        let COHESION_DIST_SQ = 2500.0;  // 2500.0. From how far birds get pulled together.
-        let COHESION_WEIGHT = 0.40;  // 0.40. Causes clumping if value is too high.
-        const STRAGGLER_DIST_SQ = 50.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers but doesn't seem to work.
+        const BANKING_RESPONSIVENESS = 0.04; // 0.04 pre-uDelta-scaling (= 0.04 per 60fps frame)
+        const ALIGNMENT_DEV = 0.05; // 0.0 The percentage deviation of the alignment force. Not sure how much this really does. It may average to zero if this is random per frame.
+        let COHESION_DIST_SQ = 0.0;  // 2500.0. From how far birds get pulled together. // Dynamically adjusted by COHESION_DIST_SQ_PCT below.
+        let COHESION_WEIGHT = 0.0;  // 0.40. Causes clumping if value is too high. // Dynamically adjusted by COHESION_WEIGHT_PCT below.
+        const STRAGGLER_DIST_SQ = 50.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers. The fuzz turned out to be a bug that was fixed, so disabled on the next line.
         const STRAGGLER_FORCE = 0.0; // 5.0
 
 
@@ -970,7 +967,7 @@
         const PREDATOR_WEIGHT = 5.0; // 5.0 to force any clouds apart
 
         // -- Targets -- //
-        const TARGET_WEIGHT = 0.8; // 0.8. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.7; // 0.8. This is the attraction to the targets
         const TARGET_SPEED_MULT = 1.83; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
         const TARGET_FLIP_LOW = 5000; // speed at which targets A and B swap places randomly between low and high.
         const TARGET_FLIP_HIGH = 15000;
@@ -1062,7 +1059,7 @@
         let WATER_Y = 0; // Dynamically calculated
         let WATER_Z = 0;
         let WATER_ROTATION = 0;
-        let WATER_TILT = 13; // 13. Ensures that the reflections look further away
+        let WATER_TILT = 13; // 13. Unrealistic but ensures that the reflections look further away and "feels" right. Otherwise birds rarely reflect at zero tilt.
         let WATER_REFLECTION = 1.0;
         // The reflection re-renders every bird from the mirrored camera, then the water shader blurs
         // it. Since the result is soft and tinted, we render it below native resolution for a large
@@ -1082,34 +1079,37 @@
         // --- Boundary Configuration ---
         // To configure how far the birds fly horizontally, adjust these multipliers.
         // BOUNDARY_X is calculated dynamically based on screen size using these values.
-        const BOUNDARY_WEIGHT = 0.05; // 20. Keeps birds in bounds without being too jarring.
-        const BOUNDARY_STRICTNESS = 0.05; // Exponential growth factor for boundary force
+        const BOUNDARY_WEIGHT = 0.05; // 0.05. Keeps birds in bounds without being too jarring.
+        const BOUNDARY_STRICTNESS = 0.05; // 0.05. Exponential growth factor for boundary force
         // Soft containment "bowl" (new): a gentle center-facing nudge that begins INSIDE the box, so
         // birds drift back toward the middle instead of cruising to the wall and bouncing hard off the
         // exponential force above. Split per axis so each direction can be tuned independently.
         // WEIGHT = center-seeking strength (0.0 = off/neutral). START = force is zero within this
         // fraction of center->wall, then ramps to the wall.
         // X = horizontal, Y = vertical, Z = depth (toward/away from camera).
-        const BOUNDARY_SOFT_WEIGHT_X = 8.0; // horizontal centering strength - the main knob.
-        const BOUNDARY_SOFT_WEIGHT_Y = 4.0; // vertical centering strength - lowered so birds can dip toward the horizon.
-        const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // depth centering strength.
-        const BOUNDARY_SOFT_START_X = 0.5;   // horizontal free-zone fraction.
-        const BOUNDARY_SOFT_START_Y = 0.9;   // vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.6;   // depth free-zone fraction.
-        const BOUNDARY_Z_MIN = -250; // -200 / Furthest
-        const BOUNDARY_Z_MAX = 0; // 50 / Closest
-        const CAMERA_FOV = 90; // 90
+        const BOUNDARY_SOFT_WEIGHT_X = 7.0; // 7.0. horizontal centering strength - the main knob.
+        const BOUNDARY_SOFT_WEIGHT_Y = 5.0; // 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
+        const BOUNDARY_SOFT_WEIGHT_Z = 4.0; // 4.0. depth centering strength.
+        const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
+        const BOUNDARY_SOFT_START_Y = 1.0;   // 1.0. vertical free-zone fraction.
+        const BOUNDARY_SOFT_START_Z = 0.9;   // 0.9. depth free-zone fraction.
+        const BOUNDARY_Z_MIN = -280; // -280 / Furthest
+        const BOUNDARY_Z_MAX = 20; // 20 / Closest
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
         // To lower the bottom while keeping the top in place, increase height and decrease offset.
         let BOUNDARY_Y_OFFSET = 0; // Dynamically set based on screen width, which influences horizon height.
-        const BASE_BOUNDARY_HEIGHT = 110; // 110
+        const BASE_BOUNDARY_HEIGHT = 130; // 130
         let BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
-        const BOUNDARY_WIDTH_MULT = 1.4; // X% of screen width (e.g., for mobile)
-        const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // Cap width at X% of screen height (for ultra-wide screens)
-        const BOUNDARY_TILT_ANGLE = -10; // Positive values tilt the bounding box down at the front (degrees)
+        const BOUNDARY_WIDTH_MULT = 1.2; // 1.2. X% of screen width (e.g., for mobile)
+        const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // 1.7. Cap width at X% of screen height (for ultra-wide screens)
+        const BOUNDARY_TILT_ANGLE = -10; // -10. Positive values tilt the bounding box down at the front (degrees)
+
+        // -- Camera Configuration -- //
+        // The camera is very carefully positioned to align with the horizon in the background photo. Don't change unless you have debug wireframes on.
         const CAMERA_ANGLE = -34.2; // -34.2. Tilt the camera up at the front so that birds don't fly at the camera
+        const CAMERA_FOV = 90; // 90
         const CAMERA_Y = 10;
         const CAMERA_Z = 180;
 
@@ -2679,7 +2679,7 @@ ${updateNearestCode}
             uniform float uMinSpeed;
             uniform float uMaxSpeed;
             uniform float uFlapCruiseAmp;
-            uniform float uBankLoad;
+            uniform float uBankGlide;
             uniform float uDiveGlide;
             uniform float uMaxVisibleBank;
             uniform float uFlapSnap;
@@ -2818,40 +2818,20 @@ ${updateNearestCode}
                 // Actively gaining airspeed (flag packed into banking.w by the velocity shader).
                 float effortDemand = effort * uEffortFlapGain;
 
-                // Banked turns. A bank needs more lift than straight flight - load factor
-                // n = 1 / cos(phi), and induced power grows with n^2 - so a hard turn HELD LEVEL is
-                // among the most expensive things a bird does. But birds rarely pay for a bank out of
-                // muscle: a DESCENDING turn takes the extra lift budget from gravity instead, which
-                // is why a murmuration reads as roll in, sink through the turn, then beat hard on the
-                // way out. So the same bank counts as effort when it is flown level and costs nothing
-                // when it is flown downhill, where the dive relief below already quiets the beat.
-                //
-                // Measured on this build, ~80% of birds banked past 0.7 of maximum are descending and
-                // hard-bankers average a 26-degree dive, so in practice this agrees with the dive
-                // relief most of the time. It differs on the level turns - which is precisely where
-                // flapping *through* the bank is the realistic answer.
-                //
-                // bankFrac is normalised against the bank a bird can ACTUALLY reach: MAX_BANKING is
-                // scaled down by the display scale and the leveling gain long before it is stored, so
-                // dividing by MAX_BANKING itself would top out near 0.4 and never register.
-                float bankFrac = clamp(abs(banking) / max(uMaxVisibleBank, 0.0001), 0.0, 1.0);
-                float bankPhi = bankFrac * 1.0472;                          // up to 60 deg
-                float loadFactor = 1.0 / max(cos(bankPhi), 0.25);           // 1.0 level ... 2.0 at 60 deg
-                float bankLoad = clamp(loadFactor - 1.0, 0.0, 1.0);
-                // How much of the bank's cost gravity is covering.
-                float descentCredit = smoothstep(0.05, 0.5, -climbSin);
-                float bankDemand = bankLoad * (1.0 - descentCredit) * uBankLoad;
-
-                float demand = clamp(max(max(climbDemand, cruiseDemand), max(effortDemand, bankDemand)), 0.0, 1.0);
+                float demand = clamp(max(climbDemand, max(cruiseDemand, effortDemand)), 0.0, 1.0);
 
                 // ---- and when does it not need to flap at all? ----
-                // Descending: gravity is doing the work, so the beat eases off with dive angle. This
-                // is what quiets a descending turn, so the bank needs no separate relief term.
+                // Descending: gravity is doing the work, so the beat eases off with dive angle.
                 // isGliding (the existing flag) also requires the bird to be barely steering, and
                 // since the flocking forces sit at the force cap ~96% of the time that almost never
                 // fires on its own - it now deepens a dive-driven glide rather than gating it.
                 float diveRelief = smoothstep(0.15, 0.7, -climbSin) * uDiveGlide;
-                float relief = clamp(max(isGliding, diveRelief), 0.0, 1.0);
+                // A hard bank is carved on held-out wings, so the beat eases through the turn and
+                // picks back up on the exit. Normalised against the bank a bird can ACTUALLY reach
+                // (MAX_BANKING is clamped down by the display scale and the leveling gain long
+                // before it is used), otherwise this ratio tops out near 0.4 and never fires.
+                float bankRelief = smoothstep(0.35, 0.85, abs(banking) / max(uMaxVisibleBank, 0.0001)) * uBankGlide;
+                float relief = clamp(max(isGliding, max(diveRelief, bankRelief)), 0.0, 1.0);
 
                 // Low demand => bursts with pauses between them; high demand => continuous beating.
                 float isFlapping = mix(cycleFlapping, 1.0, demand) * (1.0 - relief);
@@ -3189,8 +3169,8 @@ ${updateNearestCode}
             const numBirdFactor = t ** scaleFactor;
             const birdSizeFactor = (BIRD_SIZE - 0.3) / 0.7;
 
-            const sepCohDistMin = 900; // 2000
-            const sepCohDistMax = 1400; // 2500
+            const sepCohDistMin = 600; // 900
+            const sepCohDistMax = 1300; // 1400
             // SEPARATION_DIST_SQ: low at 1 bird, high at max birds. Not sure why this works.
             // Perhaps because the bird size is added to the separation distance already.
             SEPARATION_DIST_SQ = sepCohDistMin + (sepCohDistMax - sepCohDistMin) * (numBirdFactor);
@@ -3199,8 +3179,8 @@ ${updateNearestCode}
             COHESION_DIST_SQ = sepCohDistMin + (sepCohDistMax - sepCohDistMin) * (1 - numBirdFactor);
 
             // COHESION_WEIGHT: high at 1 bird, low at max birds.
-            const cohWeightMin = 0.10; // 0.30
-            const cohWeightMax = 1.00; // 1.80
+            const cohWeightMin = 0.10; // 0.10
+            const cohWeightMax = 1.10; // 1.00
             COHESION_WEIGHT = cohWeightMin + (cohWeightMax - cohWeightMin) * (1 - numBirdFactor);
 
             // Volumetric shadows. Light penetrates deeper in large flocks with small birds.
@@ -3770,7 +3750,7 @@ ${updateNearestCode}
                     uMinSpeed: { value: MIN_SPEED },
                     uMaxSpeed: { value: MAX_SPEED },
                     uFlapCruiseAmp: { value: FLAP_CRUISE_AMPLITUDE },
-                    uBankLoad: { value: FLAP_BANK_LOAD },
+                    uBankGlide: { value: FLAP_BANK_GLIDE },
                     uDiveGlide: { value: FLAP_DIVE_GLIDE },
                     // The bank a bird can actually reach: MAX_BANKING is scaled down by the display
                     // scale and the leveling gain in the velocity shader before it is ever stored.
