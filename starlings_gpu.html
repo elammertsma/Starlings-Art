@@ -896,7 +896,7 @@
         // amount was pinned at 1.0, and the bursts/climb/effort terms were all masked out. Every
         // bird flapped flat out, forever, except while gliding. These knobs drive the repaired
         // model; each reverts to that always-on beat at the "neutral" value noted.
-        const FLAP_CRUISE_AMPLITUDE = 0.55; // beat depth in easy cruise vs. full effort (1.0 = neutral)
+        const FLAP_CRUISE_AMPLITUDE = 0.75; // beat depth in easy cruise vs. full effort (1.0 = neutral)
         // How much a banked turn adds to effort. A bank raises the load factor (n = 1/cos(phi)), so a
         // hard turn held LEVEL is expensive; a descending turn pays for itself out of altitude and is
         // quieted by FLAP_DIVE_GLIDE instead. 1.0 = a 60deg-equivalent level bank commands full effort.
@@ -911,13 +911,13 @@
         // 3.0Hz reproduces the previous hard-coded rate almost exactly: it maps to a phase speed of
         // 30.2-45.2 across the per-bird spread, where the old magic numbers gave 30-45. So this
         // change makes the rate expressible without altering the shipped look.
-        const FLAP_RATE_HZ       = 3.0;  // 3.0. Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
-        const FLAP_RATE_VARIANCE = 0.2;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
+        const FLAP_RATE_HZ       = 3.5;  // 3.0. Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
+        const FLAP_RATE_VARIANCE = 0.3;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
 
         // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
         const BANKING_PROPORTIONAL  = 1.0;  // 0.0 = original instant saturation (neutral); 1.0 = proportional to turn force
         const BANKING_FORCE_REF     = 0.03; // turn force giving ~full bank when proportional (tune to taste)
-        const BANKING_DISPLAY_SCALE = 0.5;  // final visible-bank scale; 0.5 ~= 67deg max (1.0 = original 135deg, neutral)
+        const BANKING_DISPLAY_SCALE = 0.8;  // 0.5 / final visible-bank scale; 0.5 ~= 67deg max (1.0 = original 135deg, neutral)
 
         // Change 4: realistic rear blind zone (starlings have a wide blind area behind the head).
         // Applied to alignment + cohesion only; separation stays omnidirectional (collision safety).
@@ -952,7 +952,7 @@
         // Change 7: progressive leveling. Banking is render-only roll (see the note in the velocity
         // shader), so this is a look knob, not a flight one - it cannot stop a loop. It makes the
         // pull toward level scale with bank angle instead of being a flat multiplier.
-        const LEVELING_PROGRESSIVE = 0.0; // 0.0 = the previous flat 0.8 gain (neutral); 1.0 = fully progressive
+        const LEVELING_PROGRESSIVE = 1.0; // 0.0 = the previous flat 0.8 gain (neutral); 1.0 = fully progressive
 
 
         // == Bird behavior == //
@@ -1159,8 +1159,8 @@
         const BOUNDARIES_ENABLED = true; // true = normal. false = no bowl and no wall (diagnostic).
         // To configure how far the birds fly horizontally, adjust these multipliers.
         // BOUNDARY_X is calculated dynamically based on screen size using these values.
-        const BOUNDARY_WEIGHT = 0.05; // 0.05. Keeps birds in bounds without being too jarring.
-        const BOUNDARY_STRICTNESS = 0.05; // 0.05. Exponential growth factor for boundary force
+        const BOUNDARY_WEIGHT = 0.04; // 0.05. Keeps birds in bounds without being too jarring.
+        const BOUNDARY_STRICTNESS = 0.04; // 0.05. Exponential growth factor for boundary force
         // Soft containment "bowl" (new): a gentle center-facing nudge that begins INSIDE the box, so
         // birds drift back toward the middle instead of cruising to the wall and bouncing hard off the
         // exponential force above. Split per axis so each direction can be tuned independently.
@@ -2473,7 +2473,7 @@ ${updateNearestCode}
                 
                 // Ensure turbulence is present and slightly more intense at the top to prevent "flattening"
                 float heightFactor = clamp((yCoord / (boundsData.z - boundsData.y)), 0.0, 1.0);
-                acc += turb * uTurbulenceWeight * (1.0 + heightFactor * 0.5);
+                acc += turb * uTurbulenceWeight * (1.2 + heightFactor * 0.3);
 
                 // Soft containment "bowl": a gentle center-facing nudge that is zero in the central
                 // region (within uBoundarySoftStart of center, per axis) and ramps up toward each wall,

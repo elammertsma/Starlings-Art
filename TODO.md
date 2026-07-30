@@ -1,6 +1,7 @@
 # TODO list
 
 ## Features
+[ ] Reduce the slider max to 50k birds and add a flame icon button to the right of the balanced button that toggles the max to 262,144 (enabling stress testing a device). Above the FPS, the text "Stress test!" shoulld appear while a value above 50k is selected. The balanced button still resets to the pretty-birds value but also resets the max to 50k.
 [ ] Make another backdrop with presets for the changed variables and elements (likely the sun position and color, lighting colors, horizon, water level and reflections, and perhaps things like the bird box, camera position, etc.). Actually, maybe don't do this. It's a huge amount of work because so much is fine-tuned to the Kinderdijk background.
 
 ## Realism roadmap
@@ -68,5 +69,6 @@ not rendering; the cheap wins below them are already wired up as tunable constan
 [ ] Roost descent (the flock funnelling down into the reeds) - large feature, big payoff, own project.
 
 ## Bugs
+[ ] The bottom edge of the reflection stretches out, is darker and doesn't blend properly. This is likely due to it being the edge of the image, edge of the render or both, meaning it has nothing to blur from. Figure out how to stop the reflection stretch and make it look like the rest of the blurred reflection.
 [ ] When birds are supposed to fade-in, especially when increasing with the slider, they start to pop-in. It seems like the fade-in and spawn frequency are misaligned or lose alignment.
 [x] Figure out why the murmuration becomes fuzzier and more chaotic over time. The cohesion seems to remain, with "globs" of birds undulating and swirling around as usual, but on the outer edges (and perhaps inside, too) the birds are darting in and out instead of flying with the group in unison. Could be an alignment thing? Maybe remove or reduce the random deviation?
