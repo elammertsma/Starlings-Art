@@ -96,11 +96,24 @@ not rendering; the cheap wins below them are already wired up as tunable constan
       locality is imperfect at cell seams (texel-adjacent is not always space-adjacent) and the
       odd-even sort is only approximately converged on live data. That x1.57, not x1.0, is the
       sort's realistic ceiling. Exact k-nearest still needs Fix B.
-[ ] DECISION FOR YOU, not shipped unilaterally: cutting MAX_CHECKS changes the effective coupling
-    again (looser neighbourhood = weaker alignment), which is the COUPLING warning above firing a
-    second time. The weights have just been tuned against MAX_CHECKS = 73 post-sort. So this is
-    bank-the-quality vs bank-the-performance, and it costs another retune either way. If frame
-    rate is the constraint, ultra 73 -> 28 is the strongest single lever in the whole simulation.
+[ ] MAX_CHECKS is not one constant - QUALITY_MODES sets it per tier (low 28, medium 45, high 53,
+    ultra 73), alongside numNeighbors (4/5/6/7). So this is not "cut a number", it is "where does
+    each rung of the ladder sit on the curve above". Reading the tiers off it:
+
+        low     28 checks  ->  x2.26      medium  45 checks  ->  ~x1.82
+        high    53 checks  ->  ~x1.73     ultra   73 checks  ->   x1.57
+
+    The headline: EVERY tier now beats what ULTRA delivered before the sort (x2.8), Low included.
+    A phone on Low currently gets a tighter neighbourhood than a desktop on Ultra used to. That is
+    the sort's real payoff - not a cost saving, a quality raise already banked across the range.
+    Whether to spend it back as frame rate by shifting the ladder down a rung is a product call:
+    marginal return from 28 -> 73 is 2.6x the work for 31% closer neighbours (x2.26 -> x1.57).
+    Either way it fires the COUPLING warning above a second time - a looser neighbourhood is
+    weaker effective alignment, and the weights were just tuned against the current values.
+    NOTE on the measurement: the sweep ran under ?quality=high, so 53 checks / 6 neighbours, and
+    evaluated K=7. The curve is a function of window half-width and is independent of the compiled
+    MAX_CHECKS, so it transfers across tiers, but the per-tier figures above for medium and high
+    are interpolated, not directly measured.
 [x] COUPLING - handled. Alignment was re-tuned alongside the sort (ALIGNMENT_WEIGHT 16 -> 1 -> 2,
     SEPARATION_WEIGHT 25 -> 5, COH_WEIGHT_MAX 3.0 -> 1.0 -> 2.5, NEIGHBOR_TOPOLOGICAL on), and
     again after the simulate-what-you-show fix changed what the weights were acting on.
