@@ -2041,9 +2041,8 @@
 
                 vec4 posData = texture2D(texturePosition, uv);
                 vec3 pos = posData.xyz;
-                // .w used to carry each bird's target affinity, which never changed - it is now
-                // derived from the index in the velocity shader, leaving this channel free.
-                float reserved = posData.w;
+                // .w carries the bird's stable spawn ID, which must survive the spatial sort.
+                float spawnId = posData.w;
                 vec3 vel = texture2D(textureVelocity, uv).xyz;
                 
                 vec3 windDisplacement = vec3(0.0);
@@ -2056,14 +2055,14 @@
                     }
                     pos += (vel + windDisplacement) * uDelta;
 
-                gl_FragColor = vec4(pos, reserved);
+                gl_FragColor = vec4(pos, spawnId);
             }
         `;
 
         function getFragmentShaderVelocity() {
             let updateNearestCode = "";
             for (let i = 0; i < NUM_NEIGHBORS; i++) {
-                updateNearestCode += `if (maxIdx == ${i}) { nearestDists[${i}] = distSq; nearestDiffs[${i}] = diff; nearestRefs[${i}] = ref; }\n`;
+                updateNearestCode += `if (maxIdx == ${i}) { nearestDists[${i}] = distSq; nearestDiffs[${i}] = diff; nearestRefs[${i}] = ref; nearestIds[${i}] = oId; }\n`;
                 if (i < NUM_NEIGHBORS - 1) updateNearestCode += "                                    else ";
             }
 
@@ -2074,7 +2073,7 @@
 
             let initNearestCode = "";
             for (let i = 0; i < NUM_NEIGHBORS; i++) {
-                initNearestCode += `                nearestDists[${i}] = 1000000.0; nearestDiffs[${i}] = vec3(0.0); nearestRefs[${i}] = vec2(0.0);\n`;
+                initNearestCode += `                nearestDists[${i}] = 1000000.0; nearestDiffs[${i}] = vec3(0.0); nearestRefs[${i}] = vec2(0.0); nearestIds[${i}] = 0.0;\n`;
             }
 
             return `
@@ -2193,11 +2192,14 @@
                 vec3 vel = velData.xyz;
                 float rawBanking = velData.w;
                 float currentBanking = mod(abs(rawBanking), 5.0) * sign(rawBanking);
-                // Single fetch of the position texel. .w is now unused - see birdAffinity() - and
-                // is reserved for per-bird state that actually changes over time.
+                // Single fetch of the position texel; .w is the bird's stable spawn ID.
                 vec4 posData = texture2D(texturePosition, uv);
-                float affinity = birdAffinity(myIndex);
+                float spawnId = posData.w;
+                float affinity = birdAffinity(spawnId);
                 vec3 pos = posData.xyz;
+                // Per-bird randomness must key off the spawn ID, not the texel, or every value
+                // derived from it would jump the moment the sort moves the bird to a new texel.
+                vec2 idSeed = vec2(fract(spawnId * 0.00013), fract(spawnId * 0.00077) + 0.5);
 
                 // Wrap time once so large elapsed values can't blow out float32 precision in the
                 // sampling index / hashes below (recomputing this per loop iteration was wasteful).
@@ -2209,6 +2211,7 @@
                 float nearestDists[NUM_NEIGHBORS];
                 vec3 nearestDiffs[NUM_NEIGHBORS];
                 vec2 nearestRefs[NUM_NEIGHBORS];
+                float nearestIds[NUM_NEIGHBORS];
                 vec4 nearestVels[NUM_NEIGHBORS];
 
 ${initNearestCode}
@@ -2230,7 +2233,9 @@ ${initNearestCode}
                     float x = mod(checkIdx, resolution.x);
                     
                     vec2 ref = vec2(x + 0.5, y + 0.5) / resolution.xy;
-                    vec3 oPos = texture2D(texturePosition, ref).xyz;
+                    vec4 oPosData = texture2D(texturePosition, ref);
+                    vec3 oPos = oPosData.xyz;
+                    float oId = oPosData.w;
 
                     if (checkIdx != myIndex) {
                         vec3 diff = pos - oPos;
@@ -2287,7 +2292,7 @@ ${updateNearestCode}
                 // Separation
                 // Wing-tip radius of *this* bird in sim units (geometry half-wingspan,
                 // scaled by the rendered bird size and its per-bird size variance).
-                float selfWing = WINGSPAN_HALF * uBirdSize * birdSizeMul(myIndex);
+                float selfWing = WINGSPAN_HALF * uBirdSize * birdSizeMul(spawnId);
                 float sepDist = sqrt(uSeparationDistSq);
                 vec3 totalSepSteer = vec3(0.0);
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
@@ -2310,8 +2315,7 @@ ${updateNearestCode}
                         // birds' wing tips would just touch. The force is held at full strength
                         // anywhere inside this radius so wings can't overlap, then falls off
                         // quadratically out to the separation distance.
-                        float oIndex = floor(nearestRefs[j].y * resolution.y) * resolution.x + floor(nearestRefs[j].x * resolution.x);
-                        float coreDist = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(oIndex);
+                        float coreDist = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
 
                         float weight;
                         // Full strength inside the wing-tip radius by EITHER measure: the true
@@ -2391,14 +2395,14 @@ ${updateNearestCode}
                     avgAliVel /= aliCount;
                     float len = length(avgAliVel);
                     if (len > 0.0001) {
-                        float birdRand = rand(uv + 7.89);
+                        float birdRand = rand(idSeed + 7.89);
                         float interval = 0.5 + 4.5 * birdRand; // 1 to 10 seconds (since 1s = 0.5 time units)
                         float timeStep = floor(time / interval);
                         
-                        float rx = (rand(uv + vec2(timeStep, 0.13)) * 2.0 - 1.0) * ALIGNMENT_DEV;
-                        float ry = (rand(uv + vec2(timeStep, 0.27)) * 2.0 - 1.0) * ALIGNMENT_DEV;
-                        float rz = (rand(uv + vec2(timeStep, 0.41)) * 2.0 - 1.0) * ALIGNMENT_DEV;
-                        float rlen = (rand(uv + vec2(timeStep, 0.55)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float rx = (rand(idSeed + vec2(timeStep, 0.13)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float ry = (rand(idSeed + vec2(timeStep, 0.27)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float rz = (rand(idSeed + vec2(timeStep, 0.41)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float rlen = (rand(idSeed + vec2(timeStep, 0.55)) * 2.0 - 1.0) * ALIGNMENT_DEV;
                         
                         vec3 desired = avgAliVel;
                         desired.x += desired.x * rx;
@@ -2465,7 +2469,7 @@ ${updateNearestCode}
                 vec3 desB = targetB - pos;
                 
                 // Add per-bird jitter to the targets to prevent "line" formation
-                vec3 targetJitter = vec3(rand(uv + 0.1), rand(uv + 0.2), rand(uv + 0.3)) * 30.0 - 15.0;
+                vec3 targetJitter = vec3(rand(idSeed + 0.1), rand(idSeed + 0.2), rand(idSeed + 0.3)) * 30.0 - 15.0;
                 desA += targetJitter;
                 desB += targetJitter;
                 
@@ -2647,7 +2651,7 @@ ${updateNearestCode}
                 // small one is nimble. sizeMul is a per-bird constant, so this cannot jitter.
                 // Speed LIMITS stay uniform - mass changes how fast velocity can change, never the
                 // speed a bird prefers, which is what keeps this from sorting the flock.
-                float sizeMul = birdSizeMul(myIndex);
+                float sizeMul = birdSizeMul(spawnId);
                 float accelMul = mix(1.0, 1.0 / max(sizeMul, 0.2), uMassSpread);
                 float birdMinSpeed = uMinSpeed;
                 float birdMaxSpeed = uMaxSpeed;
@@ -2913,11 +2917,16 @@ ${updateNearestCode}
 
             void main() {
                 float myIndex = floor(reference.y * resolution.y) * resolution.x + floor(reference.x * resolution.x);
-                // Rolling fade: birds fade in/out based on their index relative to uActiveBoids
+                // Identity comes from the stable spawn ID in position.w, never from the texel
+                // index: the spatial sort moves birds between texels as they fly, so keying the
+                // fade band or the per-bird size off the texel would make a bird change size and
+                // fade state simply by flying somewhere else.
+                float spawnId = texture2D(texturePosition, reference).w;
+                // Rolling fade: birds fade in/out based on their spawn ID relative to uActiveBoids
                 // We use uFadeWindow to create a smooth transition at the leading edge
-                vAlpha = clamp((uActiveBoids - myIndex) / max(1.0, uFadeWindow), 0.0, 1.0);
+                vAlpha = clamp((uActiveBoids - spawnId) / max(1.0, uFadeWindow), 0.0, 1.0);
                 
-                if (myIndex >= uMaxBoids) {
+                if (spawnId >= uMaxBoids) {
                     vAlpha = 0.0;
                 }
 
@@ -2987,7 +2996,7 @@ ${updateNearestCode}
                 mat3 rot = mat3(xAxisBanked, yAxisBanked, zAxis);
 
                 // Flapping Animation
-                float birdIndex = myIndex;
+                float birdIndex = spawnId;
                 // Improved hash for better randomization
                 float hash = fract(sin(birdIndex * 12.9898 + birdIndex * 0.123) * 43758.5453);
                 float hash2 = fract(sin(birdIndex * 78.233 + 1.0) * 31415.9265);
@@ -3007,7 +3016,7 @@ ${updateNearestCode}
                 // per-bird CONSTANT, which matters: flapSpeed is the phase basis for sin(), so
                 // anything that varied over time would jump the wings mid-stroke.
                 float flapSpeed = uFlapRate * (1.0 + (hash * 2.0 - 1.0) * uFlapRateVar)
-                                / mix(1.0, birdSizeMul(myIndex), uFlapSizeFreq);
+                                / mix(1.0, birdSizeMul(spawnId), uFlapSizeFreq);
 
                 // ---- How hard is this bird working? ----
                 // Driven by the bird's real state against the live speed band, so the whole range
@@ -3083,7 +3092,7 @@ ${updateNearestCode}
 
                 // Bouncing and wing effect for flapping
                 // Per-bird size: global size scaled by this bird's random size variance.
-                float birdSize = uBirdSize * birdSizeMul(myIndex);
+                float birdSize = uBirdSize * birdSizeMul(spawnId);
                 vec3 birdPos = position * birdSize;
 
                 if (uIs2D > 0.5) {
@@ -3764,7 +3773,8 @@ ${updateNearestCode}
             const worldCenterZ = BOUNDARY_Z_MIN + localCenterZ * cosT;
             const worldCenterY = hingeY - localCenterZ * sinT;
 
-            for (let k = 0, kl = theArray.length; k < kl; k += 4) {
+            let spawnId = 0;
+            for (let k = 0, kl = theArray.length; k < kl; k += 4, spawnId++) {
                 const radius = STARTING_BIRDS_RADIUS * Math.cbrt(Math.random());
                 const theta = Math.random() * 2 * Math.PI;
                 const phi = Math.acos(2 * Math.random() - 1);
@@ -3772,7 +3782,11 @@ ${updateNearestCode}
                 theArray[k + 0] = radius * Math.sin(phi) * Math.cos(theta);
                 theArray[k + 1] = worldCenterY + radius * Math.sin(phi) * Math.sin(theta);
                 theArray[k + 2] = worldCenterZ + radius * Math.cos(phi);
-                theArray[k + 3] = 0.0; // Reserved. Affinity is derived from the bird index in-shader.
+                // Stable spawn ID. Once the arrays are sorted spatially a bird's texel index
+                // changes every time it moves, so anything that must stay constant for the life of
+                // a bird - its size, its target affinity, its target jitter, its place in the
+                // fade band - has to hang off this instead of off the texel index.
+                theArray[k + 3] = spawnId;
             }
         }
 
