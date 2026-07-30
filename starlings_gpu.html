@@ -957,9 +957,9 @@
 
         // == Bird behavior == //
         let SEPARATION_DIST_SQ = 2500.0;  // 2500.0. The space between birds. Causes "bees" effect if value is too high
-        const SEPARATION_WEIGHT = 15.0; // 15.0. Higher value than others to give priority and prevent clumping
-        const ALIGNMENT_DIST_SQ = 350.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
-        const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
+        const SEPARATION_WEIGHT = 5.0; // 15.0. Higher value than others to give priority and prevent clumping
+        const ALIGNMENT_DIST_SQ = 100.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
+        const ALIGNMENT_WEIGHT = 0.8; // 14.0. Causes uniformity if value is too high.
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
         const MAX_BANKING = 2.35619; // 2.35619. Limit to 2.35619 radians (135 degrees) to prevent fully upside-down flight.
