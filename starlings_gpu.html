@@ -574,7 +574,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.10.0 build 58<br />
+                    Version 0.10.0 build 64<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -969,14 +969,14 @@
         // SEPARATION_DIST_SQ: low at 1 bird, high at max birds.
         let SEPARATION_DIST_SQ = 2400.0;  // 2400.0. The space between birds. Causes "bees" effect if value is too high
         const SEP_COH_DIST_MIN = 1; // 900. Used at min birds. The distance at which birds stop separating and start to cohere. If too low, birds clump together. Too high, birds scatter.
-        const SEP_COH_DIST_MAX = 2400; // 1200. Used at max birds.
+        const SEP_COH_DIST_MAX = 1800; // 1200. Used at max birds.
         const SEPARATION_WEIGHT = 5.0; // 15.0. Higher value than others to give priority and prevent clumping
         // COHESION_DIST_SQ: high at 1 bird, low at max birds.
         let COHESION_DIST_SQ = 0.0;  // From how far birds get pulled together. // Dynamically adjusted by COHESION_DIST_SQ_PCT below.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
         let COHESION_WEIGHT = 0.0;  // Causes clumping if value is too high. // Dynamically adjusted by COHESION_WEIGHT_PCT below.
-        const COH_WEIGHT_MIN = 0.01; // 0.10. Used at max birds.
-        const COH_WEIGHT_MAX = 2.5; // 1.00. Used at min birds.
+        const COH_WEIGHT_MIN = 0.1; // 0.10. Used at max birds.
+        const COH_WEIGHT_MAX = 3.5; // 1.00. Used at min birds.
         // Banking //
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
@@ -1063,7 +1063,7 @@
         const PREDATOR_WEIGHT = 15.0; // 5.0 to force any clouds apart
 
         // -- Targets -- //
-        const TARGET_WEIGHT = 0.1; // 0.8. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.0; // 0.1 - 0.8. This is the attraction to the targets
         const TARGET_SPEED_MULT = 1.83; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
         const TARGET_FLIP_LOW = 5000; // speed at which targets A and B swap places randomly between low and high.
         const TARGET_FLIP_HIGH = 15000;
@@ -1141,7 +1141,7 @@
         const TARGET_ORBIT_Y_PERIOD = 52.0;
 
         // -- Turbulence -- //
-        const BASE_TURBULENCE_WEIGHT = 0.04; // 0.06. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
+        const BASE_TURBULENCE_WEIGHT = 0.02; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
         const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
         const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
