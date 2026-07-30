@@ -919,7 +919,7 @@
         // 3.0Hz reproduces the previous hard-coded rate almost exactly: it maps to a phase speed of
         // 30.2-45.2 across the per-bird spread, where the old magic numbers gave 30-45. So this
         // change makes the rate expressible without altering the shipped look.
-        const FLAP_RATE_HZ       = 3.5;  // 3.0. Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
+        const FLAP_RATE_HZ       = 3.0;  // 3.0. Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
         const FLAP_RATE_VARIANCE = 0.3;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
 
         // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
@@ -965,7 +965,7 @@
 
         // == Bird behavior == //
         const ALIGNMENT_DIST_SQ = 150.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
-        const ALIGNMENT_WEIGHT = 1.0; // 14.0. Causes uniformity if value is too high.
+        const ALIGNMENT_WEIGHT = 2.0; // 14.0. Causes uniformity if value is too high.
         // SEPARATION_DIST_SQ: low at 1 bird, high at max birds.
         let SEPARATION_DIST_SQ = 2400.0;  // 2400.0. The space between birds. Causes "bees" effect if value is too high
         const SEP_COH_DIST_MIN = 1; // 900. Used at min birds. The distance at which birds stop separating and start to cohere. If too low, birds clump together. Too high, birds scatter.
@@ -976,7 +976,7 @@
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
         let COHESION_WEIGHT = 0.0;  // Causes clumping if value is too high. // Dynamically adjusted by COHESION_WEIGHT_PCT below.
         const COH_WEIGHT_MIN = 0.01; // 0.10. Used at max birds.
-        const COH_WEIGHT_MAX = 1.00; // 1.00. Used at min birds.
+        const COH_WEIGHT_MAX = 2.5; // 1.00. Used at min birds.
         // Banking //
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
@@ -1470,12 +1470,8 @@
             const activeNow = u.uActive.value;
             sortSeedFrame++;
             const drift = Math.abs(activeNow - sortSeedActive);
-            // Since inactive birds now sort by spawn ID (see keyAt), a moving active/inactive
-            // boundary no longer strands birds far from where they belong - a bird crosses it at
-            // the boundary itself and odd-even walks it inward from there. So the threshold can be
-            // loose: this is a safety net against accumulated disorder, not the mechanism.
             const needReseed = sortSeedActive < 0
-                || (drift > Math.max(512, sortSeedActive * 0.10) && sortSeedFrame > 45);
+                || (drift > Math.max(48, sortSeedActive * 0.02) && sortSeedFrame > 20);
 
             if (!sortSeeded || needReseed) {
                 u.uMode.value = 0;
@@ -2242,14 +2238,9 @@
 
             uint keyAt(int i) {
                 vec4 p = texelFetch(uPosKey, coordOf(i), 0);
-                // Inactive birds carry a key above every possible Morton code (which is 30 bits, so
-                // 0x3fffffff at most), collecting them at the tail and keeping the active set
-                // contiguous at the head. Among themselves they are ordered by spawn ID, and that
-                // detail matters: the next bird to be activated is then the FIRST texel past the
-                // boundary instead of an arbitrary one deep in the tail. Odd-even transposition
-                // moves a bird by one texel per pass, so a bird that thawed 200,000 texels out
-                // would sit outside the drawn range for minutes.
-                if (p.w >= uActive) return 0x80000000u + uint(p.w);
+                // Inactive birds carry the maximum key so they collect at the tail, which keeps the
+                // active set contiguous at the head of the array.
+                if (p.w >= uActive) return 0xffffffffu;
                 return mortonKey(p.xyz);
             }
 
@@ -2303,19 +2294,6 @@
                 return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
             }
 
-            // Texel of a live bird for an inactive bird to park on. Both compute shaders evaluate
-            // this same expression, so a parked bird's position and velocity come from the SAME
-            // donor and it thaws as a coherent bird rather than a mismatched pair.
-            vec2 donorUv(float id, float liveCount, vec2 res) {
-                float h = fract(sin(id * 45.2331 + 7.317) * 31547.193);
-                float idx = floor(h * max(liveCount - 1.0, 0.0));
-                return (vec2(mod(idx, res.x), floor(idx / res.x)) + 0.5) / res;
-            }
-
-            // How far a parked bird sits from its donor. Roughly a comfortable neighbour spacing:
-            // close enough to be inside the flock on thaw, far enough not to arrive as a collision.
-            #define PARK_SPREAD 10.0
-
             void main() {
                 vec2 uv = gl_FragCoord.xy / resolution.xy;
                 float myIndex = floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x);
@@ -2329,19 +2307,7 @@
                 // texel says nothing about whether it is an active bird, so gating on the texel
                 // would freeze live birds that happened to sort past the active count.
                 if (spawnId >= activeBoids) {
-                    // An inactive bird is parked on top of a live one rather than left frozen where
-                    // it was last simulated. Frozen, nearly all of them still sit in the start-up
-                    // sphere, so raising the count thawed them into an empty patch of sky and they
-                    // had to fly across to the flock - the pop-in. Parked, a bird that thaws is
-                    // already inside the murmuration, moving with a real neighbour.
-                    vec4 donor = texture2D(texturePosition, donorUv(spawnId, activeBoids, resolution.xy));
-                    if (donor.w < activeBoids) {
-                        vec3 off = vec3(rand(vec2(spawnId, 1.7)),
-                                        rand(vec2(spawnId, 3.1)),
-                                        rand(vec2(spawnId, 5.9))) * 2.0 - 1.0;
-                        pos = donor.xyz + off * PARK_SPREAD;
-                    }
-                    gl_FragColor = vec4(pos, spawnId);
+                    gl_FragColor = posData;
                     return;
                 }
                 vec3 vel = texture2D(textureVelocity, uv).xyz;
@@ -2484,15 +2450,6 @@
                 return 1.0 + (h * 2.0 - 1.0) * BIRD_SIZE_VARIANCE;
             }
 
-            // Texel of a live bird for an inactive bird to park on. Both compute shaders evaluate
-            // this same expression, so a parked bird's position and velocity come from the SAME
-            // donor and it thaws as a coherent bird rather than a mismatched pair.
-            vec2 donorUv(float id, float liveCount, vec2 res) {
-                float h = fract(sin(id * 45.2331 + 7.317) * 31547.193);
-                float idx = floor(h * max(liveCount - 1.0, 0.0));
-                return (vec2(mod(idx, res.x), floor(idx / res.x)) + 0.5) / res;
-            }
-
             void main() {
                 float myIndex = floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x);
                 vec2 uv = gl_FragCoord.xy / resolution.xy;
@@ -2503,11 +2460,7 @@
 
                 // Gate on the spawn ID, not the texel - see the position shader for why.
                 if (spawnId >= activeBoids) {
-                    // Park onto the same donor the position shader parks onto, so a thawing bird
-                    // resumes with a neighbour's heading instead of one it held minutes ago.
-                    vec2 dUv = donorUv(spawnId, activeBoids, resolution.xy);
-                    bool donorLive = texture2D(texturePosition, dUv).w < activeBoids;
-                    gl_FragColor = texture2D(textureVelocity, donorLive ? dUv : uv);
+                    gl_FragColor = texture2D(textureVelocity, uv);
                     return;
                 }
 
@@ -4729,21 +4682,9 @@ ${updateNearestCode}
                             else smoothFadeWindow = bandTarget;
                         }
 
-                        // Simulate the birds that are actually shown, plus a small lookahead so a
-                        // bird is already flying before the leading edge reveals it.
-                        //
-                        // This used to be max(activeBoids, smoothActiveBoids), floored at
-                        // STARTING_BIRDS (= MAX_BIRDS/6 = 43,690). But activeBoids is the
-                        // frame-rate CAP, not a count: it ramps to the ceiling on any machine that
-                        // can hold the frame rate and only comes down when FPS drops. So showing
-                        // 1,500 birds still simulated ~44,000 of them, and the 1,500 on screen were
-                        // a random 1-in-29 sample scattered through a much larger, denser flock.
-                        // That is why small flocks looked sparse and uncohesive however the weights
-                        // were tuned - each visible bird's real neighbours were there, just not
-                        // drawn. Showing a flock now means simulating that flock.
-                        const simLookahead = Math.max(128, smoothActiveBoids * 0.05);
-                        const simulationCount = Math.min(MAX_BIRDS,
-                            Math.max(1, Math.ceil(smoothActiveBoids + simLookahead)));
+                        // Simulate every bird that is even partially visible (the leading edge
+                        // covers the fade band on both spawn and despawn).
+                        const simulationCount = Math.min(MAX_BIRDS, Math.max(STARTING_BIRDS, smoothActiveBoids));
 
                         if (birdMesh && birdMesh.material.uniforms.uFadeWindow) {
                             birdMesh.material.uniforms.uFadeWindow.value = Math.max(0.001, smoothFadeWindow);
@@ -4783,6 +4724,10 @@ ${updateNearestCode}
                         velocityUniforms["boundsZMax"].value = BOUNDARY_Z_MAX;
                         velocityUniforms["boundsTiltAngle"].value = BOUNDARY_TILT_ANGLE * Math.PI / 180;
                         
+                        // Ensure fading birds are still processed by compute shaders
+                        const computeActiveBoids = Math.max(activeBoids, smoothActiveBoids);
+                        velocityUniforms["activeBoids"].value = computeActiveBoids;
+                        positionUniforms["activeBoids"].value = computeActiveBoids;
 
                         // Target randomization logic
                         targetSwapTimer -= PHYSICS_STEP;
@@ -4979,19 +4924,9 @@ ${updateNearestCode}
                         }
                     });
                     
-                    // Update instance count in larger steps to avoid driver-level flickering.
-                    // It must cover every texel that can hold a SIMULATED bird, not just the
-                    // visible count. Before the spatial sort a bird's texel was its spawn ID, so
-                    // drawing the first uMaxBoids texels drew exactly the visible birds. The sort
-                    // orders texels by Morton code instead, which scatters the visible birds
-                    // uniformly through the whole simulated head of the array - so a limit taken
-                    // from uMaxBoids cut most of them off, and *which* ones it cut changed every
-                    // frame as the sort permuted. That was the birds blinking in and out of
-                    // existence. Invisible instances are nearly free: the vertex shader clips them
-                    // on vAlpha <= 0 after a single texture fetch.
-                    const drawableBoids = Math.max(velocityUniforms['activeBoids'].value,
-                                                   material.uniforms.uMaxBoids.value);
-                    const targetInstanceCount = Math.ceil(drawableBoids / 1000) * 1000 + 2000;
+                    // Update instance count in larger steps to avoid driver-level flickering
+                    const currentMaxBoids = material.uniforms.uMaxBoids.value;
+                    const targetInstanceCount = Math.ceil(currentMaxBoids / 1000) * 1000 + 2000;
                     birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
                 }
 
