@@ -938,7 +938,7 @@
         // Change 5 alone removes the loops; this is a separate taste knob for how much vertical
         // travel the flock does at all. It flattens the murmuration as it rises - 0.008 is a
         // gentle trim, 0.02 noticeably calms the vertical churn, 0.03+ reads as a pancake.
-        const VERTICAL_DRAG = 0.0; // 0.0 = off (neutral). Try 0.008 for a gentle trim.
+        const VERTICAL_DRAG = 0.008; // 0.0 = off (neutral). Try 0.008 for a gentle trim.
 
         // Change 7: progressive leveling. Banking is render-only roll (see the note in the velocity
         // shader), so this is a look knob, not a flight one - it cannot stop a loop. It makes the
