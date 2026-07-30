@@ -70,6 +70,23 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     alignment metric.
 [ ] Order of work: rebalance ALIGNMENT_WEIGHT against the new duty cycle -> confirm the look by eye
     -> re-run the payoff experiment -> then build the sort.
+[x] Fix A step 2 SHIPPED. Odd-even transposition in the steady state (monotone, so it is valid on
+    live data - a bitonic schedule spread across frames is not, and measured worst at schedule
+    end), seeded by a one-shot full bitonic sweep. Inactive birds sort to the tail ordered by
+    spawn ID, so the next bird to be activated crosses the boundary AT the boundary instead of
+    materialising 200,000 texels away. Window quality holds at ~25-27% of true-nearest.
+[!] The visible flock and the simulated flock were not the same flock. activeBoids is the
+    frame-rate CAP, and the simulation count was max(activeBoids, smoothActiveBoids) floored at
+    STARTING_BIRDS (MAX_BIRDS/6 = 43,690) - so showing 1,500 birds simulated ~44,000 of them and
+    drew a random 1-in-29 sample scattered through a much larger, denser flock. That is the real
+    reason small flocks read as sparse and uncohesive no matter how separation/alignment/cohesion
+    were tuned: each visible bird's actual neighbours existed, they just weren't drawn. Now fixed -
+    the simulation follows the shown count plus a small lookahead. Consequences to watch:
+    * Low bird counts should finally look like small flocks rather than a thin gas.
+    * The weights were all tuned against the old sampling. They may need another pass now that
+      what is on screen is what is being simulated.
+    * GPU cost now tracks the slider (up to ~25x cheaper at low counts), so the FPS governor is
+      connected to real load for the first time. Expect it to settle rather than sit pinned.
 
 ### 2. Behavioural inertia so turns propagate as waves
 [ ] Real flocks propagate a turn as a sharp wave travelling several times faster than the birds
@@ -113,5 +130,17 @@ not rendering; the cheap wins below them are already wired up as tunable constan
 
 ## Bugs
 [ ] The bottom edge of the reflection stretches out, is darker and doesn't blend properly. This is likely due to it being the edge of the image, edge of the render or both, meaning it has nothing to blur from. Figure out how to stop the reflection stretch and make it look like the rest of the blurred reflection.
-[ ] When birds are supposed to fade-in, especially when increasing with the slider, they start to pop-in. It seems like the fade-in and spawn frequency are misaligned or lose alignment.
+[x] When birds are supposed to fade-in, especially when increasing with the slider, they start to
+    pop-in. Root cause: inactive birds were frozen wherever they were last simulated, which for
+    almost all of them was the start-up sphere. Raising the count thawed them into an empty patch
+    of sky and they had to fly across to the flock. They are now parked on top of a live bird
+    (position and velocity from the same donor), so a bird that thaws is already inside the
+    murmuration. Measured: birds within 40 of the leading edge sit at a median 67-110 units from
+    the flock centroid, against a flock r50 of 72-117 - i.e. at an ordinary flock radius.
+[x] Birds blipping in and out of existence, fades behaving erratically. geometry.instanceCount was
+    derived from uMaxBoids (the visible count). That was correct only while a bird's texel WAS its
+    spawn ID; the Morton sort orders texels by position instead, scattering the visible birds
+    through the whole simulated head of the array, so most of them fell outside the drawn range -
+    and which ones changed every frame as the sort permuted. Measured before the fix: 70.5% of
+    visible birds not drawn, going from 0% to 70.5% in half a second as a re-seed landed.
 [x] Figure out why the murmuration becomes fuzzier and more chaotic over time. The cohesion seems to remain, with "globs" of birds undulating and swirling around as usual, but on the outer edges (and perhaps inside, too) the birds are darting in and out instead of flying with the group in unison. Could be an alignment thing? Maybe remove or reduce the random deviation?
