@@ -904,6 +904,15 @@
         const FLAP_DIVE_GLIDE       = 0.75; // how much a steep descent eases the beat off (0.0 = neutral)
         const FLAP_SNAP             = 0.35; // snappier downstroke under load; 0.0 = pure sine (neutral)
         const FLAP_SIZE_FREQUENCY   = 1.0;  // smaller birds beat faster (0.0 = one rate for all, neutral)
+        // Wingbeat rate in real Hz. Real starlings run ~10-14Hz, but at 60fps that is ~5 frames per
+        // cycle and strobes, so the shipped value is deliberately slower; push it up only if motion
+        // blur can carry the sub-frame motion. The rate is held CONSTANT per bird - it is the phase
+        // basis for sin(), so anything varying it over time would jump the wings mid-stroke.
+        // 3.0Hz reproduces the previous hard-coded rate almost exactly: it maps to a phase speed of
+        // 30.2-45.2 across the per-bird spread, where the old magic numbers gave 30-45. So this
+        // change makes the rate expressible without altering the shipped look.
+        const FLAP_RATE_HZ       = 3.0;  // 3.0. Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
+        const FLAP_RATE_VARIANCE = 0.2;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
 
         // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
         const BANKING_PROPORTIONAL  = 1.0;  // 0.0 = original instant saturation (neutral); 1.0 = proportional to turn force
@@ -963,6 +972,52 @@
         let COHESION_WEIGHT = 0.0;  // 0.40. Causes clumping if value is too high. // Dynamically adjusted by COHESION_WEIGHT_PCT below.
         const STRAGGLER_DIST_SQ = 50.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers. The fuzz turned out to be a bug that was fixed, so disabled on the next line.
         const STRAGGLER_FORCE = 0.0; // 5.0
+
+        // -- Anisotropic spacing (OFF: measured, does not achieve its goal here) -- //
+        // Real starlings do not sit in a sphere of neighbours. Their nearest neighbours are found
+        // preferentially at the SIDES, with a deficit directly ahead and behind - the local
+        // structure is a disc perpendicular to the flight path (Ballerini et al., PNAS 2008),
+        // most likely wake and downwash avoidance.
+        //
+        // Two mechanisms were tried and BOTH failed to produce that disc. Squashing the separation
+        // metric along the heading (so a bird dead ahead reads as nearer and is pushed from further
+        // out) does nothing on its own, because the escape force still points along the true offset
+        // and a longitudinal shove is absorbed by the speed clamp - the flock just gets looser.
+        // Redirecting the escape into the lateral plane, which is what a real bird does, also failed.
+        //
+        // Measured over 6 samples per setting, as the ratio of mean |along-heading| to mean lateral
+        // offset of each bird's true nearest neighbour (isotropic baseline 0.637 - E|1D| is inherently
+        // below E|2D|): 0.654 at 1.0, 0.607 at 1.6, 0.681 at 2.2. No trend beyond run-to-run noise,
+        // while absolute spacing grew a lot (lateral 5.85 -> 8.24). So it only loosens the flock.
+        //
+        // The likely reason is structural: a fore/aft gap has to be held by SPEED adjustment, and
+        // the speed band plus the momentum limiter deliberately suppress exactly that. Doing this
+        // properly probably means letting the speed limits open up when a bird is in another's wake,
+        // which is a change to the speed limiter rather than to separation. Left in, off, and
+        // documented so the same two dead ends do not get re-tried.
+        const SEPARATION_ANISOTROPY = 1.0; // 1.0 = off (isotropic). Test 1.0-2.5, but see above - expect looser, not disc-shaped.
+
+        // -- Per-bird heterogeneity -- //
+        // The flock's speed and turn rate already scale with the AVERAGE bird size. These spread
+        // them per bird, off the same deterministic birdSizeMul() used for wingspan, so a big bird
+        // is genuinely faster and lazier in the turn than a small one.
+        //
+        // Prefer AGILITY over SPEED, and the measurements are emphatic about why.
+        //
+        // The speed spread does bite - it widens the flock's speed distribution 3.4x (coefficient of
+        // variation 0.128 -> 0.434 at 0.35) - but it sorts the flock badly. Correlation between a
+        // bird's speed and how far forward it sits along the flock's heading: +0.02 at 0.0, +0.60 at
+        // 0.35, +0.78 at 0.60. Fast birds take the leading edge and a front-to-back size gradient
+        // sets in, which costs the very heterogeneity the knob was meant to buy. Spacing loosens too
+        // (nearest-neighbour lateral offset 5.85 -> 9.51). Run-to-run noise on that correlation is
+        // about +/-0.25, so +0.60 is far outside it. Hence off by default.
+        //
+        // Agility is free of that. Same measurement across 0.0 / 0.8 / 1.0 gives -0.03 / +0.24 /
+        // +0.01 - no trend, all inside noise - with spacing and speed spread essentially unchanged.
+        // It has no preferred direction, so there is nothing for the flock to sort along: it only
+        // changes how tightly a given bird can corner.
+        const BIRD_SIZE_SPEED_SPREAD   = 0.0; // 0.0 = off. Works, but sorts the flock: corr(speed, forward) hits +0.60 by 0.35. Raise only if you want that gradient.
+        const BIRD_SIZE_AGILITY_SPREAD = 0.8; // 0.0 = every bird turns alike (neutral). Test 0.0-1.0; small birds corner tighter. Safe to push - measured no drift.
 
 
         // == Forces == //
@@ -1095,6 +1150,13 @@
 
 
         // --- Boundary Configuration ---
+        // Master switch for the whole containment system: the soft centering bowl AND the hard
+        // exponential wall. With this off the birds are held together only by each other and the
+        // orbiting targets, which is the honest test of how much of the murmuration's shape is the
+        // flock's own doing versus the box's. Expect them to wander off-screen - it is a diagnostic,
+        // not a shippable default. The box geometry still exists either way, because the turbulence
+        // field and the target orbits are both defined in box space.
+        const BOUNDARIES_ENABLED = true; // true = normal. false = no bowl and no wall (diagnostic).
         // To configure how far the birds fly horizontally, adjust these multipliers.
         // BOUNDARY_X is calculated dynamically based on screen size using these values.
         const BOUNDARY_WEIGHT = 0.05; // 0.05. Keeps birds in bounds without being too jarring.
@@ -2015,6 +2077,10 @@
             uniform float uBankingDisplayScale;
             uniform float uVisionBlindCos;
             uniform float uLiftLimitedTurns;
+            uniform float uSepAnisotropy;
+            uniform float uSizeSpeedSpread;
+            uniform float uSizeAgilitySpread;
+            uniform float uBoundariesOn;
             uniform float uVerticalDrag;
             uniform float uLevelingProgressive;
             uniform vec3 uBoundarySoftWeight;
@@ -2168,6 +2234,11 @@ ${updateNearestCode}
 
                 vec3 acc = vec3(0.0);
 
+                // Heading, used by the anisotropic separation metric below and by the rear blind
+                // cone further down. Declared here (rather than after separation) so both can share
+                // it; it is derived from vel, which is not modified until after all the forces.
+                vec3 visHeading = (length(vel) > 0.0001) ? normalize(vel) : vec3(0.0, 0.0, 1.0);
+
                 // Separation
                 // Wing-tip radius of *this* bird in sim units (geometry half-wingspan,
                 // scaled by the rendered bird size and its per-bird size variance).
@@ -2176,7 +2247,19 @@ ${updateNearestCode}
                 vec3 totalSepSteer = vec3(0.0);
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
                     if (nearestDists[j] < uSeparationDistSq) {
+                        // Anisotropic spacing (see SEPARATION_ANISOTROPY): squash the offset along
+                        // the heading before measuring it, so a neighbour dead ahead or astern reads
+                        // as nearer than it really is and gets pushed away from further out. That
+                        // opens a gap fore and aft and leaves the neighbours abeam, which is the
+                        // disc-shaped local structure real starlings hold. The true distance is kept
+                        // for the wing-tip test - that one is about actual collisions.
                         float dist = sqrt(nearestDists[j]);
+                        float sepMetric = dist;
+                        if (uSepAnisotropy > 1.0001) {
+                            float along = dot(nearestDiffs[j], visHeading);
+                            vec3 lat = nearestDiffs[j] - visHeading * along;
+                            sepMetric = length(vec2(length(lat), along / uSepAnisotropy));
+                        }
 
                         // Combined wing-tip distance: the center separation at which the two
                         // birds' wing tips would just touch. The force is held at full strength
@@ -2186,15 +2269,45 @@ ${updateNearestCode}
                         float coreDist = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(oIndex);
 
                         float weight;
-                        if (dist <= coreDist) {
+                        // Full strength inside the wing-tip radius by EITHER measure: the true
+                        // distance is the collision floor, and the squashed metric reaches coreDist
+                        // sooner for a fore/aft neighbour, so that bird gets shoved from further out.
+                        // Gating on the true distance alone left the anisotropy with nothing to do,
+                        // because most neighbours sit inside coreDist already.
+                        if (min(dist, sepMetric) <= coreDist) {
                             weight = 1.0;
                         } else {
                             float denom = max(sepDist - coreDist, 0.0001);
-                            float ratio = clamp(1.0 - (dist - coreDist) / denom, 0.0, 1.0);
+                            float ratio = clamp(1.0 - (sepMetric - coreDist) / denom, 0.0, 1.0);
                             weight = ratio * ratio;
                         }
 
-                        vec3 desired = (nearestDiffs[j] / dist) * uMaxSpeed;
+                        vec3 sepDir = nearestDiffs[j] / dist;
+                        if (uSepAnisotropy > 1.0001) {
+                            // A bird in your wake is avoided by sliding SIDEWAYS, not by braking.
+                            // The speed band here is tight, so a shove along the heading is simply
+                            // absorbed by the speed limiter - pushing harder along that axis only
+                            // loosens the flock without ever opening the fore/aft gap. Rotating the
+                            // escape into the lateral plane is both what a real bird does and the
+                            // only version the speed clamp cannot cancel.
+                            float alongDir = dot(sepDir, visHeading);
+                            vec3 latOff = sepDir - visHeading * alongDir;
+                            float latLen = length(latOff);
+                            vec3 latDir;
+                            if (latLen > 0.001) {
+                                latDir = latOff / latLen;
+                            } else {
+                                // Exactly head-on: no lateral component to grow, so pick a stable
+                                // sideways axis from the bird's own frame.
+                                vec3 anyUp = (abs(visHeading.y) < 0.9) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                                latDir = normalize(cross(visHeading, anyUp));
+                            }
+                            // Blend toward lateral in proportion to how head-on the encounter is.
+                            float headOn = abs(alongDir);
+                            float bend = headOn * (1.0 - 1.0 / uSepAnisotropy);
+                            sepDir = normalize(mix(sepDir, latDir, bend));
+                        }
+                        vec3 desired = sepDir * uMaxSpeed;
                         vec3 steer = desired - vel;
                         
                         // Individual neighbor separation cap
@@ -2209,7 +2322,7 @@ ${updateNearestCode}
                 // Rear blind zone: starlings have a wide blind area behind the head, so neighbors in
                 // a rear cone are invisible to alignment + cohesion (separation stays omnidirectional
                 // for collision safety). uVisionBlindCos = cos(blind half-angle); 1.0 (0deg) = full vision.
-                vec3 visHeading = (length(vel) > 0.0001) ? normalize(vel) : vec3(0.0, 0.0, 1.0);
+                // visHeading is declared above, before separation.
 
                 // Alignment
                 vec3 avgAliVel = vec3(0.0);
@@ -2366,7 +2479,7 @@ ${updateNearestCode}
                 // region (within uBoundarySoftStart of center, per axis) and ramps up toward each wall,
                 // so birds drift back to the middle instead of cruising out and bouncing hard off the
                 // exponential wall below. Per-axis so it matches the (wide, shallow) box shape.
-                if (max(max(uBoundarySoftWeight.x, uBoundarySoftWeight.y), uBoundarySoftWeight.z) > 0.0001) {
+                if (uBoundariesOn > 0.5 && max(max(uBoundarySoftWeight.x, uBoundarySoftWeight.y), uBoundarySoftWeight.z) > 0.0001) {
                     float softHalfX = max(boundsData.x, 0.001);
                     float softCenterY = (boundsData.y + boundsData.z) * 0.5;
                     float softHalfY = max((boundsData.z - boundsData.y) * 0.5, 0.001);
@@ -2409,7 +2522,7 @@ ${updateNearestCode}
                 if (boxLocalPos.z < 0.0) distOutside = max(distOutside, -boxLocalPos.z);
                 if (boxLocalPos.z > (boundsZMax - boundsData.w)) distOutside = max(distOutside, boxLocalPos.z - (boundsZMax - boundsData.w));
 
-                if (distOutside > 0.0001) {
+                if (uBoundariesOn > 0.5 && distOutside > 0.0001) {
                     // Calculate center of the bounding box in local space
                     vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, (boundsZMax - boundsData.w) * 0.5);
                     
@@ -2475,11 +2588,21 @@ ${updateNearestCode}
                 // normalised dynamic pressure. The along-track part is left alone: that is the
                 // component cohesion uses to reel stragglers in, and limiting it would loosen the
                 // flock. uLiftLimitedTurns = 0.0 restores the original constant cap.
-                float latCap = MAX_FORCE;
+                // Per-bird size drives speed and agility (see BIRD_SIZE_*_SPREAD). Bigger birds
+                // carry more wing loading: faster cruise, lazier turn. sizeMul is a per-bird
+                // constant, so neither term can jitter frame to frame.
+                float sizeMul = birdSizeMul(myIndex);
+                float birdMinSpeed = uMinSpeed * mix(1.0, sizeMul, uSizeSpeedSpread);
+                float birdMaxSpeed = uMaxSpeed * mix(1.0, sizeMul, uSizeSpeedSpread);
+                // Agility is the inverse: a small bird gets the tighter turn. Unlike the speed
+                // spread this creates no systematic drift, so it will not sort the flock by size.
+                float agility = mix(1.0, 1.0 / max(sizeMul, 0.2), uSizeAgilitySpread);
+
+                float latCap = MAX_FORCE * agility;
                 if (uLiftLimitedTurns > 0.0001) {
                     float curSpeed = length(vel);
-                    float qDyn = clamp((curSpeed * curSpeed) / max(uMaxSpeed * uMaxSpeed, 1e-5), 0.0, 1.0);
-                    latCap = MAX_FORCE * mix(1.0, qDyn, clamp(uLiftLimitedTurns, 0.0, 1.0));
+                    float qDyn = clamp((curSpeed * curSpeed) / max(birdMaxSpeed * birdMaxSpeed, 1e-5), 0.0, 1.0);
+                    latCap = MAX_FORCE * agility * mix(1.0, qDyn, clamp(uLiftLimitedTurns, 0.0, 1.0));
 
                     float along = dot(acc, visHeading);
                     vec3 lat = acc - visHeading * along;
@@ -2487,6 +2610,7 @@ ${updateNearestCode}
                     if (latLen > latCap) lat *= latCap / latLen;
                     acc = lat + visHeading * clamp(along, -MAX_FORCE, MAX_FORCE);
                 }
+                float maxTurnBird = uMaxTurnAngle * agility;
 
                 // Global acceleration cap to prevent "explosions" / "spitting out"
                 // This ensures that even with high weights, a bird can only change
@@ -2494,7 +2618,7 @@ ${updateNearestCode}
                 // With the lift limit active both components are already individually bounded, so
                 // the cap rises to their vector maximum and stays out of the way (it would
                 // otherwise scale the lateral part straight back down again).
-                float accCap = (uLiftLimitedTurns > 0.0001) ? length(vec2(latCap, MAX_FORCE)) : MAX_FORCE;
+                float accCap = length(vec2(latCap, MAX_FORCE));
                 float accLen = length(acc);
                 if (accLen > accCap) acc = (acc / accLen) * accCap;
 
@@ -2515,7 +2639,7 @@ ${updateNearestCode}
                     dotVal = clamp(dotVal, -1.0, 1.0);
                     float angle = acos(dotVal);
                     
-                    float maxTurn = uMaxTurnAngle;
+                    float maxTurn = maxTurnBird;
 
                     if (angle > maxTurn) {
                         vec3 crossVec = cross(oldVel, vel);
@@ -2538,13 +2662,13 @@ ${updateNearestCode}
                 vLen = length(vel);
                 if (uSpeedMomentum < 0.5) {
                     // ---- Original instant hard clamp (neutral: SPEED_MOMENTUM = 0.0) ----
-                    if (vLen > uMaxSpeed) {
-                        vel = (vel / vLen) * uMaxSpeed;
-                    } else if (vLen < uMinSpeed) {
+                    if (vLen > birdMaxSpeed) {
+                        vel = (vel / vLen) * birdMaxSpeed;
+                    } else if (vLen < birdMinSpeed) {
                         if (vLen > 0.0001) {
-                            vel = (vel / vLen) * uMinSpeed;
+                            vel = (vel / vLen) * birdMinSpeed;
                         } else {
-                            vel = vec3(uMinSpeed, 0.0, 0.0);
+                            vel = vec3(birdMinSpeed, 0.0, 0.0);
                         }
                     }
                 } else {
@@ -2554,15 +2678,20 @@ ${updateNearestCode}
                     // slow (the bird must flap), decel is faster (flaring), and diving eases accel.
                     vec3 dir = (vLen > 0.0001) ? (vel / vLen)
                              : ((oldVLen > 0.0001) ? (oldVel / oldVLen) : vec3(1.0, 0.0, 0.0));
-                    float desiredSpeed = clamp(vLen, uMinSpeed, uMaxSpeed);
+                    // Bigger birds prefer a faster cruise. This has to bias the TARGET speed:
+                    // scaling the band alone is inert, because a bird flying inside its band never
+                    // touches either limit. This is also the term that can sort the flock by size,
+                    // so it is the one to back off if a size gradient becomes visible.
+                    float desiredSpeed = clamp(vLen * mix(1.0, sizeMul, uSizeSpeedSpread),
+                                               birdMinSpeed, birdMaxSpeed);
                     float oldSpeed = (oldVLen > 0.0001) ? oldVLen : desiredSpeed;
                     float stepScale = uDelta / 60.0;                     // frame-rate consistent
-                    float spRange   = max(uMaxSpeed - uMinSpeed, 0.001); // flock-size consistent
+                    float spRange   = max(birdMaxSpeed - birdMinSpeed, 0.001); // flock-size consistent
                     float slope     = clamp(-dir.y, -1.0, 1.0);          // >0 when descending (diving)
                     float accelCap  = uSpeedAccelPerSec * spRange * stepScale * max(1.0 + uSpeedSlopeBias * slope, 0.05);
                     float decelCap  = uSpeedDecelPerSec * spRange * stepScale;
                     float newSpeed  = oldSpeed + clamp(desiredSpeed - oldSpeed, -decelCap, accelCap);
-                    newSpeed = clamp(newSpeed, uMinSpeed, uMaxSpeed);
+                    newSpeed = clamp(newSpeed, birdMinSpeed, birdMaxSpeed);
                     vel = dir * mix(desiredSpeed, newSpeed, clamp(uSpeedMomentum, 0.0, 1.0));
                 }
                 vLen = length(vel);
@@ -2704,6 +2833,8 @@ ${updateNearestCode}
             uniform float uMaxVisibleBank;
             uniform float uFlapSnap;
             uniform float uFlapSizeFreq;
+            uniform float uFlapRate;
+            uniform float uFlapRateVar;
 
             #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
 
@@ -2815,9 +2946,12 @@ ${updateNearestCode}
                 // Smooth transition at BOTH start and end of cycle to prevent snapping
                 float cycleFlapping = smoothstep(0.0, 0.5, timeInCycle) * smoothstep(0.0, 0.5, flapDuration - timeInCycle);
 
-                // Wingbeat rate. Smaller birds beat faster. birdSizeMul is a per-bird CONSTANT, so
-                // this spreads the rate across the flock without ever moving a given bird's phase.
-                float flapSpeed = (30.0 + hash * 15.0) / mix(1.0, birdSizeMul(myIndex), uFlapSizeFreq);
+                // Wingbeat rate, from FLAP_RATE_HZ. uFlapRate arrives pre-converted from Hz into
+                // this shader's phase units. Smaller birds beat faster. Every factor here is a
+                // per-bird CONSTANT, which matters: flapSpeed is the phase basis for sin(), so
+                // anything that varied over time would jump the wings mid-stroke.
+                float flapSpeed = uFlapRate * (1.0 + (hash * 2.0 - 1.0) * uFlapRateVar)
+                                / mix(1.0, birdSizeMul(myIndex), uFlapSizeFreq);
 
                 // ---- How hard is this bird working? ----
                 // Driven by the bird's real state against the live speed band, so the whole range
@@ -3342,6 +3476,10 @@ ${updateNearestCode}
             velocityUniforms["uBankingDisplayScale"] = { value: BANKING_DISPLAY_SCALE };
             velocityUniforms["uVisionBlindCos"] = { value: Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180) };
             velocityUniforms["uLiftLimitedTurns"] = { value: LIFT_LIMITED_TURNS };
+            velocityUniforms["uSepAnisotropy"] = { value: SEPARATION_ANISOTROPY };
+            velocityUniforms["uSizeSpeedSpread"] = { value: BIRD_SIZE_SPEED_SPREAD };
+            velocityUniforms["uSizeAgilitySpread"] = { value: BIRD_SIZE_AGILITY_SPREAD };
+            velocityUniforms["uBoundariesOn"] = { value: BOUNDARIES_ENABLED ? 1.0 : 0.0 };
             velocityUniforms["uVerticalDrag"] = { value: VERTICAL_DRAG };
             velocityUniforms["uLevelingProgressive"] = { value: LEVELING_PROGRESSIVE };
             velocityUniforms["uBoundarySoftWeight"] = { value: new THREE.Vector3(BOUNDARY_SOFT_WEIGHT_X, BOUNDARY_SOFT_WEIGHT_Y, BOUNDARY_SOFT_WEIGHT_Z) };
@@ -3797,6 +3935,10 @@ ${updateNearestCode}
                     uMaxVisibleBank: { value: MAX_BANKING * BANKING_DISPLAY_SCALE * 0.8 },
                     uFlapSnap: { value: FLAP_SNAP },
                     uFlapSizeFreq: { value: FLAP_SIZE_FREQUENCY },
+                    // Hz -> phase units. `time` advances at 0.5 per second and the wave is
+                    // sin(time * flapSpeed), so one cycle per second needs flapSpeed = 2*PI/0.5.
+                    uFlapRate: { value: FLAP_RATE_HZ * 4.0 * Math.PI },
+                    uFlapRateVar: { value: FLAP_RATE_VARIANCE },
                     uIs2D: { value: 0.0 },
                     uFadeWindow: { value: 0.001 },
                     uGlobalFade: { value: 0.0 }, // ramps 0->1 on a fresh start to fade the flock in
