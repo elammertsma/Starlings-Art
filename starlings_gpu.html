@@ -1031,6 +1031,7 @@
         const TARGET_ORBIT_Y_PERIOD = 52.0;
 
         // -- Turbulence -- //
+        const BASE_TURBULENCE_WEIGHT = 0.04; // 0.06. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
         const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
         const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
@@ -1059,7 +1060,7 @@
         let WATER_Y = 0; // Dynamically calculated
         let WATER_Z = 0;
         let WATER_ROTATION = 0;
-        let WATER_TILT = 13; // 13. Unrealistic but ensures that the reflections look further away and "feels" right. Otherwise birds rarely reflect at zero tilt.
+        let WATER_TILT = 12; // 13. Unrealistic but ensures that the reflections look further away and "feels" right. Otherwise birds rarely reflect at zero tilt.
         let WATER_REFLECTION = 1.0;
         // The reflection re-renders every bird from the mirrored camera, then the water shader blurs
         // it. Since the result is soft and tinted, we render it below native resolution for a large
@@ -1087,24 +1088,25 @@
         // WEIGHT = center-seeking strength (0.0 = off/neutral). START = force is zero within this
         // fraction of center->wall, then ramps to the wall.
         // X = horizontal, Y = vertical, Z = depth (toward/away from camera).
-        const BOUNDARY_SOFT_WEIGHT_X = 7.0; // 7.0. horizontal centering strength - the main knob.
-        const BOUNDARY_SOFT_WEIGHT_Y = 5.0; // 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
+        const BOUNDARY_SOFT_WEIGHT_X = 4.0; // 7.0. horizontal centering strength - the main knob.
+        const BOUNDARY_SOFT_WEIGHT_Y = 4.0; // 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
         const BOUNDARY_SOFT_WEIGHT_Z = 4.0; // 4.0. depth centering strength.
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
-        const BOUNDARY_SOFT_START_Y = 0.999;   // 0.999. vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.9;   // 0.9. depth free-zone fraction.
+        const BOUNDARY_SOFT_START_Y = 0.8;   // 0.999. vertical free-zone fraction.
+        const BOUNDARY_SOFT_START_Z = 0.8;   // 0.9. depth free-zone fraction.
         const BOUNDARY_Z_MIN = -280; // -280 / Furthest
         const BOUNDARY_Z_MAX = 20; // 20 / Closest
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
         // To lower the bottom while keeping the top in place, increase height and decrease offset.
+        const BASE_BOUNDARY_Y_MIN = 170; // 180 / Horizon-aligned bottom of the box, before screen adjustment.
         let BOUNDARY_Y_OFFSET = 0; // Dynamically set based on screen width, which influences horizon height.
-        const BASE_BOUNDARY_HEIGHT = 130; // 130
+        const BASE_BOUNDARY_HEIGHT = 110; // 130 / Total height of the box. The bottom is BOUNDARY_Y_OFFSET, the top is BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT.
         let BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
         const BOUNDARY_WIDTH_MULT = 1.2; // 1.2. X% of screen width (e.g., for mobile)
         const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // 1.7. Cap width at X% of screen height (for ultra-wide screens)
-        const BOUNDARY_TILT_ANGLE = -10; // -10. Positive values tilt the bounding box down at the front (degrees)
+        const BOUNDARY_TILT_ANGLE = -8; // -10. Positive values tilt the bounding box down at the front (degrees)
 
         // -- Camera Configuration -- //
         // The camera is very carefully positioned to align with the horizon in the background photo. Don't change unless you have debug wireframes on.
@@ -1148,7 +1150,7 @@
 
             // Y offset -80 (higher) on narrow screens where horizon is higher, down to -100 on wide screens.
             currentVarYoffset = (2752 / 1536) >= (width / height) ? 0 : (((2752 / 1536) - (width / height)) / (width / height) * 230);
-            BOUNDARY_Y_OFFSET = 180 + currentVarYoffset * 0.5;
+            BOUNDARY_Y_OFFSET = BASE_BOUNDARY_Y_MIN + currentVarYoffset * 0.5;
             
             const waterYSlider = document.getElementById('water-y-slider');
             const sliderValY = waterYSlider ? parseFloat(waterYSlider.value) : 0;
@@ -3169,18 +3171,18 @@ ${updateNearestCode}
             const numBirdFactor = t ** scaleFactor;
             const birdSizeFactor = (BIRD_SIZE - 0.3) / 0.7;
 
-            const sepCohDistMin = 600; // 900
-            const sepCohDistMax = 1300; // 1400
-            // SEPARATION_DIST_SQ: low at 1 bird, high at max birds. Not sure why this works.
-            // Perhaps because the bird size is added to the separation distance already.
+            const sepCohDistMin = 900; // 900
+            const sepCohDistMax = 1200; // 1200
+            // SEPARATION_DIST_SQ: low at 1 bird, high at max birds.
+            // This works because the bird size is added to the separation distance already.
             SEPARATION_DIST_SQ = sepCohDistMin + (sepCohDistMax - sepCohDistMin) * (numBirdFactor);
             
             // COHESION_DIST_SQ: high at 1 bird, low at max birds.
             COHESION_DIST_SQ = sepCohDistMin + (sepCohDistMax - sepCohDistMin) * (1 - numBirdFactor);
 
             // COHESION_WEIGHT: high at 1 bird, low at max birds.
-            const cohWeightMin = 0.10; // 0.10
-            const cohWeightMax = 1.10; // 1.00
+            const cohWeightMin = 0.001; // 0.10
+            const cohWeightMax = 1.00; // 1.00
             COHESION_WEIGHT = cohWeightMin + (cohWeightMax - cohWeightMin) * (1 - numBirdFactor);
 
             // Volumetric shadows. Light penetrates deeper in large flocks with small birds.
@@ -3206,7 +3208,7 @@ ${updateNearestCode}
             MAX_TURN_ANGLE = 0.1 - 0.07 * birdSizeFactor;
 
             // Turbulence weight: less turbulence for larger murmurations (smaller birds)
-            TURBULENCE_WEIGHT = 0.06 + 0.05 * (1 - numBirdFactor);
+            TURBULENCE_WEIGHT = BASE_TURBULENCE_WEIGHT + 0.05 * (1 - numBirdFactor);
 
             // Update uniforms if initialized
             if (gpuInitialized) {
