@@ -10,7 +10,7 @@ Ordered by realism gained per unit of work. The two big ones are interaction-mod
 not rendering; the cheap wins below them are already wired up as tunable constants.
 
 ### 1. Make the neighbourhood real (biggest win, and may pay for itself in frame time)
-[ ] Each bird samples MAX_CHECKS (73 on ultra) birds at random from the whole flock and keeps the
+[x] SOLVED by the Morton sort. Each bird sampled MAX_CHECKS (73 on ultra) birds at random from the whole flock and kept the
     7 nearest. Those are not its actual nearest neighbours. Measured on dev at 1,795 birds:
     median distance to true nearest 5.2u vs 14.6u for the sampled nearest (3x further), and of the
     7 tracked neighbours only **1.53** fall inside the 18.7u alignment radius where **6.64** should.
@@ -26,7 +26,8 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     affinity, target jitter, alignment deviation and the fade band all key off the ID now, not the
     texel, so birds keep their identity when the arrays are permuted. Neighbour size too - the
     sampling loop carries each neighbour's ID.
-[ ] Fix A step 2 - the bitonic sort itself. Design settled while building step 1:
+[x] Fix A step 2 - the sort itself. Shipped, though not as pure bitonic; see the SHIPPED entry
+    below for what actually works on live data. Design as settled while building step 1:
     * Sort the DATA, not an index table. An order table would need a rank-per-bird lookup, which
       needs scatter (unavailable in WebGL2 fragment shaders) or an 18-step binary search per bird.
       Sorting the data makes neighbour access a plain texel read at i +/- k, with cache locality.
@@ -43,19 +44,31 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     needed only on the sort materials, which are ours, so glslVersion: THREE.GLSL3 goes on those
     alone. The GPUComputationRenderer variable shaders and the render materials stay GLSL1, so the
     22-call-site conversion and the vendored-file patch are both avoided.
-[ ] Open question to settle empirically: passes per frame. A full bitonic schedule is 171 passes
+[x] SETTLED: passes per frame. A full bitonic schedule is 171 passes
     (sum 1..18), far too many per frame. Spreading it is safe - the array is a valid permutation at
     every intermediate step, so a half-finished sweep only means coherence is imperfect, never that
     birds are lost. But drift matters: at ~6 passes/frame a sweep takes ~0.5s, in which a bird moves
     ~50 units against a ~6 unit neighbour spacing. Likely needs cheap local-repair passes (small j)
     every frame plus a full sweep periodically. Measure with the true-vs-window neighbour harness
     rather than guessing.
-[ ] Fix B - GPU uniform grid: bin by cell, prefix-sum, gather the 27-neighbourhood. Exact k-nearest.
+    ANSWER: that is essentially what shipped. SORT_PASSES_PER_FRAME = 8 odd-even passes in the
+    steady state (the cheap local repair), plus a one-shot full bitonic sweep to seed, plus a
+    forced sweep on any real shrink. Spreading a BITONIC schedule across frames is not merely
+    imperfect, it is invalid - bitonic is only correct if every key holds still for the whole
+    schedule, and measured window quality was WORST at schedule end. Odd-even is monotone, so it
+    is valid on live data. Window quality holds at ~25-27% of true-nearest.
+[ ] Fix B - GPU uniform grid. NOT NEEDED unless the sort's quality ceiling proves too low; the
+    sort ships and works. Kept because it is the only route to EXACT k-nearest.
+    Bin by cell, prefix-sum, gather the 27-neighbourhood.
     Avoid the grid-line artefacts by never letting the cell boundary be visible to the forces:
     gather the full 27 cells (not just the home cell), keep cell size >= the largest force radius,
     and take k-nearest by true distance from the gathered set rather than capping per cell.
 [ ] Either fix should allow MAX_CHECKS to drop a lot, which is the dominant GPGPU cost.
-[!] COUPLING - do not build the sort without re-tuning alignment at the same time. ALIGNMENT_WEIGHT
+[x] COUPLING - handled. Alignment was re-tuned alongside the sort (ALIGNMENT_WEIGHT 16 -> 1 -> 2,
+    SEPARATION_WEIGHT 25 -> 5, COH_WEIGHT_MAX 3.0 -> 1.0 -> 2.5, NEIGHBOR_TOPOLOGICAL on), and
+    again after the simulate-what-you-show fix changed what the weights were acting on.
+    Original warning, kept because it will apply again to behavioural inertia:
+    do not build the sort without re-tuning alignment at the same time. ALIGNMENT_WEIGHT
     was tuned while alignment was only firing about half the time (mean in-range neighbours 0.7 of
     7), so the weight has been silently compensating for a low duty cycle. Fix the neighbourhood and
     alignment goes from intermittent to continuous, which multiplies its effective coupling several
@@ -68,8 +81,11 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     at 0.999 in both - the metric saturates once the flock is that ordered, so it cannot discriminate.
     Re-run it after alignment is rebalanced, using a correlation LENGTH metric rather than a local
     alignment metric.
-[ ] Order of work: rebalance ALIGNMENT_WEIGHT against the new duty cycle -> confirm the look by eye
-    -> re-run the payoff experiment -> then build the sort.
+[x] Order of work: rebalance ALIGNMENT_WEIGHT -> confirm by eye -> re-run the payoff experiment
+    -> build the sort. Done except the payoff experiment, which is still open (above): measured
+    xi/L 0.319 +/- 0.087 windowed vs 0.294 +/- 0.063 random, i.e. within noise. The harness caps
+    at ~1,500 birds under SwiftShader, which is exactly the regime where random sampling is least
+    broken, so this needs real hardware at ~22k birds via the live uUseWindow toggle.
 [x] Fix A step 2 SHIPPED. Odd-even transposition in the steady state (monotone, so it is valid on
     live data - a bitonic schedule spread across frames is not, and measured worst at schedule
     end), seeded by a one-shot full bitonic sweep. Inactive birds sort to the tail ordered by
@@ -116,15 +132,29 @@ not rendering; the cheap wins below them are already wired up as tunable constan
       the disturbance spreads. Real flocks propagate LINEARLY in time and several times faster
       than flight speed; first-order alignment spreads diffusively (distance ~ sqrt(time)). That
       distinction is the whole point of the change, and polarization cannot see it.
-[ ] Packing needs either GLSL3 (packHalf2x16) or manual arithmetic packing. Manual works today and
-    is already precedented here - velocity.w carries banking plus two flags as multiples of 5.
-    Switching to GLSL3 is worth doing but is its own change: it means converting 22 texture2D call
-    sites in the page AND the vendored GPUComputationRenderer pass-through shader, which
-    scripts/vendor.js regenerates - so the vendored patch has to be reapplied or upstreamed.
+[x] OBSOLETE - packing is not the route any more (there is no channel to pack into), and the
+    GLSL3 question resolved itself: glslVersion: THREE.GLSL3 is set on the sort material ALONE,
+    which is ours. The GPGPU variable shaders and the bird material stay GLSL1, so neither the 22
+    texture2D call sites nor the vendored GPUComputationRenderer pass-through shader needed
+    converting, and scripts/vendor.js regeneration stays safe.
 [ ] Would also give the predator agitation wave for free, and should let TURBULENCE_WEIGHT come
     down - turbulence is currently ~35% of the raw force budget and can peak at 4x MAX_FORCE, so a
     lot of the undulation is imposed noise rather than emergent.
-[ ] Do this AFTER the neighbourhood fix, or the waves propagate through the wrong graph.
+[x] Do this AFTER the neighbourhood fix, or the waves propagate through the wrong graph - the
+    neighbourhood fix is in, so this precondition is met and the work is unblocked.
+[ ] COST of the third texture, measured against what is already there: memory is negligible
+    (+8 MB of 24 MB at 512^2 RGBA32F, ping-ponged). The extra compute pass is negligible - it
+    reads three textures and writes one, against a velocity pass that does ~73 neighbour lookups
+    per bird. The real cost is the SORT: sortOnePass() renders once per permuted texture, so
+    2 -> 3 is +50% on sort time, and the sort runs over all 262,144 texels regardless of how many
+    birds are shown. At low bird counts the sort therefore dominates GPGPU cost, and this makes
+    that worse. Mitigation worth trying first (useful on its own, independent of inertia):
+    restrict the sort to the rows that actually hold birds. Not free - texels outside the
+    rendered region keep whatever stale contents the alternate ping-pong buffer had, so they need
+    copying or the region needs to be a genuine prefix that the schedule respects.
+    DO NOT try to save time by sorting angular less often than position and velocity. The three
+    must make identical compare-exchange decisions on the same frame or omega detaches from its
+    bird.
 
 ### 3. Cheap wins (constants are in place - test values)
 [x] SEPARATION_ANISOTROPY - starlings keep more room fore/aft than laterally, so the local
@@ -149,17 +179,35 @@ not rendering; the cheap wins below them are already wired up as tunable constan
 
 ## Bugs
 [ ] The bottom edge of the reflection stretches out, is darker and doesn't blend properly. This is likely due to it being the edge of the image, edge of the render or both, meaning it has nothing to blur from. Figure out how to stop the reflection stretch and make it look like the rest of the blurred reflection.
-[x] When birds are supposed to fade-in, especially when increasing with the slider, they start to
-    pop-in. Root cause: inactive birds were frozen wherever they were last simulated, which for
+[~] PARTIALLY FIXED - still reported as not right by eye, so leaving open. One real cause was
+    found and fixed; something in the fade-in/out remains. Note that alpha itself measures clean
+    in isolation: 0 discontinuities over 45 consecutive frames, and 281 birds faded / 0 popped
+    across a 250 -> 900 ramp. A lead worth chasing first: at low counts a large fraction of birds
+    are legitimately OUTSIDE THE FRUSTUM (birdAudit at 26 birds showed individual birds off-screen
+    for 139, 120 and 73 frames of 240), because the containment box is enormous relative to the
+    camera view at small flock sizes. That may be reading as a fade fault when it is a
+    box-scaling one. Fixed cause was: inactive birds were frozen wherever they were last simulated, which for
     almost all of them was the start-up sphere. Raising the count thawed them into an empty patch
     of sky and they had to fly across to the flock. They are now parked on top of a live bird
     (position and velocity from the same donor), so a bird that thaws is already inside the
     murmuration. Measured: birds within 40 of the leading edge sit at a median 67-110 units from
     the flock centroid, against a flock r50 of 72-117 - i.e. at an ordinary flock radius.
-[x] Birds blipping in and out of existence, fades behaving erratically. geometry.instanceCount was
+[x] Birds blipping in and out of existence. THREE separate faults, all downstream of the same
+    broken assumption - that a bird's texel index is its identity. Confirmed fixed on real
+    hardware. (1) geometry.instanceCount was
     derived from uMaxBoids (the visible count). That was correct only while a bird's texel WAS its
     spawn ID; the Morton sort orders texels by position instead, scattering the visible birds
     through the whole simulated head of the array, so most of them fell outside the drawn range -
     and which ones changed every frame as the sort permuted. Measured before the fix: 70.5% of
     visible birds not drawn, going from 0% to 70.5% in half a second as a re-seed landed.
+    (2) The draw bound had to become the HIGH-WATER simulation count since the last sweep, not the
+    current one: deactivated birds keep their place in the middle of the array and push live birds
+    above the shrinking count (measured maxLiveTexel 789 against a count of 763).
+    (3) A re-seed lowers that bound assuming the sweep just brought every live bird inside it -
+    true at that instant, but the next shrink strands more and the following sweep can be
+    thousands of frames away. birdAudit on real hardware caught this: live birds cut from the draw
+    for 228 of 240 frames after a slider move, recovering only over tens of seconds. Any real
+    shrink now forces a sweep. Growth needs none - an activating bird enters AT the boundary.
+    Debug tooling for this lives on window.starlingsDebug (sortStats, forceReseed) and
+    window.birdAudit(frames).
 [x] Figure out why the murmuration becomes fuzzier and more chaotic over time. The cohesion seems to remain, with "globs" of birds undulating and swirling around as usual, but on the outer edges (and perhaps inside, too) the birds are darting in and out instead of flying with the group in unison. Could be an alignment thing? Maybe remove or reduce the random deviation?
