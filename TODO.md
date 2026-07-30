@@ -22,12 +22,34 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     Starlings are known to interact topologically with ~6-7 nearest neighbours, not by radius
     (Ballerini et al., PNAS 2008) - the architecture is already the right shape, it just resolves
     the wrong k.
-[ ] Fix A - Morton (Z-order) sort of the bird arrays every N frames. Birds are interchangeable, so
-    re-indexing is semantically free, and once index adjacency ~ spatial adjacency the existing
-    stride sampling lands on real neighbours (could even read i +/- k directly).
-    Blocker to solve first: the rolling fade band and the bird-count animation key off myIndex
-    (vAlpha = (uActiveBoids - myIndex) / uFadeWindow), so sorting scrambles which birds are fading.
-    Needs fade identity decoupled from array position, or sort only the active prefix.
+[x] Fix A step 1 - stable spawn ID in position.w. DONE. The identity blocker is solved: size,
+    affinity, target jitter, alignment deviation and the fade band all key off the ID now, not the
+    texel, so birds keep their identity when the arrays are permuted. Neighbour size too - the
+    sampling loop carries each neighbour's ID.
+[ ] Fix A step 2 - the bitonic sort itself. Design settled while building step 1:
+    * Sort the DATA, not an index table. An order table would need a rank-per-bird lookup, which
+      needs scatter (unavailable in WebGL2 fragment shaders) or an 18-step binary search per bird.
+      Sorting the data makes neighbour access a plain texel read at i +/- k, with cache locality.
+    * Permute position AND velocity together, both keyed off the SAME pre-swap position texture so
+      the two make identical compare-exchange decisions and stay in lockstep.
+    * Hook: gpuCompute.doRenderTarget(material, target) is public, and getCurrentRenderTarget /
+      getAlternateRenderTarget expose both ping-pong buffers. Render current -> alternate for both
+      variables, then flip gpuCompute.currentTextureIndex. No library changes needed.
+    * Array is 512x512 = 2^18 exactly, so bitonic needs no padding.
+    * Inactive birds sort to the tail via key = (spawnId >= activeBoids) ? 0xFFFFFFFF : morton,
+      which keeps the `texel < activeBoids` early-outs valid.
+[!] GLSL3 is now REQUIRED, not optional: bitonic compare-exchange needs ^ and & on integers, and
+    GLSL ES 1.00 has no bitwise operators. Morton interleaving needs them too. Good news - it is
+    needed only on the sort materials, which are ours, so glslVersion: THREE.GLSL3 goes on those
+    alone. The GPUComputationRenderer variable shaders and the render materials stay GLSL1, so the
+    22-call-site conversion and the vendored-file patch are both avoided.
+[ ] Open question to settle empirically: passes per frame. A full bitonic schedule is 171 passes
+    (sum 1..18), far too many per frame. Spreading it is safe - the array is a valid permutation at
+    every intermediate step, so a half-finished sweep only means coherence is imperfect, never that
+    birds are lost. But drift matters: at ~6 passes/frame a sweep takes ~0.5s, in which a bird moves
+    ~50 units against a ~6 unit neighbour spacing. Likely needs cheap local-repair passes (small j)
+    every frame plus a full sweep periodically. Measure with the true-vs-window neighbour harness
+    rather than guessing.
 [ ] Fix B - GPU uniform grid: bin by cell, prefix-sum, gather the 27-neighbourhood. Exact k-nearest.
     Avoid the grid-line artefacts by never letting the cell boundary be visible to the forces:
     gather the full 27 cells (not just the home cell), keep cell size >= the largest force radius,
