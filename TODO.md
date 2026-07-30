@@ -154,6 +154,35 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     * GPU cost now tracks the slider (up to ~25x cheaper at low counts), so the FPS governor is
       connected to real load for the first time. Expect it to settle rather than sit pinned.
 
+[!] REGRESSION the sort introduced, and the next thing to fix. The four quality tiers used to
+    behave alike, which is what made maxChecks a safe per-device dial. They no longer do - low
+    maxChecks now clumps and only the high values look right.
+    WHY IT IS NEW: before the sort, neighbours were drawn at random from the whole flock, so the
+    "nearest" found were x2.8 the true nearest distance - mostly OUTSIDE the separation radius.
+    Separation was firing on almost nothing in every tier, so sample quality was a SATURATED
+    variable and 28 vs 73 checks were equally bad, hence equal-looking. The sort moved every tier
+    into the regime where the window returns genuinely close birds (x2.26 at 28, x1.57 at 73), so
+    separation now actually engages - and how much it engages varies strongly with window width.
+    The tiers did not diverge because something broke; a dead variable came alive.
+    MECHANISM: cohesion is averaged (line ~2805, totalCohDiff / cohCount) so its magnitude is
+    immune to how many neighbours contributed. Separation and alignment have no such divisor -
+    they accumulate as sums, so their magnitude tracks how many neighbours happened to land inside
+    their radius, which is exactly what sample quality controls. Degrade sampling and the push
+    weakens while the pull does not. Clumping, and directional rather than noisy.
+    FIX (aim: invariant to sample count again, but at the good end this time):
+    * numNeighbors should NOT be a quality setting. It is the model - starlings interact with ~6-7
+      neighbours regardless of GPU - not the precision. Today it varies 4/5/6/7, so quality
+      changes what the birds ARE. Set 7 everywhere; near free, the loop is maxChecks-bound.
+    * Normalise separation and alignment by their own in-range counts, as cohesion already is.
+      Then maxChecks becomes a precision/noise dial rather than a behaviour dial.
+    * Costs ONE retune for all tiers, instead of four independent tunings forever.
+    * NEIGHBOR_TOPOLOGICAL = 1.0 already makes alignment/cohesion scale-free - 1/(1 + (d/dbar)^p)
+      measures against the bird's OWN mean neighbour distance, so inflated distances cancel.
+      Separation being both metric and unnormalised is the piece that is not.
+    NOT YET MEASURED: the separation/cohesion force balance as a function of maxChecks. The
+    distance degradation and the missing divisor are established; the causal link to clumping is
+    inference from them. Measure before changing.
+
 ### 2. Behavioural inertia so turns propagate as waves
 [ ] Real flocks propagate a turn as a sharp wave travelling several times faster than the birds
     fly, and linearly in time rather than diffusively. That needs heading to carry angular
