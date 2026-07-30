@@ -1371,6 +1371,9 @@
         let sortSeeded = false;  // has the one-shot bitonic sweep run yet?
         let sortSeedActive = -1; // activeBoids at the last seed; a change invalidates the ordering
         let sortSeedFrame = 0;   // frame counter, to rate-limit re-seeds
+        // Highest simulation count seen since the last full re-seed. This, not the current count,
+        // is the bound on where an active bird can be sitting - see runSortPasses().
+        let sortDrawBound = 0;
         let sortPhase = 0;       // odd-even transposition phase, alternates every pass
 
         function buildSortSchedule(total) {
@@ -1470,12 +1473,15 @@
             const activeNow = u.uActive.value;
             sortSeedFrame++;
             const drift = Math.abs(activeNow - sortSeedActive);
-            // Since inactive birds now sort by spawn ID (see keyAt), a moving active/inactive
-            // boundary no longer strands birds far from where they belong - a bird crosses it at
-            // the boundary itself and odd-even walks it inward from there. So the threshold can be
-            // loose: this is a safety net against accumulated disorder, not the mechanism.
+            // The spawn-ID-ordered tail (see keyAt) makes ACTIVATION cheap - a bird crosses the
+            // boundary at the boundary and odd-even walks it inward. DEACTIVATION is not: a bird
+            // that goes inactive is somewhere in the middle of the array holding a Morton key, and
+            // its key jumps to a tail key, so it has to cross the entire array at one texel per
+            // pass. It never gets there. Those stale birds sit below the boundary and push real
+            // active birds ABOVE the current count. Hence sortDrawBound below, and hence a
+            // threshold that is not too loose - the re-seed is what reclaims the wasted range.
             const needReseed = sortSeedActive < 0
-                || (drift > Math.max(512, sortSeedActive * 0.10) && sortSeedFrame > 45);
+                || (drift > Math.max(256, sortSeedActive * 0.03) && sortSeedFrame > 30);
 
             if (!sortSeeded || needReseed) {
                 u.uMode.value = 0;
@@ -1487,9 +1493,18 @@
                 sortSeeded = true;
                 sortSeedActive = activeNow;
                 sortSeedFrame = 0;
+                // The sweep is complete, so every active bird is provably inside [0, activeNow).
+                // This is the only moment the draw bound may shrink.
+                sortDrawBound = activeNow;
                 u.uData.value = null; u.uPosKey.value = null;
                 return;
             }
+
+            // Between sweeps the bound only grows. A bird becomes active AT the boundary, and once
+            // active its Morton key beats every tail key, so it can never be pushed past the
+            // high-water mark of the active count - but it can be pushed past the CURRENT count by
+            // stale deactivated birds that have not reached the tail yet.
+            sortDrawBound = Math.max(sortDrawBound, activeNow);
 
             // Steady state: odd-even transposition. Monotone, so it degrades gracefully as birds
             // drift instead of collapsing the way a half-finished bitonic sweep does.
@@ -4989,7 +5004,19 @@ ${updateNearestCode}
                     // frame as the sort permuted. That was the birds blinking in and out of
                     // existence. Invisible instances are nearly free: the vertex shader clips them
                     // on vAlpha <= 0 after a single texture fetch.
-                    const drawableBoids = Math.max(velocityUniforms['activeBoids'].value,
+                    //
+                    // The bound is the HIGH-WATER simulation count since the last full sort sweep,
+                    // not the current one. When the frame-rate governor trims the flock, the birds
+                    // it deactivates keep their place in the middle of the array for a long time -
+                    // a deactivated bird has to cross the whole array at one texel per pass - and
+                    // they push live birds above the current count while it is still shrinking.
+                    // Cutting at the current count therefore removes a Morton-contiguous run of
+                    // texels, which is an axis-aligned BOX of sky: blocks of birds wink out one
+                    // after another, then all reappear at once when the next sweep lands.
+                    const sortedBound = (SPATIAL_SORT_ENABLED && sortMaterial)
+                        ? sortDrawBound : velocityUniforms['activeBoids'].value;
+                    const drawableBoids = Math.max(sortedBound,
+                                                   velocityUniforms['activeBoids'].value,
                                                    material.uniforms.uMaxBoids.value);
                     const targetInstanceCount = Math.ceil(drawableBoids / 1000) * 1000 + 2000;
                     birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
