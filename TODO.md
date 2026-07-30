@@ -40,8 +40,14 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     momentum - misalignment applies a torque - instead of steering straight at the neighbour
     average (Attanasi et al., Nature Physics 2014). First-order alignment, which is what we have,
     smears information instead of propagating it.
-[ ] Needs per-bird angular velocity. Both textures are full (vel.xyz + packed banking,
-    pos.xyz + affinity), so this means a third GPGPU variable.
+[x] Needs per-bird angular velocity. position.w is now FREE for it - affinity used to live there
+    but never changed over a bird's life, so it is derived from the bird index in-shader instead.
+    No third texture required: pack the two angular-velocity components into that one channel.
+[ ] Packing needs either GLSL3 (packHalf2x16) or manual arithmetic packing. Manual works today and
+    is already precedented here - velocity.w carries banking plus two flags as multiples of 5.
+    Switching to GLSL3 is worth doing but is its own change: it means converting 22 texture2D call
+    sites in the page AND the vendored GPUComputationRenderer pass-through shader, which
+    scripts/vendor.js regenerates - so the vendored patch has to be reapplied or upstreamed.
 [ ] Would also give the predator agitation wave for free, and should let TURBULENCE_WEIGHT come
     down - turbulence is currently ~35% of the raw force budget and can peak at 4x MAX_FORCE, so a
     lot of the undulation is imposed noise rather than emergent.

@@ -2019,7 +2019,9 @@
 
                 vec4 posData = texture2D(texturePosition, uv);
                 vec3 pos = posData.xyz;
-                float affinity = posData.w;
+                // .w used to carry each bird's target affinity, which never changed - it is now
+                // derived from the index in the velocity shader, leaving this channel free.
+                float reserved = posData.w;
                 vec3 vel = texture2D(textureVelocity, uv).xyz;
                 
                 vec3 windDisplacement = vec3(0.0);
@@ -2032,7 +2034,7 @@
                     }
                     pos += (vel + windDisplacement) * uDelta;
 
-                gl_FragColor = vec4(pos, affinity);
+                gl_FragColor = vec4(pos, reserved);
             }
         `;
 
@@ -2139,6 +2141,15 @@
                 return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
             }
 
+            // Which of the two wandering targets this bird prefers, in [0, 1].
+            // Derived from the index rather than stored: it never changes over a bird's life, so
+            // keeping it in position.w meant reading and rewriting a constant every single step.
+            // That channel is now free for per-bird state that genuinely evolves - the angular
+            // velocity behavioural inertia needs - without adding a third texture.
+            float birdAffinity(float index){
+                return fract(sin(index * 27.6187 + 4.913) * 18291.3457);
+            }
+
             // Deterministic per-bird size multiplier in [1 - VARIANCE, 1 + VARIANCE].
             // Must stay in sync with the same function in the render vertex shader.
             float birdSizeMul(float index){
@@ -2159,9 +2170,10 @@
                 vec3 vel = velData.xyz;
                 float rawBanking = velData.w;
                 float currentBanking = mod(abs(rawBanking), 5.0) * sign(rawBanking);
-                // Single fetch of the position texel; affinity is packed in .w, position in .xyz.
+                // Single fetch of the position texel. .w is now unused - see birdAffinity() - and
+                // is reserved for per-bird state that actually changes over time.
                 vec4 posData = texture2D(texturePosition, uv);
-                float affinity = posData.w;
+                float affinity = birdAffinity(myIndex);
                 vec3 pos = posData.xyz;
 
                 // Wrap time once so large elapsed values can't blow out float32 precision in the
@@ -3715,7 +3727,7 @@ ${updateNearestCode}
                 theArray[k + 0] = radius * Math.sin(phi) * Math.cos(theta);
                 theArray[k + 1] = worldCenterY + radius * Math.sin(phi) * Math.sin(theta);
                 theArray[k + 2] = worldCenterZ + radius * Math.cos(phi);
-                theArray[k + 3] = Math.random(); // Store affinity in W
+                theArray[k + 3] = 0.0; // Reserved. Affinity is derived from the bird index in-shader.
             }
         }
 
@@ -3932,7 +3944,13 @@ ${updateNearestCode}
                     uDiveGlide: { value: FLAP_DIVE_GLIDE },
                     // The bank a bird can actually reach: MAX_BANKING is scaled down by the display
                     // scale and the leveling gain in the velocity shader before it is ever stored.
-                    uMaxVisibleBank: { value: MAX_BANKING * BANKING_DISPLAY_SCALE * 0.8 },
+                    // The bank a bird can actually reach. MAX_BANKING is scaled by the display
+                    // scale, then by the leveling gain - and when LEVELING_PROGRESSIVE is on that
+                    // gain falls to 0.8 * (1 - 0.45) at full bank, so the reachable maximum drops
+                    // with it. Ignoring that would leave bankFrac topping out well below 1 and the
+                    // banked-turn effort term permanently under-driven.
+                    uMaxVisibleBank: { value: MAX_BANKING * BANKING_DISPLAY_SCALE * 0.8
+                                              * (1.0 - 0.45 * LEVELING_PROGRESSIVE) },
                     uFlapSnap: { value: FLAP_SNAP },
                     uFlapSizeFreq: { value: FLAP_SIZE_FREQUENCY },
                     // Hz -> phase units. `time` advances at 0.5 per second and the wave is
