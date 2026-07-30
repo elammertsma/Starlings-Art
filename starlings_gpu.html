@@ -1369,6 +1369,8 @@
         let sortMaterial = null;
         let sortSchedule = [];   // the full bitonic (k, j) sequence, used once to seed the order
         let sortSeeded = false;  // has the one-shot bitonic sweep run yet?
+        let sortSeedActive = -1; // activeBoids at the last seed; a change invalidates the ordering
+        let sortSeedFrame = 0;   // frame counter, to rate-limit re-seeds
         let sortPhase = 0;       // odd-even transposition phase, alternates every pass
 
         function buildSortSchedule(total) {
@@ -1461,7 +1463,17 @@
             // frame: bitonic is only correct if every key holds still for the whole schedule, and
             // spread across frames the birds move enough to invalidate it. This runs once, during
             // load, when a hitch costs nothing.
-            if (!sortSeeded) {
+            // A full sweep is needed again whenever the active count has moved enough that the
+            // active/inactive split is stale. Odd-even cannot repair that: moving a bird from texel
+            // 200,000 to texel 500 would take 200,000 sequential swaps. Rate-limited, because
+            // activeBoids animates and re-seeding every frame would be ruinous.
+            const activeNow = u.uActive.value;
+            sortSeedFrame++;
+            const drift = Math.abs(activeNow - sortSeedActive);
+            const needReseed = sortSeedActive < 0
+                || (drift > Math.max(48, sortSeedActive * 0.02) && sortSeedFrame > 20);
+
+            if (!sortSeeded || needReseed) {
                 u.uMode.value = 0;
                 for (let i = 0; i < sortSchedule.length; i++) {
                     u.uK.value = sortSchedule[i][0];
@@ -1469,6 +1481,8 @@
                     sortOnePass(u);
                 }
                 sortSeeded = true;
+                sortSeedActive = activeNow;
+                sortSeedFrame = 0;
                 u.uData.value = null; u.uPosKey.value = null;
                 return;
             }
@@ -2359,6 +2373,7 @@
             uniform float uMassSpread;
             uniform float uBoundariesOn;
             uniform float uUseWindow;
+            uniform float uTotalTexels;
             uniform float uVerticalDrag;
             uniform float uLevelingProgressive;
             uniform vec3 uBoundarySoftWeight;
@@ -2491,7 +2506,11 @@ ${initNearestCode}
                     float checkIdx;
                     if (uUseWindow > 0.5 && i < WINDOW_CHECKS) {
                         checkIdx = myIndex + (fi - float(WINDOW_HALF));
-                        if (checkIdx < 0.0 || checkIdx >= activeBoids) continue;
+                        // Bound by the TEXTURE, not by activeBoids. A bird can legitimately sit at a
+                        // texel past the active count, and clipping the window to activeBoids left
+                        // every such bird with no neighbours at all - no separation, no alignment,
+                        // no cohesion, at any weight.
+                        if (checkIdx < 0.0 || checkIdx >= uTotalTexels) continue;
                     } else {
                         float jitter = rand(uv + tWrapped + fi) * 10.0;
                         checkIdx = mod(baseIdx + fi * birdStride + jitter, activeBoids);
@@ -2503,6 +2522,9 @@ ${initNearestCode}
                     vec4 oPosData = texture2D(texturePosition, ref);
                     vec3 oPos = oPosData.xyz;
                     float oId = oPosData.w;
+                    // Skip birds that are not part of the live flock. Their positions are stale, so
+                    // treating them as neighbours poisons the forces with phantom crowding.
+                    if (oId >= activeBoids) continue;
 
                     if (checkIdx != myIndex) {
                         vec3 diff = pos - oPos;
@@ -3810,6 +3832,7 @@ ${updateNearestCode}
             velocityUniforms["uBoundariesOn"] = { value: BOUNDARIES_ENABLED ? 1.0 : 0.0 };
             // Window sampling is only valid once the array is actually sorted.
             velocityUniforms["uUseWindow"] = { value: SPATIAL_SORT_ENABLED ? 1.0 : 0.0 };
+            velocityUniforms["uTotalTexels"] = { value: WIDTH * WIDTH };
             velocityUniforms["uVerticalDrag"] = { value: VERTICAL_DRAG };
             velocityUniforms["uLevelingProgressive"] = { value: LEVELING_PROGRESSIVE };
             velocityUniforms["uBoundarySoftWeight"] = { value: new THREE.Vector3(BOUNDARY_SOFT_WEIGHT_X, BOUNDARY_SOFT_WEIGHT_Y, BOUNDARY_SOFT_WEIGHT_Z) };
