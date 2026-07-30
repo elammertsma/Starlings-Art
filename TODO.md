@@ -94,9 +94,28 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     momentum - misalignment applies a torque - instead of steering straight at the neighbour
     average (Attanasi et al., Nature Physics 2014). First-order alignment, which is what we have,
     smears information instead of propagating it.
-[x] Needs per-bird angular velocity. position.w is now FREE for it - affinity used to live there
-    but never changed over a bird's life, so it is derived from the bird index in-shader instead.
-    No third texture required: pack the two angular-velocity components into that one channel.
+[!] SUPERSEDED: position.w is NOT free - it now carries the stable spawn ID, which the spatial
+    sort requires. velocity.w carries banking plus two flags as multiples of 5. There is nowhere
+    left to pack omega, so this needs a THIRD GPGPU texture. Design settled:
+    * Add `textureAngular` via gpuCompute.addVariable, holding omega (turn rate) as a world-space
+      3-vector, projected perpendicular to the heading each step. .w spare.
+    * THE SORT MUST PERMUTE IT TOO. sortOnePass() currently permutes position and velocity off the
+      same pre-swap position texture; angular has to ride along on the same compare-exchange
+      decisions. Miss this and every bird's turn rate detaches from it the moment the array
+      reorders - the flock would convulse rather than fly.
+    * The steering block (search `float latCap = MAX_FORCE * accelMul`) becomes second order.
+      Today `lat` is applied straight to vel, which is first-order alignment: it smears turn
+      information instead of propagating it. Replace with a damped oscillator on heading:
+          omega += (k * latDemand / speed - gamma * omega) * dt
+          heading = rotate(heading, omega * dt)
+      The lift limit still bounds latDemand and maxTurnBird still clamps the per-step rotation;
+      they now bound omega rather than the velocity delta.
+    * Gate on a single constant BEHAVIORAL_INERTIA (0.0 = exactly today's first-order behaviour,
+      1.0 = full second-order) so it can be A/B'd against the current tuning without a rebuild.
+    * Verify with wave propagation, not polarization: perturb one bird's heading and measure how
+      the disturbance spreads. Real flocks propagate LINEARLY in time and several times faster
+      than flight speed; first-order alignment spreads diffusively (distance ~ sqrt(time)). That
+      distinction is the whole point of the change, and polarization cannot see it.
 [ ] Packing needs either GLSL3 (packHalf2x16) or manual arithmetic packing. Manual works today and
     is already precedented here - velocity.w carries banking plus two flags as multiples of 5.
     Switching to GLSL3 is worth doing but is its own change: it means converting 22 texture2D call
