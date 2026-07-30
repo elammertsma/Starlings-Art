@@ -987,13 +987,28 @@
         //
         // Sizing the orbit so the flock genuinely cannot arrive at it takes three pieces.
         //
-        // 1. Birds do not stop at the boundary. The soft bowl and the exponential wall let them
-        //    coast well past it: measured on this build, up to ~125u beyond the depth (Z) wall,
-        //    and essentially 0u beyond the width (X) wall, where the bowl is much stronger. So the
-        //    orbit has to clear the volume birds actually REACH, not the nominal box. These are the
-        //    allowances for that, with headroom over what was measured.
-        const TARGET_ORBIT_OVERSHOOT_X = 60.0;
-        const TARGET_ORBIT_OVERSHOOT_Z = 150.0;
+        // 1. Birds do not stop at the boundary, so the orbit has to clear the volume they actually
+        //    REACH, not the nominal box. The allowance for that scales with the box, because the
+        //    soft containment bowl is defined in NORMALISED space: `nrm = boxLocalPos / halfExtent`,
+        //    so the same normalised ramp covers fewer absolute units on a thin axis, the absolute
+        //    braking gradient is shallower there, and the overshoot grows with the half-extent.
+        //
+        //    Measured: 125u past a 125u half-depth, then 136u past a 150u half-depth after the
+        //    containment was loosened - i.e. ~0.9-1.0x the half-extent both times - while the
+        //    strongly contained X axis overshoots ~0u. Hence a per-axis fraction of that axis's own
+        //    half-extent rather than a fixed number of units, so the allowance tracks the box as it
+        //    resizes with the window instead of silently going stale.
+        //
+        //    Each axis uses its OWN half-extent: the bowl's restoring force is computed per axis, so
+        //    the depth overshoot does not depend on the box's width. (The axes do couple slightly -
+        //    `softStrength` is the combined length across all three - but that makes containment
+        //    STRONGER when more than one axis is violated, so it only ever reduces the overshoot.)
+        //
+        //    Containment strength is the second-order term and is deliberately not modelled: a 3.6x
+        //    shorter braking runway plus a weaker weight moved the measured overshoot only 125u ->
+        //    136u, so the half-extent dominates. Raise the fraction if the bowl is loosened a lot.
+        const TARGET_ORBIT_OVERSHOOT_FRACTION_X = 0.10; // of the box half-width  (measured ~0.00)
+        const TARGET_ORBIT_OVERSHOOT_FRACTION_Z = 1.15; // of the box half-depth  (measured ~0.90-1.00)
         // 2. CLEARANCE is the gap left on top of that, in world units.
         const TARGET_ORBIT_CLEARANCE = 90.0;
         // 3. The sqrt(2) in orbitSemiAxis*() below is load-bearing, and this is the part that is
@@ -1002,8 +1017,7 @@
         //    same 7:1 aspect cuts straight THROUGH it near 30-45 degrees for any scale below
         //    sqrt(2) - a 1.18x ellipse has literally zero clearance at 32 degrees. Building the
         //    semi-axes as sqrt(2) * (reach + clearance) gives the smallest similar ellipse that
-        //    encloses the whole rectangle, corners included. Together these yield a guaranteed
-        //    ~114u gap at the tightest point of the lap.
+        //    encloses the whole rectangle, corners included.
         //
         // Distance costs nothing here: the shader normalises (target - pos), so the pull has no
         // falloff and a further target simply gives the flock a more coherent, uniform lean. The
@@ -1851,12 +1865,13 @@
 
         // Semi-axes of a target's orbit: the smallest ellipse proportioned to the box that encloses
         // everywhere a bird can reach, with TARGET_ORBIT_CLEARANCE to spare, corners included.
-        // See the TARGET_ORBIT_OVERSHOOT_* / CLEARANCE comments for why the sqrt(2) is load-bearing.
+        // See the TARGET_ORBIT_OVERSHOOT_FRACTION_* / CLEARANCE comments for why sqrt(2) is
+        // load-bearing, and why the allowance is a fraction of the half-extent rather than a constant.
         function orbitSemiAxisX(halfX) {
-            return Math.SQRT2 * (halfX + TARGET_ORBIT_OVERSHOOT_X + TARGET_ORBIT_CLEARANCE);
+            return Math.SQRT2 * (halfX * (1.0 + TARGET_ORBIT_OVERSHOOT_FRACTION_X) + TARGET_ORBIT_CLEARANCE);
         }
         function orbitSemiAxisZ(halfZ) {
-            return Math.SQRT2 * (halfZ + TARGET_ORBIT_OVERSHOOT_Z + TARGET_ORBIT_CLEARANCE);
+            return Math.SQRT2 * (halfZ * (1.0 + TARGET_ORBIT_OVERSHOOT_FRACTION_Z) + TARGET_ORBIT_CLEARANCE);
         }
 
         // Smooth, non-repeating factor in [1, 1 + TARGET_ORBIT_Z_WANDER] used to breathe the orbit's
