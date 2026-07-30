@@ -995,6 +995,24 @@
         // properly probably means letting the speed limits open up when a bird is in another's wake,
         // which is a change to the speed limiter rather than to separation. Left in, off, and
         // documented so the same two dead ends do not get re-tried.
+        // -- Topological interaction with a smooth relative falloff -- //
+        // Starlings interact with a fixed NUMBER of nearest neighbours rather than with everything
+        // inside a radius (Ballerini et al., PNAS 2008). That is what makes real flocks
+        // density-independent: a sparse patch and a dense patch behave identically, which is exactly
+        // what stops edges shearing off. An absolute radius does the opposite - it couples strongly
+        // where birds are packed and barely at all where they are not.
+        //
+        // It also fixes a measured waste. ALIGNMENT_DIST_SQ is an absolute cutoff, and the tracked
+        // neighbours are further away than that radius, so only ~1.5 of the 7 tracked neighbours
+        // were ever contributing - the other 5.5 were found, fetched, and then discarded.
+        //
+        // With this on, every tracked neighbour contributes, weighted by how far it is RELATIVE to
+        // this bird's own mean neighbour distance: w = 1 / (1 + (d/dbar)^power). Close neighbours
+        // dominate, distant ones fade out smoothly, nothing is thrown away at a hard edge, and
+        // because the yardstick is the bird's own neighbourhood the whole thing is scale-free.
+        const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
+        const NEIGHBOR_FALLOFF_POWER = 3.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
+
         const SEPARATION_ANISOTROPY = 1.0; // 1.0 = off (isotropic). Test 1.0-2.5, but see above - expect looser, not disc-shaped.
 
         // -- Per-bird heterogeneity -- //
@@ -1002,22 +1020,26 @@
         // them per bird, off the same deterministic birdSizeMul() used for wingspan, so a big bird
         // is genuinely faster and lazier in the turn than a small one.
         //
-        // Prefer AGILITY over SPEED, and the measurements are emphatic about why.
+        // Per-bird MASS, derived from the per-bird size. Everything below then follows from F = ma
+        // rather than from hand-tuned fudge factors:
         //
-        // The speed spread does bite - it widens the flock's speed distribution 3.4x (coefficient of
-        // variation 0.128 -> 0.434 at 0.35) - but it sorts the flock badly. Correlation between a
-        // bird's speed and how far forward it sits along the flock's heading: +0.02 at 0.0, +0.60 at
-        // 0.35, +0.78 at 0.60. Fast birds take the leading edge and a front-to-back size gradient
-        // sets in, which costs the very heterogeneity the knob was meant to buy. Spacing loosens too
-        // (nearest-neighbour lateral offset 5.85 -> 9.51). Run-to-run noise on that correlation is
-        // about +/-0.25, so +0.60 is far outside it. Hence off by default.
+        //     mass  ~ size^3   (volume)
+        //     force ~ size^2   (wing area - what the wing can actually generate)
+        //     => acceleration = F / m ~ 1 / size
         //
-        // Agility is free of that. Same measurement across 0.0 / 0.8 / 1.0 gives -0.03 / +0.24 /
-        // +0.01 - no trend, all inside noise - with spacing and speed spread essentially unchanged.
-        // It has no preferred direction, so there is nothing for the flock to sort along: it only
-        // changes how tightly a given bird can corner.
-        const BIRD_SIZE_SPEED_SPREAD   = 0.0; // 0.0 = off. Works, but sorts the flock: corr(speed, forward) hits +0.60 by 0.35. Raise only if you want that gradient.
-        const BIRD_SIZE_AGILITY_SPREAD = 0.8; // 0.0 = every bird turns alike (neutral). Test 0.0-1.0; small birds corner tighter. Safe to push - measured no drift.
+        // which is exactly what the old BIRD_SIZE_AGILITY_SPREAD computed by hand. Expressing it as
+        // mass is numerically the same but makes the reasoning inspectable, and it adds one thing
+        // the old knob could not: LONGITUDINAL inertia, so a heavy bird is also slower to change
+        // speed, not just heading.
+        //
+        // Note what is deliberately NOT here: a per-bird preferred SPEED. Real wing loading would
+        // give cruise ~ sqrt(size), but any persistent speed difference sorts the flock - measured
+        // correlation between a bird's speed and how far forward it sits went +0.02 -> +0.60 -> +0.78
+        // across spreads of 0.0 / 0.35 / 0.60, against run-to-run noise of about +/-0.25. Real birds
+        // escape that by flying at the FLOCK's speed rather than their own preferred speed, so the
+        // answer is stronger speed-matching in alignment, not a better mass model. Preferred speed
+        // stays uniform; mass only changes how fast a bird can CHANGE its velocity.
+        const BIRD_MASS_SPREAD = 1.0; // 0.0 = every bird responds alike (neutral); 1.0 = full size^3 mass against size^2 force. Test 0.0-1.0.
 
 
         // == Forces == //
@@ -2080,8 +2102,9 @@
             uniform float uVisionBlindCos;
             uniform float uLiftLimitedTurns;
             uniform float uSepAnisotropy;
-            uniform float uSizeSpeedSpread;
-            uniform float uSizeAgilitySpread;
+            uniform float uTopological;
+            uniform float uFalloffPower;
+            uniform float uMassSpread;
             uniform float uBoundariesOn;
             uniform float uVerticalDrag;
             uniform float uLevelingProgressive;
@@ -2244,6 +2267,16 @@ ${updateNearestCode}
                     nearestVels[j] = texture2D(textureVelocity, nearestRefs[j]);
                 }
 
+                // Mean distance to the tracked neighbours. This is the yardstick the relative
+                // falloff below measures against, which is what makes the interaction scale-free:
+                // it adapts to whatever local density this bird happens to be in.
+                float dbar = 0.0;
+                float dbarN = 0.0;
+                for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                    if (nearestDists[j] < 999999.0) { dbar += sqrt(nearestDists[j]); dbarN += 1.0; }
+                }
+                dbar = (dbarN > 0.0) ? (dbar / dbarN) : 1.0;
+
                 vec3 acc = vec3(0.0);
 
                 // Heading, used by the anisotropic separation metric below and by the rear blind
@@ -2340,12 +2373,17 @@ ${updateNearestCode}
                 vec3 avgAliVel = vec3(0.0);
                 float aliCount = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
-                    if (nearestDists[j] < ALIGNMENT_DIST_SQ) {
+                    if (nearestDists[j] < 999999.0) {
+                        // Absolute cutoff (old) vs smooth relative falloff (topological).
+                        float gate = (nearestDists[j] < ALIGNMENT_DIST_SQ) ? 1.0 : 0.0;
+                        float rel = sqrt(nearestDists[j]) / max(dbar, 0.0001);
+                        float soft = 1.0 / (1.0 + pow(rel, uFalloffPower));
+                        float wN = mix(gate, soft, uTopological);
                         vec3 toN = -nearestDiffs[j];
                         float tnl = length(toN);
-                        if (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos) {
-                            avgAliVel += nearestVels[j].xyz;
-                            aliCount += 1.0;
+                        if (wN > 0.0001 && (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos)) {
+                            avgAliVel += nearestVels[j].xyz * wN;
+                            aliCount += wN;
                         }
                     }
                 }
@@ -2384,12 +2422,16 @@ ${updateNearestCode}
                 vec3 totalCohDiff = vec3(0.0);
                 float cohCount = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
-                    if (nearestDists[j] < uCohesionDistSq) {
+                    if (nearestDists[j] < 999999.0) {
+                        float gate = (nearestDists[j] < uCohesionDistSq) ? 1.0 : 0.0;
+                        float rel = sqrt(nearestDists[j]) / max(dbar, 0.0001);
+                        float soft = 1.0 / (1.0 + pow(rel, uFalloffPower));
+                        float wN = mix(gate, soft, uTopological);
                         vec3 toN = -nearestDiffs[j];
                         float tnl = length(toN);
-                        if (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos) {
-                            totalCohDiff += -nearestDiffs[j];
-                            cohCount += 1.0;
+                        if (wN > 0.0001 && (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos)) {
+                            totalCohDiff += -nearestDiffs[j] * wN;
+                            cohCount += wN;
                         }
                     }
                 }
@@ -2600,21 +2642,21 @@ ${updateNearestCode}
                 // normalised dynamic pressure. The along-track part is left alone: that is the
                 // component cohesion uses to reel stragglers in, and limiting it would loosen the
                 // flock. uLiftLimitedTurns = 0.0 restores the original constant cap.
-                // Per-bird size drives speed and agility (see BIRD_SIZE_*_SPREAD). Bigger birds
-                // carry more wing loading: faster cruise, lazier turn. sizeMul is a per-bird
-                // constant, so neither term can jitter frame to frame.
+                // Per-bird mass (see BIRD_MASS_SPREAD). mass ~ size^3, available force ~ size^2, so
+                // acceleration ~ 1/size: a big bird is heavy for its wing and responds lazily, a
+                // small one is nimble. sizeMul is a per-bird constant, so this cannot jitter.
+                // Speed LIMITS stay uniform - mass changes how fast velocity can change, never the
+                // speed a bird prefers, which is what keeps this from sorting the flock.
                 float sizeMul = birdSizeMul(myIndex);
-                float birdMinSpeed = uMinSpeed * mix(1.0, sizeMul, uSizeSpeedSpread);
-                float birdMaxSpeed = uMaxSpeed * mix(1.0, sizeMul, uSizeSpeedSpread);
-                // Agility is the inverse: a small bird gets the tighter turn. Unlike the speed
-                // spread this creates no systematic drift, so it will not sort the flock by size.
-                float agility = mix(1.0, 1.0 / max(sizeMul, 0.2), uSizeAgilitySpread);
+                float accelMul = mix(1.0, 1.0 / max(sizeMul, 0.2), uMassSpread);
+                float birdMinSpeed = uMinSpeed;
+                float birdMaxSpeed = uMaxSpeed;
 
-                float latCap = MAX_FORCE * agility;
+                float latCap = MAX_FORCE * accelMul;
                 if (uLiftLimitedTurns > 0.0001) {
                     float curSpeed = length(vel);
                     float qDyn = clamp((curSpeed * curSpeed) / max(birdMaxSpeed * birdMaxSpeed, 1e-5), 0.0, 1.0);
-                    latCap = MAX_FORCE * agility * mix(1.0, qDyn, clamp(uLiftLimitedTurns, 0.0, 1.0));
+                    latCap = MAX_FORCE * accelMul * mix(1.0, qDyn, clamp(uLiftLimitedTurns, 0.0, 1.0));
 
                     float along = dot(acc, visHeading);
                     vec3 lat = acc - visHeading * along;
@@ -2622,7 +2664,7 @@ ${updateNearestCode}
                     if (latLen > latCap) lat *= latCap / latLen;
                     acc = lat + visHeading * clamp(along, -MAX_FORCE, MAX_FORCE);
                 }
-                float maxTurnBird = uMaxTurnAngle * agility;
+                float maxTurnBird = uMaxTurnAngle * accelMul;
 
                 // Global acceleration cap to prevent "explosions" / "spitting out"
                 // This ensures that even with high weights, a bird can only change
@@ -2690,18 +2732,20 @@ ${updateNearestCode}
                     // slow (the bird must flap), decel is faster (flaring), and diving eases accel.
                     vec3 dir = (vLen > 0.0001) ? (vel / vLen)
                              : ((oldVLen > 0.0001) ? (oldVel / oldVLen) : vec3(1.0, 0.0, 0.0));
-                    // Bigger birds prefer a faster cruise. This has to bias the TARGET speed:
-                    // scaling the band alone is inert, because a bird flying inside its band never
-                    // touches either limit. This is also the term that can sort the flock by size,
-                    // so it is the one to back off if a size gradient becomes visible.
-                    float desiredSpeed = clamp(vLen * mix(1.0, sizeMul, uSizeSpeedSpread),
-                                               birdMinSpeed, birdMaxSpeed);
+                    // No per-bird preferred speed: mass changes how fast velocity can CHANGE, never
+                    // the speed a bird aims for. A preferred-speed spread was measured to sort the
+                    // flock front-to-back (see BIRD_MASS_SPREAD), so it is deliberately absent.
+                    float desiredSpeed = clamp(vLen, birdMinSpeed, birdMaxSpeed);
                     float oldSpeed = (oldVLen > 0.0001) ? oldVLen : desiredSpeed;
                     float stepScale = uDelta / 60.0;                     // frame-rate consistent
                     float spRange   = max(birdMaxSpeed - birdMinSpeed, 0.001); // flock-size consistent
                     float slope     = clamp(-dir.y, -1.0, 1.0);          // >0 when descending (diving)
-                    float accelCap  = uSpeedAccelPerSec * spRange * stepScale * max(1.0 + uSpeedSlopeBias * slope, 0.05);
-                    float decelCap  = uSpeedDecelPerSec * spRange * stepScale;
+                    // Longitudinal inertia: a heavy bird is slow to change SPEED too, not just
+                    // heading. This is the part the old agility knob could not express, and unlike a
+                    // preferred-speed difference it biases nothing - it only slows the rate of
+                    // change - so it cannot sort the flock.
+                    float accelCap  = uSpeedAccelPerSec * spRange * stepScale * max(1.0 + uSpeedSlopeBias * slope, 0.05) * accelMul;
+                    float decelCap  = uSpeedDecelPerSec * spRange * stepScale * accelMul;
                     float newSpeed  = oldSpeed + clamp(desiredSpeed - oldSpeed, -decelCap, accelCap);
                     newSpeed = clamp(newSpeed, birdMinSpeed, birdMaxSpeed);
                     vel = dir * mix(desiredSpeed, newSpeed, clamp(uSpeedMomentum, 0.0, 1.0));
@@ -3489,8 +3533,9 @@ ${updateNearestCode}
             velocityUniforms["uVisionBlindCos"] = { value: Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180) };
             velocityUniforms["uLiftLimitedTurns"] = { value: LIFT_LIMITED_TURNS };
             velocityUniforms["uSepAnisotropy"] = { value: SEPARATION_ANISOTROPY };
-            velocityUniforms["uSizeSpeedSpread"] = { value: BIRD_SIZE_SPEED_SPREAD };
-            velocityUniforms["uSizeAgilitySpread"] = { value: BIRD_SIZE_AGILITY_SPREAD };
+            velocityUniforms["uTopological"] = { value: NEIGHBOR_TOPOLOGICAL };
+            velocityUniforms["uFalloffPower"] = { value: NEIGHBOR_FALLOFF_POWER };
+            velocityUniforms["uMassSpread"] = { value: BIRD_MASS_SPREAD };
             velocityUniforms["uBoundariesOn"] = { value: BOUNDARIES_ENABLED ? 1.0 : 0.0 };
             velocityUniforms["uVerticalDrag"] = { value: VERTICAL_DRAG };
             velocityUniforms["uLevelingProgressive"] = { value: LEVELING_PROGRESSIVE };

@@ -33,6 +33,21 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     gather the full 27 cells (not just the home cell), keep cell size >= the largest force radius,
     and take k-nearest by true distance from the gathered set rather than capping per cell.
 [ ] Either fix should allow MAX_CHECKS to drop a lot, which is the dominant GPGPU cost.
+[!] COUPLING - do not build the sort without re-tuning alignment at the same time. ALIGNMENT_WEIGHT
+    was tuned while alignment was only firing about half the time (mean in-range neighbours 0.7 of
+    7), so the weight has been silently compensating for a low duty cycle. Fix the neighbourhood and
+    alignment goes from intermittent to continuous, which multiplies its effective coupling several
+    times over. Measured when NEIGHBOR_TOPOLOGICAL was switched on with the sampling unchanged:
+    flock polarization jumped 0.831 -> 0.999. Real starling flocks do sit high (~0.96-0.99), so that
+    is not automatically wrong, but 0.999 is close to a rigid block and the distinguishing feature of
+    real flocks is scale-free FLUCTUATION around a high mean, not the mean itself.
+[ ] Consequence: the payoff experiment for the sort is currently unmeasurable. Comparing sampling of
+    73 vs 600 checks (the latter effectively giving true nearest neighbours) showed local alignment
+    at 0.999 in both - the metric saturates once the flock is that ordered, so it cannot discriminate.
+    Re-run it after alignment is rebalanced, using a correlation LENGTH metric rather than a local
+    alignment metric.
+[ ] Order of work: rebalance ALIGNMENT_WEIGHT against the new duty cycle -> confirm the look by eye
+    -> re-run the payoff experiment -> then build the sort.
 
 ### 2. Behavioural inertia so turns propagate as waves
 [ ] Real flocks propagate a turn as a sharp wave travelling several times faster than the birds
