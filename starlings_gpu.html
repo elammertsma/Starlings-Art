@@ -1480,7 +1480,18 @@
             // pass. It never gets there. Those stale birds sit below the boundary and push real
             // active birds ABOVE the current count. Hence sortDrawBound below, and hence a
             // threshold that is not too loose - the re-seed is what reclaims the wasted range.
+            // Growth and shrinkage are not symmetric. A bird that ACTIVATES enters at the
+            // boundary and odd-even walks it inward from there, so growth is self-maintaining and
+            // can tolerate a loose threshold. A bird that DEACTIVATES is somewhere in the middle
+            // holding a Morton key; its key jumps to a tail key and it must then cross the entire
+            // array at one texel per pass. It never gets there, and while it sits below the
+            // boundary it pushes genuinely live birds far above the count - measured on real
+            // hardware, live birds cut from the draw for 228 of 240 frames after a big slider
+            // move, recovering only over tens of seconds. Only a full sweep repairs that, so any
+            // real decrease triggers one.
+            const shrank = sortSeedActive >= 0 && (sortSeedActive - activeNow) > Math.max(8, sortSeedActive * 0.01);
             const needReseed = sortSeedActive < 0
+                || (shrank && sortSeedFrame > 20)
                 || (drift > Math.max(256, sortSeedActive * 0.03) && sortSeedFrame > 30);
 
             if (!sortSeeded || needReseed) {
@@ -4674,6 +4685,133 @@ ${updateNearestCode}
         window.highestVisibleBoids = STARTING_BIRDS;
         window.isSpawningState = true;
         window.isMovingState = true;
+
+        // --- Debug surface -------------------------------------------------------------------
+        // The simulation lives in a plain <script>, so its top-level bindings sit in the global
+        // lexical environment rather than on window. That resolves fine from a console attached to
+        // this exact realm, but not from a bundled build, an iframe, or a wrapper app - hence an
+        // explicit handle. Getters, so everything reads live and nothing is captured stale.
+        window.starlingsDebug = {
+            get renderer()        { return renderer; },
+            get camera()          { return camera; },
+            get scene()           { return scene; },
+            get birdMesh()        { return birdMesh; },
+            get material()        { return birdMesh && birdMesh.material; },
+            get gpuCompute()      { return gpuCompute; },
+            get positionVariable(){ return positionVariable; },
+            get velocityVariable(){ return velocityVariable; },
+            get shownBirds()      { return smoothActiveBoids; },
+            get simulatedBirds()  { return velocityUniforms ? velocityUniforms['activeBoids'].value : 0; },
+            get instanceCount()   { return birdMesh ? birdMesh.geometry.instanceCount : 0; },
+            get drawBound()       { return sortDrawBound; },
+            get fpsCapBirds()     { return activeBoids; },
+            get userBirdCount()   { return userBirdCount; },
+            get sorting()         { return SPATIAL_SORT_ENABLED && !!sortMaterial; },
+            // Where do live birds actually sit in the array? maxLiveTexel above instanceCount
+            // means live birds are being cut from the draw.
+            sortStats: function () {
+                if (!gpuCompute || !birdMesh) return null;
+                const rt = gpuCompute.getCurrentRenderTarget(positionVariable);
+                const buf = new Float32Array(WIDTH * WIDTH * 4);
+                renderer.readRenderTargetPixels(rt, 0, 0, WIDTH, WIDTH, buf);
+                const sim = velocityUniforms['activeBoids'].value;
+                let live = 0, maxLiveTexel = -1;
+                for (let i = 0; i < WIDTH * WIDTH; i++) {
+                    const id = buf[i * 4 + 3];
+                    if (!isFinite(id) || id >= sim) continue;
+                    live++; if (i > maxLiveTexel) maxLiveTexel = i;
+                }
+                return { live: live, maxLiveTexel: maxLiveTexel, simulated: Math.round(sim),
+                         drawBound: Math.round(sortDrawBound),
+                         instanceCount: birdMesh.geometry.instanceCount,
+                         strandedAboveDraw: maxLiveTexel >= birdMesh.geometry.instanceCount };
+            },
+            forceReseed: function () { sortSeedActive = -1; return 'will re-seed on the next sort pass'; },
+        };
+
+        // birdAudit(frames) - for every bird that should be on screen, how often did it clear each
+        // stage of the pipeline, and when it did not, which stage dropped it?
+        //
+        //   alphaZero            the fade band made it transparent
+        //   pastInstanceCount    its texel is outside the drawn instance range
+        //   offScreen            it is outside the camera frustum
+        //   missingFromTexture   its spawn ID is not in the scanned range at all
+        //
+        // An empty table means every bird was issued to the GPU correctly on every frame, which
+        // moves the fault downstream into shading or rasterisation. Costs a texture readback per
+        // frame, so the frame rate will drop while it runs - it is measuring logic, not speed.
+        window.birdAudit = function (frames) {
+            frames = frames || 240;
+            if (!birdMesh || !gpuCompute || !velocityUniforms) {
+                console.warn('birdAudit: simulation not initialised yet'); return;
+            }
+            const orig = window.requestAnimationFrame.bind(window);
+            const rows = Math.min(WIDTH, Math.ceil(birdMesh.geometry.instanceCount / WIDTH) + 1);
+            const buf = new Float32Array(WIDTH * rows * 4);
+            const v = new THREE.Vector3();
+            const hist = [];
+            let done = false;   // the already-queued wrapped callback fires once more after restore
+            console.log('birdAudit: sampling ' + frames + ' frames...');
+            window.requestAnimationFrame = function (cb) {
+                return orig(function (t) {
+                    cb(t);
+                    try {
+                        const rt = gpuCompute.getCurrentRenderTarget(positionVariable);
+                        renderer.readRenderTargetPixels(rt, 0, 0, WIDTH, rows, buf);
+                        const u = birdMesh.material.uniforms;
+                        const inst = birdMesh.geometry.instanceCount;
+                        const act = u.uActiveBoids.value;
+                        const fw = Math.max(1, u.uFadeWindow.value);
+                        const maxB = u.uMaxBoids.value;
+                        const gf = u.uGlobalFade.value;
+                        const rec = new Map();
+                        for (let i = 0; i < WIDTH * rows; i++) {
+                            const id = buf[i * 4 + 3];
+                            if (!isFinite(id) || id >= maxB) continue;
+                            const a = Math.min(1, Math.max(0, (act - id) / fw)) * gf;
+                            v.set(buf[i*4], buf[i*4+1], buf[i*4+2]).project(camera);
+                            rec.set(id, { a: a, cut: i >= inst,
+                                off: Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z < -1 || v.z > 1 });
+                        }
+                        hist.push(rec);
+                    } catch (e) { /* keep sampling; a dropped frame is not worth aborting for */ }
+
+                    if (hist.length >= frames && !done) {
+                        done = true;
+                        window.requestAnimationFrame = orig;
+                        const ids = new Set();
+                        hist.forEach(function (m) { m.forEach(function (_, k) { ids.add(k); }); });
+                        const bad = [];
+                        ids.forEach(function (id) {
+                            let ok = 0, a0 = 0, cut = 0, off = 0, gone = 0;
+                            hist.forEach(function (m) {
+                                const r = m.get(id);
+                                if (!r) { gone++; return; }
+                                if (r.a <= 0) a0++;
+                                else if (r.cut) cut++;
+                                else if (r.off) off++;
+                                else ok++;
+                            });
+                            if (ok < hist.length) bad.push({ bird: id, framesOK: ok, alphaZero: a0,
+                                pastInstanceCount: cut, offScreen: off, missingFromTexture: gone });
+                        });
+                        console.log('birdAudit: ' + ids.size + ' birds over ' + hist.length + ' frames'
+                            + ' | shown ' + Math.round(birdMesh.material.uniforms.uActiveBoids.value)
+                            + ' | simulated ' + Math.round(velocityUniforms['activeBoids'].value)
+                            + ' | instanceCount ' + birdMesh.geometry.instanceCount);
+                        if (!bad.length) {
+                            console.log('birdAudit: every bird cleared every stage on every frame - '
+                                + 'they are all being issued to the GPU, so the loss is downstream '
+                                + 'in shading or rasterisation.');
+                        } else {
+                            console.table(bad.sort(function (x, y) { return x.framesOK - y.framesOK; })
+                                             .slice(0, 25));
+                        }
+                        window.birdAuditResult = bad;
+                    }
+                });
+            };
+        };
         let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below
         let predatorFactor = 0.0; // Faded version of predatorActive
         function animate() {
