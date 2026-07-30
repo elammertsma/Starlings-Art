@@ -66,7 +66,41 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     Avoid the grid-line artefacts by never letting the cell boundary be visible to the forces:
     gather the full 27 cells (not just the home cell), keep cell size >= the largest force radius,
     and take k-nearest by true distance from the gathered set rather than capping per cell.
-[ ] Either fix should allow MAX_CHECKS to drop a lot, which is the dominant GPGPU cost.
+[x] MEASURED: how far can MAX_CHECKS drop? Swept offline from one readback of the sorted texture
+    (window half-width is (MAX_CHECKS - NEIGHBOR_RANDOM_PROBES)/2, so every candidate is
+    evaluable without recompiling). 1,167 birds, 234 sampled, K=7. "dist ratio" is how much
+    further the sampled neighbours are than the true 7 nearest - the number that matters for the
+    forces, since identity does not, proximity does:
+
+        MAX_CHECKS   window   identity   dist vs true
+            12        +/- 2       4.8%      x4.60
+            16        +/- 4       8.7%      x3.31
+            20        +/- 6      11.2%      x2.79
+            24        +/- 8      14.2%      x2.48
+            28        +/-10      16.5%      x2.26
+            36        +/-14      22.0%      x2.00
+            44        +/-18      27.1%      x1.84
+            52        +/-22      31.9%      x1.74
+            60        +/-26      36.1%      x1.65
+            72        +/-32      42.4%      x1.57
+
+    Two conclusions, and the first corrects an assumption in this file:
+    * There is NO plateau. Quality improves monotonically all the way to the top of the range, so
+      dropping MAX_CHECKS is a genuine trade, not a free win. The hoped-for "the sort lets us cut
+      the dominant cost for nothing" does not hold.
+    * But the sort DID move the whole curve. Pre-sort, ultra at 73 checks gave x2.8. Post-sort,
+      28 checks gives x2.26. So every preset can drop roughly 2.5x and still have a BETTER
+      neighbourhood than ultra had before the sort - e.g. ultra 73 -> 28 is ~2.6x less work in
+      the dominant GPGPU pass with no quality regression against the pre-sort baseline.
+    * Also worth knowing: even the full +/-32 window only reaches 42% identity and x1.57. Morton
+      locality is imperfect at cell seams (texel-adjacent is not always space-adjacent) and the
+      odd-even sort is only approximately converged on live data. That x1.57, not x1.0, is the
+      sort's realistic ceiling. Exact k-nearest still needs Fix B.
+[ ] DECISION FOR YOU, not shipped unilaterally: cutting MAX_CHECKS changes the effective coupling
+    again (looser neighbourhood = weaker alignment), which is the COUPLING warning above firing a
+    second time. The weights have just been tuned against MAX_CHECKS = 73 post-sort. So this is
+    bank-the-quality vs bank-the-performance, and it costs another retune either way. If frame
+    rate is the constraint, ultra 73 -> 28 is the strongest single lever in the whole simulation.
 [x] COUPLING - handled. Alignment was re-tuned alongside the sort (ALIGNMENT_WEIGHT 16 -> 1 -> 2,
     SEPARATION_WEIGHT 25 -> 5, COH_WEIGHT_MAX 3.0 -> 1.0 -> 2.5, NEIGHBOR_TOPOLOGICAL on), and
     again after the simulate-what-you-show fix changed what the weights were acting on.
