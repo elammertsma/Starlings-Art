@@ -919,7 +919,7 @@
         // 3.0Hz reproduces the previous hard-coded rate almost exactly: it maps to a phase speed of
         // 30.2-45.2 across the per-bird spread, where the old magic numbers gave 30-45. So this
         // change makes the rate expressible without altering the shipped look.
-        const FLAP_RATE_HZ       = 3.5;  // 3.0. Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
+        const FLAP_RATE_HZ       = 3.0;  // 3.0. Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
         const FLAP_RATE_VARIANCE = 0.3;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
 
         // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
@@ -965,7 +965,7 @@
 
         // == Bird behavior == //
         const ALIGNMENT_DIST_SQ = 150.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
-        const ALIGNMENT_WEIGHT = 1.0; // 14.0. Causes uniformity if value is too high.
+        const ALIGNMENT_WEIGHT = 2.0; // 14.0. Causes uniformity if value is too high.
         // SEPARATION_DIST_SQ: low at 1 bird, high at max birds.
         let SEPARATION_DIST_SQ = 2400.0;  // 2400.0. The space between birds. Causes "bees" effect if value is too high
         const SEP_COH_DIST_MIN = 1; // 900. Used at min birds. The distance at which birds stop separating and start to cohere. If too low, birds clump together. Too high, birds scatter.
@@ -976,7 +976,7 @@
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
         let COHESION_WEIGHT = 0.0;  // Causes clumping if value is too high. // Dynamically adjusted by COHESION_WEIGHT_PCT below.
         const COH_WEIGHT_MIN = 0.01; // 0.10. Used at max birds.
-        const COH_WEIGHT_MAX = 1.00; // 1.00. Used at min birds.
+        const COH_WEIGHT_MAX = 2.5; // 1.00. Used at min birds.
         // Banking //
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
