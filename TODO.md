@@ -1,6 +1,7 @@
 # TODO list
 
 ## Features
+[ ] Separate the lower and upper Y bounds so that the top can be soft and the bottom harsher, creating the classic flat-bottomed murmuration.
 [ ] Reduce the slider max to 50k birds and add a flame icon button to the right of the balanced button that toggles the max to 262,144 (enabling stress testing a device). Above the FPS, the text "Stress test!" shoulld appear while a value above 50k is selected. The balanced button still resets to the pretty-birds value but also resets the max to 50k.
 [ ] Make another backdrop with presets for the changed variables and elements (likely the sun position and color, lighting colors, horizon, water level and reflections, and perhaps things like the bird box, camera position, etc.). Actually, maybe don't do this. It's a huge amount of work because so much is fine-tuned to the Kinderdijk background.
 
@@ -10,6 +11,7 @@ Ordered by realism gained per unit of work. The two big ones are interaction-mod
 not rendering; the cheap wins below them are already wired up as tunable constants.
 
 ### 1. Make the neighbourhood real (biggest win, and may pay for itself in frame time)
+[ ] Alignmet that is set for the pretty-birds number is too strong for small birds. Make NEIGHBOR_TOPOLOGICAL scale by bird size?
 [ ] Each bird samples MAX_CHECKS (73 on ultra) birds at random from the whole flock and keeps the
     7 nearest. Those are not its actual nearest neighbours. Measured on dev at 1,795 birds:
     median distance to true nearest 5.2u vs 14.6u for the sampled nearest (3x further), and of the
@@ -148,6 +150,7 @@ not rendering; the cheap wins below them are already wired up as tunable constan
 [ ] Roost descent (the flock funnelling down into the reeds) - large feature, big payoff, own project.
 
 ## Bugs
+[ ] Flocks burst apart and then rejoin when making big changes (up or down) to the number of birds.
 [ ] The bottom edge of the reflection stretches out, is darker and doesn't blend properly. This is likely due to it being the edge of the image, edge of the render or both, meaning it has nothing to blur from. Figure out how to stop the reflection stretch and make it look like the rest of the blurred reflection.
 [x] When birds are supposed to fade-in, especially when increasing with the slider, they start to
     pop-in. Root cause: inactive birds were frozen wherever they were last simulated, which for

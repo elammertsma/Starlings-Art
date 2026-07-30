@@ -965,18 +965,18 @@
 
         // == Bird behavior == //
         const ALIGNMENT_DIST_SQ = 150.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
-        const ALIGNMENT_WEIGHT = 2.0; // 14.0. Causes uniformity if value is too high.
+        const ALIGNMENT_WEIGHT = 1.5; // 14.0. Causes uniformity if value is too high.
         // SEPARATION_DIST_SQ: low at 1 bird, high at max birds.
         let SEPARATION_DIST_SQ = 2400.0;  // 2400.0. The space between birds. Causes "bees" effect if value is too high
-        const SEP_COH_DIST_MIN = 1; // 900. Used at min birds. The distance at which birds stop separating and start to cohere. If too low, birds clump together. Too high, birds scatter.
-        const SEP_COH_DIST_MAX = 1800; // 1200. Used at max birds.
+        const SEP_COH_DIST_MIN = 0; // 900. Used at min birds. The distance at which birds stop separating and start to cohere. If too low, birds clump together. Too high, birds scatter.
+        const SEP_COH_DIST_MAX = 1200; // 1200. Used at max birds.
         const SEPARATION_WEIGHT = 5.0; // 15.0. Higher value than others to give priority and prevent clumping
         // COHESION_DIST_SQ: high at 1 bird, low at max birds.
         let COHESION_DIST_SQ = 0.0;  // From how far birds get pulled together. // Dynamically adjusted by COHESION_DIST_SQ_PCT below.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
         let COHESION_WEIGHT = 0.0;  // Causes clumping if value is too high. // Dynamically adjusted by COHESION_WEIGHT_PCT below.
-        const COH_WEIGHT_MIN = 0.1; // 0.10. Used at max birds.
-        const COH_WEIGHT_MAX = 3.5; // 1.00. Used at min birds.
+        const COH_WEIGHT_MIN = 0.0; // 0.10. Used at max birds.
+        const COH_WEIGHT_MAX = 3.0; // 1.00. Used at min birds.
         // Banking //
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
