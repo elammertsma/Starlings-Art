@@ -574,7 +574,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.10.0 build 64<br />
+                    Version 0.10.0 build 78<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -764,10 +764,10 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 28, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 45, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 53, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 73, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -888,7 +888,7 @@
         // Easy speed multiplier
         // You can adjust this to adjust the overall speed of the flock. It does cause behavior
         // changes since the forces are tuned for a certain speed range. Maybe something to fix.
-        const SPEED_MULT = 1.2; // 1.0
+        const SPEED_MULT = 1.4; // 1.0
         let MIN_SPEED = 0.7; // 0.7
         let MAX_SPEED = 1.4; // 1.4
         const MAX_FORCE = 0.05; // 0.05
@@ -973,8 +973,8 @@
 
 
         // == Bird behavior == //
-        const ALIGNMENT_DIST_SQ = 150.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
-        const ALIGNMENT_WEIGHT = 1.5; // 14.0. Causes uniformity if value is too high.
+        const ALIGNMENT_DIST_SQ = 1.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
+        const ALIGNMENT_WEIGHT = 4.0; // 14.0. Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
         // 1 - 0.7*numBirdFactor are the SAME variable, so once the radii scale with bird size
@@ -987,13 +987,13 @@
         // squared ramped to ZERO at small flock sizes - the gate is `dist < uSeparationDistSq`, so
         // separation switched off entirely and only cohesion remained. That is clumping by
         // construction, and it is worst exactly where clumping was reported.
-        let SEPARATION_DIST_SQ = 730.0;   // effective value; recomputed from the base below.
-        const SEPARATION_DIST_SQ_BASE = 730.0; // The space between birds, in units^2 at reference bird size. Test 400-1600.
-        const COHESION_DIST_SQ_BASE = 470.0;   // From how far birds get pulled together. Test 250-1000.
+        let SEPARATION_DIST_SQ = 0.0;   // effective value; recomputed from the base below.
+        const SEPARATION_DIST_SQ_BASE = 300.0; // The space between birds, in units^2 at reference bird size. Test 400-1600.
+        const COHESION_DIST_SQ_BASE = 10.0;   // From how far birds get pulled together. Test 250-1000.
         const SEPARATION_WEIGHT = 5.0; // 15.0. Higher value than others to give priority and prevent clumping
-        let COHESION_DIST_SQ = 470.0; // effective value; recomputed from COHESION_DIST_SQ_BASE below.
+        let COHESION_DIST_SQ = 0.0; // effective value; recomputed from COHESION_DIST_SQ_BASE below.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
-        let COHESION_WEIGHT = 1.18; // effective value; set from COHESION_WEIGHT_BASE below.
+        let COHESION_WEIGHT = 0.0; // effective value; set from COHESION_WEIGHT_BASE below.
         // One value, no longer a min/max ramp over bird count. Same reasoning as the distance
         // constants above: the ramp (0.0 at max birds -> 3.0 at min birds) was compensating for
         // density, and COHESION_DIST_SQ now does that on its own by scaling with BIRD_SIZE^2. At
@@ -1003,7 +1003,7 @@
         // exactly as SEP_COH_DIST_MIN = 0 switched separation off at the bottom.
         // 1.18 is what the old ramp produced at PRETTY_NUMBER birds, where the flock was tuned.
         // To restore the old behaviour: COHESION_WEIGHT = 0.0 + 3.0 * (1 - numBirdFactor).
-        const COHESION_WEIGHT_BASE = 1.18; // Causes clumping if too high, scatters if too low. Test 0.4-3.0.
+        const COHESION_WEIGHT_BASE = 0.0; // Causes clumping if too high, scatters if too low. Test 0.4-3.0.
         // Banking //
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
@@ -1069,7 +1069,7 @@
         // is exactly equivalent to raising SEPARATION_WEIGHT, and it exists so switching
         // SEPARATION_NORMALIZE on does not by itself change how tight the flock reads. If the flock
         // comes out too loose after enabling normalisation, raise this; too tight, lower it.
-        const SEPARATION_REFERENCE_NEIGHBORS = 3.0; // Test 1.0-7.0 (NUM_NEIGHBORS is the ceiling).
+        const SEPARATION_REFERENCE_NEIGHBORS = 7.0; // Test 1.0-7.0 (NUM_NEIGHBORS is the ceiling).
 
         // Neighbour radii as multiples of bird size rather than absolute world units. uBirdSize
         // drives the drawn wingspan, so tying the interaction distances to it keeps the flock's
@@ -1080,9 +1080,9 @@
         const NEIGHBOR_SCALE_BY_SIZE = 1.0; // Test 0.0-1.0. 1.0 = radii fully proportional to bird size.
 
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
-        const NEIGHBOR_FALLOFF_POWER = 3.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
+        const NEIGHBOR_FALLOFF_POWER = 1.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
 
-        const SEPARATION_ANISOTROPY = 0.0; // 1.0 = off (isotropic). Test 1.0-2.5, but see above - expect looser, not disc-shaped.
+        const SEPARATION_ANISOTROPY = 2.0; // 1.0 = off (isotropic). Test 1.0-2.5, but see above - expect looser, not disc-shaped.
 
         // -- Per-bird heterogeneity -- //
         // The flock's speed and turn rate already scale with the AVERAGE bird size. These spread
@@ -1116,10 +1116,10 @@
         const PREDATOR_WEIGHT = 15.0; // 5.0 to force any clouds apart
 
         // -- Targets -- //
-        const TARGET_WEIGHT = 0.0; // 0.1 - 0.8. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.2; // 0.1 - 0.8. This is the attraction to the targets
         const TARGET_SPEED_MULT = 1.83; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
-        const TARGET_FLIP_LOW = 5000; // speed at which targets A and B swap places randomly between low and high.
-        const TARGET_FLIP_HIGH = 15000;
+        const TARGET_FLIP_LOW = 2000; // speed at which targets A and B swap places randomly between low and high.
+        const TARGET_FLIP_HIGH = 8000;
 
         // -- Target orbits -- //
         // Each target circles the bird box on an ellipse that hugs the box's own horizontal
@@ -1194,7 +1194,7 @@
         const TARGET_ORBIT_Y_PERIOD = 52.0;
 
         // -- Turbulence -- //
-        const BASE_TURBULENCE_WEIGHT = 0.02; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
+        const BASE_TURBULENCE_WEIGHT = 0.0; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
         const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
         const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
