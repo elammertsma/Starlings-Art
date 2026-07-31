@@ -764,10 +764,10 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',           renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 28, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium', renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 45, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',   renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 53, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',          renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 73, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 28, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 45, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 53, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 73, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
