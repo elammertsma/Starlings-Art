@@ -888,11 +888,11 @@
         // Easy speed multiplier
         // You can adjust this to adjust the overall speed of the flock. It does cause behavior
         // changes since the forces are tuned for a certain speed range. Maybe something to fix.
-        const SPEED_MULT = 1.2; // 1.0
+        const SPEED_MULT = 1.0; // 1.0
         let MIN_SPEED = 0.7; // 0.7
         let MAX_SPEED = 1.4; // 1.4
         const MAX_FORCE = 0.05; // 0.05
-        const MAX_TURN_ANGLE_BASE = 0.20; // 0.06
+        const MAX_TURN_ANGLE_BASE = 0.07; // 0.06
         let MAX_TURN_ANGLE = 0.04; // 0.06
 
         // -- Flight realism (new; each reverts to old behavior at the "neutral" value noted) -- //
@@ -1007,7 +1007,7 @@
         //     mid -> COH    cohesion falls back to zero
         //     beyond COH    no interaction
         // where mid = (SEP + COH) / 2. COH is clamped to never fall below SEP.
-        const SEPARATION_WINGSPANS = 5.0; // Spacing birds hold, in wingspans. Test 2.0-8.0.
+        const SEPARATION_WINGSPANS = 20.0; // Spacing birds hold, in wingspans. Test 2.0-8.0.
         // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
         // envelope has no restoring force once a bird's neighbours drift past the outer radius:
         // spread -> less cohesion -> more spread. Poorer sampling puts neighbours further out to
@@ -1016,7 +1016,7 @@
         //     COH = 10   low 241-250 / 0.047      ultra 128-133 / 0.104     2.2x apart
         //     COH = 20   low 115-118 / 0.079      ultra 131-143 / 0.108     1.37x apart
         // The old topological weight never reached zero, which is what used to prevent this.
-        const COHESION_WINGSPANS = 50.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 24.0.
+        const COHESION_WINGSPANS = 200.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 24.0.
         const SEPARATION_WEIGHT = 30.0; // 15.0. Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
@@ -1031,7 +1031,7 @@
         // exactly as SEP_COH_DIST_MIN = 0 switched separation off at the bottom.
         // 1.18 is what the old ramp produced at PRETTY_NUMBER birds, where the flock was tuned.
         // To restore the old behaviour: COHESION_WEIGHT = 0.0 + 3.0 * (1 - numBirdFactor).
-        const COHESION_WEIGHT_BASE = 20.0; // Causes clumping if too high, scatters if too low. Test 0.4-3.0.
+        const COHESION_WEIGHT_BASE = 10.0; // Causes clumping if too high, scatters if too low. Test 0.4-3.0.
         // Banking //
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
@@ -4232,7 +4232,7 @@ ${updateNearestCode}
             MAX_SPEED *= SPEED_MULT;
 
             // MAX_TURN_ANGLE: largest birds turn slower
-            MAX_TURN_ANGLE = 0.5 - MAX_TURN_ANGLE_BASE * birdSizeFactor;
+            MAX_TURN_ANGLE = 0.1 - MAX_TURN_ANGLE_BASE * birdSizeFactor;
 
             // Turbulence weight: less turbulence for larger murmurations (smaller birds)
             TURBULENCE_WEIGHT = BASE_TURBULENCE_WEIGHT + 0.05 * (1 - numBirdFactor);
