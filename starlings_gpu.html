@@ -574,7 +574,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.10.0 build 78<br />
+                    Version 0.10.0 build 81<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -973,8 +973,8 @@
 
 
         // == Bird behavior == //
-        const ALIGNMENT_DIST_SQ = 1.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
-        const ALIGNMENT_WEIGHT = 4.0; // 14.0. Causes uniformity if value is too high.
+        const ALIGNMENT_DIST_SQ = 1000.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
+        const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
         // 1 - 0.7*numBirdFactor are the SAME variable, so once the radii scale with bird size
@@ -988,9 +988,9 @@
         // separation switched off entirely and only cohesion remained. That is clumping by
         // construction, and it is worst exactly where clumping was reported.
         let SEPARATION_DIST_SQ = 0.0;   // effective value; recomputed from the base below.
-        const SEPARATION_DIST_SQ_BASE = 300.0; // The space between birds, in units^2 at reference bird size. Test 400-1600.
-        const COHESION_DIST_SQ_BASE = 10.0;   // From how far birds get pulled together. Test 250-1000.
-        const SEPARATION_WEIGHT = 5.0; // 15.0. Higher value than others to give priority and prevent clumping
+        const SEPARATION_DIST_SQ_BASE = 200.0; // The space between birds, in units^2 at reference bird size. Test 400-1600.
+        const COHESION_DIST_SQ_BASE = 0.0;   // From how far birds get pulled together. Test 250-1000.
+        const SEPARATION_WEIGHT = 25.0; // 15.0. Higher value than others to give priority and prevent clumping
         let COHESION_DIST_SQ = 0.0; // effective value; recomputed from COHESION_DIST_SQ_BASE below.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
         let COHESION_WEIGHT = 0.0; // effective value; set from COHESION_WEIGHT_BASE below.
@@ -1103,10 +1103,10 @@
         // How fast a turn bleeds away with nothing sustaining it. 1.0 = no carry-over at all, which
         // collapses back to first-order; low values make turns persist and propagate further, but
         // too low and the flock circles rather than steering.
-        const TURN_DAMPING = 0.25;       // Test 0.1-0.6.
+        const TURN_DAMPING = 0.1;       // Test 0.1-0.6.
         // Torque gain: how hard the neighbour demand pushes the turn rate. 1.0 keeps the old
         // response magnitude, so raising INERTIA alone adds persistence without adding steering.
-        const TURN_STIFFNESS = 1.0;      // Test 0.5-2.0.
+        const TURN_STIFFNESS = 0.5;      // Test 0.5-2.0.
 
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
         const NEIGHBOR_FALLOFF_POWER = 1.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
