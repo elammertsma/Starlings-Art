@@ -208,7 +208,19 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     WHICH birds - so what remains is precision, which is the category it belongs in.
     Two changes landed together so the shift between them is unattributed, and it is 3 samples
     each under SwiftShader. Confirm by eye.
-[ ] Possibly next: COH_WEIGHT_MIN/MAX is the last min/max ramp of this kind still standing, and
+[x] COH_WEIGHT_MIN/MAX unified too -> COHESION_WEIGHT_BASE = 1.18, what the old ramp produced at
+    PRETTY_NUMBER birds. Justified by the same mechanism as the distances: COHESION_DIST_SQ now
+    scales with BIRD_SIZE^2, so at max birds the cohesion radius is already ~6.5 units and the
+    force is confined to immediate neighbours without crushing the weight. Note the old ramp had
+    the mirror image of the SEP_COH_DIST_MIN bug - it drove cohesion to ZERO at the top of the
+    range, switching cohesion off entirely at max birds just as SEP_COH_DIST_MIN = 0 switched
+    separation off at min birds.
+    Verified no collapse at 1,200 birds/ultra: nnMed/r50 0.096-0.111 (unchanged), r50 97-99.
+[!] UNTESTED REGIME, check this by eye first: at MAX birds the old ramp gave cohesion weight ~0
+    and the flat value gives 1.18. That is the largest single behavioural change in this set and
+    SwiftShader caps the harness near 1,300 birds, so it could not be measured. If the flock
+    collapses or reads too tight at 50k-262k, COHESION_WEIGHT_BASE is the knob.
+[ ] Possibly next: nothing else of this kind is left, but
     almost certainly the residual ~30% in r50. It is the model, not the precision - set it to 7
     everywhere. Also: SEPARATION_REFERENCE_NEIGHBORS 3.0 is an estimate, not a measurement; if the
     flock reads too loose raise it, too tight lower it (equivalent to scaling SEPARATION_WEIGHT).
