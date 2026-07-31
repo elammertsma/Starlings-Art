@@ -179,9 +179,23 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     * NEIGHBOR_TOPOLOGICAL = 1.0 already makes alignment/cohesion scale-free - 1/(1 + (d/dbar)^p)
       measures against the bird's OWN mean neighbour distance, so inflated distances cancel.
       Separation being both metric and unnormalised is the piece that is not.
-    NOT YET MEASURED: the separation/cohesion force balance as a function of maxChecks. The
-    distance degradation and the missing divisor are established; the causal link to clumping is
-    inference from them. Measure before changing.
+    MEASURED AND FIXED. Confirmed the causal link and the repair at 1,200 birds, metric
+    nnMed/r50 (median nearest-neighbour distance over flock radius - density-independent shape):
+        raw sum:     low 0.031/0.031/0.029   ultra 0.097/0.102/0.120   -> 3.4x divergence
+        normalised:  low 0.106/0.090/0.093   ultra 0.106/0.107/0.097   -> 1.07x
+    Flock radius r50 went from 246-260 (low) vs 44-50 (ultra), 5.3x apart, to 66-74 vs 82-101,
+    1.3x apart. The old low-quality numbers are the clumping signature exactly: nnMed 7.6 against
+    r50 250 means birds packed 30x tighter than the flock is wide - tight local clumps in a large
+    cloud. Correction to an earlier claim in this file: ALIGNMENT was never the problem, it always
+    divided by aliCount. Separation was the only unnormalised force of the three.
+    Shipped as SEPARATION_NORMALIZE (1.0) with SEPARATION_REFERENCE_NEIGHBORS (3.0) as the
+    magnitude reference, plus NEIGHBOR_SCALE_BY_SIZE (1.0) tying the outer radii to uBirdSize the
+    way separation's collision floor already was.
+    STILL DIVERGENT, worth doing next: numNeighbors still varies 4/5/6/7 across tiers, which is
+    almost certainly the residual ~30% in r50. It is the model, not the precision - set it to 7
+    everywhere. Also: SEPARATION_REFERENCE_NEIGHBORS 3.0 is an estimate, not a measurement; if the
+    flock reads too loose raise it, too tight lower it (equivalent to scaling SEPARATION_WEIGHT).
+    Measured under SwiftShader at 1,200 birds - confirm by eye at real counts.
 
 ### 2. Behavioural inertia so turns propagate as waves
 [ ] Real flocks propagate a turn as a sharp wave travelling several times faster than the birds

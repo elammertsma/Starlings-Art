@@ -873,6 +873,9 @@
         // -- Bird size -- //
         let BIRD_SIZE = 1.0;
         const BIRD_SIZE_FACTOR = 1.3 // 1.3 Multiplier for the bird size
+        // The bird size the neighbour weights were tuned against. NEIGHBOR_SCALE_BY_SIZE measures
+        // against this, so scaling is a no-op here and only takes effect as the drawn size moves.
+        const NEIGHBOR_REFERENCE_BIRD_SIZE = BIRD_SIZE * BIRD_SIZE_FACTOR;
         const BIRD_SIZE_VARIANCE = 0.2 // 0.0. Per-bird random size spread. 0.2 = birds spawn up to 20% larger or smaller.
         const BIRD_WINGSPAN_HALF = 4.0 // Half-wingspan in unit-geometry space (wing tips sit at x = ±4.0). Must match the bird geometry.
         
@@ -1026,6 +1029,32 @@
         // this bird's own mean neighbour distance: w = 1 / (1 + (d/dbar)^power). Close neighbours
         // dominate, distant ones fade out smoothly, nothing is thrown away at a hard edge, and
         // because the yardstick is the bird's own neighbourhood the whole thing is scale-free.
+        // Separation was the only one of the three neighbour forces accumulated as a raw SUM -
+        // alignment divides by aliCount, cohesion by cohCount. Its magnitude therefore tracked how
+        // much weight happened to land inside the separation radius, and that is set by sampling
+        // quality: poorer sampling returns neighbours further away, weights fall off quadratically,
+        // so the PUSH weakened while the normalised PULL did not. Clumping. It is also why the four
+        // quality tiers stopped behaving alike - before the spatial sort every tier sampled equally
+        // badly (x2.8 the true nearest distance, mostly outside the separation radius), so the
+        // variable was saturated and 28 vs 73 checks looked the same. The sort moved every tier into
+        // the range where separation actually engages, which made maxChecks a behaviour dial.
+        // Normalising restores tier-independence, so maxChecks goes back to being a pure
+        // precision/performance dial that can differ per device.
+        const SEPARATION_NORMALIZE = 1.0; // 0.0 = old raw sum (maxChecks-dependent), 1.0 = normalised. Test 0.0-1.0.
+        // The weight sum separation is normalised against. Purely a magnitude reference: raising it
+        // is exactly equivalent to raising SEPARATION_WEIGHT, and it exists so switching
+        // SEPARATION_NORMALIZE on does not by itself change how tight the flock reads. If the flock
+        // comes out too loose after enabling normalisation, raise this; too tight, lower it.
+        const SEPARATION_REFERENCE_NEIGHBORS = 3.0; // Test 1.0-7.0 (NUM_NEIGHBORS is the ceiling).
+
+        // Neighbour radii as multiples of bird size rather than absolute world units. uBirdSize
+        // drives the drawn wingspan, so tying the interaction distances to it keeps the flock's
+        // proportions - spacing measured in wingspans - constant however big the birds are drawn.
+        // Without it, forces tuned at one bird size read as too strong or too weak at another.
+        // Separation's collision floor (coreDist) has always been wingspan-based; this extends the
+        // same treatment to the outer radii. 0.0 = absolute distances exactly as before.
+        const NEIGHBOR_SCALE_BY_SIZE = 1.0; // Test 0.0-1.0. 1.0 = radii fully proportional to bird size.
+
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
         const NEIGHBOR_FALLOFF_POWER = 3.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
 
@@ -2428,6 +2457,7 @@
             uniform float uVisionBlindCos;
             uniform float uLiftLimitedTurns;
             uniform float uSepAnisotropy;
+            uniform float uSepNormalize;
             uniform float uTopological;
             uniform float uFalloffPower;
             uniform float uMassSpread;
@@ -2448,6 +2478,7 @@
             #define ALIGNMENT_DEV ${ALIGNMENT_DEV.toFixed(3)}
             
             #define ALIGNMENT_DIST_SQ ${ALIGNMENT_DIST_SQ.toFixed(2)}
+            #define SEPARATION_REFERENCE_NEIGHBORS ${SEPARATION_REFERENCE_NEIGHBORS.toFixed(2)}
             #define STRAGGLER_DIST_SQ ${STRAGGLER_DIST_SQ.toFixed(2)}
             #define STRAGGLER_FORCE ${STRAGGLER_FORCE.toFixed(2)}
             
@@ -2657,6 +2688,7 @@ ${updateNearestCode}
                 float selfWing = WINGSPAN_HALF * uBirdSize * birdSizeMul(spawnId);
                 float sepDist = sqrt(uSeparationDistSq);
                 vec3 totalSepSteer = vec3(0.0);
+                float sepWeightSum = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
                     if (nearestDists[j] < uSeparationDistSq) {
                         // Anisotropic spacing (see SEPARATION_ANISOTROPY): squash the offset along
@@ -2726,7 +2758,17 @@ ${updateNearestCode}
                         if (steerLen > MAX_FORCE) steer = (steer / steerLen) * MAX_FORCE;
                         
                         totalSepSteer += steer * weight;
+                        sepWeightSum += weight;
                     }
+                }
+                // Normalise by the weight actually found, the way alignment and cohesion already do
+                // (avgAliVel /= aliCount, totalCohDiff / cohCount). See SEPARATION_NORMALIZE: the raw
+                // sum made this force scale with sampling quality, so it weakened as MAX_CHECKS fell
+                // while cohesion held - which is clumping, and is what made the quality tiers diverge.
+                // Real crowding still strengthens it, through the per-neighbour weight rather than
+                // through how many samples happened to land in range.
+                if (sepWeightSum > 0.0001) {
+                    totalSepSteer *= mix(1.0, SEPARATION_REFERENCE_NEIGHBORS / sepWeightSum, uSepNormalize);
                 }
                 acc += totalSepSteer * SEPARATION_WEIGHT;
                 
@@ -3809,9 +3851,15 @@ ${updateNearestCode}
                 velocityUniforms["uMinSpeed"].value = MIN_SPEED;
                 velocityUniforms["uMaxSpeed"].value = MAX_SPEED;
                 velocityUniforms["uMaxTurnAngle"].value = MAX_TURN_ANGLE;
-                velocityUniforms["uSeparationDistSq"].value = SEPARATION_DIST_SQ;
+                // Radii scale with bird size (see NEIGHBOR_SCALE_BY_SIZE). Squared, because these
+                // are distance-SQUARED thresholds. Referenced to the size the weights were tuned at,
+                // so this is a no-op at that size and only diverges as the birds are drawn bigger or
+                // smaller - which is exactly when fixed radii start reading wrong.
+                const sizeRatio = (BIRD_SIZE * BIRD_SIZE_FACTOR) / NEIGHBOR_REFERENCE_BIRD_SIZE;
+                const sizeScaleSq = 1.0 + (sizeRatio * sizeRatio - 1.0) * NEIGHBOR_SCALE_BY_SIZE;
+                velocityUniforms["uSeparationDistSq"].value = SEPARATION_DIST_SQ * sizeScaleSq;
                 velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
-                velocityUniforms["uCohesionDistSq"].value = COHESION_DIST_SQ;
+                velocityUniforms["uCohesionDistSq"].value = COHESION_DIST_SQ * sizeScaleSq;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
                 velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
             }
@@ -3882,6 +3930,7 @@ ${updateNearestCode}
             velocityUniforms["uMaxSpeed"] = { value: MAX_SPEED };
             velocityUniforms["uMaxTurnAngle"] = { value: MAX_TURN_ANGLE };
             velocityUniforms["uSeparationDistSq"] = { value: SEPARATION_DIST_SQ };
+            velocityUniforms["uSepNormalize"] = { value: SEPARATION_NORMALIZE };
             velocityUniforms["uBirdSize"] = { value: BIRD_SIZE * BIRD_SIZE_FACTOR };
             velocityUniforms["uCohesionDistSq"] = { value: COHESION_DIST_SQ };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
