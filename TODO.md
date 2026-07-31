@@ -60,7 +60,23 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     imperfect, it is invalid - bitonic is only correct if every key holds still for the whole
     schedule, and measured window quality was WORST at schedule end. Odd-even is monotone, so it
     is valid on live data. Window quality holds at ~25-27% of true-nearest.
-[ ] Fix B - GPU uniform grid. NOT NEEDED unless the sort's quality ceiling proves too low; the
+[!] VERDICT ON THE WINDOW SAMPLER (measured, then reverted to random as default). Against an
+    IDEAL sort - simulation frozen, full bitonic sweep, so this is the ceiling, not the SwiftShader
+    floor - fraction of a bird's true 7 nearest INVISIBLE to the sampler at ~1,500 birds:
+        contiguous +-11 (shipped tiers)  66% blind,  wing-touching pairs 56% mutually blind
+        multi-scale strided (tested)     82% blind,  close pairs 77%   <- worse, rejected
+        contiguous +-32                  50% blind,  close pairs 41%
+    Even the ceiling leaves 4 in 10 wing-touching pairs blind to each other, and window blindness
+    is PERSISTENT (same pairs stay blind while the order holds) and ANISOTROPIC (y bit-planes make
+    it horizontal-first - the observed banding). Random sampling is equally blind instantaneously
+    but its blind set rotates every second and points nowhere, so the error averages out instead of
+    anchoring into knots and bands. This also explains the tuning spiral: with the sampler blind,
+    widening the radii is the only lever, and at sep ~150 units the sampled far neighbours all
+    repel - the push points away from the local bulk, not the unseen wing-overlap partner, so the
+    flock inflates globally while overlapping locally (black knots in a loose flock).
+    The window would need budgets past its cost advantage to beat random. The honest route to true
+    neighbours remains Fix B below.
+[ ] Fix B - GPU uniform grid. THE remaining route to exact k-nearest; the
     sort ships and works. Kept because it is the only route to EXACT k-nearest.
     Bin by cell, prefix-sum, gather the 27-neighbourhood.
     Avoid the grid-line artefacts by never letting the cell boundary be visible to the forces:

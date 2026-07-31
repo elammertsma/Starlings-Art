@@ -859,6 +859,24 @@
         const NEIGHBOR_RANDOM_PROBES = 8; // 0 = window only. Test 4-16; these cover Morton seams.
         // Split the same budget: a contiguous window either side, plus a few random probes.
         const NEIGHBOR_WINDOW_HALF = Math.max(1, Math.floor((MAX_CHECKS - NEIGHBOR_RANDOM_PROBES) / 2));
+        // --- Multi-scale window -----------------------------------------------------------------
+        // A purely CONTIGUOUS texel window has a structural blind spot that no amount of sorting
+        // fixes: two birds wing-tip close in space but straddling a major bit-plane of the Morton
+        // grid are enormous distances apart in texel order, so neither ever appears in the other's
+        // window. Measured on the live sim: 96-97% of bird pairs closer than ONE WINGSPAN were
+        // mutually invisible - the black-knot clumps - and the y bit-planes make the blindness
+        // horizontal first, which is the horizontal banding. Worse with more birds, because more
+        // birds per Morton cell means the fixed texel window spans less space.
+        // The fix: spend part of the window budget on exponentially growing strides, so candidates
+        // come from EVERY Morton scale - near cells, cross-boundary cells, and far cells - and
+        // re-jitter them every second so a blind pair cannot STAY blind. The near half keeps the
+        // cache-friendly contiguous reads.
+        const WINDOW_MULTISCALE = 0.0; // Measured WORSE than contiguous under an ideal sort (82% vs 66% blind) - far strides cost more near coverage than the bit-plane blindness they recover. Kept for reference.
+        const WINDOW_NEAR_HALF = Math.max(1, Math.min(8, Math.floor(NEIGHBOR_WINDOW_HALF / 2)));
+        const WINDOW_FAR_PAIRS = Math.max(1, NEIGHBOR_WINDOW_HALF - WINDOW_NEAR_HALF); // NEAR_HALF + FAR_PAIRS = WINDOW_HALF, so the far branch is reachable on every tier.
+        // Growth chosen so the largest stride reaches ~32k texels - far enough to cross the top
+        // Morton bit-planes at any bird count.
+        const WINDOW_STRIDE_GROWTH = Math.pow(32768 / WINDOW_NEAR_HALF, 1 / WINDOW_FAR_PAIRS);
         const NUM_NEIGHBORS = Q.numNeighbors; // Per quality mode. Higher = increased realism as birds watch more neighbors
         const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
@@ -981,7 +999,7 @@
         // weight was mix(gate, soft, uTopological) and uTopological is 1.0, so the gate was thrown
         // away. For reference, the last value it held (1000) is about 5.3 wingspans at
         // PRETTY_NUMBER birds, if you want to reproduce what it would have done.
-        const ALIGNMENT_WINGSPANS = 50.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 8.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 20.0; // 14.0. Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -1007,7 +1025,17 @@
         //     mid -> COH    cohesion falls back to zero
         //     beyond COH    no interaction
         // where mid = (SEP + COH) / 2. COH is clamped to never fall below SEP.
-        const SEPARATION_WINGSPANS = 20.0; // Spacing birds hold, in wingspans. Test 2.0-8.0.
+        // Reset from 20 back to the designed 4. The 20 was compensating for sampler blindness:
+        // with a 150-unit separation radius, the sampled far "neighbours" all repel, the net push
+        // points away from the local BULK rather than away from the wing-overlap neighbour the
+        // sampler could not see, and the flock inflates globally while overlapping locally - the
+        // black-knots-in-a-loose-flock look. With the multi-scale window the sampler sees the real
+        // close pairs, and a tight radius is what resolves them.
+        // Calibrated for the RANDOM sampler: the tracked "nearest" sit well beyond the true
+        // nearest (the sampler cannot resolve wing-tip range), so the radius must cover the
+        // distance at which neighbours are actually SEEN. 6 wingspans at reference size is ~49
+        // units - the SEPARATION_DIST_SQ = 2400 the flock was originally tuned around.
+        const SEPARATION_WINGSPANS = 6.0; // Spacing birds hold, in wingspans. Test 3.0-10.0.
         // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
         // envelope has no restoring force once a bird's neighbours drift past the outer radius:
         // spread -> less cohesion -> more spread. Poorer sampling puts neighbours further out to
@@ -1016,7 +1044,7 @@
         //     COH = 10   low 241-250 / 0.047      ultra 128-133 / 0.104     2.2x apart
         //     COH = 20   low 115-118 / 0.079      ultra 131-143 / 0.108     1.37x apart
         // The old topological weight never reached zero, which is what used to prevent this.
-        const COHESION_WINGSPANS = 200.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 24.0.
+        const COHESION_WINGSPANS = 20.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 24.0.
         const SEPARATION_WEIGHT = 30.0; // 15.0. Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
@@ -1175,6 +1203,15 @@
         // percentile spacing fell to 0.62 wingspans, i.e. overlapping wings, against 1.01 for the
         // old summed model. This is the "dictated by what is most necessary" part of the design.
         const SEPARATION_OVERRIDE = 1.0; // 0.0 = pure ratio blending, 1.0 = full override at contact.
+
+        // Under random sampling the distance to the tracked nearest neighbours is roughly
+        // COUNT-INDEPENDENT in absolute units (it depends on flock volume / MAX_CHECKS, not N),
+        // while pure wingspan-proportional radii SHRINK with count as birds get smaller. That
+        // mismatch is why a radius tuned at one bird count failed at others. This interpolates the
+        // effective radii from fully wingspan-proportional (0.0) to fully absolute-at-reference
+        // (1.0). The per-pair collision floor (coreDist) stays wingspan-based regardless - only
+        // the outer radii are compensated.
+        const NEIGHBOR_RADIUS_ABSOLUTE = 0.8; // Test 0.0-1.0.
 
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
         const NEIGHBOR_FALLOFF_POWER = 1.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
@@ -1354,7 +1391,20 @@
         // Sorting the data itself (rather than an index table) is deliberate: an index table needs a
         // rank-per-bird lookup, which needs scatter that WebGL2 fragment shaders cannot do. Birds are
         // interchangeable, so permuting them is free - identity rides along in position.w.
-        const SPATIAL_SORT_ENABLED = true; // false = fall back to random sampling everywhere.
+        // DEFAULT OFF as of the sampling forensics. Measured against an IDEAL sort (simulation
+        // frozen, full bitonic sweep, so this is the approach's ceiling, not its SwiftShader
+        // floor), fraction of a bird's true 7 nearest INVISIBLE to the sampler at ~1,500 birds:
+        //     contiguous window +-11 (current tiers)   66% blind   close pairs 56% mutually blind
+        //     multi-scale strided window               82% blind   close pairs 77%  <- tested, worse
+        //     contiguous window +-32                   50% blind   close pairs 41%
+        // Even the best case leaves 4 in 10 wing-touching pairs unable to see each other, and
+        // window blindness is PERSISTENT (same pairs stay blind while the Morton order holds) and
+        // ANISOTROPIC (the y bit-planes make it horizontal-first: the banding). Random sampling is
+        // just as blind instantaneously but its blind set rotates every second and points nowhere,
+        // so errors average out instead of anchoring into knots and bands. The window would need
+        // either budgets far past its cost advantage or the exact uniform grid (Fix B in TODO.md)
+        // to beat that. All the machinery stays, gated here, for that future work.
+        const SPATIAL_SORT_ENABLED = false; // true = Morton sort + window sampling (see above).
         // A full bitonic schedule over 2^18 texels is 171 passes, far too many for one frame. It is
         // spread across frames instead, which is safe because the array is a valid permutation at
         // every intermediate step - a half-finished sweep costs coherence, never birds. Higher =
@@ -1585,7 +1635,20 @@
             const minX = -BOUNDARY_X - padX;
             const minY = BOUNDARY_Y_OFFSET - padY;
             const minZ = BOUNDARY_Z_MIN - padZ;
-            sortMaterial.uniforms.uBoxMin.value.set(minX, minY, minZ);
+            // Slow drift of the Morton grid origin, about one level-6 cell in amplitude over
+            // ~20-40s periods. The bit-planes of the grid are where window blindness concentrates;
+            // drifting the origin sweeps those planes through space so nothing can anchor on them -
+            // bands that formed on an invisible plane dissolve as the plane moves. Odd-even
+            // transposition recomputes keys every pass, so it simply chases the moving target;
+            // the per-frame movement is a tiny fraction of a cell.
+            const tDrift = performance.now() * 0.001;
+            const dAx = (BOUNDARY_X + padX) * 2.0 / 64.0;
+            const dAy = (BOUNDARY_HEIGHT + padY * 2.0) / 64.0;
+            const dAz = ((BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) + padZ * 2.0) / 64.0;
+            sortMaterial.uniforms.uBoxMin.value.set(
+                minX + dAx * Math.sin(tDrift * 0.23),
+                minY + dAy * Math.sin(tDrift * 0.31 + 2.1),
+                minZ + dAz * Math.sin(tDrift * 0.17 + 4.2));
             sortMaterial.uniforms.uBoxSize.value.set(
                 (BOUNDARY_X + padX) * 2.0,
                 BOUNDARY_HEIGHT + padY * 2.0,
@@ -2672,6 +2735,10 @@
             #define MAX_CHECKS ${MAX_CHECKS}
             #define WINDOW_HALF ${NEIGHBOR_WINDOW_HALF}
             #define WINDOW_CHECKS ${NEIGHBOR_WINDOW_HALF * 2}
+            #define WINDOW_NEAR_HALF ${WINDOW_NEAR_HALF}
+            #define WINDOW_NEAR_CHECKS ${WINDOW_NEAR_HALF * 2}
+            #define WINDOW_STRIDE_GROWTH ${WINDOW_STRIDE_GROWTH.toFixed(5)}
+            #define WINDOW_MULTISCALE ${WINDOW_MULTISCALE.toFixed(1)}
             #define SAMPLING_STRIDE ${SAMPLING_STRIDE.toFixed(1)}
             #define NUM_NEIGHBORS ${NUM_NEIGHBORS}
             #define ALIGNMENT_DEV ${ALIGNMENT_DEV.toFixed(3)}
@@ -2807,12 +2874,31 @@ ${initNearestCode}
                     // random, to catch neighbours the Z-order curve happens to split across a seam.
                     float checkIdx;
                     if (uUseWindow > 0.5 && i < WINDOW_CHECKS) {
-                        checkIdx = myIndex + (fi - float(WINDOW_HALF));
-                        // Bound by the TEXTURE, not by activeBoids. A bird can legitimately sit at a
-                        // texel past the active count, and clipping the window to activeBoids left
-                        // every such bird with no neighbours at all - no separation, no alignment,
-                        // no cohesion, at any weight.
-                        if (checkIdx < 0.0 || checkIdx >= uTotalTexels) continue;
+                        if (WINDOW_MULTISCALE < 0.5 || fi < float(WINDOW_NEAR_CHECKS)) {
+                            float off;
+                            if (WINDOW_MULTISCALE < 0.5) {
+                                off = fi - float(WINDOW_HALF);
+                            } else {
+                                // Contiguous near window, skipping 0 (self).
+                                off = fi - float(WINDOW_NEAR_HALF);
+                                if (off >= 0.0) off += 1.0;
+                            }
+                            checkIdx = myIndex + off;
+                            // Bound by the TEXTURE, not by activeBoids. A bird can legitimately sit
+                            // at a texel past the active count, and clipping the window to
+                            // activeBoids left every such bird with no neighbours at all.
+                            if (checkIdx < 0.0 || checkIdx >= uTotalTexels) continue;
+                        } else {
+                            // Far strides: exponentially growing Morton distances, alternating sign,
+                            // re-jittered every second (timeStep) so no pair of birds can stay
+                            // mutually blind. These are what see across the Morton bit-planes.
+                            float k = fi - float(WINDOW_NEAR_CHECKS);
+                            float pairIdx = floor(k * 0.5);
+                            float sgn = (mod(k, 2.0) < 0.5) ? 1.0 : -1.0;
+                            float stride = float(WINDOW_NEAR_HALF) * pow(WINDOW_STRIDE_GROWTH, pairIdx + 1.0);
+                            float jit = floor(rand(idSeed + vec2(timeStep * 0.013, pairIdx)) * stride * 0.5);
+                            checkIdx = mod(myIndex + sgn * (stride + jit), max(activeBoids, 1.0));
+                        }
                     } else {
                         float jitter = rand(uv + tWrapped + fi) * 10.0;
                         checkIdx = mod(baseIdx + fi * birdStride + jitter, activeBoids);
@@ -3196,17 +3282,31 @@ ${updateNearestCode}
                             float override = smoothstep(0.55, 1.0, sepPeak) * uSepOverride;
                             blended = mix(blended, sepDirAvg, override);
                         }
-                        // |blended| is a CONSENSUS measure and it is doing real work: when the pull
-                        // and the push cancel the bird is at its preferred spacing and this goes to
-                        // zero, so it holds station instead of being shoved by whichever force won.
+                        // |blended| is a CONSENSUS measure: when pull and push cancel, the bird is
+                        // at its preferred spacing and holds station. BUT a bird shoved into the
+                        // middle of a knot also cancels - separation demands point outward in every
+                        // direction and sum to zero - and scaling the force by consensus alone left
+                        // exactly those birds with NO force at all, sitting in the clump for
+                        // seconds. Drive is therefore the larger of consensus and the collision
+                        // signal: cancellation is restful at spacing, never at contact.
                         float consensus = length(blended);
-                        if (consensus > 0.0001) {
-                            vec3 desired = (blended / consensus) * uMaxSpeed;
+                        float drive = max(consensus, sepPeak * uSepOverride);
+                        if (drive > 0.0001) {
+                            // Crossfade between the consensus direction and the lateral escape
+                            // instead of switching at a threshold - a surrounded bird whose residual
+                            // wobbles around the cutoff would otherwise flip its full-strength
+                            // steering direction frame to frame.
+                            vec3 anyUp = (abs(visHeading.y) < 0.9) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                            vec3 latEsc = normalize(cross(visHeading, anyUp))
+                                        * ((rand(idSeed + 3.7) > 0.5) ? 1.0 : -1.0);
+                            float dirT = smoothstep(0.02, 0.08, consensus);
+                            vec3 dir = normalize(mix(latEsc, blended / max(consensus, 0.0001), dirT));
+                            vec3 desired = dir * uMaxSpeed;
                             vec3 steer = desired - vel;
                             float sl = length(steer);
                             if (sl > MAX_FORCE) steer *= MAX_FORCE / sl;
                             float urgency = clamp(hood / max(uUrgencyRef, 0.0001), 0.0, 1.0);
-                            acc += steer * uBlendWeight * consensus * urgency * uUnifiedBlend;
+                            acc += steer * uBlendWeight * drive * urgency * uUnifiedBlend;
                         }
                     }
                 }
@@ -4242,10 +4342,14 @@ ${updateNearestCode}
                 velocityUniforms["uMinSpeed"].value = MIN_SPEED;
                 velocityUniforms["uMaxSpeed"].value = MAX_SPEED;
                 velocityUniforms["uMaxTurnAngle"].value = MAX_TURN_ANGLE;
-                velocityUniforms["uSepWingspans"].value = SEPARATION_WINGSPANS;
+                // See NEIGHBOR_RADIUS_ABSOLUTE: scale the wingspan radii back toward absolute
+                // units as bird size shrinks, so the effective outer radii stay matched to the
+                // sampler's (count-independent) resolving distance.
+                const radiusComp = 1.0 + (NEIGHBOR_REFERENCE_BIRD_SIZE / (BIRD_SIZE * BIRD_SIZE_FACTOR) - 1.0) * NEIGHBOR_RADIUS_ABSOLUTE;
+                velocityUniforms["uSepWingspans"].value = SEPARATION_WINGSPANS * radiusComp;
                 velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
-                velocityUniforms["uCohWingspans"].value = Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS);
-                velocityUniforms["uAlignWingspans"].value = ALIGNMENT_WINGSPANS;
+                velocityUniforms["uCohWingspans"].value = Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) * radiusComp;
+                velocityUniforms["uAlignWingspans"].value = ALIGNMENT_WINGSPANS * radiusComp;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
                 velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
             }
