@@ -1136,6 +1136,46 @@
         // response magnitude, so raising INERTIA alone adds persistence without adding steering.
         const TURN_STIFFNESS = 0.5;      // Test 0.5-2.0.
 
+        // --- Unified neighbour blend ---------------------------------------------------------
+        // The three neighbour behaviours resolved as ONE weighted average of desired directions
+        // rather than three independent forces summed and then clamped.
+        //
+        // Why: in the summed model each force normalises by its OWN weight sum, so the distance
+        // envelope cancels out of the magnitude and only decides which neighbours dominate the aim.
+        // A neighbour at 19.9 of 20 wingspans, envelope 0.01, still produced a FULL-strength pull;
+        // at 20.0 it vanished entirely. The smooth envelope was producing a nearly discontinuous
+        // force. On top of that the summed result is clamped, so at large weights the forces stop
+        // adding and start competing - raising cohesion took force away from separation rather than
+        // adding any, which is why raising it pulled the flock apart.
+        //
+        // In the blend, SEPARATION_WEIGHT / COHESION_WEIGHT / ALIGNMENT_WEIGHT become pure RATIOS -
+        // their absolute scale cancels in the average - and two new constants set the magnitude.
+        // Separation and cohesion have disjoint envelopes, so per neighbour a bird is pushed away,
+        // pulled closer, or neither; never both. At exactly SEPARATION_WINGSPANS both are zero and
+        // only alignment acts, so station-keeping at the sweet spot falls out of the structure
+        // instead of having to be tuned for.
+        const UNIFIED_NEIGHBOR_BLEND = 1.0; // 0.0 = old summed model, 1.0 = blend. Cross-fades.
+        // Steering authority at full consensus and full urgency, as a fraction of MAX_FORCE.
+        // Swept 1.0 / 3.0 / 6.0 at 1,200 birds. 1.0 under-powers separation against the bowl's
+        // compression (p10 spacing 0.6 wingspans, overlapping); 3.0 lets the flock balloon
+        // (r50 360-400); 6.0 holds both - p10 0.72-0.84, r50 111-122, and the tightest
+        // spacing-to-flock-size ratio of the three (nnOverR50 ~0.097). More authority does not
+        // mean more spread: it means the blend can actually WIN against boundary and targets when
+        // it needs to, in both directions.
+        const NEIGHBOR_BLEND_WEIGHT = 6.0;  // Test 3.0-10.0.
+        // How much total neighbour weight counts as a "full" neighbourhood. Below this the bird
+        // steers proportionally more gently, so a bird with one distant neighbour does not haul on
+        // the controls as hard as one packed among seven. In units of neighbours, so it is
+        // independent of what the three weights are set to.
+        const NEIGHBOR_URGENCY_REFERENCE = 2.5; // Test 1.0-5.0. Lower = more decisive when isolated.
+        // Inside the wing-tip radius, separation stops being one voice among three and becomes the
+        // only one. A collision is not a preference to be averaged against the others: however the
+        // ratios are set, a bird about to hit another should be doing exactly one thing. Without
+        // this, separation is capped at its ratio share even at contact - measured, the 10th
+        // percentile spacing fell to 0.62 wingspans, i.e. overlapping wings, against 1.01 for the
+        // old summed model. This is the "dictated by what is most necessary" part of the design.
+        const SEPARATION_OVERRIDE = 1.0; // 0.0 = pure ratio blending, 1.0 = full override at contact.
+
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
         const NEIGHBOR_FALLOFF_POWER = 1.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
 
@@ -2594,6 +2634,10 @@
             uniform float uBirdSize;
             uniform float uCohWingspans;
             uniform float uAlignWingspans;
+            uniform float uUnifiedBlend;
+            uniform float uBlendWeight;
+            uniform float uUrgencyRef;
+            uniform float uSepOverride;
             uniform float uCohesionWeight;
             uniform float uTurbulenceWeight;
 
@@ -2925,7 +2969,7 @@ ${updateNearestCode}
                 if (sepWeightSum > 0.0001) {
                     totalSepSteer *= mix(1.0, SEPARATION_REFERENCE_NEIGHBORS / sepWeightSum, uSepNormalize);
                 }
-                acc += totalSepSteer * SEPARATION_WEIGHT;
+                acc += totalSepSteer * SEPARATION_WEIGHT * (1.0 - uUnifiedBlend);
                 
                 // Rear blind zone: starlings have a wide blind area behind the head, so neighbors in
                 // a rear cone are invisible to alignment + cohesion (separation stays omnidirectional
@@ -2984,7 +3028,7 @@ ${updateNearestCode}
                         vec3 steer = desired - vel;
                         float force = length(steer);
                         if (force > MAX_FORCE) steer = (steer / force) * MAX_FORCE;
-                        acc += steer * ALIGNMENT_WEIGHT;
+                        acc += steer * ALIGNMENT_WEIGHT * (1.0 - uUnifiedBlend);
                     }
                 }
 
@@ -3050,7 +3094,120 @@ ${updateNearestCode}
                         vec3 steer = desired - vel;
                         float steerLen = length(steer);
                         if (steerLen > MAX_FORCE) steer = (steer / steerLen) * MAX_FORCE;
-                        acc += steer * currentCohWeight * deadzone;
+                        acc += steer * currentCohWeight * deadzone * (1.0 - uUnifiedBlend);
+                    }
+                }
+
+                // ---- Unified neighbour blend (see UNIFIED_NEIGHBOR_BLEND) ----------------------
+                if (uUnifiedBlend > 0.0001) {
+                    // The three weights are ratios here: their absolute scale cancels in the
+                    // average, so normalising them up front keeps the urgency reference meaningful
+                    // in units of neighbours no matter how they are tuned.
+                    float rwTot = max(SEPARATION_WEIGHT + uCohesionWeight + ALIGNMENT_WEIGHT, 0.0001);
+                    float rwSep = SEPARATION_WEIGHT / rwTot;
+                    float rwCoh = uCohesionWeight / rwTot;
+                    float rwAli = ALIGNMENT_WEIGHT / rwTot;
+
+                    // Accumulate each behaviour SEPARATELY, then blend the three resulting
+                    // directions. Blending per neighbour instead looks natural but is wrong:
+                    // alignment engages all seven neighbours while separation engages the one or
+                    // two that are close, so alignment dominates the denominator by sheer COUNT and
+                    // separation gets diluted to a fifth exactly when a bird is about to collide.
+                    // Measured that way, median spacing fell to 1.05 wingspans with the 10th
+                    // percentile at 0.45 - wings overlapping - against a target of 4.
+                    vec3 sepSum = vec3(0.0); float sepWSum = 0.0; float sepPeak = 0.0;
+                    vec3 cohSum = vec3(0.0); float cohWSum = 0.0;
+                    vec3 aliSum = vec3(0.0); float aliWSum = 0.0;
+                    float hood = 0.0;
+
+                    for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                        if (nearestDists[j] >= 999999.0) continue;
+                        float dN = sqrt(max(nearestDists[j], 1e-8));
+                        vec3 toN = -nearestDiffs[j];
+                        float tnl = max(length(toN), 1e-6);
+                        vec3 dirToward = toN / tnl;
+
+                        float core = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                        float sepD = uSepWingspans * core;
+                        float cohD = max(uCohWingspans, uSepWingspans) * core;
+                        float cohMidD = 0.5 * (sepD + cohD);
+                        float aliD = uAlignWingspans * core;
+
+                        // Separation: full inside the wing-tip radius, quadratic to zero at sepD.
+                        float sepW = 0.0;
+                        if (dN <= core) {
+                            sepW = 1.0;
+                        } else if (dN < sepD) {
+                            float r = clamp(1.0 - (dN - core) / max(sepD - core, 0.0001), 0.0, 1.0);
+                            sepW = r * r;
+                        }
+                        // Cohesion: zero at sepD, full at the midpoint, zero again at cohD. Disjoint
+                        // from separation by construction - never both on the same neighbour.
+                        float cohW = (dN <= sepD || dN >= cohD) ? 0.0
+                                   : (dN < cohMidD ? smoothstep(sepD, cohMidD, dN)
+                                                   : 1.0 - smoothstep(cohMidD, cohD, dN));
+                        // Alignment: no inner deadzone - match your closest neighbours most of all.
+                        float aliW = 1.0 - smoothstep(aliD * 0.5, aliD, dN);
+
+                        float relB = dN / max(dbar, 0.0001);
+                        float topo = mix(1.0, 1.0 / (1.0 + pow(relB, uFalloffPower)), uTopological);
+                        cohW *= topo;
+                        aliW *= topo;
+
+                        // Rear blind zone hides neighbours from alignment and cohesion. Separation
+                        // stays omnidirectional - you avoid a collision you cannot see.
+                        if (dot(visHeading, dirToward) < -uVisionBlindCos) {
+                            cohW = 0.0;
+                            aliW = 0.0;
+                        }
+
+                        vec3 aliDir = nearestVels[j].xyz;
+                        float aliLen = length(aliDir);
+                        aliDir = (aliLen > 0.00001) ? aliDir / aliLen : visHeading;
+
+                        sepSum += (-dirToward) * sepW; sepWSum += sepW;
+                        cohSum += dirToward * cohW;    cohWSum += cohW;
+                        aliSum += aliDir * aliW;       aliWSum += aliW;
+                        sepPeak = max(sepPeak, sepW);
+                        hood += max(max(sepW, cohW), aliW);
+                    }
+
+                    // Each behaviour reduces to one direction and one ACTIVITY in [0,1]. Separation's
+                    // activity is the PEAK, not the mean: a collision is set by the nearest threat,
+                    // and averaging it over seven neighbours would hide it. Cohesion and alignment
+                    // are consensus behaviours, so those take the mean.
+                    vec3 sepDirAvg = (sepWSum > 0.0001) ? sepSum / sepWSum : vec3(0.0);
+                    vec3 cohDirAvg = (cohWSum > 0.0001) ? cohSum / cohWSum : vec3(0.0);
+                    vec3 aliDirAvg = (aliWSum > 0.0001) ? aliSum / aliWSum : vec3(0.0);
+                    float actSep = sepPeak;
+                    float actCoh = cohWSum / float(NUM_NEIGHBORS);
+                    float actAli = aliWSum / float(NUM_NEIGHBORS);
+
+                    vec3 blendNumer = sepDirAvg * (rwSep * actSep)
+                                    + cohDirAvg * (rwCoh * actCoh)
+                                    + aliDirAvg * (rwAli * actAli);
+                    float blendDenom = rwSep * actSep + rwCoh * actCoh + rwAli * actAli;
+
+                    if (blendDenom > 0.0001) {
+                        vec3 blended = blendNumer / blendDenom;   // average of unit vectors, |.| <= 1
+                        // Collision override: as the nearest neighbour closes on the wing-tip
+                        // radius, hand the whole blend over to separation (see SEPARATION_OVERRIDE).
+                        if (uSepOverride > 0.0001 && sepWSum > 0.0001) {
+                            float override = smoothstep(0.55, 1.0, sepPeak) * uSepOverride;
+                            blended = mix(blended, sepDirAvg, override);
+                        }
+                        // |blended| is a CONSENSUS measure and it is doing real work: when the pull
+                        // and the push cancel the bird is at its preferred spacing and this goes to
+                        // zero, so it holds station instead of being shoved by whichever force won.
+                        float consensus = length(blended);
+                        if (consensus > 0.0001) {
+                            vec3 desired = (blended / consensus) * uMaxSpeed;
+                            vec3 steer = desired - vel;
+                            float sl = length(steer);
+                            if (sl > MAX_FORCE) steer *= MAX_FORCE / sl;
+                            float urgency = clamp(hood / max(uUrgencyRef, 0.0001), 0.0, 1.0);
+                            acc += steer * uBlendWeight * consensus * urgency * uUnifiedBlend;
+                        }
                     }
                 }
 
@@ -4172,6 +4329,10 @@ ${updateNearestCode}
             velocityUniforms["uBirdSize"] = { value: BIRD_SIZE * BIRD_SIZE_FACTOR };
             velocityUniforms["uCohWingspans"] = { value: Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) };
             velocityUniforms["uAlignWingspans"] = { value: ALIGNMENT_WINGSPANS };
+            velocityUniforms["uUnifiedBlend"] = { value: UNIFIED_NEIGHBOR_BLEND };
+            velocityUniforms["uBlendWeight"] = { value: NEIGHBOR_BLEND_WEIGHT };
+            velocityUniforms["uUrgencyRef"] = { value: NEIGHBOR_URGENCY_REFERENCE };
+            velocityUniforms["uSepOverride"] = { value: SEPARATION_OVERRIDE };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
             velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
             velocityUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };

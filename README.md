@@ -143,8 +143,17 @@ Doubling one weight does not add force to the flock, it takes force away from ev
 behaviour. Raising cohesion far enough will pull the flock apart, not because cohesion is wrong but
 because separation has been squeezed out of the budget.
 
-The three neighbour forces are built identically and so are directly comparable - their shares are
-just their weights normalised. The others are constructed differently and are described in words.
+With `UNIFIED_NEIGHBOR_BLEND = 1.0` (the default) the three neighbour behaviours are resolved as
+ONE force: each reduces to a desired direction and an activity level, the directions are blended
+with the weights as ratios, and the result steers the bird with a magnitude set by
+`NEIGHBOR_BLEND_WEIGHT`, scaled by consensus (opposing demands cancel - a bird at its preferred
+spacing holds station) and by urgency (a crowded neighbourhood steers harder than a lone distant
+neighbour). Separation additionally overrides the blend near wing-tip contact
+(`SEPARATION_OVERRIDE`): a collision is not a preference to be averaged against the others.
+
+Under the blend the three weights are pure ratios - only their proportions matter. The older
+summed model (`UNIFIED_NEIGHBOR_BLEND = 0.0`) treats them as independent force gains whose sum is
+then clamped; there they are directly comparable as shares: The others are constructed differently and are described in words.
 
 | Force | Constant | Weight | Share of the neighbour budget | What it does |
 |---|---|---|---|---|
