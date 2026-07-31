@@ -574,7 +574,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.10.0 build 83<br />
+                    Version 0.10.0 build 87<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -832,7 +832,7 @@
         const STARTING_BIRDS = MAX_BIRDS / 6;
         const STARTING_BIRDS_RADIUS = STARTING_BIRDS / 500; // 70. How large the sphere of birds is at the start.
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
-        const PRETTY_NUMBER = 15000; // The target number of birds that looks good at large resolutions.
+        const PRETTY_NUMBER = 22000; // The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
         // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
@@ -872,7 +872,7 @@
         const BIRD_SLIDER_MIN_DELTA = 50;  // ...but always at least this many birds per second
         // (Internally this sets the width of the moving fade band, scaled to the current edge speed.)
         const BIRD_FADE_SECONDS = 6.0; // How long a single bird takes to fade in or out, in seconds.
-        const BIRD_FADE_IN_DELAY = 500; // Pause (ms) on initial load or a restart after being hidden
+        const BIRD_FADE_IN_DELAY = 1000; // Pause (ms) on initial load or a restart after being hidden
 
 
         // == Bird Properties == //
@@ -888,11 +888,11 @@
         // Easy speed multiplier
         // You can adjust this to adjust the overall speed of the flock. It does cause behavior
         // changes since the forces are tuned for a certain speed range. Maybe something to fix.
-        const SPEED_MULT = 1.4; // 1.0
+        const SPEED_MULT = 1.2; // 1.0
         let MIN_SPEED = 0.7; // 0.7
         let MAX_SPEED = 1.4; // 1.4
         const MAX_FORCE = 0.05; // 0.05
-        const MAX_TURN_ANGLE_BASE = 0.07; // 0.06
+        const MAX_TURN_ANGLE_BASE = 0.20; // 0.06
         let MAX_TURN_ANGLE = 0.04; // 0.06
 
         // -- Flight realism (new; each reverts to old behavior at the "neutral" value noted) -- //
@@ -958,7 +958,7 @@
         // how cohesion reels a straggler back in, keeps the full budget, so flock tightness and
         // the tuned look are preserved. Measured against the current build this removes ~99% of
         // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
-        const LIFT_LIMITED_TURNS = 0.7; // 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
+        const LIFT_LIMITED_TURNS = 0.5; // 0.7. 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
 
         // Change 6: vertical drag. An optional, purely vertical damping applied outside the
         // steering budget, so sustained climbs and dives cost something the way they do in life.
@@ -981,8 +981,8 @@
         // weight was mix(gate, soft, uTopological) and uTopological is 1.0, so the gate was thrown
         // away. For reference, the last value it held (1000) is about 5.3 wingspans at
         // PRETTY_NUMBER birds, if you want to reproduce what it would have done.
-        const ALIGNMENT_WINGSPANS = 10.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
-        const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
+        const ALIGNMENT_WINGSPANS = 50.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WEIGHT = 20.0; // 14.0. Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
         // 1 - 0.7*numBirdFactor are the SAME variable, so once the radii scale with bird size
@@ -1007,7 +1007,7 @@
         //     mid -> COH    cohesion falls back to zero
         //     beyond COH    no interaction
         // where mid = (SEP + COH) / 2. COH is clamped to never fall below SEP.
-        const SEPARATION_WINGSPANS = 2.0; // Spacing birds hold, in wingspans. Test 2.0-8.0.
+        const SEPARATION_WINGSPANS = 5.0; // Spacing birds hold, in wingspans. Test 2.0-8.0.
         // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
         // envelope has no restoring force once a bird's neighbours drift past the outer radius:
         // spread -> less cohesion -> more spread. Poorer sampling puts neighbours further out to
@@ -1016,8 +1016,8 @@
         //     COH = 10   low 241-250 / 0.047      ultra 128-133 / 0.104     2.2x apart
         //     COH = 20   low 115-118 / 0.079      ultra 131-143 / 0.108     1.37x apart
         // The old topological weight never reached zero, which is what used to prevent this.
-        const COHESION_WINGSPANS = 100.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 24.0.
-        const SEPARATION_WEIGHT = 5.0; // 15.0. Higher value than others to give priority and prevent clumping
+        const COHESION_WINGSPANS = 50.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 24.0.
+        const SEPARATION_WEIGHT = 30.0; // 15.0. Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
@@ -1031,7 +1031,7 @@
         // exactly as SEP_COH_DIST_MIN = 0 switched separation off at the bottom.
         // 1.18 is what the old ramp produced at PRETTY_NUMBER birds, where the flock was tuned.
         // To restore the old behaviour: COHESION_WEIGHT = 0.0 + 3.0 * (1 - numBirdFactor).
-        const COHESION_WEIGHT_BASE = 4.0; // Causes clumping if too high, scatters if too low. Test 0.4-3.0.
+        const COHESION_WEIGHT_BASE = 20.0; // Causes clumping if too high, scatters if too low. Test 0.4-3.0.
         // Banking //
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
@@ -1040,8 +1040,8 @@
         // the shader, so 0.04 here reproduces the previous desktop (120Hz physics) roll rate
         // exactly, and mobile (60Hz physics) now matches it instead of rolling half as fast.
         const BANKING_RESPONSIVENESS = 0.04; // 0.04 pre-uDelta-scaling (= 0.04 per 60fps frame)
-        const ALIGNMENT_DEV = 0.05; // 0.0 The percentage deviation of the alignment force. Not sure how much this really does. It may average to zero if this is random per frame.
-        const STRAGGLER_DIST_SQ = 50.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers. The fuzz turned out to be a bug that was fixed, so disabled on the next line.
+        const ALIGNMENT_DEV = 0.0; // 0.0 The percentage deviation of the alignment force. Not sure how much this really does. It may average to zero if this is random per frame.
+        const STRAGGLER_DIST_SQ = 0.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers. The fuzz turned out to be a bug that was fixed, so disabled on the next line.
         const STRAGGLER_FORCE = 0.0; // 5.0
 
         // -- Anisotropic spacing (OFF: measured, does not achieve its goal here) -- //
@@ -1127,14 +1127,14 @@
         // near field where the response is effectively instantaneous. Diffusive spreading would go
         // as d^2 and does not fit. Short-range pair correlation also ROSE, 0.268 -> 0.452, so this
         // buys coherence rather than spending it.
-        const BEHAVIORAL_INERTIA = 0.6;  // 0.0 = first-order (exactly as before). Test 0.0-1.0.
+        const BEHAVIORAL_INERTIA = 0.9;  // 0.0 = first-order (exactly as before). Test 0.0-1.0.
         // How fast a turn bleeds away with nothing sustaining it. 1.0 = no carry-over at all, which
         // collapses back to first-order; low values make turns persist and propagate further, but
         // too low and the flock circles rather than steering.
-        const TURN_DAMPING = 0.1;       // Test 0.1-0.6.
+        const TURN_DAMPING = 0.5;       // Test 0.1-0.6.
         // Torque gain: how hard the neighbour demand pushes the turn rate. 1.0 keeps the old
         // response magnitude, so raising INERTIA alone adds persistence without adding steering.
-        const TURN_STIFFNESS = 0.5;      // Test 0.5-2.0.
+        const TURN_STIFFNESS = 1.5;      // Test 0.5-2.0.
 
         // --- Unified neighbour blend ---------------------------------------------------------
         // The three neighbour behaviours resolved as ONE weighted average of desired directions
@@ -1162,12 +1162,12 @@
         // spacing-to-flock-size ratio of the three (nnOverR50 ~0.097). More authority does not
         // mean more spread: it means the blend can actually WIN against boundary and targets when
         // it needs to, in both directions.
-        const NEIGHBOR_BLEND_WEIGHT = 6.0;  // Test 3.0-10.0.
+        const NEIGHBOR_BLEND_WEIGHT = 3.0;  // Test 3.0-10.0.
         // How much total neighbour weight counts as a "full" neighbourhood. Below this the bird
         // steers proportionally more gently, so a bird with one distant neighbour does not haul on
         // the controls as hard as one packed among seven. In units of neighbours, so it is
         // independent of what the three weights are set to.
-        const NEIGHBOR_URGENCY_REFERENCE = 2.5; // Test 1.0-5.0. Lower = more decisive when isolated.
+        const NEIGHBOR_URGENCY_REFERENCE = 5.0; // 2.5. Test 1.0-5.0. Lower = more decisive when isolated.
         // Inside the wing-tip radius, separation stops being one voice among three and becomes the
         // only one. A collision is not a preference to be averaged against the others: however the
         // ratios are set, a bird about to hit another should be doing exactly one thing. Without
@@ -1179,7 +1179,7 @@
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
         const NEIGHBOR_FALLOFF_POWER = 1.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
 
-        const SEPARATION_ANISOTROPY = 2.0; // 1.0 = off (isotropic). Test 1.0-2.5, but see above - expect looser, not disc-shaped.
+        const SEPARATION_ANISOTROPY = 2.5; // 1.0 = off (isotropic). Test 1.0-2.5, but see above - expect looser, not disc-shaped.
 
         // -- Per-bird heterogeneity -- //
         // The flock's speed and turn rate already scale with the AVERAGE bird size. These spread
@@ -1213,17 +1213,17 @@
         const PREDATOR_WEIGHT = 15.0; // 5.0 to force any clouds apart
 
         // -- Targets -- //
-        const TARGET_WEIGHT = 0.8; // 0.1 - 0.8. This is the attraction to the targets
-        const TARGET_SPEED_MULT = 1.83; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
+        const TARGET_WEIGHT = 0.2; // 0.1 - 0.8. This is the attraction to the targets
+        const TARGET_SPEED_MULT = 2.5; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
         // independently reverses the direction it travels around its orbit. Both run on their own
         // random timers per target, so A and B are never in step - that asynchrony is what makes
         // the flock break and re-form the way starlings do, rather than pulsing as one body.
-        const TARGET_FLIP_LOW = 2000;    // ms between attraction/repulsion flips, per target.
-        const TARGET_FLIP_HIGH = 8000;
+        const TARGET_FLIP_LOW = 500;    // ms between attraction/repulsion flips, per target.
+        const TARGET_FLIP_HIGH = 4000;
         const TARGET_REVERSE_LOW = 1000; // ms between orbit-direction reversals, per target.
         const TARGET_REVERSE_HIGH = 10000;
-        const TARGET_FLIP_FADE = 700;    // ms to cross over between attract and repel. 0 = instant.
+        const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
 
         // -- Target orbits -- //
         // Each target circles the bird box on an ellipse that hugs the box's own horizontal
@@ -1298,7 +1298,7 @@
         const TARGET_ORBIT_Y_PERIOD = 52.0;
 
         // -- Turbulence -- //
-        const BASE_TURBULENCE_WEIGHT = 0.0; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
+        const BASE_TURBULENCE_WEIGHT = 0.1; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
         const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
         const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
@@ -4232,7 +4232,7 @@ ${updateNearestCode}
             MAX_SPEED *= SPEED_MULT;
 
             // MAX_TURN_ANGLE: largest birds turn slower
-            MAX_TURN_ANGLE = 0.1 - MAX_TURN_ANGLE_BASE * birdSizeFactor;
+            MAX_TURN_ANGLE = 0.5 - MAX_TURN_ANGLE_BASE * birdSizeFactor;
 
             // Turbulence weight: less turbulence for larger murmurations (smaller birds)
             TURBULENCE_WEIGHT = BASE_TURBULENCE_WEIGHT + 0.05 * (1 - numBirdFactor);
