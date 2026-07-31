@@ -993,9 +993,17 @@
         const SEPARATION_WEIGHT = 5.0; // 15.0. Higher value than others to give priority and prevent clumping
         let COHESION_DIST_SQ = 470.0; // effective value; recomputed from COHESION_DIST_SQ_BASE below.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
-        let COHESION_WEIGHT = 0.0;  // Causes clumping if value is too high. // Dynamically adjusted by COHESION_WEIGHT_PCT below.
-        const COH_WEIGHT_MIN = 0.0; // 0.10. Used at max birds.
-        const COH_WEIGHT_MAX = 3.0; // 1.00. Used at min birds.
+        let COHESION_WEIGHT = 1.18; // effective value; set from COHESION_WEIGHT_BASE below.
+        // One value, no longer a min/max ramp over bird count. Same reasoning as the distance
+        // constants above: the ramp (0.0 at max birds -> 3.0 at min birds) was compensating for
+        // density, and COHESION_DIST_SQ now does that on its own by scaling with BIRD_SIZE^2. At
+        // max birds the cohesion radius is already down to sqrt(470 * 0.09) ~ 6.5 units, so the
+        // force is confined to immediate neighbours without needing the weight crushed to zero -
+        // which is what the old ramp did, switching cohesion OFF entirely at the top of the range
+        // exactly as SEP_COH_DIST_MIN = 0 switched separation off at the bottom.
+        // 1.18 is what the old ramp produced at PRETTY_NUMBER birds, where the flock was tuned.
+        // To restore the old behaviour: COHESION_WEIGHT = 0.0 + 3.0 * (1 - numBirdFactor).
+        const COHESION_WEIGHT_BASE = 1.18; // Causes clumping if too high, scatters if too low. Test 0.4-3.0.
         // Banking //
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
@@ -3837,8 +3845,8 @@ ${updateNearestCode}
             SEPARATION_DIST_SQ = SEPARATION_DIST_SQ_BASE * sizeScaleSq;
             COHESION_DIST_SQ = COHESION_DIST_SQ_BASE * sizeScaleSq;
 
-            // COHESION_WEIGHT: high at 1 bird, low at max birds.
-            COHESION_WEIGHT = COH_WEIGHT_MIN + (COH_WEIGHT_MAX - COH_WEIGHT_MIN) * (1 - numBirdFactor);
+            // Flat: the count compensation lives in COHESION_DIST_SQ's size scaling now.
+            COHESION_WEIGHT = COHESION_WEIGHT_BASE;
 
             // Volumetric shadows. Light penetrates deeper in large flocks with small birds.
             VOLUMETRIC_SHADOW_DEPTH = 1.0 + 7.0 * birdSizeFactor;
