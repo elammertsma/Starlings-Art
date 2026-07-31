@@ -226,7 +226,42 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     flock reads too loose raise it, too tight lower it (equivalent to scaling SEPARATION_WEIGHT).
     Measured under SwiftShader at 1,200 birds - confirm by eye at real counts.
 
-### 2. Behavioural inertia so turns propagate as waves
+### 2. Behavioural inertia so turns propagate as waves  -- SHIPPED
+[x] BUILT AND VERIFIED. Third GPGPU texture (textureAngular) holding each bird's previous heading
+    tagged with its spawn ID; the velocity shader derives the turn rate from it and low-passes it.
+    * The sort permutes it in lockstep with position and velocity, off the same pre-swap key
+      source. This was the part most likely to fail silently and it was built and verified first,
+      with omega written but unread so the flock stayed bit-identical.
+    * The spawn ID tag on the stored heading is load-bearing: the sort moves birds between texels,
+      so an untagged read hands a bird its neighbour's previous heading and registers a huge
+      phantom turn on exactly the frame the sort touched it.
+    * FORMULATION MATTERS, and the obvious one is wrong. First attempt added the sustaining
+      acceleration (omega x v) on top of the full neighbour demand. That has steady-state gain
+      1/damping, so the turn amplified until it hit latCap and the clamp then discarded the
+      neighbour signal. Measured: pair correlation FELL 0.55 -> 0.35 and propagation was zero.
+      What works is a LOW-PASS on turn rate: omega_new = omega_cur + damping*(omega_want - omega_cur),
+      where omega_want = (v x lat)/|v|^2. Steady-state gain is exactly 1 so it cannot amplify; what
+      changes is only how fast a bird can CHANGE its turn, and that lag is the inertia. At
+      TURN_DAMPING = 1.0 it is algebraically identical to lat, so the block is a provable no-op.
+    * VERIFIED by propagation, not polarization. Peak cross-correlation lag of velocity
+      fluctuations, by pair separation, at 900 birds (frames):
+          separation   0-12  12-20  20-30  30-45  45-70  70-110
+          inertia 0.0     0      1      0      2      0       0
+          inertia 0.6     0      0      0      0      3      11
+      Baseline responds simultaneously at every distance - that is first-order alignment. With
+      inertia the lag rises with separation, fitting lag ~ (d - 45)/4: linear beyond a near field.
+      Diffusive spreading would go as d^2 and does not fit. Short-range correlation also ROSE,
+      0.268 -> 0.452, and flock geometry was unchanged (nnMed 10.1-10.3, r50 87-95 against
+      9.2-10.2 / 86-89 before), so this buys coherence rather than spending it.
+    * MEASUREMENT TRAP worth remembering: taking argmax of the cross-correlation PER PAIR and then
+      averaging is biased toward the middle of the lag window whenever the per-pair signal is
+      noisy. It reported a flat lag of ~10 at every distance, which is neither propagation nor
+      diffusion - it was the estimator. Average the correlation CURVES first, then take the argmax.
+[ ] Now worth retrying: TURBULENCE_WEIGHT. It is ~22% of the force budget and was standing in for
+    the undulation that propagation now produces for real. Try lowering it and see what is lost.
+[ ] Also unlocked: the predator agitation wave should come almost free from the same mechanism.
+
+### 2b. Original notes
 [ ] Real flocks propagate a turn as a sharp wave travelling several times faster than the birds
     fly, and linearly in time rather than diffusively. That needs heading to carry angular
     momentum - misalignment applies a torque - instead of steering straight at the neighbour
