@@ -1051,7 +1051,13 @@
         //     COH = 10   low 241-250 / 0.047      ultra 128-133 / 0.104     2.2x apart
         //     COH = 20   low 115-118 / 0.079      ultra 131-143 / 0.108     1.37x apart
         // The old topological weight never reached zero, which is what used to prevent this.
-        const COHESION_WINGSPANS = 20.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 24.0.
+        // 8, down from 20. The 22-to-150-unit contraction zone was one of the two causes of the
+        // diagonal comet filaments: cohesion focused birds onto a line over enormous range while
+        // alignment kept the line coherent, and nothing opposed the contraction until birds fell
+        // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
+        // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
+        // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
+        const COHESION_WINGSPANS = 8.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
         const SEPARATION_WEIGHT = 30.0; // 15.0. Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
@@ -1257,6 +1263,13 @@
         const PREDATOR_WEIGHT = 15.0; // 5.0 to force any clouds apart
 
         // -- Targets -- //
+        // Width of the per-bird aim spread around each target, in world units. This was hardcoded
+        // at 30, which funnelled ANY number of birds into a fixed 30-unit-wide highway toward the
+        // target - the other cause of the comet filaments, and the reason they got worse with more
+        // birds (the funnel width did not grow with the flock). The dense head of the comet was the
+        // pile-up at closest approach, and each target flip/reverse (every 1-10s) slammed the
+        // stream into itself - the few-seconds-then-burst cadence.
+        const TARGET_JITTER_SPREAD = 120.0; // Test 60-250. Bigger = broader, softer streams.
         const TARGET_WEIGHT = 0.2; // 0.1 - 0.8. This is the attraction to the targets
         const TARGET_SPEED_MULT = 2.5; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
@@ -2746,6 +2759,7 @@
             #define WINDOW_NEAR_CHECKS ${WINDOW_NEAR_HALF * 2}
             #define WINDOW_STRIDE_GROWTH ${WINDOW_STRIDE_GROWTH.toFixed(5)}
             #define WINDOW_MULTISCALE ${WINDOW_MULTISCALE.toFixed(1)}
+            #define TARGET_JITTER_SPREAD ${TARGET_JITTER_SPREAD.toFixed(1)}
             #define SAMPLING_STRIDE ${SAMPLING_STRIDE.toFixed(1)}
             #define NUM_NEIGHBORS ${NUM_NEIGHBORS}
             #define ALIGNMENT_DEV ${ALIGNMENT_DEV.toFixed(3)}
@@ -3330,7 +3344,7 @@ ${updateNearestCode}
                 vec3 desB = targetB - pos;
                 
                 // Add per-bird jitter to the targets to prevent "line" formation
-                vec3 targetJitter = vec3(rand(idSeed + 0.1), rand(idSeed + 0.2), rand(idSeed + 0.3)) * 30.0 - 15.0;
+                vec3 targetJitter = (vec3(rand(idSeed + 0.1), rand(idSeed + 0.2), rand(idSeed + 0.3)) - 0.5) * TARGET_JITTER_SPREAD;
                 desA += targetJitter;
                 desB += targetJitter;
                 
