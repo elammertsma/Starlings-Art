@@ -983,7 +983,7 @@
         // Change 5 alone removes the loops; this is a separate taste knob for how much vertical
         // travel the flock does at all. It flattens the murmuration as it rises - 0.008 is a
         // gentle trim, 0.02 noticeably calms the vertical churn, 0.03+ reads as a pancake.
-        const VERTICAL_DRAG = 0.008; // 0.0 = off (neutral). Try 0.008 for a gentle trim.
+        const VERTICAL_DRAG = 0.0; // 0.0 = off. This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it bleeds vertical velocity so level flight is an attractor, and the pressure then stratifies along y. Re-add with care (0.004-0.008) only if the vertical churn needs calming, and watch for banding at high counts.
 
         // Change 7: progressive leveling. Banking is render-only roll (see the note in the velocity
         // shader), so this is a look knob, not a flight one - it cannot stop a loop. It makes the
@@ -1031,11 +1031,18 @@
         // sampler could not see, and the flock inflates globally while overlapping locally - the
         // black-knots-in-a-loose-flock look. With the multi-scale window the sampler sees the real
         // close pairs, and a tight radius is what resolves them.
-        // Calibrated for the RANDOM sampler: the tracked "nearest" sit well beyond the true
-        // nearest (the sampler cannot resolve wing-tip range), so the radius must cover the
-        // distance at which neighbours are actually SEEN. 6 wingspans at reference size is ~49
-        // units - the SEPARATION_DIST_SQ = 2400 the flock was originally tuned around.
-        const SEPARATION_WINGSPANS = 6.0; // Spacing birds hold, in wingspans. Test 3.0-10.0.
+        // THE BANDING KNOB - this is range, and range is pressure. When separation's radius is
+        // several times the actual bird spacing, every bird repels every sampled neighbour all the
+        // time and the flock becomes a pressurised gas. Weight cannot fix that (it just raises the
+        // pressure - measured: banding survived SEPARATION_WEIGHT = 60). The vertical asymmetries
+        // (bowl, vertical drag, level-flight inertia) then rectify the pressure into horizontal
+        // sheets, and a sheet is separation-STABLE at any weight: all sampled neighbours are
+        // coplanar, so the force has no vertical component to give. The sheet densifies until the
+        // wing-tip override fires en masse - the burst. Measured at 1,600 birds, halving the range
+        // cut the banding index from 48-86 to 3.3-6.1 and restored the vertical spread from 8% of
+        // horizontal to 62-68%. Keep this near the actual spacing (2-4); it resolves collisions
+        // without long-range pressure.
+        const SEPARATION_WINGSPANS = 3.0; // Spacing birds hold, in wingspans. Test 2.0-4.5.
         // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
         // envelope has no restoring force once a bird's neighbours drift past the outer radius:
         // spread -> less cohesion -> more spread. Poorer sampling puts neighbours further out to
@@ -1216,7 +1223,7 @@
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
         const NEIGHBOR_FALLOFF_POWER = 1.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
 
-        const SEPARATION_ANISOTROPY = 2.5; // 1.0 = off (isotropic). Test 1.0-2.5, but see above - expect looser, not disc-shaped.
+        const SEPARATION_ANISOTROPY = 2.5; // NOTE: only the LEGACY summed path implements this; with UNIFIED_NEIGHBOR_BLEND = 1.0 it is currently a dead knob.
 
         // -- Per-bird heterogeneity -- //
         // The flock's speed and turn rate already scale with the AVERAGE bird size. These spread
@@ -3297,8 +3304,15 @@ ${updateNearestCode}
                             // wobbles around the cutoff would otherwise flip its full-strength
                             // steering direction frame to frame.
                             vec3 anyUp = (abs(visHeading.y) < 0.9) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                            // The escape carries a per-bird VERTICAL component. A purely lateral
+                            // escape is horizontal for a level-flying bird, so a compressed sheet
+                            // would burst outward within its own plane and re-form; splitting the
+                            // escape between sideways and up/down lets knots and sheets relieve
+                            // pressure in the one direction they are thin.
                             vec3 latEsc = normalize(cross(visHeading, anyUp))
-                                        * ((rand(idSeed + 3.7) > 0.5) ? 1.0 : -1.0);
+                                        * ((rand(idSeed + 3.7) > 0.5) ? 1.0 : -1.0)
+                                        + anyUp * ((rand(idSeed + 5.1) > 0.5) ? 0.7 : -0.7);
+                            latEsc = normalize(latEsc);
                             float dirT = smoothstep(0.02, 0.08, consensus);
                             vec3 dir = normalize(mix(latEsc, blended / max(consensus, 0.0001), dirT));
                             vec3 desired = dir * uMaxSpeed;
