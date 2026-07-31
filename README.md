@@ -149,7 +149,7 @@ just their weights normalised. The others are constructed differently and are de
 | Force | Constant | Weight | Share of the neighbour budget | What it does |
 |---|---|---|---|---|
 | Separation | `SEPARATION_WEIGHT` | 25.0 | ~64% | Keeps wing tips apart. Full strength at one wingspan, zero by `SEPARATION_WINGSPANS`. |
-| Alignment | `ALIGNMENT_WEIGHT` | 14.0 | ~36% | Matches neighbours' heading. Normalised by how many were found. |
+| Alignment | `ALIGNMENT_WEIGHT` | 14.0 | ~36% | Matches neighbours' heading, out to `ALIGNMENT_WINGSPANS`. Normalised by how many were found. |
 | Cohesion | `COHESION_WEIGHT_BASE` | 0.0 | 0% | Pulls toward the local centroid, between `SEPARATION_WINGSPANS` and `COHESION_WINGSPANS`. Currently off. |
 
 | Force | Constant | Behaviour |
@@ -175,11 +175,20 @@ and there is no absolute distance to re-tune when size or count changes:
 ```
 1x wingspan          separation at full strength (wing tips touching)
 1x -> SEP            separation falls off quadratically to zero
-SEP                  both forces zero - the comfortable spacing
+SEP                  separation and cohesion both zero - the comfortable spacing
 SEP -> midpoint      cohesion rises to full strength
 midpoint -> COH      cohesion falls back to zero
-beyond COH           no interaction
+beyond COH           no separation or cohesion
+
+0 -> ALIGN/2         alignment at full strength (it has no inner deadzone - a bird
+ALIGN/2 -> ALIGN     should match its closest neighbours most of all)
+beyond ALIGN         no alignment
 ```
+
+All three radii are per pair, derived from the two birds' own wingspans, so they scale with the
+birds automatically. `NEIGHBOR_TOPOLOGICAL` then weights closer neighbours more heavily *within*
+each envelope - it multiplies the envelope rather than replacing it. It used to replace it, which
+silently made all three radii dead code at `NEIGHBOR_TOPOLOGICAL = 1.0`.
 
 ## Under the hood
 

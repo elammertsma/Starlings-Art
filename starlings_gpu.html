@@ -973,7 +973,14 @@
 
 
         // == Bird behavior == //
-        const ALIGNMENT_DIST_SQ = 1000.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
+        // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
+        // it has no inner deadzone - a bird should match the heading of its closest neighbours most
+        // of all - so it is full strength out to half the radius and tapers to zero at the radius.
+        // The old ALIGNMENT_DIST_SQ was dead code for the same reason the cohesion radius was: the
+        // weight was mix(gate, soft, uTopological) and uTopological is 1.0, so the gate was thrown
+        // away. For reference, the last value it held (1000) is about 5.3 wingspans at
+        // PRETTY_NUMBER birds, if you want to reproduce what it would have done.
+        const ALIGNMENT_WINGSPANS = 10.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -2585,6 +2592,7 @@
             uniform float uSepWingspans;
             uniform float uBirdSize;
             uniform float uCohWingspans;
+            uniform float uAlignWingspans;
             uniform float uCohesionWeight;
             uniform float uTurbulenceWeight;
 
@@ -2623,7 +2631,6 @@
             #define NUM_NEIGHBORS ${NUM_NEIGHBORS}
             #define ALIGNMENT_DEV ${ALIGNMENT_DEV.toFixed(3)}
             
-            #define ALIGNMENT_DIST_SQ ${ALIGNMENT_DIST_SQ.toFixed(2)}
             #define SEPARATION_REFERENCE_NEIGHBORS ${SEPARATION_REFERENCE_NEIGHBORS.toFixed(2)}
             #define STRAGGLER_DIST_SQ ${STRAGGLER_DIST_SQ.toFixed(2)}
             #define STRAGGLER_FORCE ${STRAGGLER_FORCE.toFixed(2)}
@@ -2930,10 +2937,17 @@ ${updateNearestCode}
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
                     if (nearestDists[j] < 999999.0) {
                         // Absolute cutoff (old) vs smooth relative falloff (topological).
-                        float gate = (nearestDists[j] < ALIGNMENT_DIST_SQ) ? 1.0 : 0.0;
-                        float rel = sqrt(nearestDists[j]) / max(dbar, 0.0001);
+                        // Radial envelope in wingspans: full strength close in, tapering to zero at
+                        // uAlignWingspans. Topological falloff MULTIPLIES it rather than replacing
+                        // it - the old mix(gate, soft, uTopological) discarded the gate entirely at
+                        // uTopological = 1.0, which is why the radius did nothing at any value.
+                        float aliCore = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                        float aliOut = uAlignWingspans * aliCore;
+                        float dA = sqrt(nearestDists[j]);
+                        float envelope = 1.0 - smoothstep(aliOut * 0.5, aliOut, dA);
+                        float rel = dA / max(dbar, 0.0001);
                         float soft = 1.0 / (1.0 + pow(rel, uFalloffPower));
-                        float wN = mix(gate, soft, uTopological);
+                        float wN = envelope * mix(1.0, soft, uTopological);
                         vec3 toN = -nearestDiffs[j];
                         float tnl = length(toN);
                         if (wN > 0.0001 && (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos)) {
@@ -3423,11 +3437,16 @@ ${updateNearestCode}
                 float avgAliBanking = 0.0;
                 float aliBankCount = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
-                    if (nearestDists[j] < ALIGNMENT_DIST_SQ) {
+                    // Banking alignment uses the same radius, weighted by the same taper so a
+                    // neighbour drifting out of range fades rather than snapping away.
+                    float bkCore = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                    float bkOut = uAlignWingspans * bkCore;
+                    float bkW = 1.0 - smoothstep(bkOut * 0.5, bkOut, sqrt(nearestDists[j]));
+                    if (bkW > 0.0001) {
                         float neighborW = nearestVels[j].w;
                         float neighborBanking = mod(abs(neighborW), 5.0) * sign(neighborW);
-                        avgAliBanking += neighborBanking;
-                        aliBankCount += 1.0;
+                        avgAliBanking += neighborBanking * bkW;
+                        aliBankCount += bkW;
                     }
                 }
                 if (aliBankCount > 0.0) {
@@ -4068,6 +4087,7 @@ ${updateNearestCode}
                 velocityUniforms["uSepWingspans"].value = SEPARATION_WINGSPANS;
                 velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
                 velocityUniforms["uCohWingspans"].value = Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS);
+                velocityUniforms["uAlignWingspans"].value = ALIGNMENT_WINGSPANS;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
                 velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
             }
@@ -4150,6 +4170,7 @@ ${updateNearestCode}
             velocityUniforms["uTurnStiffness"] = { value: TURN_STIFFNESS };
             velocityUniforms["uBirdSize"] = { value: BIRD_SIZE * BIRD_SIZE_FACTOR };
             velocityUniforms["uCohWingspans"] = { value: Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) };
+            velocityUniforms["uAlignWingspans"] = { value: ALIGNMENT_WINGSPANS };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
             velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
             velocityUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
