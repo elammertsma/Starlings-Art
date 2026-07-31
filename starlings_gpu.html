@@ -752,15 +752,21 @@
         //   renderScale  : offscreen render-target scale (bird MSAA + blur + main-scene buffers).
         //   dprCap       : device-pixel-ratio cap for those buffers (fragments per pass).
         //   aaSamples    : hardware MSAA samples for the bird render (1 ≈ off, cheapest/shimmery).
-        //   maxChecks/numNeighbors : flocking neighbour sampling — the dominant GPGPU compute cost.
+        //   maxChecks : flocking neighbour sampling — the dominant GPGPU compute cost. This is a
+        //               PRECISION dial: how accurately a bird resolves its nearest neighbours.
+        //   numNeighbors is deliberately 7 on every tier. It is the MODEL, not the precision -
+        //               starlings interact with ~6-7 neighbours (Ballerini et al.) whatever GPU you
+        //               own - so varying it made quality change what the birds ARE rather than how
+        //               accurately they are simulated. It is also near free: the sampling loop is
+        //               maxChecks-bound, and k only costs insertion-sort registers.
         //   swarmShadows : volumetric in-swarm shadows = two extra full scene passes (expensive).
         //   birdShadows  : per-bird drop shadow in the final composite (cheaper).
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',           renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 28, numNeighbors: 4, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium', renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 45, numNeighbors: 5, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',   renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 53, numNeighbors: 6, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',           renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 28, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium', renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 45, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',   renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 53, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
             ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',          renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 73, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
@@ -969,13 +975,23 @@
         // == Bird behavior == //
         const ALIGNMENT_DIST_SQ = 150.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
         const ALIGNMENT_WEIGHT = 1.5; // 14.0. Causes uniformity if value is too high.
-        // SEPARATION_DIST_SQ: low at 1 bird, high at max birds.
-        let SEPARATION_DIST_SQ = 2400.0;  // 2400.0. The space between birds. Causes "bees" effect if value is too high
-        const SEP_COH_DIST_MIN = 0; // 900. Used at min birds. The distance at which birds stop separating and start to cohere. If too low, birds clump together. Too high, birds scatter.
-        const SEP_COH_DIST_MAX = 1200; // 1200. Used at max birds.
+        // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
+        // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
+        // 1 - 0.7*numBirdFactor are the SAME variable, so once the radii scale with bird size
+        // (NEIGHBOR_SCALE_BY_SIZE) the ramp was a second compensation pulling the other way. The
+        // two partly cancelled: the effective radius was base * numBirdFactor * BIRD_SIZE^2.
+        // Values chosen to reproduce the old effective radii exactly at PRETTY_NUMBER birds, which
+        // is where the weights were tuned, so this is behaviour-neutral there and only differs
+        // where the two compensations used to disagree.
+        // NOTE this fixes a real bug at the low end: SEP_COH_DIST_MIN was 0, so separation's radius
+        // squared ramped to ZERO at small flock sizes - the gate is `dist < uSeparationDistSq`, so
+        // separation switched off entirely and only cohesion remained. That is clumping by
+        // construction, and it is worst exactly where clumping was reported.
+        let SEPARATION_DIST_SQ = 730.0;   // effective value; recomputed from the base below.
+        const SEPARATION_DIST_SQ_BASE = 730.0; // The space between birds, in units^2 at reference bird size. Test 400-1600.
+        const COHESION_DIST_SQ_BASE = 470.0;   // From how far birds get pulled together. Test 250-1000.
         const SEPARATION_WEIGHT = 5.0; // 15.0. Higher value than others to give priority and prevent clumping
-        // COHESION_DIST_SQ: high at 1 bird, low at max birds.
-        let COHESION_DIST_SQ = 0.0;  // From how far birds get pulled together. // Dynamically adjusted by COHESION_DIST_SQ_PCT below.
+        let COHESION_DIST_SQ = 470.0; // effective value; recomputed from COHESION_DIST_SQ_BASE below.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
         let COHESION_WEIGHT = 0.0;  // Causes clumping if value is too high. // Dynamically adjusted by COHESION_WEIGHT_PCT below.
         const COH_WEIGHT_MIN = 0.0; // 0.10. Used at max birds.
@@ -3812,11 +3828,14 @@ ${updateNearestCode}
             const numBirdFactor = t ** scaleFactor;
             const birdSizeFactor = (BIRD_SIZE - 0.3) / 0.7;
 
-            // This works because the bird size is added to the separation distance already.
-            SEPARATION_DIST_SQ = SEP_COH_DIST_MIN + (SEP_COH_DIST_MAX - SEP_COH_DIST_MIN) * (numBirdFactor);
-            
-            // COHESION_DIST_SQ: high at 1 bird, low at max birds.
-            COHESION_DIST_SQ = SEP_COH_DIST_MIN + (SEP_COH_DIST_MAX - SEP_COH_DIST_MIN) * (1 - numBirdFactor);
+            // Neighbour radii track bird size rather than bird count (see NEIGHBOR_SCALE_BY_SIZE).
+            // Squared, because these are distance-SQUARED thresholds. Because BIRD_SIZE already
+            // grows as the flock shrinks, this IS the density compensation the old min/max ramp
+            // was doing - once, and in one direction, instead of twice in two.
+            const sizeRatio = (BIRD_SIZE * BIRD_SIZE_FACTOR) / NEIGHBOR_REFERENCE_BIRD_SIZE;
+            const sizeScaleSq = 1.0 + (sizeRatio * sizeRatio - 1.0) * NEIGHBOR_SCALE_BY_SIZE;
+            SEPARATION_DIST_SQ = SEPARATION_DIST_SQ_BASE * sizeScaleSq;
+            COHESION_DIST_SQ = COHESION_DIST_SQ_BASE * sizeScaleSq;
 
             // COHESION_WEIGHT: high at 1 bird, low at max birds.
             COHESION_WEIGHT = COH_WEIGHT_MIN + (COH_WEIGHT_MAX - COH_WEIGHT_MIN) * (1 - numBirdFactor);
@@ -3851,15 +3870,9 @@ ${updateNearestCode}
                 velocityUniforms["uMinSpeed"].value = MIN_SPEED;
                 velocityUniforms["uMaxSpeed"].value = MAX_SPEED;
                 velocityUniforms["uMaxTurnAngle"].value = MAX_TURN_ANGLE;
-                // Radii scale with bird size (see NEIGHBOR_SCALE_BY_SIZE). Squared, because these
-                // are distance-SQUARED thresholds. Referenced to the size the weights were tuned at,
-                // so this is a no-op at that size and only diverges as the birds are drawn bigger or
-                // smaller - which is exactly when fixed radii start reading wrong.
-                const sizeRatio = (BIRD_SIZE * BIRD_SIZE_FACTOR) / NEIGHBOR_REFERENCE_BIRD_SIZE;
-                const sizeScaleSq = 1.0 + (sizeRatio * sizeRatio - 1.0) * NEIGHBOR_SCALE_BY_SIZE;
-                velocityUniforms["uSeparationDistSq"].value = SEPARATION_DIST_SQ * sizeScaleSq;
+                velocityUniforms["uSeparationDistSq"].value = SEPARATION_DIST_SQ;
                 velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
-                velocityUniforms["uCohesionDistSq"].value = COHESION_DIST_SQ * sizeScaleSq;
+                velocityUniforms["uCohesionDistSq"].value = COHESION_DIST_SQ;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
                 velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
             }

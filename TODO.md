@@ -191,7 +191,24 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     Shipped as SEPARATION_NORMALIZE (1.0) with SEPARATION_REFERENCE_NEIGHBORS (3.0) as the
     magnitude reference, plus NEIGHBOR_SCALE_BY_SIZE (1.0) tying the outer radii to uBirdSize the
     way separation's collision floor already was.
-    STILL DIVERGENT, worth doing next: numNeighbors still varies 4/5/6/7 across tiers, which is
+    FOLLOW-UP SHIPPED: numNeighbors = 7 on all four tiers, and SEP_COH_DIST_MIN/MAX unified into
+    single SEPARATION_DIST_SQ_BASE / COHESION_DIST_SQ_BASE constants scaled by bird size. The ramp
+    was a SECOND density compensation pulling against the size scaling - numBirdFactor = t^0.175
+    and BIRD_SIZE = 1 - 0.7*numBirdFactor are the same variable, so the effective radius was
+    base * numBirdFactor * BIRD_SIZE^2. Bases chosen to reproduce the old effective radii exactly
+    at PRETTY_NUMBER birds. It also fixes a real bug: SEP_COH_DIST_MIN was 0, so separation's
+    radius squared ramped to ZERO at small flock sizes and separation switched off entirely,
+    leaving only cohesion. Clumping by construction, worst exactly where it was reported.
+    RESULT, low vs ultra at 1,200 birds - two metrics, two directions, be honest about it:
+        flock radius r50    250 vs 47 (5.3x)  ->  70 vs 92 (1.3x)  ->  117-128 vs 109-116 (1.06x)
+        spacing nnMed/r50   0.030 vs 0.106    ->  0.096 vs 0.103   ->  0.069 vs 0.100   (1.46x)
+    Flock size and shape now match across tiers; local spacing is ~31% tighter on Low. That
+    residual looks irreducible: you cannot separate from a bird you never found, and at 28 checks
+    the tracked neighbours sit x2.26 from true nearest. Normalisation fixes force MAGNITUDE, not
+    WHICH birds - so what remains is precision, which is the category it belongs in.
+    Two changes landed together so the shift between them is unattributed, and it is 3 samples
+    each under SwiftShader. Confirm by eye.
+[ ] Possibly next: COH_WEIGHT_MIN/MAX is the last min/max ramp of this kind still standing, and
     almost certainly the residual ~30% in r50. It is the model, not the precision - set it to 7
     everywhere. Also: SEPARATION_REFERENCE_NEIGHBORS 3.0 is an estimate, not a measurement; if the
     flock reads too loose raise it, too tight lower it (equivalent to scaling SEPARATION_WEIGHT).
