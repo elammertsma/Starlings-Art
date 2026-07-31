@@ -987,11 +987,31 @@
         // squared ramped to ZERO at small flock sizes - the gate is `dist < uSeparationDistSq`, so
         // separation switched off entirely and only cohesion remained. That is clumping by
         // construction, and it is worst exactly where clumping was reported.
-        let SEPARATION_DIST_SQ = 0.0;   // effective value; recomputed from the base below.
-        const SEPARATION_DIST_SQ_BASE = 200.0; // The space between birds, in units^2 at reference bird size. Test 400-1600.
-        const COHESION_DIST_SQ_BASE = 0.0;   // From how far birds get pulled together. Test 250-1000.
+        // Interaction radii as MULTIPLES OF WINGSPAN, measured per pair from the two birds' own
+        // sizes, so the whole radial profile scales with the birds automatically and there is no
+        // absolute distance left to re-tune when bird size or count changes.
+        //
+        // The profile, in wingspans from bird centre:
+        //     1x            separation at FULL strength (wing tips just touching - the collision floor)
+        //     1x -> SEP     separation falls off quadratically to zero
+        //     SEP           both forces zero: the comfortable spacing
+        //     SEP -> mid    cohesion rises to full strength
+        //     mid -> COH    cohesion falls back to zero
+        //     beyond COH    no interaction
+        // where mid = (SEP + COH) / 2. COH is clamped to never fall below SEP.
+        const SEPARATION_WINGSPANS = 4.0; // Spacing birds hold, in wingspans. Test 2.0-8.0.
+        // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
+        // envelope has no restoring force once a bird's neighbours drift past the outer radius:
+        // spread -> less cohesion -> more spread. Poorer sampling puts neighbours further out to
+        // begin with, so the low quality tier tipped into that runaway. Measured at 1,200 birds,
+        // flock radius r50 / shape nnMed-over-r50:
+        //     COH = 10   low 241-250 / 0.047      ultra 128-133 / 0.104     2.2x apart
+        //     COH = 20   low 115-118 / 0.079      ultra 131-143 / 0.108     1.37x apart
+        // The old topological weight never reached zero, which is what used to prevent this.
+        const COHESION_WINGSPANS = 20.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 24.0.
         const SEPARATION_WEIGHT = 25.0; // 15.0. Higher value than others to give priority and prevent clumping
-        let COHESION_DIST_SQ = 0.0; // effective value; recomputed from COHESION_DIST_SQ_BASE below.
+        let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
+        let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
         let COHESION_WEIGHT = 0.0; // effective value; set from COHESION_WEIGHT_BASE below.
         // One value, no longer a min/max ramp over bird count. Same reasoning as the distance
@@ -1147,8 +1167,15 @@
         // -- Targets -- //
         const TARGET_WEIGHT = 0.2; // 0.1 - 0.8. This is the attraction to the targets
         const TARGET_SPEED_MULT = 1.83; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
-        const TARGET_FLIP_LOW = 2000; // speed at which targets A and B swap places randomly between low and high.
+        // Each target independently flips between ATTRACTING and REPELLING the flock, and
+        // independently reverses the direction it travels around its orbit. Both run on their own
+        // random timers per target, so A and B are never in step - that asynchrony is what makes
+        // the flock break and re-form the way starlings do, rather than pulsing as one body.
+        const TARGET_FLIP_LOW = 2000;    // ms between attraction/repulsion flips, per target.
         const TARGET_FLIP_HIGH = 8000;
+        const TARGET_REVERSE_LOW = 1000; // ms between orbit-direction reversals, per target.
+        const TARGET_REVERSE_HIGH = 10000;
+        const TARGET_FLIP_FADE = 700;    // ms to cross over between attract and repel. 0 = instant.
 
         // -- Target orbits -- //
         // Each target circles the bird box on an ellipse that hugs the box's own horizontal
@@ -2219,14 +2246,22 @@
         let targetBOrbitAngle = targetAOrbitAngle + TARGET_ORBIT_SEPARATION_DEG * Math.PI / 180;
 
         // Target swapping logic
-        let targetSwapTimer = Math.random() * (TARGET_FLIP_HIGH - TARGET_FLIP_LOW) + TARGET_FLIP_LOW; // 3 to 10 seconds
+        const randRange = (lo, hi) => Math.random() * (hi - lo) + lo;
+        // Per target, so they never flip or reverse together.
+        let targetAFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
+        let targetBFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
+        let targetAReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
+        let targetBReverseTimer = randRange(TARGET_REVERSE_HIGH * 0.3, TARGET_REVERSE_HIGH);
+        let targetADir = 1.0;   // +1 or -1: which way this target runs around its orbit.
+        let targetBDir = -1.0;  // start opposed, so they sweep past each other early on.
+        let targetATransition = 0;
+        let targetBTransition = 0;
         let targetAWeight = 0.5;
         let targetBWeight = 1.0;
         let targetAWeightStart = 0.5;
         let targetBWeightStart = 1.0;
         let targetAWeightTarget = 0.5;
         let targetBWeightTarget = 1.0;
-        let targetTransitionTimer = 0;
         const tempPosA = new THREE.Vector3();
         const tempPosB = new THREE.Vector3();
 
@@ -2547,9 +2582,9 @@
             uniform float uMaxSpeed;
             uniform float uMinSpeed;
             uniform float uMaxTurnAngle;
-            uniform float uSeparationDistSq;
+            uniform float uSepWingspans;
             uniform float uBirdSize;
-            uniform float uCohesionDistSq;
+            uniform float uCohWingspans;
             uniform float uCohesionWeight;
             uniform float uTurbulenceWeight;
 
@@ -2797,11 +2832,16 @@ ${updateNearestCode}
                 // Wing-tip radius of *this* bird in sim units (geometry half-wingspan,
                 // scaled by the rendered bird size and its per-bird size variance).
                 float selfWing = WINGSPAN_HALF * uBirdSize * birdSizeMul(spawnId);
-                float sepDist = sqrt(uSeparationDistSq);
+
                 vec3 totalSepSteer = vec3(0.0);
                 float sepWeightSum = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
-                    if (nearestDists[j] < uSeparationDistSq) {
+                    // Combined wing-tip distance: the centre separation at which the two birds'
+                    // wing tips would just touch. This is the unit the whole radial profile is
+                    // measured in, so it scales with both birds' actual sizes.
+                    float coreDist = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                    float sepDist = uSepWingspans * coreDist;
+                    if (nearestDists[j] < sepDist * sepDist) {
                         // Anisotropic spacing (see SEPARATION_ANISOTROPY): squash the offset along
                         // the heading before measuring it, so a neighbour dead ahead or astern reads
                         // as nearer than it really is and gets pushed away from further out. That
@@ -2816,12 +2856,8 @@ ${updateNearestCode}
                             sepMetric = length(vec2(length(lat), along / uSepAnisotropy));
                         }
 
-                        // Combined wing-tip distance: the center separation at which the two
-                        // birds' wing tips would just touch. The force is held at full strength
-                        // anywhere inside this radius so wings can't overlap, then falls off
-                        // quadratically out to the separation distance.
-                        float coreDist = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
-
+                        // Held at full strength inside coreDist so wings cannot overlap, then
+                        // falling off quadratically out to sepDist.
                         float weight;
                         // Full strength inside the wing-tip radius by EITHER measure: the true
                         // distance is the collision floor, and the squashed metric reaches coreDist
@@ -2942,10 +2978,27 @@ ${updateNearestCode}
                 float cohCount = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
                     if (nearestDists[j] < 999999.0) {
-                        float gate = (nearestDists[j] < uCohesionDistSq) ? 1.0 : 0.0;
-                        float rel = sqrt(nearestDists[j]) / max(dbar, 0.0001);
+                        // Radial envelope in wingspans: zero at the separation distance, full at
+                        // the midpoint, zero again at the cohesion distance. Cohesion therefore
+                        // starts exactly where separation stops, and a bird already at comfortable
+                        // spacing is pulled neither way.
+                        float cohCore = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                        float cohSep = uSepWingspans * cohCore;
+                        float cohOut = max(uCohWingspans, uSepWingspans) * cohCore;
+                        float cohMidD = 0.5 * (cohSep + cohOut);
+                        float dN = sqrt(nearestDists[j]);
+                        float envelope = (dN <= cohSep || dN >= cohOut) ? 0.0
+                                       : (dN < cohMidD ? smoothstep(cohSep, cohMidD, dN)
+                                                       : 1.0 - smoothstep(cohMidD, cohOut, dN));
+                        // Topological falloff MULTIPLIES the envelope rather than replacing it.
+                        // It used to be mix(gate, soft, uTopological), which at uTopological = 1.0
+                        // discarded the distance gate entirely - so the cohesion radius was dead
+                        // code and changing it did nothing at all. Multiplying keeps both: the
+                        // envelope sets where cohesion applies, the topological term weights the
+                        // closer neighbours within it more heavily.
+                        float rel = dN / max(dbar, 0.0001);
                         float soft = 1.0 / (1.0 + pow(rel, uFalloffPower));
-                        float wN = mix(gate, soft, uTopological);
+                        float wN = envelope * mix(1.0, soft, uTopological);
                         vec3 toN = -nearestDiffs[j];
                         float tnl = length(toN);
                         if (wN > 0.0001 && (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos)) {
@@ -2962,8 +3015,15 @@ ${updateNearestCode}
                     // to prevent birds from clumping too tightly
                     float minCohDistSq = STRAGGLER_DIST_SQ;
                     
-                    if (cohLenSq > minCohDistSq) {
+                    // Ramp in over the deadzone instead of switching on at full strength. The hard
+                    // hard 'if (cohLenSq > minCohDistSq)' put the MEDIAN bird right on the threshold
+                    // (measured: median offset to local centroid 8.9 against a 7.07 threshold), so
+                    // most of the flock was chattering cohesion fully on and fully off frame to
+                    // frame. At a low weight that is invisible; at a high one each "on" frame is a
+                    // full-budget impulse and the flock shakes itself apart.
+                    if (cohLenSq > minCohDistSq * 0.25) {
                         float cohLen = sqrt(cohLenSq);
+                        float deadzone = smoothstep(sqrt(minCohDistSq) * 0.5, sqrt(minCohDistSq) * 1.5, cohLen);
                         
                         // Increase cohesion weight for stragglers (birds far from their neighbors' center of mass)
                         // Normal distance is around sqrt(SEPARATION_DIST_SQ) = 20.
@@ -2975,7 +3035,7 @@ ${updateNearestCode}
                         vec3 steer = desired - vel;
                         float steerLen = length(steer);
                         if (steerLen > MAX_FORCE) steer = (steer / steerLen) * MAX_FORCE;
-                        acc += steer * currentCohWeight;
+                        acc += steer * currentCohWeight * deadzone;
                     }
                 }
 
@@ -3965,14 +4025,12 @@ ${updateNearestCode}
             const numBirdFactor = t ** scaleFactor;
             const birdSizeFactor = (BIRD_SIZE - 0.3) / 0.7;
 
-            // Neighbour radii track bird size rather than bird count (see NEIGHBOR_SCALE_BY_SIZE).
-            // Squared, because these are distance-SQUARED thresholds. Because BIRD_SIZE already
-            // grows as the flock shrinks, this IS the density compensation the old min/max ramp
-            // was doing - once, and in one direction, instead of twice in two.
-            const sizeRatio = (BIRD_SIZE * BIRD_SIZE_FACTOR) / NEIGHBOR_REFERENCE_BIRD_SIZE;
-            const sizeScaleSq = 1.0 + (sizeRatio * sizeRatio - 1.0) * NEIGHBOR_SCALE_BY_SIZE;
-            SEPARATION_DIST_SQ = SEPARATION_DIST_SQ_BASE * sizeScaleSq;
-            COHESION_DIST_SQ = COHESION_DIST_SQ_BASE * sizeScaleSq;
+            // Debug readout only. The shader derives both radii per PAIR from the two birds' own
+            // wingspans, so size scaling is intrinsic now and NEIGHBOR_SCALE_BY_SIZE is no longer
+            // needed for these - a wingspan multiple is already a bird-size multiple.
+            const wingUnit = 2.0 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
+            SEPARATION_DIST_SQ = Math.pow(SEPARATION_WINGSPANS * wingUnit, 2);
+            COHESION_DIST_SQ = Math.pow(Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) * wingUnit, 2);
 
             // Flat: the count compensation lives in COHESION_DIST_SQ's size scaling now.
             COHESION_WEIGHT = COHESION_WEIGHT_BASE;
@@ -4007,9 +4065,9 @@ ${updateNearestCode}
                 velocityUniforms["uMinSpeed"].value = MIN_SPEED;
                 velocityUniforms["uMaxSpeed"].value = MAX_SPEED;
                 velocityUniforms["uMaxTurnAngle"].value = MAX_TURN_ANGLE;
-                velocityUniforms["uSeparationDistSq"].value = SEPARATION_DIST_SQ;
+                velocityUniforms["uSepWingspans"].value = SEPARATION_WINGSPANS;
                 velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
-                velocityUniforms["uCohesionDistSq"].value = COHESION_DIST_SQ;
+                velocityUniforms["uCohWingspans"].value = Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS);
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
                 velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
             }
@@ -4085,13 +4143,13 @@ ${updateNearestCode}
             velocityUniforms["uMinSpeed"] = { value: MIN_SPEED };
             velocityUniforms["uMaxSpeed"] = { value: MAX_SPEED };
             velocityUniforms["uMaxTurnAngle"] = { value: MAX_TURN_ANGLE };
-            velocityUniforms["uSeparationDistSq"] = { value: SEPARATION_DIST_SQ };
+            velocityUniforms["uSepWingspans"] = { value: SEPARATION_WINGSPANS };
             velocityUniforms["uSepNormalize"] = { value: SEPARATION_NORMALIZE };
             velocityUniforms["uBehavioralInertia"] = { value: BEHAVIORAL_INERTIA };
             velocityUniforms["uTurnDamping"] = { value: TURN_DAMPING };
             velocityUniforms["uTurnStiffness"] = { value: TURN_STIFFNESS };
             velocityUniforms["uBirdSize"] = { value: BIRD_SIZE * BIRD_SIZE_FACTOR };
-            velocityUniforms["uCohesionDistSq"] = { value: COHESION_DIST_SQ };
+            velocityUniforms["uCohWingspans"] = { value: Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
             velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
             velocityUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
@@ -5146,24 +5204,54 @@ ${updateNearestCode}
                         velocityUniforms["boundsTiltAngle"].value = BOUNDARY_TILT_ANGLE * Math.PI / 180;
                         
 
-                        // Target randomization logic
-                        targetSwapTimer -= PHYSICS_STEP;
-                        if (targetSwapTimer <= 0) {
+                        // --- Target flips (attract <-> repel) and reversals (orbit direction) ---
+                        // Both are per target and on independent random timers, so A and B are
+                        // never in step. The magnitude is re-rolled on each flip as well as the
+                        // sign, so the flock does not settle into a predictable two-beat.
+                        targetAFlipTimer -= PHYSICS_STEP;
+                        if (targetAFlipTimer <= 0) {
                             targetAWeightStart = targetAWeight;
+                            const sign = targetAWeightTarget >= 0 ? -1.0 : 1.0;   // always flip
+                            targetAWeightTarget = sign * randRange(0.5, 1.0);
+                            targetATransition = TARGET_FLIP_FADE;
+                            targetAFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
+                        }
+                        targetBFlipTimer -= PHYSICS_STEP;
+                        if (targetBFlipTimer <= 0) {
                             targetBWeightStart = targetBWeight;
-                            targetAWeightTarget = (Math.random() * 2.0 - 1.0); // -1 to 1
-                            targetBWeightTarget = (Math.random() * 2.0 - 1.0); // -1 to 1
-                            targetTransitionTimer = 1000; // 1000ms transition
-                            targetSwapTimer = Math.random() * (TARGET_FLIP_HIGH - TARGET_FLIP_LOW) + TARGET_FLIP_LOW;
+                            const sign = targetBWeightTarget >= 0 ? -1.0 : 1.0;
+                            targetBWeightTarget = sign * randRange(0.5, 1.0);
+                            targetBTransition = TARGET_FLIP_FADE;
+                            targetBFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
                         }
 
-                        if (targetTransitionTimer > 0) {
-                            targetTransitionTimer -= PHYSICS_STEP;
-                            const t = 1.0 - Math.max(0, targetTransitionTimer) / 1000;
-                            // Smoothstep or linear? Let's go with smoothstep for nicer transitions
+                        // Direction reversals are INSTANT by design - the sudden change of the
+                        // attractor's travel is the whole point, and the target itself is invisible
+                        // so nothing is seen to snap. The flock's own inertia smooths the response.
+                        targetAReverseTimer -= PHYSICS_STEP;
+                        if (targetAReverseTimer <= 0) {
+                            targetADir = -targetADir;
+                            targetAReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
+                        }
+                        targetBReverseTimer -= PHYSICS_STEP;
+                        if (targetBReverseTimer <= 0) {
+                            targetBDir = -targetBDir;
+                            targetBReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
+                        }
+
+                        const crossFade = (timer, start, end) => {
+                            if (TARGET_FLIP_FADE <= 0) return end;
+                            const t = 1.0 - Math.max(0, timer) / TARGET_FLIP_FADE;
                             const smoothT = t * t * (3 - 2 * t);
-                            targetAWeight = targetAWeightStart + (targetAWeightTarget - targetAWeightStart) * smoothT;
-                            targetBWeight = targetBWeightStart + (targetBWeightTarget - targetBWeightStart) * smoothT;
+                            return start + (end - start) * smoothT;
+                        };
+                        if (targetATransition > 0) {
+                            targetATransition -= PHYSICS_STEP;
+                            targetAWeight = crossFade(targetATransition, targetAWeightStart, targetAWeightTarget);
+                        }
+                        if (targetBTransition > 0) {
+                            targetBTransition -= PHYSICS_STEP;
+                            targetBWeight = crossFade(targetBTransition, targetBWeightStart, targetBWeightTarget);
                         }
 
                         const tiltAngle = BOUNDARY_TILT_ANGLE * Math.PI / 180;
@@ -5187,8 +5275,8 @@ ${updateNearestCode}
                         const orbitAzA = orbitSemiAxisZ(halfZ) * zWanderA;
                         const orbitAzB = orbitSemiAxisZ(halfZ) * zWanderB;
 
-                        targetAOrbitAngle = advanceOrbit(targetAOrbitAngle, orbitAx, orbitAzA, orbitSpeed, orbitDt);
-                        targetBOrbitAngle = advanceOrbit(targetBOrbitAngle, orbitAx, orbitAzB, orbitSpeed * TARGET_B_ORBIT_SPEED_MULT, orbitDt);
+                        targetAOrbitAngle = advanceOrbit(targetAOrbitAngle, orbitAx, orbitAzA, orbitSpeed * targetADir, orbitDt);
+                        targetBOrbitAngle = advanceOrbit(targetBOrbitAngle, orbitAx, orbitAzB, orbitSpeed * TARGET_B_ORBIT_SPEED_MULT * targetBDir, orbitDt);
                         // Keep the angles bounded so float precision never coarsens over a long run.
                         const TWO_PI = Math.PI * 2.0;
                         targetAOrbitAngle = ((targetAOrbitAngle % TWO_PI) + TWO_PI) % TWO_PI;
