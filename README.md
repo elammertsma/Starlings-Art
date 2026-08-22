@@ -131,6 +131,74 @@ The simulation is built to be *played with*. Open `starlings_gpu.html` and look 
 
 ---
 
+## The force budget
+
+Every steering force is computed the same way: build a desired velocity, subtract the current one,
+clamp that steer to `MAX_FORCE`, then multiply by a weight. The weighted sum is clamped **again**,
+to roughly `1.41 x MAX_FORCE`.
+
+That second clamp is the thing to understand before tuning. Because the total is capped, the
+weights do not set how *hard* a force pushes - they set **what share of a fixed budget it gets**.
+Doubling one weight does not add force to the flock, it takes force away from every other
+behaviour. Raising cohesion far enough will pull the flock apart, not because cohesion is wrong but
+because separation has been squeezed out of the budget.
+
+With `UNIFIED_NEIGHBOR_BLEND = 1.0` (the default) the three neighbour behaviours are resolved as
+ONE force: each reduces to a desired direction and an activity level, the directions are blended
+with the weights as ratios, and the result steers the bird with a magnitude set by
+`NEIGHBOR_BLEND_WEIGHT`, scaled by consensus (opposing demands cancel - a bird at its preferred
+spacing holds station) and by urgency (a crowded neighbourhood steers harder than a lone distant
+neighbour). Separation additionally overrides the blend near wing-tip contact
+(`SEPARATION_OVERRIDE`): a collision is not a preference to be averaged against the others.
+
+Under the blend the three weights are pure ratios - only their proportions matter. The older
+summed model (`UNIFIED_NEIGHBOR_BLEND = 0.0`) treats them as independent force gains whose sum is
+then clamped; there they are directly comparable as shares: The others are constructed differently and are described in words.
+
+| Force | Constant | Weight | Share of the neighbour budget | What it does |
+|---|---|---|---|---|
+| Separation | `SEPARATION_WEIGHT` | 25.0 | ~64% | Keeps wing tips apart. Full strength at one wingspan, zero by `SEPARATION_WINGSPANS`. |
+| Alignment | `ALIGNMENT_WEIGHT` | 14.0 | ~36% | Matches neighbours' heading, out to `ALIGNMENT_WINGSPANS`. Normalised by how many were found. |
+| Cohesion | `COHESION_WEIGHT_BASE` | 0.0 | 0% | Pulls toward the local centroid, between `SEPARATION_WINGSPANS` and `COHESION_WINGSPANS`. Currently off. |
+
+| Force | Constant | Behaviour |
+|---|---|---|
+| Boundary | `BOUNDARY_WEIGHT` 0.04 | The containment bowl. Exponential in depth, so it is near zero mid-box and dominant at the edge. |
+| Turbulence | `BASE_TURBULENCE_WEIGHT` 0.02 | Imposed wind noise, scaled down as bird count rises. |
+| Targets | `TARGET_WEIGHT` 0.2 | Two orbiting attractors that flip between attracting and repelling on independent timers. |
+| Predator | `PREDATOR_WEIGHT` 15.0 | Scatter response. Deliberately large enough to swamp everything else while active. |
+
+These are live values and move as the flock is tuned - treat the shares as a way of reading the
+ratios, not as fixed numbers.
+
+Two consequences worth keeping in mind:
+
+- **Ratios matter, absolute values do not.** Multiplying every weight by ten changes nothing.
+- **A force at zero gives its share to the others.** Turning targets off made separation and
+  cohesion proportionally stronger without either constant changing.
+
+Interaction distances are not weights and do not work this way. They are multiples of **wingspan**,
+measured per pair from the two birds' own sizes, so the whole radial profile scales with the birds
+and there is no absolute distance to re-tune when size or count changes:
+
+```
+1x wingspan          separation at full strength (wing tips touching)
+1x -> SEP            separation falls off quadratically to zero
+SEP                  separation and cohesion both zero - the comfortable spacing
+SEP -> midpoint      cohesion rises to full strength
+midpoint -> COH      cohesion falls back to zero
+beyond COH           no separation or cohesion
+
+0 -> ALIGN/2         alignment at full strength (it has no inner deadzone - a bird
+ALIGN/2 -> ALIGN     should match its closest neighbours most of all)
+beyond ALIGN         no alignment
+```
+
+All three radii are per pair, derived from the two birds' own wingspans, so they scale with the
+birds automatically. `NEIGHBOR_TOPOLOGICAL` then weights closer neighbours more heavily *within*
+each envelope - it multiplies the envelope rather than replacing it. It used to replace it, which
+silently made all three radii dead code at `NEIGHBOR_TOPOLOGICAL = 1.0`.
+
 ## Under the hood
 
 This is where the pride lives. Getting a quarter-million independent agents to think, turn, bank, flap, reflect, and glow at 60fps in a *web view* took a stack of deliberate tricks.

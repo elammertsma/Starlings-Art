@@ -574,7 +574,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.9.16 build 38<br />
+                    Version 0.10.0 build 92<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
                 </p>
             </div>
@@ -752,16 +752,22 @@
         //   renderScale  : offscreen render-target scale (bird MSAA + blur + main-scene buffers).
         //   dprCap       : device-pixel-ratio cap for those buffers (fragments per pass).
         //   aaSamples    : hardware MSAA samples for the bird render (1 ≈ off, cheapest/shimmery).
-        //   maxChecks/numNeighbors : flocking neighbour sampling — the dominant GPGPU compute cost.
+        //   maxChecks : flocking neighbour sampling — the dominant GPGPU compute cost. This is a
+        //               PRECISION dial: how accurately a bird resolves its nearest neighbours.
+        //   numNeighbors is deliberately 7 on every tier. It is the MODEL, not the precision -
+        //               starlings interact with ~6-7 neighbours (Ballerini et al.) whatever GPU you
+        //               own - so varying it made quality change what the birds ARE rather than how
+        //               accurately they are simulated. It is also near free: the sampling loop is
+        //               maxChecks-bound, and k only costs insertion-sort registers.
         //   swarmShadows : volumetric in-swarm shadows = two extra full scene passes (expensive).
         //   birdShadows  : per-bird drop shadow in the final composite (cheaper).
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',           renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 28, numNeighbors: 4, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium', renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 45, numNeighbors: 5, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',   renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 53, numNeighbors: 6, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',          renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 73, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -826,7 +832,7 @@
         const STARTING_BIRDS = MAX_BIRDS / 6;
         const STARTING_BIRDS_RADIUS = STARTING_BIRDS / 500; // 70. How large the sphere of birds is at the start.
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
-        const PRETTY_NUMBER = 15000; // The target number of birds that looks good at large resolutions.
+        const PRETTY_NUMBER = 22000; // The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
         // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
@@ -845,6 +851,32 @@
         // Higher MAX_CHECKS = more accurate flocking but lower FPS.
         // Higher NUM_NEIGHBORS = more complex social behavior but heavier shader.
         const MAX_CHECKS = Q.maxChecks; // Per quality mode. Higher = better density awareness, lower FPS.
+        // With the array sorted, most of a bird's sampling budget is spent reading the texels around
+        // it - those ARE its neighbours. A few probes stay random, because a Z-order curve separates
+        // some genuinely close pairs across a seam, and the random probes cover that tail.
+        // Measured on the sorted array: a +/-32 window captures ~60% of a bird's true 7 nearest, and
+        // +/-64 captures ~78%, against ~4% and ~8% for the same number of random samples.
+        const NEIGHBOR_RANDOM_PROBES = 8; // 0 = window only. Test 4-16; these cover Morton seams.
+        // Split the same budget: a contiguous window either side, plus a few random probes.
+        const NEIGHBOR_WINDOW_HALF = Math.max(1, Math.floor((MAX_CHECKS - NEIGHBOR_RANDOM_PROBES) / 2));
+        // --- Multi-scale window -----------------------------------------------------------------
+        // A purely CONTIGUOUS texel window has a structural blind spot that no amount of sorting
+        // fixes: two birds wing-tip close in space but straddling a major bit-plane of the Morton
+        // grid are enormous distances apart in texel order, so neither ever appears in the other's
+        // window. Measured on the live sim: 96-97% of bird pairs closer than ONE WINGSPAN were
+        // mutually invisible - the black-knot clumps - and the y bit-planes make the blindness
+        // horizontal first, which is the horizontal banding. Worse with more birds, because more
+        // birds per Morton cell means the fixed texel window spans less space.
+        // The fix: spend part of the window budget on exponentially growing strides, so candidates
+        // come from EVERY Morton scale - near cells, cross-boundary cells, and far cells - and
+        // re-jitter them every second so a blind pair cannot STAY blind. The near half keeps the
+        // cache-friendly contiguous reads.
+        const WINDOW_MULTISCALE = 0.0; // Measured WORSE than contiguous under an ideal sort (82% vs 66% blind) - far strides cost more near coverage than the bit-plane blindness they recover. Kept for reference.
+        const WINDOW_NEAR_HALF = Math.max(1, Math.min(8, Math.floor(NEIGHBOR_WINDOW_HALF / 2)));
+        const WINDOW_FAR_PAIRS = Math.max(1, NEIGHBOR_WINDOW_HALF - WINDOW_NEAR_HALF); // NEAR_HALF + FAR_PAIRS = WINDOW_HALF, so the far branch is reachable on every tier.
+        // Growth chosen so the largest stride reaches ~32k texels - far enough to cross the top
+        // Morton bit-planes at any bird count.
+        const WINDOW_STRIDE_GROWTH = Math.pow(32768 / WINDOW_NEAR_HALF, 1 / WINDOW_FAR_PAIRS);
         const NUM_NEIGHBORS = Q.numNeighbors; // Per quality mode. Higher = increased realism as birds watch more neighbors
         const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
@@ -858,23 +890,27 @@
         const BIRD_SLIDER_MIN_DELTA = 50;  // ...but always at least this many birds per second
         // (Internally this sets the width of the moving fade band, scaled to the current edge speed.)
         const BIRD_FADE_SECONDS = 6.0; // How long a single bird takes to fade in or out, in seconds.
-        const BIRD_FADE_IN_DELAY = 500; // Pause (ms) on initial load or a restart after being hidden
+        const BIRD_FADE_IN_DELAY = 1000; // Pause (ms) on initial load or a restart after being hidden
 
 
         // == Bird Properties == //
         // -- Bird size -- //
         let BIRD_SIZE = 1.0;
         const BIRD_SIZE_FACTOR = 1.3 // 1.3 Multiplier for the bird size
+        // The bird size the neighbour weights were tuned against. NEIGHBOR_SCALE_BY_SIZE measures
+        // against this, so scaling is a no-op here and only takes effect as the drawn size moves.
+        const NEIGHBOR_REFERENCE_BIRD_SIZE = BIRD_SIZE * BIRD_SIZE_FACTOR;
         const BIRD_SIZE_VARIANCE = 0.2 // 0.0. Per-bird random size spread. 0.2 = birds spawn up to 20% larger or smaller.
         const BIRD_WINGSPAN_HALF = 4.0 // Half-wingspan in unit-geometry space (wing tips sit at x = ±4.0). Must match the bird geometry.
         
         // Easy speed multiplier
         // You can adjust this to adjust the overall speed of the flock. It does cause behavior
         // changes since the forces are tuned for a certain speed range. Maybe something to fix.
-        const SPEED_MULT = 1.2; // 1.0
+        const SPEED_MULT = 1.0; // 1.0
         let MIN_SPEED = 0.7; // 0.7
         let MAX_SPEED = 1.4; // 1.4
         const MAX_FORCE = 0.05; // 0.05
+        const MAX_TURN_ANGLE_BASE = 0.07; // 0.06
         let MAX_TURN_ANGLE = 0.04; // 0.06
 
         // -- Flight realism (new; each reverts to old behavior at the "neutral" value noted) -- //
@@ -896,7 +932,7 @@
         // amount was pinned at 1.0, and the bursts/climb/effort terms were all masked out. Every
         // bird flapped flat out, forever, except while gliding. These knobs drive the repaired
         // model; each reverts to that always-on beat at the "neutral" value noted.
-        const FLAP_CRUISE_AMPLITUDE = 0.55; // beat depth in easy cruise vs. full effort (1.0 = neutral)
+        const FLAP_CRUISE_AMPLITUDE = 0.75; // beat depth in easy cruise vs. full effort (1.0 = neutral)
         // How much a banked turn adds to effort. A bank raises the load factor (n = 1/cos(phi)), so a
         // hard turn held LEVEL is expensive; a descending turn pays for itself out of altitude and is
         // quieted by FLAP_DIVE_GLIDE instead. 1.0 = a 60deg-equivalent level bank commands full effort.
@@ -904,11 +940,20 @@
         const FLAP_DIVE_GLIDE       = 0.75; // how much a steep descent eases the beat off (0.0 = neutral)
         const FLAP_SNAP             = 0.35; // snappier downstroke under load; 0.0 = pure sine (neutral)
         const FLAP_SIZE_FREQUENCY   = 1.0;  // smaller birds beat faster (0.0 = one rate for all, neutral)
+        // Wingbeat rate in real Hz. Real starlings run ~10-14Hz, but at 60fps that is ~5 frames per
+        // cycle and strobes, so the shipped value is deliberately slower; push it up only if motion
+        // blur can carry the sub-frame motion. The rate is held CONSTANT per bird - it is the phase
+        // basis for sin(), so anything varying it over time would jump the wings mid-stroke.
+        // 3.0Hz reproduces the previous hard-coded rate almost exactly: it maps to a phase speed of
+        // 30.2-45.2 across the per-bird spread, where the old magic numbers gave 30-45. So this
+        // change makes the rate expressible without altering the shipped look.
+        const FLAP_RATE_HZ       = 3.0;  // 3.0. Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
+        const FLAP_RATE_VARIANCE = 0.3;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
 
         // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
         const BANKING_PROPORTIONAL  = 1.0;  // 0.0 = original instant saturation (neutral); 1.0 = proportional to turn force
         const BANKING_FORCE_REF     = 0.03; // turn force giving ~full bank when proportional (tune to taste)
-        const BANKING_DISPLAY_SCALE = 0.5;  // final visible-bank scale; 0.5 ~= 67deg max (1.0 = original 135deg, neutral)
+        const BANKING_DISPLAY_SCALE = 0.8;  // 0.5 / final visible-bank scale; 0.5 ~= 67deg max (1.0 = original 135deg, neutral)
 
         // Change 4: realistic rear blind zone (starlings have a wide blind area behind the head).
         // Applied to alignment + cohesion only; separation stays omnidirectional (collision safety).
@@ -931,26 +976,105 @@
         // how cohesion reels a straggler back in, keeps the full budget, so flock tightness and
         // the tuned look are preserved. Measured against the current build this removes ~99% of
         // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
-        const LIFT_LIMITED_TURNS = 0.7; // 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
+        const LIFT_LIMITED_TURNS = 0.7; // 0.7. 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
 
         // Change 6: vertical drag. An optional, purely vertical damping applied outside the
         // steering budget, so sustained climbs and dives cost something the way they do in life.
         // Change 5 alone removes the loops; this is a separate taste knob for how much vertical
         // travel the flock does at all. It flattens the murmuration as it rises - 0.008 is a
         // gentle trim, 0.02 noticeably calms the vertical churn, 0.03+ reads as a pancake.
-        const VERTICAL_DRAG = 0.0; // 0.0 = off (neutral). Try 0.008 for a gentle trim.
+        const VERTICAL_DRAG = 0.008; // 0.0 = off. This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it bleeds vertical velocity so level flight is an attractor, and the pressure then stratifies along y. Re-add with care (0.004-0.008) only if the vertical churn needs calming, and watch for banding at high counts.
 
         // Change 7: progressive leveling. Banking is render-only roll (see the note in the velocity
         // shader), so this is a look knob, not a flight one - it cannot stop a loop. It makes the
         // pull toward level scale with bank angle instead of being a flat multiplier.
-        const LEVELING_PROGRESSIVE = 0.0; // 0.0 = the previous flat 0.8 gain (neutral); 1.0 = fully progressive
+        const LEVELING_PROGRESSIVE = 1.0; // 0.0 = the previous flat 0.8 gain (neutral); 1.0 = fully progressive
 
 
         // == Bird behavior == //
-        let SEPARATION_DIST_SQ = 2500.0;  // 2500.0. The space between birds. Causes "bees" effect if value is too high
-        const SEPARATION_WEIGHT = 15.0; // 15.0. Higher value than others to give priority and prevent clumping
-        const ALIGNMENT_DIST_SQ = 350.0; // 350.0. Things get fuzzy if low (100), streaky if high (600)
-        const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
+        // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
+        // it has no inner deadzone - a bird should match the heading of its closest neighbours most
+        // of all - so it is full strength out to half the radius and tapers to zero at the radius.
+        // The old ALIGNMENT_DIST_SQ was dead code for the same reason the cohesion radius was: the
+        // weight was mix(gate, soft, uTopological) and uTopological is 1.0, so the gate was thrown
+        // away. For reference, the last value it held (1000) is about 5.3 wingspans at
+        // PRETTY_NUMBER birds, if you want to reproduce what it would have done.
+        const ALIGNMENT_WINGSPANS = 12.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WEIGHT = 20.0; // 14.0. Causes uniformity if value is too high.
+        // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
+        // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
+        // 1 - 0.7*numBirdFactor are the SAME variable, so once the radii scale with bird size
+        // (NEIGHBOR_SCALE_BY_SIZE) the ramp was a second compensation pulling the other way. The
+        // two partly cancelled: the effective radius was base * numBirdFactor * BIRD_SIZE^2.
+        // Values chosen to reproduce the old effective radii exactly at PRETTY_NUMBER birds, which
+        // is where the weights were tuned, so this is behaviour-neutral there and only differs
+        // where the two compensations used to disagree.
+        // NOTE this fixes a real bug at the low end: SEP_COH_DIST_MIN was 0, so separation's radius
+        // squared ramped to ZERO at small flock sizes - the gate is `dist < uSeparationDistSq`, so
+        // separation switched off entirely and only cohesion remained. That is clumping by
+        // construction, and it is worst exactly where clumping was reported.
+        // Interaction radii as MULTIPLES OF WINGSPAN, measured per pair from the two birds' own
+        // sizes, so the whole radial profile scales with the birds automatically and there is no
+        // absolute distance left to re-tune when bird size or count changes.
+        //
+        // The profile, in wingspans from bird centre:
+        //     1x            separation at FULL strength (wing tips just touching - the collision floor)
+        //     1x -> SEP     separation falls off quadratically to zero
+        //     SEP           both forces zero: the comfortable spacing
+        //     SEP -> mid    cohesion rises to full strength
+        //     mid -> COH    cohesion falls back to zero
+        //     beyond COH    no interaction
+        // where mid = (SEP + COH) / 2. COH is clamped to never fall below SEP.
+        // Reset from 20 back to the designed 4. The 20 was compensating for sampler blindness:
+        // with a 150-unit separation radius, the sampled far "neighbours" all repel, the net push
+        // points away from the local BULK rather than away from the wing-overlap neighbour the
+        // sampler could not see, and the flock inflates globally while overlapping locally - the
+        // black-knots-in-a-loose-flock look. With the multi-scale window the sampler sees the real
+        // close pairs, and a tight radius is what resolves them.
+        // THE BANDING KNOB - this is range, and range is pressure. When separation's radius is
+        // several times the actual bird spacing, every bird repels every sampled neighbour all the
+        // time and the flock becomes a pressurised gas. Weight cannot fix that (it just raises the
+        // pressure - measured: banding survived SEPARATION_WEIGHT = 60). The vertical asymmetries
+        // (bowl, vertical drag, level-flight inertia) then rectify the pressure into horizontal
+        // sheets, and a sheet is separation-STABLE at any weight: all sampled neighbours are
+        // coplanar, so the force has no vertical component to give. The sheet densifies until the
+        // wing-tip override fires en masse - the burst. Measured at 1,600 birds, halving the range
+        // cut the banding index from 48-86 to 3.3-6.1 and restored the vertical spread from 8% of
+        // horizontal to 62-68%. Keep this near the actual spacing (2-4); it resolves collisions
+        // without long-range pressure.
+        const SEPARATION_WINGSPANS = 5.0; // Spacing birds hold, in wingspans. Test 2.0-4.5.
+        // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
+        // envelope has no restoring force once a bird's neighbours drift past the outer radius:
+        // spread -> less cohesion -> more spread. Poorer sampling puts neighbours further out to
+        // begin with, so the low quality tier tipped into that runaway. Measured at 1,200 birds,
+        // flock radius r50 / shape nnMed-over-r50:
+        //     COH = 10   low 241-250 / 0.047      ultra 128-133 / 0.104     2.2x apart
+        //     COH = 20   low 115-118 / 0.079      ultra 131-143 / 0.108     1.37x apart
+        // The old topological weight never reached zero, which is what used to prevent this.
+        // 8, down from 20. The 22-to-150-unit contraction zone was one of the two causes of the
+        // diagonal comet filaments: cohesion focused birds onto a line over enormous range while
+        // alignment kept the line coherent, and nothing opposed the contraction until birds fell
+        // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
+        // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
+        // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
+        const COHESION_WINGSPANS = 12.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
+        const SEPARATION_WEIGHT = 30.0; // 15.0. Higher value than others to give priority and prevent clumping
+        let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
+        let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
+        // COHESION_WEIGHT: high at 1 bird, low at max birds.
+        let COHESION_WEIGHT = 0.0; // effective value; set from COHESION_WEIGHT_BASE below.
+        // One value, no longer a min/max ramp over bird count. Same reasoning as the distance
+        // constants above: the ramp (0.0 at max birds -> 3.0 at min birds) was compensating for
+        // density, and COHESION_DIST_SQ now does that on its own by scaling with BIRD_SIZE^2. At
+        // max birds the cohesion radius is already down to sqrt(470 * 0.09) ~ 6.5 units, so the
+        // force is confined to immediate neighbours without needing the weight crushed to zero -
+        // which is what the old ramp did, switching cohesion OFF entirely at the top of the range
+        // exactly as SEP_COH_DIST_MIN = 0 switched separation off at the bottom.
+        // 1.18 is what the old ramp produced at PRETTY_NUMBER birds, where the flock was tuned.
+        // To restore the old behaviour: COHESION_WEIGHT = 0.0 + 3.0 * (1 - numBirdFactor).
+        const COHESION_WEIGHT_BASE = 10.0; // Causes clumping if too high, scatters if too low. Test 0.4-3.0.
+    
+        // Banking //
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
         const MAX_BANKING = 2.35619; // 2.35619. Limit to 2.35619 radians (135 degrees) to prevent fully upside-down flight.
@@ -958,22 +1082,206 @@
         // the shader, so 0.04 here reproduces the previous desktop (120Hz physics) roll rate
         // exactly, and mobile (60Hz physics) now matches it instead of rolling half as fast.
         const BANKING_RESPONSIVENESS = 0.04; // 0.04 pre-uDelta-scaling (= 0.04 per 60fps frame)
-        const ALIGNMENT_DEV = 0.05; // 0.0 The percentage deviation of the alignment force. Not sure how much this really does. It may average to zero if this is random per frame.
-        let COHESION_DIST_SQ = 0.0;  // 2500.0. From how far birds get pulled together. // Dynamically adjusted by COHESION_DIST_SQ_PCT below.
-        let COHESION_WEIGHT = 0.0;  // 0.40. Causes clumping if value is too high. // Dynamically adjusted by COHESION_WEIGHT_PCT below.
-        const STRAGGLER_DIST_SQ = 50.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers. The fuzz turned out to be a bug that was fixed, so disabled on the next line.
+        const ALIGNMENT_DEV = 0.0; // 0.0 The percentage deviation of the alignment force. Not sure how much this really does. It may average to zero if this is random per frame.
+        const STRAGGLER_DIST_SQ = 0.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers. The fuzz turned out to be a bug that was fixed, so disabled on the next line.
         const STRAGGLER_FORCE = 0.0; // 5.0
+
+        // -- Anisotropic spacing (OFF: measured, does not achieve its goal here) -- //
+        // Real starlings do not sit in a sphere of neighbours. Their nearest neighbours are found
+        // preferentially at the SIDES, with a deficit directly ahead and behind - the local
+        // structure is a disc perpendicular to the flight path (Ballerini et al., PNAS 2008),
+        // most likely wake and downwash avoidance.
+        //
+        // Two mechanisms were tried and BOTH failed to produce that disc. Squashing the separation
+        // metric along the heading (so a bird dead ahead reads as nearer and is pushed from further
+        // out) does nothing on its own, because the escape force still points along the true offset
+        // and a longitudinal shove is absorbed by the speed clamp - the flock just gets looser.
+        // Redirecting the escape into the lateral plane, which is what a real bird does, also failed.
+        //
+        // Measured over 6 samples per setting, as the ratio of mean |along-heading| to mean lateral
+        // offset of each bird's true nearest neighbour (isotropic baseline 0.637 - E|1D| is inherently
+        // below E|2D|): 0.654 at 1.0, 0.607 at 1.6, 0.681 at 2.2. No trend beyond run-to-run noise,
+        // while absolute spacing grew a lot (lateral 5.85 -> 8.24). So it only loosens the flock.
+        //
+        // The likely reason is structural: a fore/aft gap has to be held by SPEED adjustment, and
+        // the speed band plus the momentum limiter deliberately suppress exactly that. Doing this
+        // properly probably means letting the speed limits open up when a bird is in another's wake,
+        // which is a change to the speed limiter rather than to separation. Left in, off, and
+        // documented so the same two dead ends do not get re-tried.
+        // -- Topological interaction with a smooth relative falloff -- //
+        // Starlings interact with a fixed NUMBER of nearest neighbours rather than with everything
+        // inside a radius (Ballerini et al., PNAS 2008). That is what makes real flocks
+        // density-independent: a sparse patch and a dense patch behave identically, which is exactly
+        // what stops edges shearing off. An absolute radius does the opposite - it couples strongly
+        // where birds are packed and barely at all where they are not.
+        //
+        // It also fixes a measured waste. ALIGNMENT_DIST_SQ is an absolute cutoff, and the tracked
+        // neighbours are further away than that radius, so only ~1.5 of the 7 tracked neighbours
+        // were ever contributing - the other 5.5 were found, fetched, and then discarded.
+        //
+        // With this on, every tracked neighbour contributes, weighted by how far it is RELATIVE to
+        // this bird's own mean neighbour distance: w = 1 / (1 + (d/dbar)^power). Close neighbours
+        // dominate, distant ones fade out smoothly, nothing is thrown away at a hard edge, and
+        // because the yardstick is the bird's own neighbourhood the whole thing is scale-free.
+        // Separation was the only one of the three neighbour forces accumulated as a raw SUM -
+        // alignment divides by aliCount, cohesion by cohCount. Its magnitude therefore tracked how
+        // much weight happened to land inside the separation radius, and that is set by sampling
+        // quality: poorer sampling returns neighbours further away, weights fall off quadratically,
+        // so the PUSH weakened while the normalised PULL did not. Clumping. It is also why the four
+        // quality tiers stopped behaving alike - before the spatial sort every tier sampled equally
+        // badly (x2.8 the true nearest distance, mostly outside the separation radius), so the
+        // variable was saturated and 28 vs 73 checks looked the same. The sort moved every tier into
+        // the range where separation actually engages, which made maxChecks a behaviour dial.
+        // Normalising restores tier-independence, so maxChecks goes back to being a pure
+        // precision/performance dial that can differ per device.
+        const SEPARATION_NORMALIZE = 1.0; // 0.0 = old raw sum (maxChecks-dependent), 1.0 = normalised. Test 0.0-1.0.
+        // The weight sum separation is normalised against. Purely a magnitude reference: raising it
+        // is exactly equivalent to raising SEPARATION_WEIGHT, and it exists so switching
+        // SEPARATION_NORMALIZE on does not by itself change how tight the flock reads. If the flock
+        // comes out too loose after enabling normalisation, raise this; too tight, lower it.
+        const SEPARATION_REFERENCE_NEIGHBORS = 7.0; // Test 1.0-7.0 (NUM_NEIGHBORS is the ceiling).
+
+        // Neighbour radii as multiples of bird size rather than absolute world units. uBirdSize
+        // drives the drawn wingspan, so tying the interaction distances to it keeps the flock's
+        // proportions - spacing measured in wingspans - constant however big the birds are drawn.
+        // Without it, forces tuned at one bird size read as too strong or too weak at another.
+        // Separation's collision floor (coreDist) has always been wingspan-based; this extends the
+        // same treatment to the outer radii. 0.0 = absolute distances exactly as before.
+        const NEIGHBOR_SCALE_BY_SIZE = 1.0; // Test 0.0-1.0. 1.0 = radii fully proportional to bird size.
+
+        // --- Behavioural inertia ---
+        // Real flocks propagate a turn as a sharp WAVE that travels several times faster than the
+        // birds fly, and linearly in time rather than diffusively (Attanasi et al., Nature Physics
+        // 2014). That requires heading to carry angular momentum: a bird that is already turning
+        // keeps turning, and misalignment applies a torque on top. First-order alignment - steering
+        // straight at the neighbour average, which is what this did - smears information instead of
+        // moving it, because each bird's response decays before its neighbours can pick it up.
+        //
+        // The lateral acceleration that exactly sustains the current turn is a = omega x v. Blending
+        // that in alongside the neighbour demand turns first-order steering into a damped
+        // second-order system, which is what carries a wave.
+        // Measured at 900 birds, peak cross-correlation lag by pair separation (frames):
+        //     separation   0-12  12-20  20-30  30-45  45-70  70-110
+        //     inertia 0.0     0      1      0      2      0       0     <- no propagation at all
+        //     inertia 0.6     0      0      0      0      3      11     <- a travelling front
+        // Baseline responds simultaneously everywhere, which is what first-order alignment does.
+        // With inertia the lag rises with distance, and fits lag ~ (d - 45)/4 - linear beyond a
+        // near field where the response is effectively instantaneous. Diffusive spreading would go
+        // as d^2 and does not fit. Short-range pair correlation also ROSE, 0.268 -> 0.452, so this
+        // buys coherence rather than spending it.
+        const BEHAVIORAL_INERTIA = 0.0;  // 0.0 = first-order (exactly as before). Test 0.0-1.0.
+        // How fast a turn bleeds away with nothing sustaining it. 1.0 = no carry-over at all, which
+        // collapses back to first-order; low values make turns persist and propagate further, but
+        // too low and the flock circles rather than steering.
+        const TURN_DAMPING = 1.0;       // Test 0.1-0.6.
+        // Torque gain: how hard the neighbour demand pushes the turn rate. 1.0 keeps the old
+        // response magnitude, so raising INERTIA alone adds persistence without adding steering.
+        const TURN_STIFFNESS = 0.1;      // Test 0.5-2.0.
+
+        // --- Unified neighbour blend ---------------------------------------------------------
+        // The three neighbour behaviours resolved as ONE weighted average of desired directions
+        // rather than three independent forces summed and then clamped.
+        //
+        // Why: in the summed model each force normalises by its OWN weight sum, so the distance
+        // envelope cancels out of the magnitude and only decides which neighbours dominate the aim.
+        // A neighbour at 19.9 of 20 wingspans, envelope 0.01, still produced a FULL-strength pull;
+        // at 20.0 it vanished entirely. The smooth envelope was producing a nearly discontinuous
+        // force. On top of that the summed result is clamped, so at large weights the forces stop
+        // adding and start competing - raising cohesion took force away from separation rather than
+        // adding any, which is why raising it pulled the flock apart.
+        //
+        // In the blend, SEPARATION_WEIGHT / COHESION_WEIGHT / ALIGNMENT_WEIGHT become pure RATIOS -
+        // their absolute scale cancels in the average - and two new constants set the magnitude.
+        // Separation and cohesion have disjoint envelopes, so per neighbour a bird is pushed away,
+        // pulled closer, or neither; never both. At exactly SEPARATION_WINGSPANS both are zero and
+        // only alignment acts, so station-keeping at the sweet spot falls out of the structure
+        // instead of having to be tuned for.
+        const UNIFIED_NEIGHBOR_BLEND = 1.0; // 0.0 = old summed model, 1.0 = blend. Cross-fades.
+        // Steering authority at full consensus and full urgency, as a fraction of MAX_FORCE.
+        // Swept 1.0 / 3.0 / 6.0 at 1,200 birds. 1.0 under-powers separation against the bowl's
+        // compression (p10 spacing 0.6 wingspans, overlapping); 3.0 lets the flock balloon
+        // (r50 360-400); 6.0 holds both - p10 0.72-0.84, r50 111-122, and the tightest
+        // spacing-to-flock-size ratio of the three (nnOverR50 ~0.097). More authority does not
+        // mean more spread: it means the blend can actually WIN against boundary and targets when
+        // it needs to, in both directions.
+        const NEIGHBOR_BLEND_WEIGHT = 3.0;  // Test 3.0-10.0.
+        // How much total neighbour weight counts as a "full" neighbourhood. Below this the bird
+        // steers proportionally more gently, so a bird with one distant neighbour does not haul on
+        // the controls as hard as one packed among seven. In units of neighbours, so it is
+        // independent of what the three weights are set to.
+        const NEIGHBOR_URGENCY_REFERENCE = 5.0; // 2.5. Test 1.0-5.0. Lower = more decisive when isolated.
+        // Inside the wing-tip radius, separation stops being one voice among three and becomes the
+        // only one. A collision is not a preference to be averaged against the others: however the
+        // ratios are set, a bird about to hit another should be doing exactly one thing. Without
+        // this, separation is capped at its ratio share even at contact - measured, the 10th
+        // percentile spacing fell to 0.62 wingspans, i.e. overlapping wings, against 1.01 for the
+        // old summed model. This is the "dictated by what is most necessary" part of the design.
+        const SEPARATION_OVERRIDE = 1.0; // 0.0 = pure ratio blending, 1.0 = full override at contact.
+
+        // Under random sampling the distance to the tracked nearest neighbours is roughly
+        // COUNT-INDEPENDENT in absolute units (it depends on flock volume / MAX_CHECKS, not N),
+        // while pure wingspan-proportional radii SHRINK with count as birds get smaller. That
+        // mismatch is why a radius tuned at one bird count failed at others. This interpolates the
+        // effective radii from fully wingspan-proportional (0.0) to fully absolute-at-reference
+        // (1.0). The per-pair collision floor (coreDist) stays wingspan-based regardless - only
+        // the outer radii are compensated.
+        const NEIGHBOR_RADIUS_ABSOLUTE = 0.8; // Test 0.0-1.0.
+
+        const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
+        const NEIGHBOR_FALLOFF_POWER = 1.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
+
+        const SEPARATION_ANISOTROPY = 2.5; // NOTE: only the LEGACY summed path implements this; with UNIFIED_NEIGHBOR_BLEND = 1.0 it is currently a dead knob.
+
+        // -- Per-bird heterogeneity -- //
+        // The flock's speed and turn rate already scale with the AVERAGE bird size. These spread
+        // them per bird, off the same deterministic birdSizeMul() used for wingspan, so a big bird
+        // is genuinely faster and lazier in the turn than a small one.
+        //
+        // Per-bird MASS, derived from the per-bird size. Everything below then follows from F = ma
+        // rather than from hand-tuned fudge factors:
+        //
+        //     mass  ~ size^3   (volume)
+        //     force ~ size^2   (wing area - what the wing can actually generate)
+        //     => acceleration = F / m ~ 1 / size
+        //
+        // which is exactly what the old BIRD_SIZE_AGILITY_SPREAD computed by hand. Expressing it as
+        // mass is numerically the same but makes the reasoning inspectable, and it adds one thing
+        // the old knob could not: LONGITUDINAL inertia, so a heavy bird is also slower to change
+        // speed, not just heading.
+        //
+        // Note what is deliberately NOT here: a per-bird preferred SPEED. Real wing loading would
+        // give cruise ~ sqrt(size), but any persistent speed difference sorts the flock - measured
+        // correlation between a bird's speed and how far forward it sits went +0.02 -> +0.60 -> +0.78
+        // across spreads of 0.0 / 0.35 / 0.60, against run-to-run noise of about +/-0.25. Real birds
+        // escape that by flying at the FLOCK's speed rather than their own preferred speed, so the
+        // answer is stronger speed-matching in alignment, not a better mass model. Preferred speed
+        // stays uniform; mass only changes how fast a bird can CHANGE its velocity.
+        const BIRD_MASS_SPREAD = 1.0; // 0.0 = every bird responds alike (neutral); 1.0 = full size^3 mass against size^2 force. Test 0.0-1.0.
 
 
         // == Forces == //
         // -- Predator -- //
-        const PREDATOR_WEIGHT = 5.0; // 5.0 to force any clouds apart
+        const PREDATOR_WEIGHT = 15.0; // 5.0 to force any clouds apart
 
         // -- Targets -- //
-        const TARGET_WEIGHT = 0.7; // 0.8. This is the attraction to the targets
-        const TARGET_SPEED_MULT = 1.83; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
-        const TARGET_FLIP_LOW = 5000; // speed at which targets A and B swap places randomly between low and high.
-        const TARGET_FLIP_HIGH = 15000;
+        // Width of the per-bird aim spread around each target, in world units. This was hardcoded
+        // at 30, which funnelled ANY number of birds into a fixed 30-unit-wide highway toward the
+        // target - the other cause of the comet filaments, and the reason they got worse with more
+        // birds (the funnel width did not grow with the flock). The dense head of the comet was the
+        // pile-up at closest approach, and each target flip/reverse (every 1-10s) slammed the
+        // stream into itself - the few-seconds-then-burst cadence.
+        const TARGET_JITTER_SPREAD = 250.0; // Test 60-250. Bigger = broader, softer streams.
+        const TARGET_WEIGHT = 0.8; // 0.1 - 0.8. This is the attraction to the targets
+        const TARGET_SPEED_MULT = 2.5; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
+        // Each target independently flips between ATTRACTING and REPELLING the flock, and
+        // independently reverses the direction it travels around its orbit. Both run on their own
+        // random timers per target, so A and B are never in step - that asynchrony is what makes
+        // the flock break and re-form the way starlings do, rather than pulsing as one body.
+        const TARGET_FLIP_LOW = 100;    // ms between attraction/repulsion flips, per target.
+        const TARGET_FLIP_HIGH = 2000;
+        const TARGET_REVERSE_LOW = 1000; // ms between orbit-direction reversals, per target.
+        const TARGET_REVERSE_HIGH = 10000;
+        const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
 
         // -- Target orbits -- //
         // Each target circles the bird box on an ellipse that hugs the box's own horizontal
@@ -1048,7 +1356,7 @@
         const TARGET_ORBIT_Y_PERIOD = 52.0;
 
         // -- Turbulence -- //
-        const BASE_TURBULENCE_WEIGHT = 0.04; // 0.06. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
+        const BASE_TURBULENCE_WEIGHT = 0.06; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
         const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
         const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
@@ -1094,11 +1402,48 @@
         const SUN_POSITION = new THREE.Vector3(0.0, WATER_Y, -2500.0);
 
 
+        // --- Spatial sort (Morton / Z-order) ---
+        // The bird arrays are kept roughly sorted by Morton code, so that adjacency in the texture
+        // means adjacency in space. That is what lets a bird read its real neighbours as a plain
+        // window of nearby texels instead of sampling MAX_CHECKS birds at random from the whole
+        // flock and hoping some of them are close. Measured before this existed: of the 7 tracked
+        // "nearest" neighbours only 1.5 were inside the alignment radius where 6.6 should have been.
+        //
+        // Sorting the data itself (rather than an index table) is deliberate: an index table needs a
+        // rank-per-bird lookup, which needs scatter that WebGL2 fragment shaders cannot do. Birds are
+        // interchangeable, so permuting them is free - identity rides along in position.w.
+        // DEFAULT OFF as of the sampling forensics. Measured against an IDEAL sort (simulation
+        // frozen, full bitonic sweep, so this is the approach's ceiling, not its SwiftShader
+        // floor), fraction of a bird's true 7 nearest INVISIBLE to the sampler at ~1,500 birds:
+        //     contiguous window +-11 (current tiers)   66% blind   close pairs 56% mutually blind
+        //     multi-scale strided window               82% blind   close pairs 77%  <- tested, worse
+        //     contiguous window +-32                   50% blind   close pairs 41%
+        // Even the best case leaves 4 in 10 wing-touching pairs unable to see each other, and
+        // window blindness is PERSISTENT (same pairs stay blind while the Morton order holds) and
+        // ANISOTROPIC (the y bit-planes make it horizontal-first: the banding). Random sampling is
+        // just as blind instantaneously but its blind set rotates every second and points nowhere,
+        // so errors average out instead of anchoring into knots and bands. The window would need
+        // either budgets far past its cost advantage or the exact uniform grid (Fix B in TODO.md)
+        // to beat that. All the machinery stays, gated here, for that future work.
+        const SPATIAL_SORT_ENABLED = false; // true = Morton sort + window sampling (see above).
+        // A full bitonic schedule over 2^18 texels is 171 passes, far too many for one frame. It is
+        // spread across frames instead, which is safe because the array is a valid permutation at
+        // every intermediate step - a half-finished sweep costs coherence, never birds. Higher =
+        // tighter neighbourhoods and more GPU cost.
+        const SORT_PASSES_PER_FRAME = 8; // Test 4-24. Watch neighbour quality vs frame time.
+
         // --- Boundary Configuration ---
+        // Master switch for the whole containment system: the soft centering bowl AND the hard
+        // exponential wall. With this off the birds are held together only by each other and the
+        // orbiting targets, which is the honest test of how much of the murmuration's shape is the
+        // flock's own doing versus the box's. Expect them to wander off-screen - it is a diagnostic,
+        // not a shippable default. The box geometry still exists either way, because the turbulence
+        // field and the target orbits are both defined in box space.
+        const BOUNDARIES_ENABLED = true; // true = normal. false = no bowl and no wall (diagnostic).
         // To configure how far the birds fly horizontally, adjust these multipliers.
         // BOUNDARY_X is calculated dynamically based on screen size using these values.
-        const BOUNDARY_WEIGHT = 0.05; // 0.05. Keeps birds in bounds without being too jarring.
-        const BOUNDARY_STRICTNESS = 0.05; // 0.05. Exponential growth factor for boundary force
+        const BOUNDARY_WEIGHT = 0.04; // 0.05. Keeps birds in bounds without being too jarring.
+        const BOUNDARY_STRICTNESS = 0.04; // 0.05. Exponential growth factor for boundary force
         // Soft containment "bowl" (new): a gentle center-facing nudge that begins INSIDE the box, so
         // birds drift back toward the middle instead of cruising to the wall and bouncing hard off the
         // exponential force above. Split per axis so each direction can be tuned independently.
@@ -1119,7 +1464,7 @@
         // To lower the bottom while keeping the top in place, increase height and decrease offset.
         const BASE_BOUNDARY_Y_MIN = 170; // 180 / Horizon-aligned bottom of the box, before screen adjustment.
         let BOUNDARY_Y_OFFSET = 0; // Dynamically set based on screen width, which influences horizon height.
-        const BASE_BOUNDARY_HEIGHT = 110; // 130 / Total height of the box. The bottom is BOUNDARY_Y_OFFSET, the top is BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT.
+        const BASE_BOUNDARY_HEIGHT = 120; // 130 / Total height of the box. The bottom is BOUNDARY_Y_OFFSET, the top is BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT.
         let BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
         const BOUNDARY_WIDTH_MULT = 1.2; // 1.2. X% of screen width (e.g., for mobile)
         const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // 1.7. Cap width at X% of screen height (for ultra-wide screens)
@@ -1243,7 +1588,196 @@
 
         let scene, camera, renderer;
         let gpuCompute;
-        let velocityVariable, positionVariable;
+        let velocityVariable, positionVariable, angularVariable;
+        let angularUniforms = null;
+
+        // --- Spatial sort state ---
+        // One material serves both permutations: the data texture is swapped between renders while
+        // the KEY source stays the same pre-swap position texture, so position and velocity make
+        // identical compare-exchange decisions and can never drift out of lockstep.
+        let sortMaterial = null;
+        let sortSchedule = [];   // the full bitonic (k, j) sequence, used once to seed the order
+        let sortSeeded = false;  // has the one-shot bitonic sweep run yet?
+        let sortSeedActive = -1; // activeBoids at the last seed; a change invalidates the ordering
+        let sortSeedFrame = 0;   // frame counter, to rate-limit re-seeds
+        // Highest simulation count seen since the last full re-seed. This, not the current count,
+        // is the bound on where an active bird can be sitting - see runSortPasses().
+        let sortDrawBound = 0;
+        let sortPhase = 0;       // odd-even transposition phase, alternates every pass
+
+        function buildSortSchedule(total) {
+            const sched = [];
+            for (let k = 2; k <= total; k <<= 1) {
+                for (let j = k >> 1; j > 0; j >>= 1) sched.push([k, j]);
+            }
+            return sched;
+        }
+
+        function initSpatialSort() {
+            if (!SPATIAL_SORT_ENABLED) return;
+            const total = WIDTH * WIDTH;
+            // Bitonic sorting networks need a power-of-two length. 512x512 = 2^18 exactly.
+            if ((total & (total - 1)) !== 0) {
+                console.warn('Spatial sort disabled: texture size', total, 'is not a power of two.');
+                return;
+            }
+            sortSchedule = buildSortSchedule(total);
+            sortSeeded = false;
+            sortMaterial = new THREE.ShaderMaterial({
+                glslVersion: THREE.GLSL3,   // needed for integer bitwise ops; see sortFS
+                uniforms: {
+                    uData:   { value: null },
+                    uPosKey: { value: null },
+                    uRes:    { value: new THREE.Vector2(WIDTH, WIDTH) },
+                    uK:      { value: 2 },
+                    uJ:      { value: 1 },
+                    uMode:   { value: 0 },
+                    uPhase:  { value: 0 },
+                    uTotal:  { value: WIDTH * WIDTH },
+                    uActive: { value: 1.0 },
+                    uBoxMin: { value: new THREE.Vector3() },
+                    uBoxSize:{ value: new THREE.Vector3(1, 1, 1) },
+                },
+                vertexShader: sortVS,
+                fragmentShader: sortFS,
+                depthTest: false,
+                depthWrite: false,
+            });
+        }
+
+        // Morton keys quantise position into a 1024^3 grid, so the box they are measured against has
+        // to contain every bird - including the ones coasting well outside the containment box, which
+        // would otherwise all collapse into the same edge cell and sort as if co-located.
+        function updateSortBounds() {
+            if (!sortMaterial) return;
+            const padX = BOUNDARY_X * 0.6 + 200;
+            const padY = BOUNDARY_HEIGHT * 1.5 + 200;
+            const padZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 1.5 + 200;
+            const minX = -BOUNDARY_X - padX;
+            const minY = BOUNDARY_Y_OFFSET - padY;
+            const minZ = BOUNDARY_Z_MIN - padZ;
+            // Slow drift of the Morton grid origin, about one level-6 cell in amplitude over
+            // ~20-40s periods. The bit-planes of the grid are where window blindness concentrates;
+            // drifting the origin sweeps those planes through space so nothing can anchor on them -
+            // bands that formed on an invisible plane dissolve as the plane moves. Odd-even
+            // transposition recomputes keys every pass, so it simply chases the moving target;
+            // the per-frame movement is a tiny fraction of a cell.
+            const tDrift = performance.now() * 0.001;
+            const dAx = (BOUNDARY_X + padX) * 2.0 / 64.0;
+            const dAy = (BOUNDARY_HEIGHT + padY * 2.0) / 64.0;
+            const dAz = ((BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) + padZ * 2.0) / 64.0;
+            sortMaterial.uniforms.uBoxMin.value.set(
+                minX + dAx * Math.sin(tDrift * 0.23),
+                minY + dAy * Math.sin(tDrift * 0.31 + 2.1),
+                minZ + dAz * Math.sin(tDrift * 0.17 + 4.2));
+            sortMaterial.uniforms.uBoxSize.value.set(
+                (BOUNDARY_X + padX) * 2.0,
+                BOUNDARY_HEIGHT + padY * 2.0,
+                (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) + padZ * 2.0
+            );
+        }
+
+        // One compare-exchange pass: permutes BOTH textures off the same pre-swap key source, then
+        // flips gpuCompute's ping-pong index so the freshly written targets become current.
+        function sortOnePass(u) {
+            const curPos = gpuCompute.getCurrentRenderTarget(positionVariable);
+            const curVel = gpuCompute.getCurrentRenderTarget(velocityVariable);
+            const altPos = gpuCompute.getAlternateRenderTarget(positionVariable);
+            const altVel = gpuCompute.getAlternateRenderTarget(velocityVariable);
+
+            u.uPosKey.value = curPos.texture;
+
+            u.uData.value = curPos.texture;
+            gpuCompute.doRenderTarget(sortMaterial, altPos);
+
+            u.uData.value = curVel.texture;
+            gpuCompute.doRenderTarget(sortMaterial, altVel);
+
+            // Angular rides the SAME compare-exchange decisions. If it did not, a bird's turn rate
+            // would detach from it the instant the array reordered.
+            if (angularVariable) {
+                u.uData.value = gpuCompute.getCurrentRenderTarget(angularVariable).texture;
+                gpuCompute.doRenderTarget(sortMaterial, gpuCompute.getAlternateRenderTarget(angularVariable));
+            }
+
+            gpuCompute.currentTextureIndex = gpuCompute.currentTextureIndex === 0 ? 1 : 0;
+        }
+
+        // Runs a slice of the sort. Each pass permutes BOTH textures and then flips
+        // gpuCompute's ping-pong index, so the freshly written targets become the current ones.
+        function runSortPasses() {
+            if (!sortMaterial || !gpuInitialized || !SPATIAL_SORT_ENABLED) return;
+            updateSortBounds();
+            const u = sortMaterial.uniforms;
+            u.uActive.value = velocityUniforms['activeBoids'].value;
+
+            // One-shot full bitonic sweep to seed the order. It has to complete inside a single
+            // frame: bitonic is only correct if every key holds still for the whole schedule, and
+            // spread across frames the birds move enough to invalidate it. This runs once, during
+            // load, when a hitch costs nothing.
+            // A full sweep is needed again whenever the active count has moved enough that the
+            // active/inactive split is stale. Odd-even cannot repair that: moving a bird from texel
+            // 200,000 to texel 500 would take 200,000 sequential swaps. Rate-limited, because
+            // activeBoids animates and re-seeding every frame would be ruinous.
+            const activeNow = u.uActive.value;
+            sortSeedFrame++;
+            const drift = Math.abs(activeNow - sortSeedActive);
+            // The spawn-ID-ordered tail (see keyAt) makes ACTIVATION cheap - a bird crosses the
+            // boundary at the boundary and odd-even walks it inward. DEACTIVATION is not: a bird
+            // that goes inactive is somewhere in the middle of the array holding a Morton key, and
+            // its key jumps to a tail key, so it has to cross the entire array at one texel per
+            // pass. It never gets there. Those stale birds sit below the boundary and push real
+            // active birds ABOVE the current count. Hence sortDrawBound below, and hence a
+            // threshold that is not too loose - the re-seed is what reclaims the wasted range.
+            // Growth and shrinkage are not symmetric. A bird that ACTIVATES enters at the
+            // boundary and odd-even walks it inward from there, so growth is self-maintaining and
+            // can tolerate a loose threshold. A bird that DEACTIVATES is somewhere in the middle
+            // holding a Morton key; its key jumps to a tail key and it must then cross the entire
+            // array at one texel per pass. It never gets there, and while it sits below the
+            // boundary it pushes genuinely live birds far above the count - measured on real
+            // hardware, live birds cut from the draw for 228 of 240 frames after a big slider
+            // move, recovering only over tens of seconds. Only a full sweep repairs that, so any
+            // real decrease triggers one.
+            const shrank = sortSeedActive >= 0 && (sortSeedActive - activeNow) > Math.max(8, sortSeedActive * 0.01);
+            const needReseed = sortSeedActive < 0
+                || (shrank && sortSeedFrame > 20)
+                || (drift > Math.max(256, sortSeedActive * 0.03) && sortSeedFrame > 30);
+
+            if (!sortSeeded || needReseed) {
+                u.uMode.value = 0;
+                for (let i = 0; i < sortSchedule.length; i++) {
+                    u.uK.value = sortSchedule[i][0];
+                    u.uJ.value = sortSchedule[i][1];
+                    sortOnePass(u);
+                }
+                sortSeeded = true;
+                sortSeedActive = activeNow;
+                sortSeedFrame = 0;
+                // The sweep is complete, so every active bird is provably inside [0, activeNow).
+                // This is the only moment the draw bound may shrink.
+                sortDrawBound = activeNow;
+                u.uData.value = null; u.uPosKey.value = null;
+                return;
+            }
+
+            // Between sweeps the bound only grows. A bird becomes active AT the boundary, and once
+            // active its Morton key beats every tail key, so it can never be pushed past the
+            // high-water mark of the active count - but it can be pushed past the CURRENT count by
+            // stale deactivated birds that have not reached the tail yet.
+            sortDrawBound = Math.max(sortDrawBound, activeNow);
+
+            // Steady state: odd-even transposition. Monotone, so it degrades gracefully as birds
+            // drift instead of collapsing the way a half-finished bitonic sweep does.
+            u.uMode.value = 1;
+            for (let pass = 0; pass < SORT_PASSES_PER_FRAME; pass++) {
+                u.uPhase.value = sortPhase;
+                sortPhase ^= 1;
+
+                sortOnePass(u);
+            }
+            u.uData.value = null;
+            u.uPosKey.value = null;
+        }
         let positionUniforms, velocityUniforms;
         let birdMesh;
         let birdRenderTarget, blurRenderTarget1, blurRenderTarget2;
@@ -1844,14 +2378,22 @@
         let targetBOrbitAngle = targetAOrbitAngle + TARGET_ORBIT_SEPARATION_DEG * Math.PI / 180;
 
         // Target swapping logic
-        let targetSwapTimer = Math.random() * (TARGET_FLIP_HIGH - TARGET_FLIP_LOW) + TARGET_FLIP_LOW; // 3 to 10 seconds
+        const randRange = (lo, hi) => Math.random() * (hi - lo) + lo;
+        // Per target, so they never flip or reverse together.
+        let targetAFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
+        let targetBFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
+        let targetAReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
+        let targetBReverseTimer = randRange(TARGET_REVERSE_HIGH * 0.3, TARGET_REVERSE_HIGH);
+        let targetADir = 1.0;   // +1 or -1: which way this target runs around its orbit.
+        let targetBDir = -1.0;  // start opposed, so they sweep past each other early on.
+        let targetATransition = 0;
+        let targetBTransition = 0;
         let targetAWeight = 0.5;
         let targetBWeight = 1.0;
         let targetAWeightStart = 0.5;
         let targetBWeightStart = 1.0;
         let targetAWeightTarget = 0.5;
         let targetBWeightTarget = 1.0;
-        let targetTransitionTimer = 0;
         const tempPosA = new THREE.Vector3();
         const tempPosB = new THREE.Vector3();
 
@@ -1931,6 +2473,151 @@
 
         let mainSceneRenderTarget, darkenMaterial;
 
+        // --- Spatial sort shaders ---
+        // GLSL3 is required here and only here. Bitonic compare-exchange needs integer ^ and &, and
+        // Morton interleaving needs shifts and masks; GLSL ES 1.00 has no bitwise operators at all.
+        // Because this material is ours (rendered through gpuCompute.doRenderTarget), the version
+        // can be raised on it alone - the GPGPU variable shaders and the bird material stay GLSL1,
+        // so neither the 22 texture2D call sites nor the vendored library need converting.
+        const sortVS = `
+            void main() { gl_Position = vec4(position, 1.0); }
+        `;
+
+        const sortFS = `
+            precision highp float;
+            precision highp int;
+
+            uniform sampler2D uData;    // the texture being permuted (position or velocity)
+            uniform sampler2D uPosKey;  // position texture, the key source for BOTH permutations
+            uniform vec2 uRes;
+            uniform int uK;             // bitonic stage
+            uniform int uJ;             // bitonic sub-stage (partner = i ^ uJ)
+            uniform int uMode;          // 0 = bitonic sweep, 1 = odd-even transposition
+            uniform int uPhase;         // odd-even: 0 pairs (0,1)(2,3).., 1 pairs (1,2)(3,4)..
+            uniform int uTotal;
+            uniform float uActive;
+            uniform vec3 uBoxMin;
+            uniform vec3 uBoxSize;
+
+            out vec4 fragColor;
+
+            // Spread the low 10 bits of x out to every third bit, so three of these can be
+            // interleaved into a 30-bit Morton code.
+            uint part1By2(uint x) {
+                x &= 0x000003ffu;
+                x = (x ^ (x << 16u)) & 0xff0000ffu;
+                x = (x ^ (x <<  8u)) & 0x0300f00fu;
+                x = (x ^ (x <<  4u)) & 0x030c30c3u;
+                x = (x ^ (x <<  2u)) & 0x09249249u;
+                return x;
+            }
+
+            uint mortonKey(vec3 pos) {
+                vec3 nrm = clamp((pos - uBoxMin) / max(uBoxSize, vec3(1e-6)), vec3(0.0), vec3(0.999999));
+                uvec3 q = uvec3(nrm * 1024.0);
+                return part1By2(q.x) | (part1By2(q.y) << 1u) | (part1By2(q.z) << 2u);
+            }
+
+            ivec2 coordOf(int i) {
+                int w = int(uRes.x);
+                return ivec2(i % w, i / w);
+            }
+
+            uint keyAt(int i) {
+                vec4 p = texelFetch(uPosKey, coordOf(i), 0);
+                // Inactive birds carry a key above every possible Morton code (which is 30 bits, so
+                // 0x3fffffff at most), collecting them at the tail and keeping the active set
+                // contiguous at the head. Among themselves they are ordered by spawn ID, and that
+                // detail matters: the next bird to be activated is then the FIRST texel past the
+                // boundary instead of an arbitrary one deep in the tail. Odd-even transposition
+                // moves a bird by one texel per pass, so a bird that thawed 200,000 texels out
+                // would sit outside the drawn range for minutes.
+                if (p.w >= uActive) return 0x80000000u + uint(p.w);
+                return mortonKey(p.xyz);
+            }
+
+            void main() {
+                ivec2 fc = ivec2(gl_FragCoord.xy);
+                int i = fc.y * int(uRes.x) + fc.x;
+
+                int ixj;
+                bool ascending;
+                if (uMode == 1) {
+                    // Odd-even transposition. Unlike a bitonic sweep this is MONOTONE: every pass
+                    // strictly reduces local inversions no matter what state the array is in, so it
+                    // stays valid on live data. A bitonic sweep assumes each element's key is fixed
+                    // for the whole 171-pass schedule, which is false here - the birds keep flying -
+                    // so spreading a sweep across frames leaves the array worse than random.
+                    int t = i - uPhase;
+                    ixj = ((t >= 0) && ((t & 1) == 0)) ? i + 1 : i - 1;
+                    ascending = true;
+                    if (ixj < 0 || ixj >= uTotal) { fragColor = texelFetch(uData, fc, 0); return; }
+                } else {
+                    ixj = i ^ uJ;
+                    if (ixj == i) { fragColor = texelFetch(uData, fc, 0); return; }
+                    // Sort direction for this pair is decided by the LOWER index's uK bit.
+                    ascending = ((min(i, ixj) & uK) == 0);
+                }
+
+                int lo = min(i, ixj);
+
+                uint kI = keyAt(i);
+                uint kO = keyAt(ixj);
+
+                bool takeOther = (i == lo) ? (ascending ? (kO < kI) : (kO > kI))
+                                           : (ascending ? (kO > kI) : (kO < kI));
+
+                fragColor = takeOther ? texelFetch(uData, coordOf(ixj), 0) : texelFetch(uData, fc, 0);
+            }
+        `;
+
+        // Per-bird angular velocity - the state behavioural inertia needs. A turn has to carry
+        // momentum for it to PROPAGATE as a wave rather than diffuse (Attanasi et al., Nature
+        // Physics 2014); first-order alignment, which is what the velocity shader still does, steers
+        // straight at the neighbour average and smears information instead of moving it.
+        //
+        // It needs its own texture: position.w is the stable spawn ID the sort depends on, and
+        // velocity.w carries banking plus two flags encoded as multiples of 5. Nothing left to pack.
+        //
+        // What is stored is the bird's HEADING, tagged with its spawn ID; the velocity shader derives
+        // the turn rate from the difference against its current heading. Storing the heading rather
+        // than omega keeps this pass to a single texture read and means the two shaders cannot
+        // disagree about what "one step" was. The spawn ID tag is load-bearing: the sort moves birds
+        // between texels, so an untagged read would hand a bird its neighbour's previous heading and
+        // register an enormous phantom turn on exactly the frame the sort touched it.
+        const fragmentShaderAngular = `
+            uniform float activeBoids;
+            uniform float uDelta;
+
+            void main() {
+                vec2 uv = gl_FragCoord.xy / resolution.xy;
+                vec4 posData = texture2D(texturePosition, uv);
+                float spawnId = posData.w;
+                vec4 prev = texture2D(textureAngular, uv);
+
+                // Gate on the spawn ID, never the texel - the sort moves birds between texels.
+                if (spawnId >= activeBoids) {
+                    gl_FragColor = vec4(0.0, 0.0, 0.0, spawnId);
+                    return;
+                }
+
+                vec3 vel = texture2D(textureVelocity, uv).xyz;
+                float sp = length(vel);
+                vec3 heading = (sp > 0.0001) ? vel / sp : vec3(0.0, 0.0, 1.0);
+
+                // .w holds this bird's spawn ID so the pass can tell a genuine predecessor from a
+                // texel that a neighbouring bird has just been swapped into. Without it, a bird that
+                // moved texels would read someone else's heading as its own previous one and
+                // register a huge phantom turn on the frame the sort touched it.
+                vec3 prevHeading = prev.xyz;
+                float sameBird = (abs(prev.w - spawnId) < 0.5 && length(prevHeading) > 0.5) ? 1.0 : 0.0;
+
+                // omega = heading x heading_prev / dt, the axis-angle turn rate. Stored as the
+                // heading itself for now; the consuming version will store the rate.
+                gl_FragColor = vec4(heading, spawnId);
+            }
+        `;
+
         // --- GPGPU Shaders ---
 
         const fragmentShaderPosition = `
@@ -1946,18 +2633,47 @@
                 return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
             }
 
+            // Texel of a live bird for an inactive bird to park on. Both compute shaders evaluate
+            // this same expression, so a parked bird's position and velocity come from the SAME
+            // donor and it thaws as a coherent bird rather than a mismatched pair.
+            vec2 donorUv(float id, float liveCount, vec2 res) {
+                float h = fract(sin(id * 45.2331 + 7.317) * 31547.193);
+                float idx = floor(h * max(liveCount - 1.0, 0.0));
+                return (vec2(mod(idx, res.x), floor(idx / res.x)) + 0.5) / res;
+            }
+
+            // How far a parked bird sits from its donor. Roughly a comfortable neighbour spacing:
+            // close enough to be inside the flock on thaw, far enough not to arrive as a collision.
+            #define PARK_SPREAD 10.0
+
             void main() {
                 vec2 uv = gl_FragCoord.xy / resolution.xy;
                 float myIndex = floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x);
-                
-                if (myIndex >= activeBoids) {
-                    gl_FragColor = texture2D(texturePosition, uv);
-                    return;
-                }
 
                 vec4 posData = texture2D(texturePosition, uv);
                 vec3 pos = posData.xyz;
-                float affinity = posData.w;
+                // .w carries the bird's stable spawn ID, which must survive the spatial sort.
+                float spawnId = posData.w;
+
+                // Gate on the spawn ID, not the texel. Once the array is sorted spatially a bird's
+                // texel says nothing about whether it is an active bird, so gating on the texel
+                // would freeze live birds that happened to sort past the active count.
+                if (spawnId >= activeBoids) {
+                    // An inactive bird is parked on top of a live one rather than left frozen where
+                    // it was last simulated. Frozen, nearly all of them still sit in the start-up
+                    // sphere, so raising the count thawed them into an empty patch of sky and they
+                    // had to fly across to the flock - the pop-in. Parked, a bird that thaws is
+                    // already inside the murmuration, moving with a real neighbour.
+                    vec4 donor = texture2D(texturePosition, donorUv(spawnId, activeBoids, resolution.xy));
+                    if (donor.w < activeBoids) {
+                        vec3 off = vec3(rand(vec2(spawnId, 1.7)),
+                                        rand(vec2(spawnId, 3.1)),
+                                        rand(vec2(spawnId, 5.9))) * 2.0 - 1.0;
+                        pos = donor.xyz + off * PARK_SPREAD;
+                    }
+                    gl_FragColor = vec4(pos, spawnId);
+                    return;
+                }
                 vec3 vel = texture2D(textureVelocity, uv).xyz;
                 
                 vec3 windDisplacement = vec3(0.0);
@@ -1970,14 +2686,14 @@
                     }
                     pos += (vel + windDisplacement) * uDelta;
 
-                gl_FragColor = vec4(pos, affinity);
+                gl_FragColor = vec4(pos, spawnId);
             }
         `;
 
         function getFragmentShaderVelocity() {
             let updateNearestCode = "";
             for (let i = 0; i < NUM_NEIGHBORS; i++) {
-                updateNearestCode += `if (maxIdx == ${i}) { nearestDists[${i}] = distSq; nearestDiffs[${i}] = diff; nearestRefs[${i}] = ref; }\n`;
+                updateNearestCode += `if (maxIdx == ${i}) { nearestDists[${i}] = distSq; nearestDiffs[${i}] = diff; nearestRefs[${i}] = ref; nearestIds[${i}] = oId; }\n`;
                 if (i < NUM_NEIGHBORS - 1) updateNearestCode += "                                    else ";
             }
 
@@ -1988,7 +2704,7 @@
 
             let initNearestCode = "";
             for (let i = 0; i < NUM_NEIGHBORS; i++) {
-                initNearestCode += `                nearestDists[${i}] = 1000000.0; nearestDiffs[${i}] = vec3(0.0); nearestRefs[${i}] = vec2(0.0);\n`;
+                initNearestCode += `                nearestDists[${i}] = 1000000.0; nearestDiffs[${i}] = vec3(0.0); nearestRefs[${i}] = vec2(0.0); nearestIds[${i}] = 0.0;\n`;
             }
 
             return `
@@ -1998,9 +2714,14 @@
             uniform float uMaxSpeed;
             uniform float uMinSpeed;
             uniform float uMaxTurnAngle;
-            uniform float uSeparationDistSq;
+            uniform float uSepWingspans;
             uniform float uBirdSize;
-            uniform float uCohesionDistSq;
+            uniform float uCohWingspans;
+            uniform float uAlignWingspans;
+            uniform float uUnifiedBlend;
+            uniform float uBlendWeight;
+            uniform float uUrgencyRef;
+            uniform float uSepOverride;
             uniform float uCohesionWeight;
             uniform float uTurbulenceWeight;
 
@@ -2015,6 +2736,17 @@
             uniform float uBankingDisplayScale;
             uniform float uVisionBlindCos;
             uniform float uLiftLimitedTurns;
+            uniform float uSepAnisotropy;
+            uniform float uSepNormalize;
+            uniform float uBehavioralInertia;
+            uniform float uTurnDamping;
+            uniform float uTurnStiffness;
+            uniform float uTopological;
+            uniform float uFalloffPower;
+            uniform float uMassSpread;
+            uniform float uBoundariesOn;
+            uniform float uUseWindow;
+            uniform float uTotalTexels;
             uniform float uVerticalDrag;
             uniform float uLevelingProgressive;
             uniform vec3 uBoundarySoftWeight;
@@ -2022,11 +2754,18 @@
 
             #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
             #define MAX_CHECKS ${MAX_CHECKS}
+            #define WINDOW_HALF ${NEIGHBOR_WINDOW_HALF}
+            #define WINDOW_CHECKS ${NEIGHBOR_WINDOW_HALF * 2}
+            #define WINDOW_NEAR_HALF ${WINDOW_NEAR_HALF}
+            #define WINDOW_NEAR_CHECKS ${WINDOW_NEAR_HALF * 2}
+            #define WINDOW_STRIDE_GROWTH ${WINDOW_STRIDE_GROWTH.toFixed(5)}
+            #define WINDOW_MULTISCALE ${WINDOW_MULTISCALE.toFixed(1)}
+            #define TARGET_JITTER_SPREAD ${TARGET_JITTER_SPREAD.toFixed(1)}
             #define SAMPLING_STRIDE ${SAMPLING_STRIDE.toFixed(1)}
             #define NUM_NEIGHBORS ${NUM_NEIGHBORS}
             #define ALIGNMENT_DEV ${ALIGNMENT_DEV.toFixed(3)}
             
-            #define ALIGNMENT_DIST_SQ ${ALIGNMENT_DIST_SQ.toFixed(2)}
+            #define SEPARATION_REFERENCE_NEIGHBORS ${SEPARATION_REFERENCE_NEIGHBORS.toFixed(2)}
             #define STRAGGLER_DIST_SQ ${STRAGGLER_DIST_SQ.toFixed(2)}
             #define STRAGGLER_FORCE ${STRAGGLER_FORCE.toFixed(2)}
             
@@ -2073,6 +2812,15 @@
                 return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
             }
 
+            // Which of the two wandering targets this bird prefers, in [0, 1].
+            // Derived from the index rather than stored: it never changes over a bird's life, so
+            // keeping it in position.w meant reading and rewriting a constant every single step.
+            // That channel is now free for per-bird state that genuinely evolves - the angular
+            // velocity behavioural inertia needs - without adding a third texture.
+            float birdAffinity(float index){
+                return fract(sin(index * 27.6187 + 4.913) * 18291.3457);
+            }
+
             // Deterministic per-bird size multiplier in [1 - VARIANCE, 1 + VARIANCE].
             // Must stay in sync with the same function in the render vertex shader.
             float birdSizeMul(float index){
@@ -2080,23 +2828,42 @@
                 return 1.0 + (h * 2.0 - 1.0) * BIRD_SIZE_VARIANCE;
             }
 
+            // Texel of a live bird for an inactive bird to park on. Both compute shaders evaluate
+            // this same expression, so a parked bird's position and velocity come from the SAME
+            // donor and it thaws as a coherent bird rather than a mismatched pair.
+            vec2 donorUv(float id, float liveCount, vec2 res) {
+                float h = fract(sin(id * 45.2331 + 7.317) * 31547.193);
+                float idx = floor(h * max(liveCount - 1.0, 0.0));
+                return (vec2(mod(idx, res.x), floor(idx / res.x)) + 0.5) / res;
+            }
+
             void main() {
                 float myIndex = floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x);
                 vec2 uv = gl_FragCoord.xy / resolution.xy;
 
-                if (myIndex >= activeBoids) {
-                    gl_FragColor = texture2D(textureVelocity, uv);
+                // Single fetch of the position texel; .w is the bird's stable spawn ID.
+                vec4 posData = texture2D(texturePosition, uv);
+                float spawnId = posData.w;
+
+                // Gate on the spawn ID, not the texel - see the position shader for why.
+                if (spawnId >= activeBoids) {
+                    // Park onto the same donor the position shader parks onto, so a thawing bird
+                    // resumes with a neighbour's heading instead of one it held minutes ago.
+                    vec2 dUv = donorUv(spawnId, activeBoids, resolution.xy);
+                    bool donorLive = texture2D(texturePosition, dUv).w < activeBoids;
+                    gl_FragColor = texture2D(textureVelocity, donorLive ? dUv : uv);
                     return;
                 }
-                
+
                 vec4 velData = texture2D(textureVelocity, uv);
                 vec3 vel = velData.xyz;
                 float rawBanking = velData.w;
                 float currentBanking = mod(abs(rawBanking), 5.0) * sign(rawBanking);
-                // Single fetch of the position texel; affinity is packed in .w, position in .xyz.
-                vec4 posData = texture2D(texturePosition, uv);
-                float affinity = posData.w;
+                float affinity = birdAffinity(spawnId);
                 vec3 pos = posData.xyz;
+                // Per-bird randomness must key off the spawn ID, not the texel, or every value
+                // derived from it would jump the moment the sort moves the bird to a new texel.
+                vec2 idSeed = vec2(fract(spawnId * 0.00013), fract(spawnId * 0.00077) + 0.5);
 
                 // Wrap time once so large elapsed values can't blow out float32 precision in the
                 // sampling index / hashes below (recomputing this per loop iteration was wasteful).
@@ -2108,6 +2875,7 @@
                 float nearestDists[NUM_NEIGHBORS];
                 vec3 nearestDiffs[NUM_NEIGHBORS];
                 vec2 nearestRefs[NUM_NEIGHBORS];
+                float nearestIds[NUM_NEIGHBORS];
                 vec4 nearestVels[NUM_NEIGHBORS];
 
 ${initNearestCode}
@@ -2123,13 +2891,50 @@ ${initNearestCode}
                     // Dynamic sampling: use a sliding window over the flock sequence.
                     // We add a small random jitter to the sampling index to prevent "striping"
                     // and ensure that over time, every bird is eventually seen.
-                    float jitter = rand(uv + tWrapped + fi) * 10.0;
-                    float checkIdx = mod(baseIdx + fi * birdStride + jitter, activeBoids);
+                    // The array is kept Morton-sorted, so texels next to mine hold birds next to me
+                    // in space. Most of the budget reads that window directly; the remainder stays
+                    // random, to catch neighbours the Z-order curve happens to split across a seam.
+                    float checkIdx;
+                    if (uUseWindow > 0.5 && i < WINDOW_CHECKS) {
+                        if (WINDOW_MULTISCALE < 0.5 || fi < float(WINDOW_NEAR_CHECKS)) {
+                            float off;
+                            if (WINDOW_MULTISCALE < 0.5) {
+                                off = fi - float(WINDOW_HALF);
+                            } else {
+                                // Contiguous near window, skipping 0 (self).
+                                off = fi - float(WINDOW_NEAR_HALF);
+                                if (off >= 0.0) off += 1.0;
+                            }
+                            checkIdx = myIndex + off;
+                            // Bound by the TEXTURE, not by activeBoids. A bird can legitimately sit
+                            // at a texel past the active count, and clipping the window to
+                            // activeBoids left every such bird with no neighbours at all.
+                            if (checkIdx < 0.0 || checkIdx >= uTotalTexels) continue;
+                        } else {
+                            // Far strides: exponentially growing Morton distances, alternating sign,
+                            // re-jittered every second (timeStep) so no pair of birds can stay
+                            // mutually blind. These are what see across the Morton bit-planes.
+                            float k = fi - float(WINDOW_NEAR_CHECKS);
+                            float pairIdx = floor(k * 0.5);
+                            float sgn = (mod(k, 2.0) < 0.5) ? 1.0 : -1.0;
+                            float stride = float(WINDOW_NEAR_HALF) * pow(WINDOW_STRIDE_GROWTH, pairIdx + 1.0);
+                            float jit = floor(rand(idSeed + vec2(timeStep * 0.013, pairIdx)) * stride * 0.5);
+                            checkIdx = mod(myIndex + sgn * (stride + jit), max(activeBoids, 1.0));
+                        }
+                    } else {
+                        float jitter = rand(uv + tWrapped + fi) * 10.0;
+                        checkIdx = mod(baseIdx + fi * birdStride + jitter, activeBoids);
+                    }
                     float y = floor(checkIdx / resolution.x);
                     float x = mod(checkIdx, resolution.x);
                     
                     vec2 ref = vec2(x + 0.5, y + 0.5) / resolution.xy;
-                    vec3 oPos = texture2D(texturePosition, ref).xyz;
+                    vec4 oPosData = texture2D(texturePosition, ref);
+                    vec3 oPos = oPosData.xyz;
+                    float oId = oPosData.w;
+                    // Skip birds that are not part of the live flock. Their positions are stale, so
+                    // treating them as neighbours poisons the forces with phantom crowding.
+                    if (oId >= activeBoids) continue;
 
                     if (checkIdx != myIndex) {
                         vec3 diff = pos - oPos;
@@ -2166,35 +2971,93 @@ ${updateNearestCode}
                     nearestVels[j] = texture2D(textureVelocity, nearestRefs[j]);
                 }
 
+                // Mean distance to the tracked neighbours. This is the yardstick the relative
+                // falloff below measures against, which is what makes the interaction scale-free:
+                // it adapts to whatever local density this bird happens to be in.
+                float dbar = 0.0;
+                float dbarN = 0.0;
+                for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                    if (nearestDists[j] < 999999.0) { dbar += sqrt(nearestDists[j]); dbarN += 1.0; }
+                }
+                dbar = (dbarN > 0.0) ? (dbar / dbarN) : 1.0;
+
                 vec3 acc = vec3(0.0);
+
+                // Heading, used by the anisotropic separation metric below and by the rear blind
+                // cone further down. Declared here (rather than after separation) so both can share
+                // it; it is derived from vel, which is not modified until after all the forces.
+                vec3 visHeading = (length(vel) > 0.0001) ? normalize(vel) : vec3(0.0, 0.0, 1.0);
 
                 // Separation
                 // Wing-tip radius of *this* bird in sim units (geometry half-wingspan,
                 // scaled by the rendered bird size and its per-bird size variance).
-                float selfWing = WINGSPAN_HALF * uBirdSize * birdSizeMul(myIndex);
-                float sepDist = sqrt(uSeparationDistSq);
+                float selfWing = WINGSPAN_HALF * uBirdSize * birdSizeMul(spawnId);
+
                 vec3 totalSepSteer = vec3(0.0);
+                float sepWeightSum = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
-                    if (nearestDists[j] < uSeparationDistSq) {
+                    // Combined wing-tip distance: the centre separation at which the two birds'
+                    // wing tips would just touch. This is the unit the whole radial profile is
+                    // measured in, so it scales with both birds' actual sizes.
+                    float coreDist = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                    float sepDist = uSepWingspans * coreDist;
+                    if (nearestDists[j] < sepDist * sepDist) {
+                        // Anisotropic spacing (see SEPARATION_ANISOTROPY): squash the offset along
+                        // the heading before measuring it, so a neighbour dead ahead or astern reads
+                        // as nearer than it really is and gets pushed away from further out. That
+                        // opens a gap fore and aft and leaves the neighbours abeam, which is the
+                        // disc-shaped local structure real starlings hold. The true distance is kept
+                        // for the wing-tip test - that one is about actual collisions.
                         float dist = sqrt(nearestDists[j]);
+                        float sepMetric = dist;
+                        if (uSepAnisotropy > 1.0001) {
+                            float along = dot(nearestDiffs[j], visHeading);
+                            vec3 lat = nearestDiffs[j] - visHeading * along;
+                            sepMetric = length(vec2(length(lat), along / uSepAnisotropy));
+                        }
 
-                        // Combined wing-tip distance: the center separation at which the two
-                        // birds' wing tips would just touch. The force is held at full strength
-                        // anywhere inside this radius so wings can't overlap, then falls off
-                        // quadratically out to the separation distance.
-                        float oIndex = floor(nearestRefs[j].y * resolution.y) * resolution.x + floor(nearestRefs[j].x * resolution.x);
-                        float coreDist = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(oIndex);
-
+                        // Held at full strength inside coreDist so wings cannot overlap, then
+                        // falling off quadratically out to sepDist.
                         float weight;
-                        if (dist <= coreDist) {
+                        // Full strength inside the wing-tip radius by EITHER measure: the true
+                        // distance is the collision floor, and the squashed metric reaches coreDist
+                        // sooner for a fore/aft neighbour, so that bird gets shoved from further out.
+                        // Gating on the true distance alone left the anisotropy with nothing to do,
+                        // because most neighbours sit inside coreDist already.
+                        if (min(dist, sepMetric) <= coreDist) {
                             weight = 1.0;
                         } else {
                             float denom = max(sepDist - coreDist, 0.0001);
-                            float ratio = clamp(1.0 - (dist - coreDist) / denom, 0.0, 1.0);
+                            float ratio = clamp(1.0 - (sepMetric - coreDist) / denom, 0.0, 1.0);
                             weight = ratio * ratio;
                         }
 
-                        vec3 desired = (nearestDiffs[j] / dist) * uMaxSpeed;
+                        vec3 sepDir = nearestDiffs[j] / dist;
+                        if (uSepAnisotropy > 1.0001) {
+                            // A bird in your wake is avoided by sliding SIDEWAYS, not by braking.
+                            // The speed band here is tight, so a shove along the heading is simply
+                            // absorbed by the speed limiter - pushing harder along that axis only
+                            // loosens the flock without ever opening the fore/aft gap. Rotating the
+                            // escape into the lateral plane is both what a real bird does and the
+                            // only version the speed clamp cannot cancel.
+                            float alongDir = dot(sepDir, visHeading);
+                            vec3 latOff = sepDir - visHeading * alongDir;
+                            float latLen = length(latOff);
+                            vec3 latDir;
+                            if (latLen > 0.001) {
+                                latDir = latOff / latLen;
+                            } else {
+                                // Exactly head-on: no lateral component to grow, so pick a stable
+                                // sideways axis from the bird's own frame.
+                                vec3 anyUp = (abs(visHeading.y) < 0.9) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                                latDir = normalize(cross(visHeading, anyUp));
+                            }
+                            // Blend toward lateral in proportion to how head-on the encounter is.
+                            float headOn = abs(alongDir);
+                            float bend = headOn * (1.0 - 1.0 / uSepAnisotropy);
+                            sepDir = normalize(mix(sepDir, latDir, bend));
+                        }
+                        vec3 desired = sepDir * uMaxSpeed;
                         vec3 steer = desired - vel;
                         
                         // Individual neighbor separation cap
@@ -2202,25 +3065,47 @@ ${updateNearestCode}
                         if (steerLen > MAX_FORCE) steer = (steer / steerLen) * MAX_FORCE;
                         
                         totalSepSteer += steer * weight;
+                        sepWeightSum += weight;
                     }
                 }
-                acc += totalSepSteer * SEPARATION_WEIGHT;
+                // Normalise by the weight actually found, the way alignment and cohesion already do
+                // (avgAliVel /= aliCount, totalCohDiff / cohCount). See SEPARATION_NORMALIZE: the raw
+                // sum made this force scale with sampling quality, so it weakened as MAX_CHECKS fell
+                // while cohesion held - which is clumping, and is what made the quality tiers diverge.
+                // Real crowding still strengthens it, through the per-neighbour weight rather than
+                // through how many samples happened to land in range.
+                if (sepWeightSum > 0.0001) {
+                    totalSepSteer *= mix(1.0, SEPARATION_REFERENCE_NEIGHBORS / sepWeightSum, uSepNormalize);
+                }
+                acc += totalSepSteer * SEPARATION_WEIGHT * (1.0 - uUnifiedBlend);
                 
                 // Rear blind zone: starlings have a wide blind area behind the head, so neighbors in
                 // a rear cone are invisible to alignment + cohesion (separation stays omnidirectional
                 // for collision safety). uVisionBlindCos = cos(blind half-angle); 1.0 (0deg) = full vision.
-                vec3 visHeading = (length(vel) > 0.0001) ? normalize(vel) : vec3(0.0, 0.0, 1.0);
+                // visHeading is declared above, before separation.
 
                 // Alignment
                 vec3 avgAliVel = vec3(0.0);
                 float aliCount = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
-                    if (nearestDists[j] < ALIGNMENT_DIST_SQ) {
+                    if (nearestDists[j] < 999999.0) {
+                        // Absolute cutoff (old) vs smooth relative falloff (topological).
+                        // Radial envelope in wingspans: full strength close in, tapering to zero at
+                        // uAlignWingspans. Topological falloff MULTIPLIES it rather than replacing
+                        // it - the old mix(gate, soft, uTopological) discarded the gate entirely at
+                        // uTopological = 1.0, which is why the radius did nothing at any value.
+                        float aliCore = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                        float aliOut = uAlignWingspans * aliCore;
+                        float dA = sqrt(nearestDists[j]);
+                        float envelope = 1.0 - smoothstep(aliOut * 0.5, aliOut, dA);
+                        float rel = dA / max(dbar, 0.0001);
+                        float soft = 1.0 / (1.0 + pow(rel, uFalloffPower));
+                        float wN = envelope * mix(1.0, soft, uTopological);
                         vec3 toN = -nearestDiffs[j];
                         float tnl = length(toN);
-                        if (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos) {
-                            avgAliVel += nearestVels[j].xyz;
-                            aliCount += 1.0;
+                        if (wN > 0.0001 && (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos)) {
+                            avgAliVel += nearestVels[j].xyz * wN;
+                            aliCount += wN;
                         }
                     }
                 }
@@ -2228,14 +3113,14 @@ ${updateNearestCode}
                     avgAliVel /= aliCount;
                     float len = length(avgAliVel);
                     if (len > 0.0001) {
-                        float birdRand = rand(uv + 7.89);
+                        float birdRand = rand(idSeed + 7.89);
                         float interval = 0.5 + 4.5 * birdRand; // 1 to 10 seconds (since 1s = 0.5 time units)
                         float timeStep = floor(time / interval);
                         
-                        float rx = (rand(uv + vec2(timeStep, 0.13)) * 2.0 - 1.0) * ALIGNMENT_DEV;
-                        float ry = (rand(uv + vec2(timeStep, 0.27)) * 2.0 - 1.0) * ALIGNMENT_DEV;
-                        float rz = (rand(uv + vec2(timeStep, 0.41)) * 2.0 - 1.0) * ALIGNMENT_DEV;
-                        float rlen = (rand(uv + vec2(timeStep, 0.55)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float rx = (rand(idSeed + vec2(timeStep, 0.13)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float ry = (rand(idSeed + vec2(timeStep, 0.27)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float rz = (rand(idSeed + vec2(timeStep, 0.41)) * 2.0 - 1.0) * ALIGNMENT_DEV;
+                        float rlen = (rand(idSeed + vec2(timeStep, 0.55)) * 2.0 - 1.0) * ALIGNMENT_DEV;
                         
                         vec3 desired = avgAliVel;
                         desired.x += desired.x * rx;
@@ -2251,7 +3136,7 @@ ${updateNearestCode}
                         vec3 steer = desired - vel;
                         float force = length(steer);
                         if (force > MAX_FORCE) steer = (steer / force) * MAX_FORCE;
-                        acc += steer * ALIGNMENT_WEIGHT;
+                        acc += steer * ALIGNMENT_WEIGHT * (1.0 - uUnifiedBlend);
                     }
                 }
 
@@ -2259,12 +3144,33 @@ ${updateNearestCode}
                 vec3 totalCohDiff = vec3(0.0);
                 float cohCount = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
-                    if (nearestDists[j] < uCohesionDistSq) {
+                    if (nearestDists[j] < 999999.0) {
+                        // Radial envelope in wingspans: zero at the separation distance, full at
+                        // the midpoint, zero again at the cohesion distance. Cohesion therefore
+                        // starts exactly where separation stops, and a bird already at comfortable
+                        // spacing is pulled neither way.
+                        float cohCore = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                        float cohSep = uSepWingspans * cohCore;
+                        float cohOut = max(uCohWingspans, uSepWingspans) * cohCore;
+                        float cohMidD = 0.5 * (cohSep + cohOut);
+                        float dN = sqrt(nearestDists[j]);
+                        float envelope = (dN <= cohSep || dN >= cohOut) ? 0.0
+                                       : (dN < cohMidD ? smoothstep(cohSep, cohMidD, dN)
+                                                       : 1.0 - smoothstep(cohMidD, cohOut, dN));
+                        // Topological falloff MULTIPLIES the envelope rather than replacing it.
+                        // It used to be mix(gate, soft, uTopological), which at uTopological = 1.0
+                        // discarded the distance gate entirely - so the cohesion radius was dead
+                        // code and changing it did nothing at all. Multiplying keeps both: the
+                        // envelope sets where cohesion applies, the topological term weights the
+                        // closer neighbours within it more heavily.
+                        float rel = dN / max(dbar, 0.0001);
+                        float soft = 1.0 / (1.0 + pow(rel, uFalloffPower));
+                        float wN = envelope * mix(1.0, soft, uTopological);
                         vec3 toN = -nearestDiffs[j];
                         float tnl = length(toN);
-                        if (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos) {
-                            totalCohDiff += -nearestDiffs[j];
-                            cohCount += 1.0;
+                        if (wN > 0.0001 && (tnl < 0.0001 || dot(visHeading, toN / tnl) >= -uVisionBlindCos)) {
+                            totalCohDiff += -nearestDiffs[j] * wN;
+                            cohCount += wN;
                         }
                     }
                 }
@@ -2276,8 +3182,15 @@ ${updateNearestCode}
                     // to prevent birds from clumping too tightly
                     float minCohDistSq = STRAGGLER_DIST_SQ;
                     
-                    if (cohLenSq > minCohDistSq) {
+                    // Ramp in over the deadzone instead of switching on at full strength. The hard
+                    // hard 'if (cohLenSq > minCohDistSq)' put the MEDIAN bird right on the threshold
+                    // (measured: median offset to local centroid 8.9 against a 7.07 threshold), so
+                    // most of the flock was chattering cohesion fully on and fully off frame to
+                    // frame. At a low weight that is invisible; at a high one each "on" frame is a
+                    // full-budget impulse and the flock shakes itself apart.
+                    if (cohLenSq > minCohDistSq * 0.25) {
                         float cohLen = sqrt(cohLenSq);
+                        float deadzone = smoothstep(sqrt(minCohDistSq) * 0.5, sqrt(minCohDistSq) * 1.5, cohLen);
                         
                         // Increase cohesion weight for stragglers (birds far from their neighbors' center of mass)
                         // Normal distance is around sqrt(SEPARATION_DIST_SQ) = 20.
@@ -2289,7 +3202,141 @@ ${updateNearestCode}
                         vec3 steer = desired - vel;
                         float steerLen = length(steer);
                         if (steerLen > MAX_FORCE) steer = (steer / steerLen) * MAX_FORCE;
-                        acc += steer * currentCohWeight;
+                        acc += steer * currentCohWeight * deadzone * (1.0 - uUnifiedBlend);
+                    }
+                }
+
+                // ---- Unified neighbour blend (see UNIFIED_NEIGHBOR_BLEND) ----------------------
+                if (uUnifiedBlend > 0.0001) {
+                    // The three weights are ratios here: their absolute scale cancels in the
+                    // average, so normalising them up front keeps the urgency reference meaningful
+                    // in units of neighbours no matter how they are tuned.
+                    float rwTot = max(SEPARATION_WEIGHT + uCohesionWeight + ALIGNMENT_WEIGHT, 0.0001);
+                    float rwSep = SEPARATION_WEIGHT / rwTot;
+                    float rwCoh = uCohesionWeight / rwTot;
+                    float rwAli = ALIGNMENT_WEIGHT / rwTot;
+
+                    // Accumulate each behaviour SEPARATELY, then blend the three resulting
+                    // directions. Blending per neighbour instead looks natural but is wrong:
+                    // alignment engages all seven neighbours while separation engages the one or
+                    // two that are close, so alignment dominates the denominator by sheer COUNT and
+                    // separation gets diluted to a fifth exactly when a bird is about to collide.
+                    // Measured that way, median spacing fell to 1.05 wingspans with the 10th
+                    // percentile at 0.45 - wings overlapping - against a target of 4.
+                    vec3 sepSum = vec3(0.0); float sepWSum = 0.0; float sepPeak = 0.0;
+                    vec3 cohSum = vec3(0.0); float cohWSum = 0.0;
+                    vec3 aliSum = vec3(0.0); float aliWSum = 0.0;
+                    float hood = 0.0;
+
+                    for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                        if (nearestDists[j] >= 999999.0) continue;
+                        float dN = sqrt(max(nearestDists[j], 1e-8));
+                        vec3 toN = -nearestDiffs[j];
+                        float tnl = max(length(toN), 1e-6);
+                        vec3 dirToward = toN / tnl;
+
+                        float core = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                        float sepD = uSepWingspans * core;
+                        float cohD = max(uCohWingspans, uSepWingspans) * core;
+                        float cohMidD = 0.5 * (sepD + cohD);
+                        float aliD = uAlignWingspans * core;
+
+                        // Separation: full inside the wing-tip radius, quadratic to zero at sepD.
+                        float sepW = 0.0;
+                        if (dN <= core) {
+                            sepW = 1.0;
+                        } else if (dN < sepD) {
+                            float r = clamp(1.0 - (dN - core) / max(sepD - core, 0.0001), 0.0, 1.0);
+                            sepW = r * r;
+                        }
+                        // Cohesion: zero at sepD, full at the midpoint, zero again at cohD. Disjoint
+                        // from separation by construction - never both on the same neighbour.
+                        float cohW = (dN <= sepD || dN >= cohD) ? 0.0
+                                   : (dN < cohMidD ? smoothstep(sepD, cohMidD, dN)
+                                                   : 1.0 - smoothstep(cohMidD, cohD, dN));
+                        // Alignment: no inner deadzone - match your closest neighbours most of all.
+                        float aliW = 1.0 - smoothstep(aliD * 0.5, aliD, dN);
+
+                        float relB = dN / max(dbar, 0.0001);
+                        float topo = mix(1.0, 1.0 / (1.0 + pow(relB, uFalloffPower)), uTopological);
+                        cohW *= topo;
+                        aliW *= topo;
+
+                        // Rear blind zone hides neighbours from alignment and cohesion. Separation
+                        // stays omnidirectional - you avoid a collision you cannot see.
+                        if (dot(visHeading, dirToward) < -uVisionBlindCos) {
+                            cohW = 0.0;
+                            aliW = 0.0;
+                        }
+
+                        vec3 aliDir = nearestVels[j].xyz;
+                        float aliLen = length(aliDir);
+                        aliDir = (aliLen > 0.00001) ? aliDir / aliLen : visHeading;
+
+                        sepSum += (-dirToward) * sepW; sepWSum += sepW;
+                        cohSum += dirToward * cohW;    cohWSum += cohW;
+                        aliSum += aliDir * aliW;       aliWSum += aliW;
+                        sepPeak = max(sepPeak, sepW);
+                        hood += max(max(sepW, cohW), aliW);
+                    }
+
+                    // Each behaviour reduces to one direction and one ACTIVITY in [0,1]. Separation's
+                    // activity is the PEAK, not the mean: a collision is set by the nearest threat,
+                    // and averaging it over seven neighbours would hide it. Cohesion and alignment
+                    // are consensus behaviours, so those take the mean.
+                    vec3 sepDirAvg = (sepWSum > 0.0001) ? sepSum / sepWSum : vec3(0.0);
+                    vec3 cohDirAvg = (cohWSum > 0.0001) ? cohSum / cohWSum : vec3(0.0);
+                    vec3 aliDirAvg = (aliWSum > 0.0001) ? aliSum / aliWSum : vec3(0.0);
+                    float actSep = sepPeak;
+                    float actCoh = cohWSum / float(NUM_NEIGHBORS);
+                    float actAli = aliWSum / float(NUM_NEIGHBORS);
+
+                    vec3 blendNumer = sepDirAvg * (rwSep * actSep)
+                                    + cohDirAvg * (rwCoh * actCoh)
+                                    + aliDirAvg * (rwAli * actAli);
+                    float blendDenom = rwSep * actSep + rwCoh * actCoh + rwAli * actAli;
+
+                    if (blendDenom > 0.0001) {
+                        vec3 blended = blendNumer / blendDenom;   // average of unit vectors, |.| <= 1
+                        // Collision override: as the nearest neighbour closes on the wing-tip
+                        // radius, hand the whole blend over to separation (see SEPARATION_OVERRIDE).
+                        if (uSepOverride > 0.0001 && sepWSum > 0.0001) {
+                            float override = smoothstep(0.55, 1.0, sepPeak) * uSepOverride;
+                            blended = mix(blended, sepDirAvg, override);
+                        }
+                        // |blended| is a CONSENSUS measure: when pull and push cancel, the bird is
+                        // at its preferred spacing and holds station. BUT a bird shoved into the
+                        // middle of a knot also cancels - separation demands point outward in every
+                        // direction and sum to zero - and scaling the force by consensus alone left
+                        // exactly those birds with NO force at all, sitting in the clump for
+                        // seconds. Drive is therefore the larger of consensus and the collision
+                        // signal: cancellation is restful at spacing, never at contact.
+                        float consensus = length(blended);
+                        float drive = max(consensus, sepPeak * uSepOverride);
+                        if (drive > 0.0001) {
+                            // Crossfade between the consensus direction and the lateral escape
+                            // instead of switching at a threshold - a surrounded bird whose residual
+                            // wobbles around the cutoff would otherwise flip its full-strength
+                            // steering direction frame to frame.
+                            vec3 anyUp = (abs(visHeading.y) < 0.9) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                            // The escape carries a per-bird VERTICAL component. A purely lateral
+                            // escape is horizontal for a level-flying bird, so a compressed sheet
+                            // would burst outward within its own plane and re-form; splitting the
+                            // escape between sideways and up/down lets knots and sheets relieve
+                            // pressure in the one direction they are thin.
+                            vec3 latEsc = normalize(cross(visHeading, anyUp))
+                                        * ((rand(idSeed + 3.7) > 0.5) ? 1.0 : -1.0)
+                                        + anyUp * ((rand(idSeed + 5.1) > 0.5) ? 0.7 : -0.7);
+                            latEsc = normalize(latEsc);
+                            float dirT = smoothstep(0.02, 0.08, consensus);
+                            vec3 dir = normalize(mix(latEsc, blended / max(consensus, 0.0001), dirT));
+                            vec3 desired = dir * uMaxSpeed;
+                            vec3 steer = desired - vel;
+                            float sl = length(steer);
+                            if (sl > MAX_FORCE) steer *= MAX_FORCE / sl;
+                            float urgency = clamp(hood / max(uUrgencyRef, 0.0001), 0.0, 1.0);
+                            acc += steer * uBlendWeight * drive * urgency * uUnifiedBlend;
+                        }
                     }
                 }
 
@@ -2298,7 +3345,7 @@ ${updateNearestCode}
                 vec3 desB = targetB - pos;
                 
                 // Add per-bird jitter to the targets to prevent "line" formation
-                vec3 targetJitter = vec3(rand(uv + 0.1), rand(uv + 0.2), rand(uv + 0.3)) * 30.0 - 15.0;
+                vec3 targetJitter = (vec3(rand(idSeed + 0.1), rand(idSeed + 0.2), rand(idSeed + 0.3)) - 0.5) * TARGET_JITTER_SPREAD;
                 desA += targetJitter;
                 desB += targetJitter;
                 
@@ -2360,13 +3407,13 @@ ${updateNearestCode}
                 
                 // Ensure turbulence is present and slightly more intense at the top to prevent "flattening"
                 float heightFactor = clamp((yCoord / (boundsData.z - boundsData.y)), 0.0, 1.0);
-                acc += turb * uTurbulenceWeight * (1.0 + heightFactor * 0.5);
+                acc += turb * uTurbulenceWeight * (1.2 + heightFactor * 0.3);
 
                 // Soft containment "bowl": a gentle center-facing nudge that is zero in the central
                 // region (within uBoundarySoftStart of center, per axis) and ramps up toward each wall,
                 // so birds drift back to the middle instead of cruising out and bouncing hard off the
                 // exponential wall below. Per-axis so it matches the (wide, shallow) box shape.
-                if (max(max(uBoundarySoftWeight.x, uBoundarySoftWeight.y), uBoundarySoftWeight.z) > 0.0001) {
+                if (uBoundariesOn > 0.5 && max(max(uBoundarySoftWeight.x, uBoundarySoftWeight.y), uBoundarySoftWeight.z) > 0.0001) {
                     float softHalfX = max(boundsData.x, 0.001);
                     float softCenterY = (boundsData.y + boundsData.z) * 0.5;
                     float softHalfY = max((boundsData.z - boundsData.y) * 0.5, 0.001);
@@ -2409,7 +3456,7 @@ ${updateNearestCode}
                 if (boxLocalPos.z < 0.0) distOutside = max(distOutside, -boxLocalPos.z);
                 if (boxLocalPos.z > (boundsZMax - boundsData.w)) distOutside = max(distOutside, boxLocalPos.z - (boundsZMax - boundsData.w));
 
-                if (distOutside > 0.0001) {
+                if (uBoundariesOn > 0.5 && distOutside > 0.0001) {
                     // Calculate center of the bounding box in local space
                     vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, (boundsZMax - boundsData.w) * 0.5);
                     
@@ -2475,11 +3522,63 @@ ${updateNearestCode}
                 // normalised dynamic pressure. The along-track part is left alone: that is the
                 // component cohesion uses to reel stragglers in, and limiting it would loosen the
                 // flock. uLiftLimitedTurns = 0.0 restores the original constant cap.
-                float latCap = MAX_FORCE;
+                // Per-bird mass (see BIRD_MASS_SPREAD). mass ~ size^3, available force ~ size^2, so
+                // acceleration ~ 1/size: a big bird is heavy for its wing and responds lazily, a
+                // small one is nimble. sizeMul is a per-bird constant, so this cannot jitter.
+                // Speed LIMITS stay uniform - mass changes how fast velocity can change, never the
+                // speed a bird prefers, which is what keeps this from sorting the flock.
+                float sizeMul = birdSizeMul(spawnId);
+                float accelMul = mix(1.0, 1.0 / max(sizeMul, 0.2), uMassSpread);
+                float birdMinSpeed = uMinSpeed;
+                float birdMaxSpeed = uMaxSpeed;
+
+                // --- Behavioural inertia (see BEHAVIORAL_INERTIA) ---------------------------------
+                // textureAngular holds this bird's heading from the PREVIOUS step, tagged with its
+                // spawn ID. The tag matters: the sort moves birds between texels, so without it a
+                // bird that was just swapped would read a neighbour's heading as its own previous
+                // one and register an enormous phantom turn on exactly the frame the sort touched it.
+                if (uBehavioralInertia > 0.0001) {
+                    vec4 angData = texture2D(textureAngular, uv);
+                    vec3 hPrev = angData.xyz;
+                    bool sameBird = (abs(angData.w - spawnId) < 0.5) && (dot(hPrev, hPrev) > 0.25);
+                    if (sameBird) {
+                        // omega from the heading change over the last step. cross() gives the axis
+                        // scaled by sin(angle), which is the turn rate for the small angles involved.
+                        // Turn rate now, from the heading change over the last step.
+                        vec3 omegaCur = cross(hPrev, visHeading) / max(uDelta, 0.0001);
+
+                        float along0 = dot(acc, visHeading);
+                        vec3 lat0 = acc - visHeading * along0;
+
+                        // Turn rate the neighbours are asking for. For a lateral acceleration a,
+                        // the turn it produces is omega = (v x a) / |v|^2.
+                        float sp2 = max(dot(vel, vel), 0.0001);
+                        vec3 omegaWant = cross(vel, lat0) * (uTurnStiffness / sp2);
+
+                        // A LOW-PASS on turn rate, not an addition to the force. The first attempt
+                        // added the sustaining acceleration on top of the full neighbour demand,
+                        // which has steady-state gain 1/damping: the turn amplified until it hit
+                        // latCap, and the clamp then threw away the neighbour signal. Measured, that
+                        // dropped pair correlation from 0.55 to 0.35 and produced no propagation at
+                        // all. This form cannot amplify - the rate approaches the demand instead of
+                        // stacking on it, so steady-state gain is exactly 1 and what changes is only
+                        // how fast the bird can CHANGE its turn. That lag is the inertia.
+                        vec3 omegaNew = omegaCur + uTurnDamping * (omegaWant - omegaCur);
+
+                        // Back to an acceleration. At uTurnDamping = 1.0 this is algebraically
+                        // identical to lat0, so the whole block is a no-op and the flock is
+                        // bit-identical to first-order steering.
+                        vec3 latNew = cross(omegaNew, vel);
+                        // Longitudinal control is untouched - inertia is about heading, not speed.
+                        acc = visHeading * along0 + mix(lat0, latNew, uBehavioralInertia);
+                    }
+                }
+
+                float latCap = MAX_FORCE * accelMul;
                 if (uLiftLimitedTurns > 0.0001) {
                     float curSpeed = length(vel);
-                    float qDyn = clamp((curSpeed * curSpeed) / max(uMaxSpeed * uMaxSpeed, 1e-5), 0.0, 1.0);
-                    latCap = MAX_FORCE * mix(1.0, qDyn, clamp(uLiftLimitedTurns, 0.0, 1.0));
+                    float qDyn = clamp((curSpeed * curSpeed) / max(birdMaxSpeed * birdMaxSpeed, 1e-5), 0.0, 1.0);
+                    latCap = MAX_FORCE * accelMul * mix(1.0, qDyn, clamp(uLiftLimitedTurns, 0.0, 1.0));
 
                     float along = dot(acc, visHeading);
                     vec3 lat = acc - visHeading * along;
@@ -2487,6 +3586,7 @@ ${updateNearestCode}
                     if (latLen > latCap) lat *= latCap / latLen;
                     acc = lat + visHeading * clamp(along, -MAX_FORCE, MAX_FORCE);
                 }
+                float maxTurnBird = uMaxTurnAngle * accelMul;
 
                 // Global acceleration cap to prevent "explosions" / "spitting out"
                 // This ensures that even with high weights, a bird can only change
@@ -2494,7 +3594,7 @@ ${updateNearestCode}
                 // With the lift limit active both components are already individually bounded, so
                 // the cap rises to their vector maximum and stays out of the way (it would
                 // otherwise scale the lateral part straight back down again).
-                float accCap = (uLiftLimitedTurns > 0.0001) ? length(vec2(latCap, MAX_FORCE)) : MAX_FORCE;
+                float accCap = length(vec2(latCap, MAX_FORCE));
                 float accLen = length(acc);
                 if (accLen > accCap) acc = (acc / accLen) * accCap;
 
@@ -2515,7 +3615,7 @@ ${updateNearestCode}
                     dotVal = clamp(dotVal, -1.0, 1.0);
                     float angle = acos(dotVal);
                     
-                    float maxTurn = uMaxTurnAngle;
+                    float maxTurn = maxTurnBird;
 
                     if (angle > maxTurn) {
                         vec3 crossVec = cross(oldVel, vel);
@@ -2538,13 +3638,13 @@ ${updateNearestCode}
                 vLen = length(vel);
                 if (uSpeedMomentum < 0.5) {
                     // ---- Original instant hard clamp (neutral: SPEED_MOMENTUM = 0.0) ----
-                    if (vLen > uMaxSpeed) {
-                        vel = (vel / vLen) * uMaxSpeed;
-                    } else if (vLen < uMinSpeed) {
+                    if (vLen > birdMaxSpeed) {
+                        vel = (vel / vLen) * birdMaxSpeed;
+                    } else if (vLen < birdMinSpeed) {
                         if (vLen > 0.0001) {
-                            vel = (vel / vLen) * uMinSpeed;
+                            vel = (vel / vLen) * birdMinSpeed;
                         } else {
-                            vel = vec3(uMinSpeed, 0.0, 0.0);
+                            vel = vec3(birdMinSpeed, 0.0, 0.0);
                         }
                     }
                 } else {
@@ -2554,15 +3654,22 @@ ${updateNearestCode}
                     // slow (the bird must flap), decel is faster (flaring), and diving eases accel.
                     vec3 dir = (vLen > 0.0001) ? (vel / vLen)
                              : ((oldVLen > 0.0001) ? (oldVel / oldVLen) : vec3(1.0, 0.0, 0.0));
-                    float desiredSpeed = clamp(vLen, uMinSpeed, uMaxSpeed);
+                    // No per-bird preferred speed: mass changes how fast velocity can CHANGE, never
+                    // the speed a bird aims for. A preferred-speed spread was measured to sort the
+                    // flock front-to-back (see BIRD_MASS_SPREAD), so it is deliberately absent.
+                    float desiredSpeed = clamp(vLen, birdMinSpeed, birdMaxSpeed);
                     float oldSpeed = (oldVLen > 0.0001) ? oldVLen : desiredSpeed;
                     float stepScale = uDelta / 60.0;                     // frame-rate consistent
-                    float spRange   = max(uMaxSpeed - uMinSpeed, 0.001); // flock-size consistent
+                    float spRange   = max(birdMaxSpeed - birdMinSpeed, 0.001); // flock-size consistent
                     float slope     = clamp(-dir.y, -1.0, 1.0);          // >0 when descending (diving)
-                    float accelCap  = uSpeedAccelPerSec * spRange * stepScale * max(1.0 + uSpeedSlopeBias * slope, 0.05);
-                    float decelCap  = uSpeedDecelPerSec * spRange * stepScale;
+                    // Longitudinal inertia: a heavy bird is slow to change SPEED too, not just
+                    // heading. This is the part the old agility knob could not express, and unlike a
+                    // preferred-speed difference it biases nothing - it only slows the rate of
+                    // change - so it cannot sort the flock.
+                    float accelCap  = uSpeedAccelPerSec * spRange * stepScale * max(1.0 + uSpeedSlopeBias * slope, 0.05) * accelMul;
+                    float decelCap  = uSpeedDecelPerSec * spRange * stepScale * accelMul;
                     float newSpeed  = oldSpeed + clamp(desiredSpeed - oldSpeed, -decelCap, accelCap);
-                    newSpeed = clamp(newSpeed, uMinSpeed, uMaxSpeed);
+                    newSpeed = clamp(newSpeed, birdMinSpeed, birdMaxSpeed);
                     vel = dir * mix(desiredSpeed, newSpeed, clamp(uSpeedMomentum, 0.0, 1.0));
                 }
                 vLen = length(vel);
@@ -2617,11 +3724,16 @@ ${updateNearestCode}
                 float avgAliBanking = 0.0;
                 float aliBankCount = 0.0;
                 for (int j = 0; j < NUM_NEIGHBORS; j++) {
-                    if (nearestDists[j] < ALIGNMENT_DIST_SQ) {
+                    // Banking alignment uses the same radius, weighted by the same taper so a
+                    // neighbour drifting out of range fades rather than snapping away.
+                    float bkCore = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                    float bkOut = uAlignWingspans * bkCore;
+                    float bkW = 1.0 - smoothstep(bkOut * 0.5, bkOut, sqrt(nearestDists[j]));
+                    if (bkW > 0.0001) {
                         float neighborW = nearestVels[j].w;
                         float neighborBanking = mod(abs(neighborW), 5.0) * sign(neighborW);
-                        avgAliBanking += neighborBanking;
-                        aliBankCount += 1.0;
+                        avgAliBanking += neighborBanking * bkW;
+                        aliBankCount += bkW;
                     }
                 }
                 if (aliBankCount > 0.0) {
@@ -2704,6 +3816,8 @@ ${updateNearestCode}
             uniform float uMaxVisibleBank;
             uniform float uFlapSnap;
             uniform float uFlapSizeFreq;
+            uniform float uFlapRate;
+            uniform float uFlapRateVar;
 
             #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
 
@@ -2726,11 +3840,16 @@ ${updateNearestCode}
 
             void main() {
                 float myIndex = floor(reference.y * resolution.y) * resolution.x + floor(reference.x * resolution.x);
-                // Rolling fade: birds fade in/out based on their index relative to uActiveBoids
+                // Identity comes from the stable spawn ID in position.w, never from the texel
+                // index: the spatial sort moves birds between texels as they fly, so keying the
+                // fade band or the per-bird size off the texel would make a bird change size and
+                // fade state simply by flying somewhere else.
+                float spawnId = texture2D(texturePosition, reference).w;
+                // Rolling fade: birds fade in/out based on their spawn ID relative to uActiveBoids
                 // We use uFadeWindow to create a smooth transition at the leading edge
-                vAlpha = clamp((uActiveBoids - myIndex) / max(1.0, uFadeWindow), 0.0, 1.0);
+                vAlpha = clamp((uActiveBoids - spawnId) / max(1.0, uFadeWindow), 0.0, 1.0);
                 
-                if (myIndex >= uMaxBoids) {
+                if (spawnId >= uMaxBoids) {
                     vAlpha = 0.0;
                 }
 
@@ -2800,7 +3919,7 @@ ${updateNearestCode}
                 mat3 rot = mat3(xAxisBanked, yAxisBanked, zAxis);
 
                 // Flapping Animation
-                float birdIndex = myIndex;
+                float birdIndex = spawnId;
                 // Improved hash for better randomization
                 float hash = fract(sin(birdIndex * 12.9898 + birdIndex * 0.123) * 43758.5453);
                 float hash2 = fract(sin(birdIndex * 78.233 + 1.0) * 31415.9265);
@@ -2815,9 +3934,12 @@ ${updateNearestCode}
                 // Smooth transition at BOTH start and end of cycle to prevent snapping
                 float cycleFlapping = smoothstep(0.0, 0.5, timeInCycle) * smoothstep(0.0, 0.5, flapDuration - timeInCycle);
 
-                // Wingbeat rate. Smaller birds beat faster. birdSizeMul is a per-bird CONSTANT, so
-                // this spreads the rate across the flock without ever moving a given bird's phase.
-                float flapSpeed = (30.0 + hash * 15.0) / mix(1.0, birdSizeMul(myIndex), uFlapSizeFreq);
+                // Wingbeat rate, from FLAP_RATE_HZ. uFlapRate arrives pre-converted from Hz into
+                // this shader's phase units. Smaller birds beat faster. Every factor here is a
+                // per-bird CONSTANT, which matters: flapSpeed is the phase basis for sin(), so
+                // anything that varied over time would jump the wings mid-stroke.
+                float flapSpeed = uFlapRate * (1.0 + (hash * 2.0 - 1.0) * uFlapRateVar)
+                                / mix(1.0, birdSizeMul(spawnId), uFlapSizeFreq);
 
                 // ---- How hard is this bird working? ----
                 // Driven by the bird's real state against the live speed band, so the whole range
@@ -2893,7 +4015,7 @@ ${updateNearestCode}
 
                 // Bouncing and wing effect for flapping
                 // Per-bird size: global size scaled by this bird's random size variance.
-                float birdSize = uBirdSize * birdSizeMul(myIndex);
+                float birdSize = uBirdSize * birdSizeMul(spawnId);
                 vec3 birdPos = position * birdSize;
 
                 if (uIs2D > 0.5) {
@@ -3209,19 +4331,15 @@ ${updateNearestCode}
             const numBirdFactor = t ** scaleFactor;
             const birdSizeFactor = (BIRD_SIZE - 0.3) / 0.7;
 
-            const sepCohDistMin = 900; // 900
-            const sepCohDistMax = 1200; // 1200
-            // SEPARATION_DIST_SQ: low at 1 bird, high at max birds.
-            // This works because the bird size is added to the separation distance already.
-            SEPARATION_DIST_SQ = sepCohDistMin + (sepCohDistMax - sepCohDistMin) * (numBirdFactor);
-            
-            // COHESION_DIST_SQ: high at 1 bird, low at max birds.
-            COHESION_DIST_SQ = sepCohDistMin + (sepCohDistMax - sepCohDistMin) * (1 - numBirdFactor);
+            // Debug readout only. The shader derives both radii per PAIR from the two birds' own
+            // wingspans, so size scaling is intrinsic now and NEIGHBOR_SCALE_BY_SIZE is no longer
+            // needed for these - a wingspan multiple is already a bird-size multiple.
+            const wingUnit = 2.0 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
+            SEPARATION_DIST_SQ = Math.pow(SEPARATION_WINGSPANS * wingUnit, 2);
+            COHESION_DIST_SQ = Math.pow(Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) * wingUnit, 2);
 
-            // COHESION_WEIGHT: high at 1 bird, low at max birds.
-            const cohWeightMin = 0.001; // 0.10
-            const cohWeightMax = 1.00; // 1.00
-            COHESION_WEIGHT = cohWeightMin + (cohWeightMax - cohWeightMin) * (1 - numBirdFactor);
+            // Flat: the count compensation lives in COHESION_DIST_SQ's size scaling now.
+            COHESION_WEIGHT = COHESION_WEIGHT_BASE;
 
             // Volumetric shadows. Light penetrates deeper in large flocks with small birds.
             VOLUMETRIC_SHADOW_DEPTH = 1.0 + 7.0 * birdSizeFactor;
@@ -3243,7 +4361,7 @@ ${updateNearestCode}
             MAX_SPEED *= SPEED_MULT;
 
             // MAX_TURN_ANGLE: largest birds turn slower
-            MAX_TURN_ANGLE = 0.1 - 0.07 * birdSizeFactor;
+            MAX_TURN_ANGLE = 0.1 - MAX_TURN_ANGLE_BASE * birdSizeFactor;
 
             // Turbulence weight: less turbulence for larger murmurations (smaller birds)
             TURBULENCE_WEIGHT = BASE_TURBULENCE_WEIGHT + 0.05 * (1 - numBirdFactor);
@@ -3253,9 +4371,14 @@ ${updateNearestCode}
                 velocityUniforms["uMinSpeed"].value = MIN_SPEED;
                 velocityUniforms["uMaxSpeed"].value = MAX_SPEED;
                 velocityUniforms["uMaxTurnAngle"].value = MAX_TURN_ANGLE;
-                velocityUniforms["uSeparationDistSq"].value = SEPARATION_DIST_SQ;
+                // See NEIGHBOR_RADIUS_ABSOLUTE: scale the wingspan radii back toward absolute
+                // units as bird size shrinks, so the effective outer radii stay matched to the
+                // sampler's (count-independent) resolving distance.
+                const radiusComp = 1.0 + (NEIGHBOR_REFERENCE_BIRD_SIZE / (BIRD_SIZE * BIRD_SIZE_FACTOR) - 1.0) * NEIGHBOR_RADIUS_ABSOLUTE;
+                velocityUniforms["uSepWingspans"].value = SEPARATION_WINGSPANS * radiusComp;
                 velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
-                velocityUniforms["uCohesionDistSq"].value = COHESION_DIST_SQ;
+                velocityUniforms["uCohWingspans"].value = Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) * radiusComp;
+                velocityUniforms["uAlignWingspans"].value = ALIGNMENT_WINGSPANS * radiusComp;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
                 velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
             }
@@ -3298,11 +4421,17 @@ ${updateNearestCode}
             fillPositionTexture(dtPosition);
             fillVelocityTexture(dtVelocity);
 
+            const dtAngular = gpuCompute.createTexture();
             velocityVariable = gpuCompute.addVariable("textureVelocity", getFragmentShaderVelocity(), dtVelocity);
             positionVariable = gpuCompute.addVariable("texturePosition", fragmentShaderPosition, dtPosition);
 
-            gpuCompute.setVariableDependencies(velocityVariable, [positionVariable, velocityVariable]);
+            angularVariable = gpuCompute.addVariable("textureAngular", fragmentShaderAngular, dtAngular);
+            gpuCompute.setVariableDependencies(velocityVariable, [positionVariable, velocityVariable, angularVariable]);
             gpuCompute.setVariableDependencies(positionVariable, [positionVariable, velocityVariable]);
+            gpuCompute.setVariableDependencies(angularVariable, [positionVariable, velocityVariable, angularVariable]);
+            angularUniforms = angularVariable.material.uniforms;
+            angularUniforms["activeBoids"] = { value: activeBoids };
+            angularUniforms["uDelta"] = { value: 1.0 };
 
             velocityUniforms = velocityVariable.material.uniforms;
             velocityUniforms["time"] = { value: 0.0 };
@@ -3325,9 +4454,18 @@ ${updateNearestCode}
             velocityUniforms["uMinSpeed"] = { value: MIN_SPEED };
             velocityUniforms["uMaxSpeed"] = { value: MAX_SPEED };
             velocityUniforms["uMaxTurnAngle"] = { value: MAX_TURN_ANGLE };
-            velocityUniforms["uSeparationDistSq"] = { value: SEPARATION_DIST_SQ };
+            velocityUniforms["uSepWingspans"] = { value: SEPARATION_WINGSPANS };
+            velocityUniforms["uSepNormalize"] = { value: SEPARATION_NORMALIZE };
+            velocityUniforms["uBehavioralInertia"] = { value: BEHAVIORAL_INERTIA };
+            velocityUniforms["uTurnDamping"] = { value: TURN_DAMPING };
+            velocityUniforms["uTurnStiffness"] = { value: TURN_STIFFNESS };
             velocityUniforms["uBirdSize"] = { value: BIRD_SIZE * BIRD_SIZE_FACTOR };
-            velocityUniforms["uCohesionDistSq"] = { value: COHESION_DIST_SQ };
+            velocityUniforms["uCohWingspans"] = { value: Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) };
+            velocityUniforms["uAlignWingspans"] = { value: ALIGNMENT_WINGSPANS };
+            velocityUniforms["uUnifiedBlend"] = { value: UNIFIED_NEIGHBOR_BLEND };
+            velocityUniforms["uBlendWeight"] = { value: NEIGHBOR_BLEND_WEIGHT };
+            velocityUniforms["uUrgencyRef"] = { value: NEIGHBOR_URGENCY_REFERENCE };
+            velocityUniforms["uSepOverride"] = { value: SEPARATION_OVERRIDE };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
             velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
             velocityUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
@@ -3342,6 +4480,14 @@ ${updateNearestCode}
             velocityUniforms["uBankingDisplayScale"] = { value: BANKING_DISPLAY_SCALE };
             velocityUniforms["uVisionBlindCos"] = { value: Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180) };
             velocityUniforms["uLiftLimitedTurns"] = { value: LIFT_LIMITED_TURNS };
+            velocityUniforms["uSepAnisotropy"] = { value: SEPARATION_ANISOTROPY };
+            velocityUniforms["uTopological"] = { value: NEIGHBOR_TOPOLOGICAL };
+            velocityUniforms["uFalloffPower"] = { value: NEIGHBOR_FALLOFF_POWER };
+            velocityUniforms["uMassSpread"] = { value: BIRD_MASS_SPREAD };
+            velocityUniforms["uBoundariesOn"] = { value: BOUNDARIES_ENABLED ? 1.0 : 0.0 };
+            // Window sampling is only valid once the array is actually sorted.
+            velocityUniforms["uUseWindow"] = { value: SPATIAL_SORT_ENABLED ? 1.0 : 0.0 };
+            velocityUniforms["uTotalTexels"] = { value: WIDTH * WIDTH };
             velocityUniforms["uVerticalDrag"] = { value: VERTICAL_DRAG };
             velocityUniforms["uLevelingProgressive"] = { value: LEVELING_PROGRESSIVE };
             velocityUniforms["uBoundarySoftWeight"] = { value: new THREE.Vector3(BOUNDARY_SOFT_WEIGHT_X, BOUNDARY_SOFT_WEIGHT_Y, BOUNDARY_SOFT_WEIGHT_Z) };
@@ -3361,6 +4507,7 @@ ${updateNearestCode}
                 throw new Error("GPGPU Error: " + error);
             } else {
                 gpuInitialized = true;
+                initSpatialSort();
                 birdFadeInAfter = performance.now() + BIRD_FADE_IN_DELAY;
             }
         }
@@ -3569,7 +4716,8 @@ ${updateNearestCode}
             const worldCenterZ = BOUNDARY_Z_MIN + localCenterZ * cosT;
             const worldCenterY = hingeY - localCenterZ * sinT;
 
-            for (let k = 0, kl = theArray.length; k < kl; k += 4) {
+            let spawnId = 0;
+            for (let k = 0, kl = theArray.length; k < kl; k += 4, spawnId++) {
                 const radius = STARTING_BIRDS_RADIUS * Math.cbrt(Math.random());
                 const theta = Math.random() * 2 * Math.PI;
                 const phi = Math.acos(2 * Math.random() - 1);
@@ -3577,7 +4725,11 @@ ${updateNearestCode}
                 theArray[k + 0] = radius * Math.sin(phi) * Math.cos(theta);
                 theArray[k + 1] = worldCenterY + radius * Math.sin(phi) * Math.sin(theta);
                 theArray[k + 2] = worldCenterZ + radius * Math.cos(phi);
-                theArray[k + 3] = Math.random(); // Store affinity in W
+                // Stable spawn ID. Once the arrays are sorted spatially a bird's texel index
+                // changes every time it moves, so anything that must stay constant for the life of
+                // a bird - its size, its target affinity, its target jitter, its place in the
+                // fade band - has to hang off this instead of off the texel index.
+                theArray[k + 3] = spawnId;
             }
         }
 
@@ -3794,9 +4946,19 @@ ${updateNearestCode}
                     uDiveGlide: { value: FLAP_DIVE_GLIDE },
                     // The bank a bird can actually reach: MAX_BANKING is scaled down by the display
                     // scale and the leveling gain in the velocity shader before it is ever stored.
-                    uMaxVisibleBank: { value: MAX_BANKING * BANKING_DISPLAY_SCALE * 0.8 },
+                    // The bank a bird can actually reach. MAX_BANKING is scaled by the display
+                    // scale, then by the leveling gain - and when LEVELING_PROGRESSIVE is on that
+                    // gain falls to 0.8 * (1 - 0.45) at full bank, so the reachable maximum drops
+                    // with it. Ignoring that would leave bankFrac topping out well below 1 and the
+                    // banked-turn effort term permanently under-driven.
+                    uMaxVisibleBank: { value: MAX_BANKING * BANKING_DISPLAY_SCALE * 0.8
+                                              * (1.0 - 0.45 * LEVELING_PROGRESSIVE) },
                     uFlapSnap: { value: FLAP_SNAP },
                     uFlapSizeFreq: { value: FLAP_SIZE_FREQUENCY },
+                    // Hz -> phase units. `time` advances at 0.5 per second and the wave is
+                    // sin(time * flapSpeed), so one cycle per second needs flapSpeed = 2*PI/0.5.
+                    uFlapRate: { value: FLAP_RATE_HZ * 4.0 * Math.PI },
+                    uFlapRateVar: { value: FLAP_RATE_VARIANCE },
                     uIs2D: { value: 0.0 },
                     uFadeWindow: { value: 0.001 },
                     uGlobalFade: { value: 0.0 }, // ramps 0->1 on a fresh start to fade the flock in
@@ -4105,6 +5267,133 @@ ${updateNearestCode}
         window.highestVisibleBoids = STARTING_BIRDS;
         window.isSpawningState = true;
         window.isMovingState = true;
+
+        // --- Debug surface -------------------------------------------------------------------
+        // The simulation lives in a plain <script>, so its top-level bindings sit in the global
+        // lexical environment rather than on window. That resolves fine from a console attached to
+        // this exact realm, but not from a bundled build, an iframe, or a wrapper app - hence an
+        // explicit handle. Getters, so everything reads live and nothing is captured stale.
+        window.starlingsDebug = {
+            get renderer()        { return renderer; },
+            get camera()          { return camera; },
+            get scene()           { return scene; },
+            get birdMesh()        { return birdMesh; },
+            get material()        { return birdMesh && birdMesh.material; },
+            get gpuCompute()      { return gpuCompute; },
+            get positionVariable(){ return positionVariable; },
+            get velocityVariable(){ return velocityVariable; },
+            get shownBirds()      { return smoothActiveBoids; },
+            get simulatedBirds()  { return velocityUniforms ? velocityUniforms['activeBoids'].value : 0; },
+            get instanceCount()   { return birdMesh ? birdMesh.geometry.instanceCount : 0; },
+            get drawBound()       { return sortDrawBound; },
+            get fpsCapBirds()     { return activeBoids; },
+            get userBirdCount()   { return userBirdCount; },
+            get sorting()         { return SPATIAL_SORT_ENABLED && !!sortMaterial; },
+            // Where do live birds actually sit in the array? maxLiveTexel above instanceCount
+            // means live birds are being cut from the draw.
+            sortStats: function () {
+                if (!gpuCompute || !birdMesh) return null;
+                const rt = gpuCompute.getCurrentRenderTarget(positionVariable);
+                const buf = new Float32Array(WIDTH * WIDTH * 4);
+                renderer.readRenderTargetPixels(rt, 0, 0, WIDTH, WIDTH, buf);
+                const sim = velocityUniforms['activeBoids'].value;
+                let live = 0, maxLiveTexel = -1;
+                for (let i = 0; i < WIDTH * WIDTH; i++) {
+                    const id = buf[i * 4 + 3];
+                    if (!isFinite(id) || id >= sim) continue;
+                    live++; if (i > maxLiveTexel) maxLiveTexel = i;
+                }
+                return { live: live, maxLiveTexel: maxLiveTexel, simulated: Math.round(sim),
+                         drawBound: Math.round(sortDrawBound),
+                         instanceCount: birdMesh.geometry.instanceCount,
+                         strandedAboveDraw: maxLiveTexel >= birdMesh.geometry.instanceCount };
+            },
+            forceReseed: function () { sortSeedActive = -1; return 'will re-seed on the next sort pass'; },
+        };
+
+        // birdAudit(frames) - for every bird that should be on screen, how often did it clear each
+        // stage of the pipeline, and when it did not, which stage dropped it?
+        //
+        //   alphaZero            the fade band made it transparent
+        //   pastInstanceCount    its texel is outside the drawn instance range
+        //   offScreen            it is outside the camera frustum
+        //   missingFromTexture   its spawn ID is not in the scanned range at all
+        //
+        // An empty table means every bird was issued to the GPU correctly on every frame, which
+        // moves the fault downstream into shading or rasterisation. Costs a texture readback per
+        // frame, so the frame rate will drop while it runs - it is measuring logic, not speed.
+        window.birdAudit = function (frames) {
+            frames = frames || 240;
+            if (!birdMesh || !gpuCompute || !velocityUniforms) {
+                console.warn('birdAudit: simulation not initialised yet'); return;
+            }
+            const orig = window.requestAnimationFrame.bind(window);
+            const rows = Math.min(WIDTH, Math.ceil(birdMesh.geometry.instanceCount / WIDTH) + 1);
+            const buf = new Float32Array(WIDTH * rows * 4);
+            const v = new THREE.Vector3();
+            const hist = [];
+            let done = false;   // the already-queued wrapped callback fires once more after restore
+            console.log('birdAudit: sampling ' + frames + ' frames...');
+            window.requestAnimationFrame = function (cb) {
+                return orig(function (t) {
+                    cb(t);
+                    try {
+                        const rt = gpuCompute.getCurrentRenderTarget(positionVariable);
+                        renderer.readRenderTargetPixels(rt, 0, 0, WIDTH, rows, buf);
+                        const u = birdMesh.material.uniforms;
+                        const inst = birdMesh.geometry.instanceCount;
+                        const act = u.uActiveBoids.value;
+                        const fw = Math.max(1, u.uFadeWindow.value);
+                        const maxB = u.uMaxBoids.value;
+                        const gf = u.uGlobalFade.value;
+                        const rec = new Map();
+                        for (let i = 0; i < WIDTH * rows; i++) {
+                            const id = buf[i * 4 + 3];
+                            if (!isFinite(id) || id >= maxB) continue;
+                            const a = Math.min(1, Math.max(0, (act - id) / fw)) * gf;
+                            v.set(buf[i*4], buf[i*4+1], buf[i*4+2]).project(camera);
+                            rec.set(id, { a: a, cut: i >= inst,
+                                off: Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z < -1 || v.z > 1 });
+                        }
+                        hist.push(rec);
+                    } catch (e) { /* keep sampling; a dropped frame is not worth aborting for */ }
+
+                    if (hist.length >= frames && !done) {
+                        done = true;
+                        window.requestAnimationFrame = orig;
+                        const ids = new Set();
+                        hist.forEach(function (m) { m.forEach(function (_, k) { ids.add(k); }); });
+                        const bad = [];
+                        ids.forEach(function (id) {
+                            let ok = 0, a0 = 0, cut = 0, off = 0, gone = 0;
+                            hist.forEach(function (m) {
+                                const r = m.get(id);
+                                if (!r) { gone++; return; }
+                                if (r.a <= 0) a0++;
+                                else if (r.cut) cut++;
+                                else if (r.off) off++;
+                                else ok++;
+                            });
+                            if (ok < hist.length) bad.push({ bird: id, framesOK: ok, alphaZero: a0,
+                                pastInstanceCount: cut, offScreen: off, missingFromTexture: gone });
+                        });
+                        console.log('birdAudit: ' + ids.size + ' birds over ' + hist.length + ' frames'
+                            + ' | shown ' + Math.round(birdMesh.material.uniforms.uActiveBoids.value)
+                            + ' | simulated ' + Math.round(velocityUniforms['activeBoids'].value)
+                            + ' | instanceCount ' + birdMesh.geometry.instanceCount);
+                        if (!bad.length) {
+                            console.log('birdAudit: every bird cleared every stage on every frame - '
+                                + 'they are all being issued to the GPU, so the loss is downstream '
+                                + 'in shading or rasterisation.');
+                        } else {
+                            console.table(bad.sort(function (x, y) { return x.framesOK - y.framesOK; })
+                                             .slice(0, 25));
+                        }
+                        window.birdAuditResult = bad;
+                    }
+                });
+            };
+        };
         let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below
         let predatorFactor = 0.0; // Faded version of predatorActive
         function animate() {
@@ -4175,9 +5464,21 @@ ${updateNearestCode}
                             else smoothFadeWindow = bandTarget;
                         }
 
-                        // Simulate every bird that is even partially visible (the leading edge
-                        // covers the fade band on both spawn and despawn).
-                        const simulationCount = Math.min(MAX_BIRDS, Math.max(STARTING_BIRDS, smoothActiveBoids));
+                        // Simulate the birds that are actually shown, plus a small lookahead so a
+                        // bird is already flying before the leading edge reveals it.
+                        //
+                        // This used to be max(activeBoids, smoothActiveBoids), floored at
+                        // STARTING_BIRDS (= MAX_BIRDS/6 = 43,690). But activeBoids is the
+                        // frame-rate CAP, not a count: it ramps to the ceiling on any machine that
+                        // can hold the frame rate and only comes down when FPS drops. So showing
+                        // 1,500 birds still simulated ~44,000 of them, and the 1,500 on screen were
+                        // a random 1-in-29 sample scattered through a much larger, denser flock.
+                        // That is why small flocks looked sparse and uncohesive however the weights
+                        // were tuned - each visible bird's real neighbours were there, just not
+                        // drawn. Showing a flock now means simulating that flock.
+                        const simLookahead = Math.max(128, smoothActiveBoids * 0.05);
+                        const simulationCount = Math.min(MAX_BIRDS,
+                            Math.max(1, Math.ceil(smoothActiveBoids + simLookahead)));
 
                         if (birdMesh && birdMesh.material.uniforms.uFadeWindow) {
                             birdMesh.material.uniforms.uFadeWindow.value = Math.max(0.001, smoothFadeWindow);
@@ -4197,6 +5498,7 @@ ${updateNearestCode}
                         // Update GPGPU Uniforms with the actual simulation count
                         velocityUniforms["activeBoids"].value = simulationCount;
                         positionUniforms["activeBoids"].value = simulationCount;
+                        if (angularUniforms) angularUniforms["activeBoids"].value = simulationCount;
 
                         // Fade predator factor for smooth transitions
                         const predatorTarget = predatorActive ? 1.0 : 0.0;
@@ -4217,29 +5519,55 @@ ${updateNearestCode}
                         velocityUniforms["boundsZMax"].value = BOUNDARY_Z_MAX;
                         velocityUniforms["boundsTiltAngle"].value = BOUNDARY_TILT_ANGLE * Math.PI / 180;
                         
-                        // Ensure fading birds are still processed by compute shaders
-                        const computeActiveBoids = Math.max(activeBoids, smoothActiveBoids);
-                        velocityUniforms["activeBoids"].value = computeActiveBoids;
-                        positionUniforms["activeBoids"].value = computeActiveBoids;
 
-                        // Target randomization logic
-                        targetSwapTimer -= PHYSICS_STEP;
-                        if (targetSwapTimer <= 0) {
+                        // --- Target flips (attract <-> repel) and reversals (orbit direction) ---
+                        // Both are per target and on independent random timers, so A and B are
+                        // never in step. The magnitude is re-rolled on each flip as well as the
+                        // sign, so the flock does not settle into a predictable two-beat.
+                        targetAFlipTimer -= PHYSICS_STEP;
+                        if (targetAFlipTimer <= 0) {
                             targetAWeightStart = targetAWeight;
+                            const sign = targetAWeightTarget >= 0 ? -1.0 : 1.0;   // always flip
+                            targetAWeightTarget = sign * randRange(0.5, 1.0);
+                            targetATransition = TARGET_FLIP_FADE;
+                            targetAFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
+                        }
+                        targetBFlipTimer -= PHYSICS_STEP;
+                        if (targetBFlipTimer <= 0) {
                             targetBWeightStart = targetBWeight;
-                            targetAWeightTarget = (Math.random() * 2.0 - 1.0); // -1 to 1
-                            targetBWeightTarget = (Math.random() * 2.0 - 1.0); // -1 to 1
-                            targetTransitionTimer = 1000; // 1000ms transition
-                            targetSwapTimer = Math.random() * (TARGET_FLIP_HIGH - TARGET_FLIP_LOW) + TARGET_FLIP_LOW;
+                            const sign = targetBWeightTarget >= 0 ? -1.0 : 1.0;
+                            targetBWeightTarget = sign * randRange(0.5, 1.0);
+                            targetBTransition = TARGET_FLIP_FADE;
+                            targetBFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
                         }
 
-                        if (targetTransitionTimer > 0) {
-                            targetTransitionTimer -= PHYSICS_STEP;
-                            const t = 1.0 - Math.max(0, targetTransitionTimer) / 1000;
-                            // Smoothstep or linear? Let's go with smoothstep for nicer transitions
+                        // Direction reversals are INSTANT by design - the sudden change of the
+                        // attractor's travel is the whole point, and the target itself is invisible
+                        // so nothing is seen to snap. The flock's own inertia smooths the response.
+                        targetAReverseTimer -= PHYSICS_STEP;
+                        if (targetAReverseTimer <= 0) {
+                            targetADir = -targetADir;
+                            targetAReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
+                        }
+                        targetBReverseTimer -= PHYSICS_STEP;
+                        if (targetBReverseTimer <= 0) {
+                            targetBDir = -targetBDir;
+                            targetBReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
+                        }
+
+                        const crossFade = (timer, start, end) => {
+                            if (TARGET_FLIP_FADE <= 0) return end;
+                            const t = 1.0 - Math.max(0, timer) / TARGET_FLIP_FADE;
                             const smoothT = t * t * (3 - 2 * t);
-                            targetAWeight = targetAWeightStart + (targetAWeightTarget - targetAWeightStart) * smoothT;
-                            targetBWeight = targetBWeightStart + (targetBWeightTarget - targetBWeightStart) * smoothT;
+                            return start + (end - start) * smoothT;
+                        };
+                        if (targetATransition > 0) {
+                            targetATransition -= PHYSICS_STEP;
+                            targetAWeight = crossFade(targetATransition, targetAWeightStart, targetAWeightTarget);
+                        }
+                        if (targetBTransition > 0) {
+                            targetBTransition -= PHYSICS_STEP;
+                            targetBWeight = crossFade(targetBTransition, targetBWeightStart, targetBWeightTarget);
                         }
 
                         const tiltAngle = BOUNDARY_TILT_ANGLE * Math.PI / 180;
@@ -4263,8 +5591,8 @@ ${updateNearestCode}
                         const orbitAzA = orbitSemiAxisZ(halfZ) * zWanderA;
                         const orbitAzB = orbitSemiAxisZ(halfZ) * zWanderB;
 
-                        targetAOrbitAngle = advanceOrbit(targetAOrbitAngle, orbitAx, orbitAzA, orbitSpeed, orbitDt);
-                        targetBOrbitAngle = advanceOrbit(targetBOrbitAngle, orbitAx, orbitAzB, orbitSpeed * TARGET_B_ORBIT_SPEED_MULT, orbitDt);
+                        targetAOrbitAngle = advanceOrbit(targetAOrbitAngle, orbitAx, orbitAzA, orbitSpeed * targetADir, orbitDt);
+                        targetBOrbitAngle = advanceOrbit(targetBOrbitAngle, orbitAx, orbitAzB, orbitSpeed * TARGET_B_ORBIT_SPEED_MULT * targetBDir, orbitDt);
                         // Keep the angles bounded so float precision never coarsens over a long run.
                         const TWO_PI = Math.PI * 2.0;
                         targetAOrbitAngle = ((targetAOrbitAngle % TWO_PI) + TWO_PI) % TWO_PI;
@@ -4376,6 +5704,11 @@ ${updateNearestCode}
                     }
                 }
 
+                // Keep the arrays roughly Morton-sorted. Once per rendered frame rather than per
+                // physics step: the sort is maintenance, not simulation, and it permutes both
+                // textures together so it is safe to run between compute() calls.
+                if (didCompute) runSortPasses();
+
                 // Frame-rate cap (wallpaper mode): the physics/compute above already advanced via the
                 // accumulator this tick; skip the expensive GPU render passes until a frame is due.
                 // The next rAF was scheduled at the top of animate(), so the loop keeps running.
@@ -4412,9 +5745,31 @@ ${updateNearestCode}
                         }
                     });
                     
-                    // Update instance count in larger steps to avoid driver-level flickering
-                    const currentMaxBoids = material.uniforms.uMaxBoids.value;
-                    const targetInstanceCount = Math.ceil(currentMaxBoids / 1000) * 1000 + 2000;
+                    // Update instance count in larger steps to avoid driver-level flickering.
+                    // It must cover every texel that can hold a SIMULATED bird, not just the
+                    // visible count. Before the spatial sort a bird's texel was its spawn ID, so
+                    // drawing the first uMaxBoids texels drew exactly the visible birds. The sort
+                    // orders texels by Morton code instead, which scatters the visible birds
+                    // uniformly through the whole simulated head of the array - so a limit taken
+                    // from uMaxBoids cut most of them off, and *which* ones it cut changed every
+                    // frame as the sort permuted. That was the birds blinking in and out of
+                    // existence. Invisible instances are nearly free: the vertex shader clips them
+                    // on vAlpha <= 0 after a single texture fetch.
+                    //
+                    // The bound is the HIGH-WATER simulation count since the last full sort sweep,
+                    // not the current one. When the frame-rate governor trims the flock, the birds
+                    // it deactivates keep their place in the middle of the array for a long time -
+                    // a deactivated bird has to cross the whole array at one texel per pass - and
+                    // they push live birds above the current count while it is still shrinking.
+                    // Cutting at the current count therefore removes a Morton-contiguous run of
+                    // texels, which is an axis-aligned BOX of sky: blocks of birds wink out one
+                    // after another, then all reappear at once when the next sweep lands.
+                    const sortedBound = (SPATIAL_SORT_ENABLED && sortMaterial)
+                        ? sortDrawBound : velocityUniforms['activeBoids'].value;
+                    const drawableBoids = Math.max(sortedBound,
+                                                   velocityUniforms['activeBoids'].value,
+                                                   material.uniforms.uMaxBoids.value);
+                    const targetInstanceCount = Math.ceil(drawableBoids / 1000) * 1000 + 2000;
                     birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
                 }
 
