@@ -589,7 +589,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.10.0 build 92<br />
+                    Version 0.11.0 build 106<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -740,8 +740,8 @@
                 <p>
                     The Starlings website and app are all about showing you beautiful murmurations,
                     for free, with no ads and no accounts. There is nothing to sign up for and nothing
-                    to fill in. You open it, the birds fly, and that is all it ever asks of you. This is 
-                    what does and doesn't happen with your information.
+                    to fill in. You open it, the birds fly, and that is all it ever asks of you. Here,
+                    in plain language, is what happens with your information.
                 </p>
 
                 <h3>We do not collect:</h3>
@@ -778,12 +778,12 @@
                 <h3>The app runs fully offline</h3>
                 <p>
                     The Starlings app, live wallpaper included, does not have permission to access the
-                    internet. Android itself enforces that, so the app cannot send anything anywhere. 
-                    Every bird and every pixel is already inside the app and runs on
-                    your own device, never going online for anything. The Google Play Store still shows
-                    any developer how often an app was installed and how people rated or reviewed it.
-                    This is data Google collects and which can be removed through Google data deletion 
-                    tools.
+                    internet. Android itself enforces that, so the app cannot send anything anywhere
+                    even if it tried. Every bird and every pixel is already inside the app and runs on
+                    your own device, quite happily in airplane mode. The Google Play Store still shows
+                    any developer how often an app was installed and how people rated it, which is
+                    something the store does for every app rather than something Starlings collects,
+                    and it names nobody.
                 </p>
 
                 <h3>What stays on your device</h3>
@@ -797,9 +797,10 @@
 
                 <h3>Children</h3>
                 <p>
-                    Starlings is a flock of birds at sunset and is suitable for every age. As
+                    Starlings is a flock of birds at sunset and is suitable for every age. Since
                     nothing personal is collected from anyone, nothing personal is collected from
-                    children either.
+                    children either. There is nothing here for a child to fill in, and nothing about a
+                    child to store.
                 </p>
 
                 <h3>Your rights and the law</h3>
@@ -811,25 +812,25 @@
                     data, to correct it, to have it deleted, to take it elsewhere and to object to its
                     use. Starlings meets all of them in the simplest way there is, by never collecting
                     personal data in the first place. It is not possible to request data or its
-                    deletion, because none is collected. There is no cookie consent banner here as you
-                    are not being tracked by cookies (or any other means).
+                    deletion, because none is collected. There is no cookie consent banner here for the
+                    same reason: consent is needed for tracking, and there is none.
                 </p>
                 <p>
-                    There is one technical caveat: every visit to any website arrives with a
-                    network address, and it is stored temporarily in the short-lived server logs described above.
+                    One detail is worth naming plainly. Every visit to any website arrives with a
+                    network address, and it sits in the short-lived server logs described above.
                     European law treats that as personal data, so to be precise: it is used only to
                     deliver the page and to protect the site from abuse, it is kept briefly and then
                     deleted, and it is never linked to a person or combined with anything else.
                     Starlings is run by Eric Lammertsma, who is responsible for this policy and for
                     that handful of data. If you ever feel something here is not right, you are free to
-                    raise it with your national data protection authority, though an email is recommended
-                    and is very probably quicker and easier.
+                    raise it with your national data protection authority, though an email would
+                    probably be quicker.
                 </p>
 
                 <h3>Questions</h3>
                 <p>
                     Write to <a href="mailto:support@starlingsart.com?subject=Privacy question">support@starlingsart.com</a>
-                    and I, Eric, will answer. Any question about privacy is welcome, even if the answer is
+                    and Eric will answer. Any question about privacy is welcome, even if the answer is
                     usually going to be that there is nothing to show you.
                 </p>
 
@@ -1090,7 +1091,7 @@
 
         // Change 4: realistic rear blind zone (starlings have a wide blind area behind the head).
         // Applied to alignment + cohesion only; separation stays omnidirectional (collision safety).
-        const VISION_BLIND_HALF_ANGLE_DEG = 60.0; // 60.0. half-width of rear blind cone; 40.0 is realistic, but causes stringing. 0 = full 360deg vision (neutral)
+        const VISION_BLIND_HALF_ANGLE_DEG = 40.0; // 60.0. half-width of rear blind cone; 40.0 is realistic, but causes stringing. 0 = full 360deg vision (neutral)
 
         // Change 5: lift-limited manoeuvring. Fixes closed vertical loops.
         //
@@ -1109,14 +1110,14 @@
         // how cohesion reels a straggler back in, keeps the full budget, so flock tightness and
         // the tuned look are preserved. Measured against the current build this removes ~99% of
         // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
-        const LIFT_LIMITED_TURNS = 0.7; // 0.7. 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
+        const LIFT_LIMITED_TURNS = 0.1; // 0.7. 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
 
         // Change 6: vertical drag. An optional, purely vertical damping applied outside the
         // steering budget, so sustained climbs and dives cost something the way they do in life.
         // Change 5 alone removes the loops; this is a separate taste knob for how much vertical
         // travel the flock does at all. It flattens the murmuration as it rises - 0.008 is a
         // gentle trim, 0.02 noticeably calms the vertical churn, 0.03+ reads as a pancake.
-        const VERTICAL_DRAG = 0.008; // 0.0 = off. This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it bleeds vertical velocity so level flight is an attractor, and the pressure then stratifies along y. Re-add with care (0.004-0.008) only if the vertical churn needs calming, and watch for banding at high counts.
+        const VERTICAL_DRAG = 0.004; // 0.0 = off. This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it bleeds vertical velocity so level flight is an attractor, and the pressure then stratifies along y. Re-add with care (0.004-0.008) only if the vertical churn needs calming, and watch for banding at high counts.
 
         // Change 7: progressive leveling. Banking is render-only roll (see the note in the velocity
         // shader), so this is a look knob, not a flight one - it cannot stop a loop. It makes the
@@ -1132,8 +1133,8 @@
         // weight was mix(gate, soft, uTopological) and uTopological is 1.0, so the gate was thrown
         // away. For reference, the last value it held (1000) is about 5.3 wingspans at
         // PRETTY_NUMBER birds, if you want to reproduce what it would have done.
-        const ALIGNMENT_WINGSPANS = 12.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
-        const ALIGNMENT_WEIGHT = 20.0; // 14.0. Causes uniformity if value is too high.
+        const ALIGNMENT_WINGSPANS = 6.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
         // 1 - 0.7*numBirdFactor are the SAME variable, so once the radii scale with bird size
@@ -1190,8 +1191,8 @@
         // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
         // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
         // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
-        const COHESION_WINGSPANS = 12.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
-        const SEPARATION_WEIGHT = 30.0; // 15.0. Higher value than others to give priority and prevent clumping
+        const COHESION_WINGSPANS = 16.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
+        const SEPARATION_WEIGHT = 4.0; // 15.0. Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
@@ -1217,7 +1218,7 @@
         const BANKING_RESPONSIVENESS = 0.04; // 0.04 pre-uDelta-scaling (= 0.04 per 60fps frame)
         const ALIGNMENT_DEV = 0.0; // 0.0 The percentage deviation of the alignment force. Not sure how much this really does. It may average to zero if this is random per frame.
         const STRAGGLER_DIST_SQ = 0.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers. The fuzz turned out to be a bug that was fixed, so disabled on the next line.
-        const STRAGGLER_FORCE = 0.0; // 5.0
+        const STRAGGLER_FORCE = 5.0; // 5.0
 
         // -- Anisotropic spacing (OFF: measured, does not achieve its goal here) -- //
         // Real starlings do not sit in a sphere of neighbours. Their nearest neighbours are found
@@ -1272,7 +1273,7 @@
         // is exactly equivalent to raising SEPARATION_WEIGHT, and it exists so switching
         // SEPARATION_NORMALIZE on does not by itself change how tight the flock reads. If the flock
         // comes out too loose after enabling normalisation, raise this; too tight, lower it.
-        const SEPARATION_REFERENCE_NEIGHBORS = 7.0; // Test 1.0-7.0 (NUM_NEIGHBORS is the ceiling).
+        const SEPARATION_REFERENCE_NEIGHBORS = 1.0; // Test 1.0-7.0 (NUM_NEIGHBORS is the ceiling).
 
         // Neighbour radii as multiples of bird size rather than absolute world units. uBirdSize
         // drives the drawn wingspan, so tying the interaction distances to it keeps the flock's
@@ -1280,7 +1281,7 @@
         // Without it, forces tuned at one bird size read as too strong or too weak at another.
         // Separation's collision floor (coreDist) has always been wingspan-based; this extends the
         // same treatment to the outer radii. 0.0 = absolute distances exactly as before.
-        const NEIGHBOR_SCALE_BY_SIZE = 1.0; // Test 0.0-1.0. 1.0 = radii fully proportional to bird size.
+        const NEIGHBOR_SCALE_BY_SIZE = 0.0; // Test 0.0-1.0. 1.0 = radii fully proportional to bird size.
 
         // --- Behavioural inertia ---
         // Real flocks propagate a turn as a sharp WAVE that travels several times faster than the
@@ -1306,7 +1307,7 @@
         // How fast a turn bleeds away with nothing sustaining it. 1.0 = no carry-over at all, which
         // collapses back to first-order; low values make turns persist and propagate further, but
         // too low and the flock circles rather than steering.
-        const TURN_DAMPING = 1.0;       // Test 0.1-0.6.
+        const TURN_DAMPING = 0.1;       // Test 0.1-0.6.
         // Torque gain: how hard the neighbour demand pushes the turn rate. 1.0 keeps the old
         // response magnitude, so raising INERTIA alone adds persistence without adding steering.
         const TURN_STIFFNESS = 0.1;      // Test 0.5-2.0.
@@ -1342,7 +1343,7 @@
         // steers proportionally more gently, so a bird with one distant neighbour does not haul on
         // the controls as hard as one packed among seven. In units of neighbours, so it is
         // independent of what the three weights are set to.
-        const NEIGHBOR_URGENCY_REFERENCE = 5.0; // 2.5. Test 1.0-5.0. Lower = more decisive when isolated.
+        const NEIGHBOR_URGENCY_REFERENCE = 1.0; // 2.5. Test 1.0-5.0. Lower = more decisive when isolated.
         // Inside the wing-tip radius, separation stops being one voice among three and becomes the
         // only one. A collision is not a preference to be averaged against the others: however the
         // ratios are set, a bird about to hit another should be doing exactly one thing. Without
@@ -1358,10 +1359,10 @@
         // effective radii from fully wingspan-proportional (0.0) to fully absolute-at-reference
         // (1.0). The per-pair collision floor (coreDist) stays wingspan-based regardless - only
         // the outer radii are compensated.
-        const NEIGHBOR_RADIUS_ABSOLUTE = 0.8; // Test 0.0-1.0.
+        const NEIGHBOR_RADIUS_ABSOLUTE = 1.0; // Test 0.0-1.0.
 
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
-        const NEIGHBOR_FALLOFF_POWER = 1.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
+        const NEIGHBOR_FALLOFF_POWER = 3.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
 
         const SEPARATION_ANISOTROPY = 2.5; // NOTE: only the LEGACY summed path implements this; with UNIFIED_NEIGHBOR_BLEND = 1.0 it is currently a dead knob.
 
@@ -1389,7 +1390,7 @@
         // escape that by flying at the FLOCK's speed rather than their own preferred speed, so the
         // answer is stronger speed-matching in alignment, not a better mass model. Preferred speed
         // stays uniform; mass only changes how fast a bird can CHANGE its velocity.
-        const BIRD_MASS_SPREAD = 1.0; // 0.0 = every bird responds alike (neutral); 1.0 = full size^3 mass against size^2 force. Test 0.0-1.0.
+        const BIRD_MASS_SPREAD = 0.0; // 0.0 = every bird responds alike (neutral); 1.0 = full size^3 mass against size^2 force. Test 0.0-1.0.
 
 
         // == Forces == //
@@ -1489,7 +1490,7 @@
         const TARGET_ORBIT_Y_PERIOD = 52.0;
 
         // -- Turbulence -- //
-        const BASE_TURBULENCE_WEIGHT = 0.06; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
+        const BASE_TURBULENCE_WEIGHT = 0.08; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
         const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
         const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
@@ -1518,7 +1519,7 @@
         let WATER_Y = 0; // Dynamically calculated
         let WATER_Z = 0;
         let WATER_ROTATION = 0;
-        let WATER_TILT = 12; // 13. Unrealistic but ensures that the reflections look further away and "feels" right. Otherwise birds rarely reflect at zero tilt.
+        let WATER_TILT = 11; // 13. Unrealistic but ensures that the reflections look further away and "feels" right. Otherwise birds rarely reflect at zero tilt.
         let WATER_REFLECTION = 1.0;
         // The reflection re-renders every bird from the mirrored camera, then the water shader blurs
         // it. Since the result is soft and tinted, we render it below native resolution for a large
@@ -1563,7 +1564,7 @@
         // spread across frames instead, which is safe because the array is a valid permutation at
         // every intermediate step - a half-finished sweep costs coherence, never birds. Higher =
         // tighter neighbourhoods and more GPU cost.
-        const SORT_PASSES_PER_FRAME = 8; // Test 4-24. Watch neighbour quality vs frame time.
+        const SORT_PASSES_PER_FRAME = 12; // Test 4-24. Watch neighbour quality vs frame time.
 
         // --- Boundary Configuration ---
         // Master switch for the whole containment system: the soft centering bowl AND the hard
@@ -1583,23 +1584,23 @@
         // WEIGHT = center-seeking strength (0.0 = off/neutral). START = force is zero within this
         // fraction of center->wall, then ramps to the wall.
         // X = horizontal, Y = vertical, Z = depth (toward/away from camera).
-        const BOUNDARY_SOFT_WEIGHT_X = 4.0; // 7.0. horizontal centering strength - the main knob.
-        const BOUNDARY_SOFT_WEIGHT_Y = 4.0; // 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
-        const BOUNDARY_SOFT_WEIGHT_Z = 4.0; // 4.0. depth centering strength.
+        const BOUNDARY_SOFT_WEIGHT_X = 8.0; // 7.0. horizontal centering strength - the main knob.
+        const BOUNDARY_SOFT_WEIGHT_Y = 6.0; // 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
+        const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // 4.0. depth centering strength.
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
-        const BOUNDARY_SOFT_START_Y = 0.8;   // 0.999. vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.8;   // 0.9. depth free-zone fraction.
-        const BOUNDARY_Z_MIN = -280; // -280 / Furthest
-        const BOUNDARY_Z_MAX = 20; // 20 / Closest
+        const BOUNDARY_SOFT_START_Y = 0.7;   // 0.999. vertical free-zone fraction.
+        const BOUNDARY_SOFT_START_Z = 0.4;   // 0.9. depth free-zone fraction.
+        const BOUNDARY_Z_MIN = -450; // -320 / Furthest
+        const BOUNDARY_Z_MAX = 65; // 30 / Closest
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
         // To lower the bottom while keeping the top in place, increase height and decrease offset.
-        const BASE_BOUNDARY_Y_MIN = 170; // 180 / Horizon-aligned bottom of the box, before screen adjustment.
+        const BASE_BOUNDARY_Y_MIN = 160; // 180 / Horizon-aligned bottom of the box, before screen adjustment.
         let BOUNDARY_Y_OFFSET = 0; // Dynamically set based on screen width, which influences horizon height.
-        const BASE_BOUNDARY_HEIGHT = 120; // 130 / Total height of the box. The bottom is BOUNDARY_Y_OFFSET, the top is BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT.
+        const BASE_BOUNDARY_HEIGHT = 135; // 130 / Total height of the box. The bottom is BOUNDARY_Y_OFFSET, the top is BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT.
         let BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
-        const BOUNDARY_WIDTH_MULT = 1.2; // 1.2. X% of screen width (e.g., for mobile)
+        const BOUNDARY_WIDTH_MULT = 1.4; // 1.2. X% of screen width (e.g., for mobile)
         const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // 1.7. Cap width at X% of screen height (for ultra-wide screens)
         const BOUNDARY_TILT_ANGLE = -8; // -10. Positive values tilt the bounding box down at the front (degrees)
 
