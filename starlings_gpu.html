@@ -1558,7 +1558,7 @@
         // so errors average out instead of anchoring into knots and bands. The window would need
         // either budgets far past its cost advantage or the exact uniform grid (Fix B in TODO.md)
         // to beat that. All the machinery stays, gated here, for that future work.
-        const SPATIAL_SORT_ENABLED = false; // true = Morton sort + window sampling (see above).
+        const SPATIAL_SORT_ENABLED = true; // true = Morton sort + window sampling (see above).
         // A full bitonic schedule over 2^18 texels is 171 passes, far too many for one frame. It is
         // spread across frames instead, which is safe because the array is a valid permutation at
         // every intermediate step - a half-finished sweep costs coherence, never birds. Higher =
