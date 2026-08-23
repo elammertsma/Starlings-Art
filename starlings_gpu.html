@@ -1527,6 +1527,13 @@
         const WATER_REFLECTION_SCALE = 0.8;
         const REFLECTION_BLUR_H = 2; // 1 or 2. Integers only.
         const REFLECTION_BLUR_V = 24; // 12+ looks amazing, matching the reflections of reeds in the photo. Integers only.
+        // The mirrored camera renders a frustum this much wider than the screen so the vertical blur
+        // still has real geometry to read at the frame edges. Without it the blur ran off the end of
+        // the reflection texture, which clamps, so the last row was replicated into hard vertical
+        // bars along the bottom edge that popped in and out as birds crossed the frustum. The margin
+        // this leaves below the edge is (overscan / 2) / (1 + overscan) of the frame height, and it
+        // must stay above the blur's reach of REFLECTION_BLUR_V / 2 / 1080 (1.1% at the default 24).
+        const REFLECTION_OVERSCAN = 0.05;
         let waterReflector;
         let waterWireframe;
         let currentVarYoffset = 0;
@@ -4672,9 +4679,11 @@ ${updateNearestCode}
                     const width = container ? container.clientWidth : window.innerWidth;
                     const height = container ? container.clientHeight : window.innerHeight;
                     const dpr = renderer.getPixelRatio();
-                    // Reflection target resolution. Kept below native since the reflection is blurred.
-                    const reflWidth = Math.max(1, Math.round(width * dpr * WATER_REFLECTION_SCALE));
-                    const reflHeight = Math.max(1, Math.round(height * dpr * WATER_REFLECTION_SCALE));
+                    // Reflection target resolution. Kept below native since the reflection is blurred,
+                    // then scaled up by the overscan so the extra frustum costs no sharpness.
+                    const reflScale = WATER_REFLECTION_SCALE * (1 + REFLECTION_OVERSCAN);
+                    const reflWidth = Math.max(1, Math.round(width * dpr * reflScale));
+                    const reflHeight = Math.max(1, Math.round(height * dpr * reflScale));
 
                     const geometryWater = new THREE.PlaneGeometry(WATER_WIDTH, WATER_LENGTH);
                     waterReflector = new THREE.Reflector(geometryWater, {
@@ -4722,7 +4731,7 @@ ${updateNearestCode}
                             void main() {
                                 vec2 uv = vUv.xy / vUv.w;
                                 vec2 texelSize = 1.0 / resolution;
-                                float blurScale = resolution.y / 1080.0;
+                                float blurScale = resolution.y / 1080.0 / ${(1 + REFLECTION_OVERSCAN).toFixed(4)}; // overscan-corrected, so the blur keeps its on-screen length
                                 
                                 vec3 sumColor = vec3(0.0);
                                 vec3 maxColor = vec3(0.0);
@@ -4801,6 +4810,11 @@ ${updateNearestCode}
                     const originalOnBeforeRender = waterReflector.onBeforeRender.bind(waterReflector);
                     const blackColor = new THREE.Color(0x000000);
                     const tempColor = new THREE.Color();
+                    // Reflector copies the projection of whatever camera it is handed and builds its
+                    // textureMatrix from that same matrix, so handing it a stand-in with a widened
+                    // frustum overscans the reflection with the water UVs still lining up.
+                    const overscanCamera = new THREE.PerspectiveCamera();
+                    overscanCamera.matrixAutoUpdate = false;
                     waterReflector.onBeforeRender = function(renderer, scene, camera) {
                         const oldBackground = scene.background;
                         const oldClearAlpha = renderer.getClearAlpha();
@@ -4822,8 +4836,18 @@ ${updateNearestCode}
                         scene.background = null;
                         renderer.setClearColor(blackColor, 0);
                         
+                        // Widen the frustum symmetrically. Reflector reads only these four things
+                        // off the camera it is given.
+                        overscanCamera.matrixWorld.copy(camera.matrixWorld);
+                        overscanCamera.near = camera.near;
+                        overscanCamera.far = camera.far;
+                        overscanCamera.viewport = camera.viewport;
+                        overscanCamera.projectionMatrix.copy(camera.projectionMatrix);
+                        overscanCamera.projectionMatrix.elements[0] /= (1 + REFLECTION_OVERSCAN);
+                        overscanCamera.projectionMatrix.elements[5] /= (1 + REFLECTION_OVERSCAN);
+
                         // Call original Reflector logic with explicit arguments
-                        originalOnBeforeRender(renderer, scene, camera);
+                        originalOnBeforeRender(renderer, scene, overscanCamera);
                         
                         // Restore
                         birdMesh.layers.disable(0);
