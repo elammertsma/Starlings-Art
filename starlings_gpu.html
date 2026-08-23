@@ -1534,6 +1534,10 @@
         // this leaves below the edge is (overscan / 2) / (1 + overscan) of the frame height, and it
         // must stay above the blur's reach of REFLECTION_BLUR_V / 2 / 1080 (1.1% at the default 24).
         const REFLECTION_OVERSCAN = 0.05;
+        // Where the visible frame starts inside the overscanned reflection texture, as a fraction
+        // of it. The blur works in that texture's space, but the background mask has to be read in
+        // screen space, so it converts back through this.
+        const REFLECTION_EDGE_MARGIN = REFLECTION_OVERSCAN / (2 * (1 + REFLECTION_OVERSCAN));
         let waterReflector;
         let waterWireframe;
         let currentVarYoffset = 0;
@@ -4772,8 +4776,12 @@ ${updateNearestCode}
                                 // We use the actual bird colors now, including bloom
                                 vec3 finalColor = combinedColor * sunColorCorrection;
                                 
-                                // Sample the background at the reflected UV to get the "clean" sky
-                                vec2 bgReflectedUv = vec2(1.0 - uv.x, uv.y) * tBackgroundRepeat + tBackgroundOffset;
+                                // Sample the background at the reflected UV to get the "clean" sky.
+                                // The photo's cover-fit repeat/offset are in screen space, so the
+                                // overscan has to come back out of uv first or the whole mask sits
+                                // inset from the frame it is meant to line up with.
+                                vec2 screenUv = (uv - ${(REFLECTION_EDGE_MARGIN).toFixed(6)}) * ${(1 + REFLECTION_OVERSCAN).toFixed(4)};
+                                vec2 bgReflectedUv = vec2(1.0 - screenUv.x, screenUv.y) * tBackgroundRepeat + tBackgroundOffset;
                                 
                                 // Sample background to get the yellow channel for alpha masking
                                 vec4 bgColor = texture2D(tBackground, bgReflectedUv);
