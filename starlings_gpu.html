@@ -589,7 +589,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.10.0 build 94<br />
+                    Version 0.11.0 build 106<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1091,7 +1091,7 @@
 
         // Change 4: realistic rear blind zone (starlings have a wide blind area behind the head).
         // Applied to alignment + cohesion only; separation stays omnidirectional (collision safety).
-        const VISION_BLIND_HALF_ANGLE_DEG = 60.0; // 60.0. half-width of rear blind cone; 40.0 is realistic, but causes stringing. 0 = full 360deg vision (neutral)
+        const VISION_BLIND_HALF_ANGLE_DEG = 40.0; // 60.0. half-width of rear blind cone; 40.0 is realistic, but causes stringing. 0 = full 360deg vision (neutral)
 
         // Change 5: lift-limited manoeuvring. Fixes closed vertical loops.
         //
@@ -1133,7 +1133,7 @@
         // weight was mix(gate, soft, uTopological) and uTopological is 1.0, so the gate was thrown
         // away. For reference, the last value it held (1000) is about 5.3 wingspans at
         // PRETTY_NUMBER birds, if you want to reproduce what it would have done.
-        const ALIGNMENT_WINGSPANS = 10.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 6.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -1191,7 +1191,7 @@
         // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
         // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
         // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
-        const COHESION_WINGSPANS = 12.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
+        const COHESION_WINGSPANS = 16.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
         const SEPARATION_WEIGHT = 4.0; // 15.0. Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
@@ -1519,7 +1519,7 @@
         let WATER_Y = 0; // Dynamically calculated
         let WATER_Z = 0;
         let WATER_ROTATION = 0;
-        let WATER_TILT = 12; // 13. Unrealistic but ensures that the reflections look further away and "feels" right. Otherwise birds rarely reflect at zero tilt.
+        let WATER_TILT = 11; // 13. Unrealistic but ensures that the reflections look further away and "feels" right. Otherwise birds rarely reflect at zero tilt.
         let WATER_REFLECTION = 1.0;
         // The reflection re-renders every bird from the mirrored camera, then the water shader blurs
         // it. Since the result is soft and tinted, we render it below native resolution for a large
@@ -1587,20 +1587,20 @@
         const BOUNDARY_SOFT_WEIGHT_X = 8.0; // 7.0. horizontal centering strength - the main knob.
         const BOUNDARY_SOFT_WEIGHT_Y = 6.0; // 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
         const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // 4.0. depth centering strength.
-        const BOUNDARY_SOFT_START_X = 0.1;   // 0.3. horizontal free-zone fraction.
+        const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.7;   // 0.999. vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.7;   // 0.9. depth free-zone fraction.
-        const BOUNDARY_Z_MIN = -320; // -280 / Furthest
-        const BOUNDARY_Z_MAX = 25; // 20 / Closest
+        const BOUNDARY_SOFT_START_Z = 0.4;   // 0.9. depth free-zone fraction.
+        const BOUNDARY_Z_MIN = -450; // -320 / Furthest
+        const BOUNDARY_Z_MAX = 65; // 30 / Closest
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
         // To lower the bottom while keeping the top in place, increase height and decrease offset.
-        const BASE_BOUNDARY_Y_MIN = 170; // 180 / Horizon-aligned bottom of the box, before screen adjustment.
+        const BASE_BOUNDARY_Y_MIN = 160; // 180 / Horizon-aligned bottom of the box, before screen adjustment.
         let BOUNDARY_Y_OFFSET = 0; // Dynamically set based on screen width, which influences horizon height.
         const BASE_BOUNDARY_HEIGHT = 135; // 130 / Total height of the box. The bottom is BOUNDARY_Y_OFFSET, the top is BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT.
         let BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
-        const BOUNDARY_WIDTH_MULT = 1.2; // 1.2. X% of screen width (e.g., for mobile)
+        const BOUNDARY_WIDTH_MULT = 1.4; // 1.2. X% of screen width (e.g., for mobile)
         const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // 1.7. Cap width at X% of screen height (for ultra-wide screens)
         const BOUNDARY_TILT_ANGLE = -8; // -10. Positive values tilt the bounding box down at the front (degrees)
 

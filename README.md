@@ -97,6 +97,8 @@ The simulation lives in **one place**: the root files `starlings_gpu.html` and `
 - **Android** stages them — including the `vendor/` libraries — into the app's Android assets at prebuild via the [`withLiveWallpaper`](plugins/withLiveWallpaper.js) plugin, so the app and live wallpaper run with no network access. The HTML already references the local `vendor/` copies, so it loads them straight from the bundled assets (see [Vendor scripts](docs/commands.md)).
 - **iOS** bundles the master via `require()`, unpacks it to a cache dir, and stamps it at runtime; the precompiled `vendor/tailwind.css` is bundled alongside, while the JS libraries load from their CDNs.
 
+Those last two paths must stay strictly separated, and that is what [`htmlSource.ios.ts`](htmlSource.ios.ts) / [`htmlSource.android.ts`](htmlSource.android.ts) are for. Metro resolves `require()` **statically**, so any asset `require()` it can reach from the entry point is copied into *every* platform's build — including Android, which already ships its own copy via the plugin. Keeping the iOS requires in a shared module made every Android build carry a second copy of the photo, the HTML, the icons and the CSS (4.2 MB of dead weight). **Every asset `require()` belongs in `htmlSource.ios.ts`**; `htmlSource.android.ts` must stay require-free.
+
 Every copy is also stamped with the current **version label** (see [Versioning](#versioning) below). If you add another local asset the web build needs, add its filename to the **`MASTER_FILES`** array in `sync-public.js` — that single list is the only thing to maintain. The generated copies (`public/`, `android/`) are git-ignored, so the root copies are always canonical.
 
 ### Versioning
