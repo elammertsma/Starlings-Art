@@ -242,7 +242,7 @@ Each force acts within its own **radius** and carries its own weight; the shader
 
 ### Reflections from a single image
 
-There is no second "reflection" texture and no second render of the flock from below. Instead, the water surface samples the rendered scene and **detects the sunset sky**: it looks at the region below the horizon for **bright pixels above a luminosity threshold whose red and green channels exceed their blue** — the signature of warm sunset light versus cool sky or shadow. Reflections are drawn **only where that test passes**, then **blurred far more vertically than horizontally** to mimic the long, smeared reflections of the reeds and mills already fixed in the background photograph. The effect is a reflection that feels painted into the same image — because, in a sense, it is.
+There is only **one image** in the scene — no foreground layer for the reeds, and no reflection painted into the photo. The flock is rendered a second time from a camera mirrored through the water plane, then smeared **far more vertically than horizontally** to match the long, soft reflections of the reeds and mills already fixed in the background photograph. What sells it is where those reflections are allowed to land: the shader reads **the photograph itself** at the mirrored point and paints a bird only where the photo is **bright and warm** — the white-yellow-orange glow of sky on water — so reflections fade out over the dark reeds and banks, and the reeds appear to stand in front of the flock. The mirrored camera renders a little **wider than the screen**, so the long vertical blur still has real geometry to read where the water runs off the bottom of the frame.
 
 ### Light, bloom, and the setting sun
 

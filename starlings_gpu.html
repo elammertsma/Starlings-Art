@@ -4795,18 +4795,11 @@ ${updateNearestCode}
                         depthWrite: false // false 
                     });
 
-                    // Ensure the render target has an alpha channel
-                    if (waterReflector.renderTarget) {
-                        waterReflector.renderTarget.texture.format = THREE.RGBAFormat;
-                    }
-
-                    // Enable layer 1 for the reflection camera so it sees ONLY the birds
-                    if (waterReflector.camera) {
-                        waterReflector.camera.layers.set(1); // ONLY reflect birds (layer 1)
-                    }
-
-                    // Override onBeforeRender to ensure background is white during reflection pass
-                    // This makes the original luminosity-based shader work (treating white as transparent)
+                    // The reflection target stays RGB. The water shader derives its alpha from the
+                    // luminance of the reflected birds, so an alpha channel would only cost bandwidth.
+                    //
+                    // Override onBeforeRender to clear the reflection pass to transparent black, so
+                    // the luminance the shader reads is the birds' own colour and bloom against nothing.
                     const originalOnBeforeRender = waterReflector.onBeforeRender.bind(waterReflector);
                     const blackColor = new THREE.Color(0x000000);
                     const tempColor = new THREE.Color();
@@ -4821,15 +4814,12 @@ ${updateNearestCode}
                         renderer.getClearColor(tempColor);
                         const oldClearColor = tempColor.clone();
                         
-                        // Ensure the reflector's internal camera sees layer 1 (birds)
-                        const virtualCamera = this.camera || this.virtualCamera;
-                        let oldVirtualMask;
-                        if (virtualCamera) {
-                            oldVirtualMask = virtualCamera.layers.mask;
-                            virtualCamera.layers.set(1);
-                        }
-                        
-                        // Temporarily enable layer 0 for birds as a fallback
+                        // Reflector keeps its mirrored camera private, so the birds are brought to it
+                        // rather than the other way round: they live on layer 1, which the main camera
+                        // renders on its own for the bloom pass, and are lent to layer 0 for the length
+                        // of the reflection pass. The only other thing on layer 0 is the water itself,
+                        // which Reflector hides while it renders, so the reflection ends up holding
+                        // nothing but birds.
                         birdMesh.layers.enable(0);
                         
                         // Use black background for reflection pass to capture bird colors/bloom
@@ -4851,9 +4841,6 @@ ${updateNearestCode}
                         
                         // Restore
                         birdMesh.layers.disable(0);
-                        if (virtualCamera) {
-                            virtualCamera.layers.mask = oldVirtualMask;
-                        }
                         scene.background = oldBackground;
                         renderer.setClearColor(oldClearColor, oldClearAlpha);
                     };
@@ -6167,11 +6154,14 @@ ${updateNearestCode}
                 updateBackgroundCover(scene.background, width, height);
             }
 
-            if (waterReflector && waterReflector.renderTarget) {
+            if (waterReflector) {
+                // Same size initWaterReflector() picks: below native because the reflection is
+                // blurred, then scaled up by the overscan margin the blur reads into.
                 const dpr = renderer.getPixelRatio();
-                const w = width * dpr;
-                const h = height * dpr;
-                waterReflector.renderTarget.setSize(w, h);
+                const reflScale = WATER_REFLECTION_SCALE * (1 + REFLECTION_OVERSCAN);
+                const w = Math.max(1, Math.round(width * dpr * reflScale));
+                const h = Math.max(1, Math.round(height * dpr * reflScale));
+                waterReflector.getRenderTarget().setSize(w, h);
                 if (waterReflector.material.uniforms.resolution) {
                     waterReflector.material.uniforms.resolution.value.set(w, h);
                 }
