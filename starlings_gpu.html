@@ -259,10 +259,12 @@
             z-index: 25;
             background: rgba(0, 0, 0, 0.35);
         }
-        /* "How does this simulation work?" / About modal — a large, centered dialog that shares
-           the info modal's translucent-gold look but is bigger and content-led. Same on every
-           platform (it carries the long-form story), and it sits above the info popup. */
-        #about-modal {
+        /* The two long-form dialogs — "How does this simulation work?" (About) and the Privacy
+           Policy — are one design: large, centered, content-led, sharing the info modal's
+           translucent-gold look at a bigger size, above the info popup and identical on every
+           platform. Styled together throughout so the pair can never drift apart. */
+        #about-modal,
+        #privacy-modal {
             display: none;
             position: fixed;
             top: 50%;
@@ -283,7 +285,8 @@
             -webkit-backdrop-filter: blur(8px);
             border: 1px solid rgba(255, 216, 184, 0.3);
         }
-        #about-backdrop {
+        #about-backdrop,
+        #privacy-backdrop {
             display: none;
             position: fixed;
             inset: 0;
@@ -295,38 +298,50 @@
                click-to-close on the backdrop never fires. */
             pointer-events: auto;
         }
-        #about-modal-close-bar { border-color: rgba(255, 216, 184, 0.4); }
-        #about-modal-body {
+        #about-modal-close-bar,
+        #privacy-modal-close-bar { border-color: rgba(255, 216, 184, 0.4); }
+        #about-modal-body,
+        #privacy-modal-body {
             scrollbar-width: thin;
             scrollbar-color: rgba(255, 216, 184, 0.5) transparent;
         }
-        #about-modal-body::-webkit-scrollbar { width: 8px; }
-        #about-modal-body::-webkit-scrollbar-track { background: transparent; }
-        #about-modal-body::-webkit-scrollbar-thumb { background-color: rgba(255, 216, 184, 0.5); border-radius: 4px; }
-        #about-modal-body::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 216, 184, 0.7); }
-        #about-modal h2 {
+        #about-modal-body::-webkit-scrollbar,
+        #privacy-modal-body::-webkit-scrollbar { width: 8px; }
+        #about-modal-body::-webkit-scrollbar-track,
+        #privacy-modal-body::-webkit-scrollbar-track { background: transparent; }
+        #about-modal-body::-webkit-scrollbar-thumb,
+        #privacy-modal-body::-webkit-scrollbar-thumb { background-color: rgba(255, 216, 184, 0.5); border-radius: 4px; }
+        #about-modal-body::-webkit-scrollbar-thumb:hover,
+        #privacy-modal-body::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 216, 184, 0.7); }
+        #about-modal h2,
+        #privacy-modal h2 {
             font-size: 20px;
             font-weight: 700;
             margin: 0 0 2px 0;
             color: rgba(255, 216, 184, 1.0);
         }
-        #about-modal .about-subtitle {
+        #about-modal .about-subtitle,
+        #privacy-modal .about-subtitle {
             font-size: 12.5px;
             font-style: italic;
             opacity: 0.85;
             margin: 0 0 14px 0;
         }
-        #about-modal h3 {
+        #about-modal h3,
+        #privacy-modal h3 {
             font-size: 15px;
             font-weight: 700;
             margin: 18px 0 6px 0;
             color: rgba(255, 216, 184, 1.0);
         }
-        #about-modal p { margin: 0 0 12px 0; }
-        #about-modal p:last-child { margin-bottom: 0; }
-        #about-modal em { color: rgba(255, 216, 184, 1.0); }
-        #about-modal strong { color: rgba(255, 216, 184, 1.0); }
-        #about-modal a { text-decoration: underline; color: rgba(255, 216, 184, 1.0); }
+        #about-modal p, #privacy-modal p { margin: 0 0 12px 0; }
+        #about-modal p:last-child, #privacy-modal p:last-child { margin-bottom: 0; }
+        #about-modal em, #privacy-modal em { color: rgba(255, 216, 184, 1.0); }
+        #about-modal strong, #privacy-modal strong { color: rgba(255, 216, 184, 1.0); }
+        #about-modal a, #privacy-modal a { text-decoration: underline; color: rgba(255, 216, 184, 1.0); }
+        /* Only the privacy policy uses lists; Tailwind's reset strips bullets, so restore them. */
+        #privacy-modal ul { margin: 0 0 12px 0; padding-left: 20px; list-style: disc; }
+        #privacy-modal li { margin: 0 0 4px 0; }
         /* The "How does this simulation work?" link inside the info modal. */
         #about-link {
             color: rgba(255, 216, 184, 1.0);
@@ -575,7 +590,8 @@
                 </p>
                 <p id="info-version">
                     Version 0.10.0 build 92<br />
-                    Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.
+                    Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
+                    <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
             </div>
             <div id="info-modal-app-content" class="flex-none flex flex-col gap-4 items-center border-t pt-2">
@@ -703,6 +719,123 @@
                 <p>
                     <em>Meditate and watch for a while. Like the real thing, it rewards patience. The longer you look, the more
                     the murmuration seems to be alive.</em>
+                </p>
+            </div>
+        </div>
+
+        <!-- Privacy Policy modal. The same dialog as the About modal above — one shared block of
+             CSS, one shared open/close implementation — opened from the link in the info modal and
+             automatically at starlingsart.com/privacy (see the load handler). -->
+        <div id="privacy-backdrop"></div>
+        <div id="privacy-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
+            <div id="privacy-modal-close-bar" class="flex flex-none items-center justify-between border-b pb-2">
+                <h2>Privacy Policy</h2>
+                <button id="privacy-close" title="Close">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div id="privacy-modal-body" class="flex-1 min-h-0 overflow-y-auto py-3 px-1">
+                <p class="about-subtitle">Starlings is about birds, not your data.</p>
+
+                <p>
+                    The Starlings website and app are all about showing you beautiful murmurations,
+                    for free, with no ads and no accounts. There is nothing to sign up for and nothing
+                    to fill in. You open it, the birds fly, and that is all it ever asks of you. This is 
+                    what does and doesn't happen with your information.
+                </p>
+
+                <h3>We do not collect:</h3>
+                <ul>
+                    <li>your name, email address, phone number or any password;</li>
+                    <li>your location, your contacts, your photos, your files, your camera or your microphone;</li>
+                    <li>payment details, since the Starlings website and app are completely free and ad-free;</li>
+                    <li>anything at all that could identify you or build up a picture of who you are.</li>
+                </ul>
+                <p>
+                    There are no cookies, no advertising trackers and no code from other companies
+                    running in your browser. Everything the page needs, from the birds to the
+                    photograph of Kinderdijk behind them, comes from Starlings itself, so nobody else
+                    sees your visit. Nothing is ever sold or shared, because there is nothing to sell
+                    or share.
+                </p>
+
+                <h3>What we do keep</h3>
+                <p>
+                    Only anonymous usage data: simple counts that describe a visit rather than a
+                    visitor. In practice that is little more than the ordinary note every website makes
+                    of a page being opened, such as the time, what was asked for, the kind of browser
+                    or device, and roughly which country the visit came from. It is only ever looked at
+                    as a total, and it exists for one reason, which is to know whether the murmuration
+                    is running well for everyone.
+                    <strong>No personally identifiable information is collected or retained.</strong>
+                </p>
+                <p>
+                    The website is hosted by Google Firebase Hosting, which keeps a short-lived log of
+                    those requests in order to serve the pages and keep the site safe. Those logs are
+                    deleted automatically and are never used to recognise or follow anyone.
+                </p>
+
+                <h3>The app runs fully offline</h3>
+                <p>
+                    The Starlings app, live wallpaper included, does not have permission to access the
+                    internet. Android itself enforces that, so the app cannot send anything anywhere. 
+                    Every bird and every pixel is already inside the app and runs on
+                    your own device, never going online for anything. The Google Play Store still shows
+                    any developer how often an app was installed and how people rated or reviewed it.
+                    This is data Google collects and which can be removed through Google data deletion 
+                    tools.
+                </p>
+
+                <h3>What stays on your device</h3>
+                <p>
+                    Starlings remembers your display settings so that it looks the way you left it: the
+                    quality level you chose, and in the app the number of birds you picked for your
+                    live wallpaper. They are saved on your own device, in your browser or in the app's
+                    own private storage. They are not tracking cookies, they never leave your device,
+                    and clearing your browsing data or uninstalling the app erases them completely.
+                </p>
+
+                <h3>Children</h3>
+                <p>
+                    Starlings is a flock of birds at sunset and is suitable for every age. As
+                    nothing personal is collected from anyone, nothing personal is collected from
+                    children either.
+                </p>
+
+                <h3>Your rights and the law</h3>
+                <p>
+                    Starlings is built to comply with the European Union's General Data Protection
+                    Regulation (GDPR) and its equivalent in the United Kingdom, with the California
+                    Consumer Privacy Act (CCPA), and with the Children's Online Privacy Protection Act
+                    (COPPA) in the United States. Those laws give you the right to see your personal
+                    data, to correct it, to have it deleted, to take it elsewhere and to object to its
+                    use. Starlings meets all of them in the simplest way there is, by never collecting
+                    personal data in the first place. It is not possible to request data or its
+                    deletion, because none is collected. There is no cookie consent banner here as you
+                    are not being tracked by cookies (or any other means).
+                </p>
+                <p>
+                    There is one technical caveat: every visit to any website arrives with a
+                    network address, and it is stored temporarily in the short-lived server logs described above.
+                    European law treats that as personal data, so to be precise: it is used only to
+                    deliver the page and to protect the site from abuse, it is kept briefly and then
+                    deleted, and it is never linked to a person or combined with anything else.
+                    Starlings is run by Eric Lammertsma, who is responsible for this policy and for
+                    that handful of data. If you ever feel something here is not right, you are free to
+                    raise it with your national data protection authority, though an email is recommended
+                    and is very probably quicker and easier.
+                </p>
+
+                <h3>Questions</h3>
+                <p>
+                    Write to <a href="mailto:support@starlingsart.com?subject=Privacy question">support@starlingsart.com</a>
+                    and I, Eric, will answer. Any question about privacy is welcome, even if the answer is
+                    usually going to be that there is nothing to show you.
+                </p>
+
+                <p>
+                    <em>Last updated: August 2026. If this policy ever changes, the new version simply
+                    appears here.</em>
                 </p>
             </div>
         </div>
@@ -1943,80 +2076,99 @@
                 }
             }
 
-            // --- "How does this simulation work?" / About modal ---
-            // A large centered dialog with the long-form story. Opened from the link in the info
-            // modal, and automatically when the page is reached at /about (or #about). Because the
-            // simulation HTML is served directly as the site root, the URL can be read straight
-            // from location and reflected with the History API for a shareable /about deep link.
-            const aboutModal = document.getElementById('about-modal');
-            const aboutBackdrop = document.getElementById('about-backdrop');
-            const aboutClose = document.getElementById('about-close');
-            const aboutLink = document.getElementById('about-link');
+            // --- The long-form dialogs: "How does this simulation work?" (About) and Privacy Policy ---
+            // Two large centered dialogs that behave identically: each is opened from its link in the
+            // info modal, and automatically when the page is reached at its own path (/about,
+            // /privacy) or matching hash. Because the simulation HTML is served directly as the site
+            // root, the URL can be read straight from location and reflected with the History API for
+            // shareable deep links. Each dialog's elements follow one id convention — <name>-modal,
+            // -backdrop, -close, -modal-body and <name>-link — so adding another is one line here.
+            const docModals = ['about', 'privacy'].map((name) => {
+                const modal = document.getElementById(name + '-modal');
+                if (!modal) return null;
+                const backdrop = document.getElementById(name + '-backdrop');
+                const body = document.getElementById(name + '-modal-body');
+                const path = '/' + name;
 
-            if (aboutModal) {
-                const openAbout = (updateUrl = true) => {
-                    aboutModal.style.display = 'flex';
-                    if (aboutBackdrop) aboutBackdrop.style.display = 'block';
-                    const body = document.getElementById('about-modal-body');
+                const open = (updateUrl = true) => {
+                    modal.style.display = 'flex';
+                    if (backdrop) backdrop.style.display = 'block';
                     if (body) body.scrollTop = 0;
-                    // Reflect the deep link so the open modal is shareable as /about. Guarded:
-                    // history/pathname are meaningless when the file is loaded via file:// in the
-                    // native app, so any failure is ignored and the modal still works.
+                    // Reflect the deep link so the open modal is shareable as /about or /privacy.
+                    // Guarded: history/pathname are meaningless when the file is loaded via file://
+                    // in the native app, so any failure is ignored and the modal still works.
                     if (updateUrl) {
                         try {
-                            if (location.pathname !== '/about') {
-                                history.pushState({ about: true }, '', '/about');
+                            if (location.pathname !== path) {
+                                history.pushState({ doc: name }, '', path);
                             }
                         } catch (e) { /* file:// or restricted history — ignore */ }
                     }
                 };
-                const closeAbout = (updateUrl = true) => {
-                    aboutModal.style.display = 'none';
-                    if (aboutBackdrop) aboutBackdrop.style.display = 'none';
+                const close = (updateUrl = true) => {
+                    modal.style.display = 'none';
+                    if (backdrop) backdrop.style.display = 'none';
                     if (updateUrl) {
                         try {
-                            if (location.pathname === '/about') {
+                            if (location.pathname === path) {
                                 history.pushState({}, '', '/');
                             }
                         } catch (e) { /* ignore */ }
                     }
                 };
 
-                if (aboutLink) {
-                    aboutLink.addEventListener('click', (event) => {
+                const link = document.getElementById(name + '-link');
+                if (link) {
+                    link.addEventListener('click', (event) => {
                         event.preventDefault();
                         event.stopPropagation();
-                        // Hand off from the smaller info popup to the larger About modal.
+                        // Hand off from the smaller info popup to the larger dialog.
                         if (infoModal) {
                             infoModal.style.display = 'none';
                             if (!isMobile) infoModal.style.opacity = '0';
                         }
                         if (infoBackdrop) infoBackdrop.style.display = 'none';
-                        openAbout();
+                        open();
                     });
                 }
-                if (aboutClose) {
-                    aboutClose.addEventListener('click', (event) => {
+                const closeBtn = document.getElementById(name + '-close');
+                if (closeBtn) {
+                    closeBtn.addEventListener('click', (event) => {
                         event.stopPropagation();
-                        closeAbout();
+                        close();
                     });
                 }
-                if (aboutBackdrop) aboutBackdrop.addEventListener('click', () => closeAbout());
+                if (backdrop) backdrop.addEventListener('click', () => close());
+
+                return { name, path, modal, open, close };
+            }).filter(Boolean);
+
+            if (docModals.length) {
                 document.addEventListener('keydown', (event) => {
-                    if (event.key === 'Escape' && aboutModal.style.display === 'flex') closeAbout();
-                });
-                // Back/forward between / and /about toggles the modal without reloading.
-                window.addEventListener('popstate', () => {
-                    if (location.pathname === '/about') openAbout(false);
-                    else closeAbout(false);
+                    if (event.key !== 'Escape') return;
+                    for (const doc of docModals) {
+                        if (doc.modal.style.display === 'flex') doc.close();
+                    }
                 });
 
-                // Deep-link: open automatically at /about (e.g. starlingsart.com/about) or #about.
-                let pathname = '/';
-                try { pathname = location.pathname.replace(/\/+$/, '') || '/'; } catch (e) { /* ignore */ }
-                if (pathname === '/about' || location.hash === '#about') {
-                    openAbout(false);
-                }
+                // Show whichever dialog the current URL names, and hide the others. Used both for
+                // back/forward (which must not reload) and once at load for the deep link itself.
+                const syncDocModalsToUrl = () => {
+                    let pathname = '/';
+                    let hash = '';
+                    try {
+                        pathname = location.pathname.replace(/\/+$/, '') || '/';
+                        hash = location.hash;
+                    } catch (e) { /* ignore */ }
+                    for (const doc of docModals) {
+                        if (pathname === doc.path || hash === '#' + doc.name) doc.open(false);
+                        else doc.close(false);
+                    }
+                };
+                window.addEventListener('popstate', syncDocModalsToUrl);
+
+                // Deep-link: open automatically at e.g. starlingsart.com/privacy, or #privacy.
+                syncDocModalsToUrl();
             }
 
             const birdToggle = document.getElementById('bird-toggle');
