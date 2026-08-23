@@ -49,6 +49,36 @@ Output: `android/app/build/outputs/bundle/release/app-release.aab`
 > Requires the signing credentials in your **global** `~/.gradle/gradle.properties` — see [Signing setup](#signing-setup-one-time) below.
 > The release build prints the version name + `versionCode` (see [Versioning](#versioning)) so you can confirm it won't clash with a build already in the Play Console, and **drops the `INTERNET` permission** (the app is fully offline via vendored scripts).
 
+### App size
+
+Play delivers an AAB **per device ABI**, so the number that matters is the per-device
+download in the Play Console — not the size of the `.aab` file, which contains all four
+architectures at once. For an `arm64-v8a` device the payload breaks down roughly as:
+
+| Part | Size | Notes |
+|---|---|---|
+| React Native + Hermes native libs | ~10.9 MB | `libreactnative.so` alone is 6.4 MB; stored uncompressed |
+| `classes.dex` | ~3 MB | shrunk by R8 — see below |
+| `assets/` (HTML, `vendor/`, photo, icons) | ~0.9 MB | the whole simulation |
+| icons, splash, resources | ~0.5 MB | |
+
+The simulation is the *small* part; the React Native runtime dominates. Two things keep
+it from getting worse:
+
+- **R8** is on for release builds (`enableProguardInReleaseBuilds` in [`app.json`](../app.json)),
+  with a keep rule for `com.starlings.app.**` because the live wallpaper's classes are
+  reached by name rather than by a call R8 can trace. **Smoke-test a release build on a
+  device after touching the native code** — set the wallpaper, open the quality menu.
+- **Asset requires are platform-split** — see [`htmlSource.ios.ts`](../htmlSource.ios.ts)
+  and the README. Android must never `require()` the HTML or the photo; it already ships
+  them via the plugin, and Metro would happily bundle a second copy.
+
+Further levers, in rough order of payoff: subset `vendor/lucide.min.js` (317 KB for 12
+icons), swap `vendor/three.min.js` (603 KB) for a tree-shaken build, or enable
+`enableShrinkResourcesInReleaseBuilds` (small win here — the app has few Android
+resources — and it can strip resources that are only looked up by name, so verify before
+shipping).
+
 ---
 
 ## Versioning
