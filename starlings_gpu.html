@@ -589,7 +589,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.11.0 build 106<br />
+                    Version 0.12.2 build 111<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1521,12 +1521,33 @@
         let WATER_ROTATION = 0;
         let WATER_TILT = 11; // 13. Unrealistic but ensures that the reflections look further away and "feels" right. Otherwise birds rarely reflect at zero tilt.
         let WATER_REFLECTION = 1.0;
-        // The reflection re-renders every bird from the mirrored camera, then the water shader blurs
-        // it. Since the result is soft and tinted, we render it below native resolution for a large
-        // fill saving with no perceptible quality loss. 1.0 = native; 0.5 = quarter the pixels.
+        // How far a bird's reflection falls, as a multiple of its height above the water. The
+        // reflection is cast along the camera's own up axis rather than the water's normal, and that
+        // is what keeps a bird and its reflection in the same screen column. The camera is pitched
+        // up (CAMERA_ANGLE), so vertical lines in the world converge on screen the way they do in a
+        // photograph of a tall building taken from the pavement: a true mirror image lands nearer
+        // the lens than its own bird, and perspective then throws it outward - imperceptibly at the
+        // centre of the frame, badly at the edges of a wide one. 2.0 is a true reflection's distance
+        // below the surface; 2.4 matches the drop the old mirrored camera gave, so the reflections
+        // still read as far away.
+        const REFLECTION_DROP = 2.4;
+        // The reflection re-renders every bird, then the water shader blurs it. Since the result is
+        // soft and tinted, we render it below native resolution for a large fill saving with no
+        // perceptible quality loss. 1.0 = native; 0.5 = quarter the pixels.
         const WATER_REFLECTION_SCALE = 0.8;
         const REFLECTION_BLUR_H = 2; // 1 or 2. Integers only.
         const REFLECTION_BLUR_V = 24; // 12+ looks amazing, matching the reflections of reeds in the photo. Integers only.
+        // The reflection pass renders a frustum this much wider than the screen so the vertical blur
+        // still has real geometry to read at the frame edges. Without it the blur ran off the end of
+        // the reflection texture, which clamps, so the last row was replicated into hard vertical
+        // bars along the bottom edge that popped in and out as birds crossed the frustum. The margin
+        // this leaves below the edge is (overscan / 2) / (1 + overscan) of the frame height, and it
+        // must stay above the blur's reach of REFLECTION_BLUR_V / 2 / 1080 (1.1% at the default 24).
+        const REFLECTION_OVERSCAN = 0.05;
+        // Where the visible frame starts inside the overscanned reflection texture, as a fraction
+        // of it. The blur works in that texture's space, but the background mask has to be read in
+        // screen space, so it converts back through this.
+        const REFLECTION_EDGE_MARGIN = REFLECTION_OVERSCAN / (2 * (1 + REFLECTION_OVERSCAN));
         let waterReflector;
         let waterWireframe;
         let currentVarYoffset = 0;
@@ -4672,13 +4693,14 @@ ${updateNearestCode}
                     const width = container ? container.clientWidth : window.innerWidth;
                     const height = container ? container.clientHeight : window.innerHeight;
                     const dpr = renderer.getPixelRatio();
-                    // Reflection target resolution. Kept below native since the reflection is blurred.
-                    const reflWidth = Math.max(1, Math.round(width * dpr * WATER_REFLECTION_SCALE));
-                    const reflHeight = Math.max(1, Math.round(height * dpr * WATER_REFLECTION_SCALE));
+                    // Reflection target resolution. Kept below native since the reflection is blurred,
+                    // then scaled up by the overscan so the extra frustum costs no sharpness.
+                    const reflScale = WATER_REFLECTION_SCALE * (1 + REFLECTION_OVERSCAN);
+                    const reflWidth = Math.max(1, Math.round(width * dpr * reflScale));
+                    const reflHeight = Math.max(1, Math.round(height * dpr * reflScale));
 
                     const geometryWater = new THREE.PlaneGeometry(WATER_WIDTH, WATER_LENGTH);
                     waterReflector = new THREE.Reflector(geometryWater, {
-                        clipBias: 0.003, // Try modifying this
                         textureWidth: reflWidth,
                         textureHeight: reflHeight,
                         color: 0xeb8a60 // eb8a60 lighter sunset tint - Sunset tint - eb795b warm peach - 56342e warm brown (desaturates the reflection a bit)
@@ -4722,7 +4744,7 @@ ${updateNearestCode}
                             void main() {
                                 vec2 uv = vUv.xy / vUv.w;
                                 vec2 texelSize = 1.0 / resolution;
-                                float blurScale = resolution.y / 1080.0;
+                                float blurScale = resolution.y / 1080.0 / ${(1 + REFLECTION_OVERSCAN).toFixed(4)}; // overscan-corrected, so the blur keeps its on-screen length
                                 
                                 vec3 sumColor = vec3(0.0);
                                 vec3 maxColor = vec3(0.0);
@@ -4757,14 +4779,21 @@ ${updateNearestCode}
                                 
                                 // Sharpen the reflection alpha
                                 float birdIntensity = clamp(pow(combinedLum, 0.3), 0.0, 1.0);
-                                birdIntensity = pow(birdIntensity, 4.5); // 4.5 / Increases constrast
+                                birdIntensity = pow(birdIntensity, 5.5); // 4.5 / Increases constrast
                                 
                                 // Tint the reflected color with the sunset color
                                 // We use the actual bird colors now, including bloom
                                 vec3 finalColor = combinedColor * sunColorCorrection;
                                 
-                                // Sample the background at the reflected UV to get the "clean" sky
-                                vec2 bgReflectedUv = vec2(1.0 - uv.x, uv.y) * tBackgroundRepeat + tBackgroundOffset;
+                                // Sample the background at this water pixel's own place in the frame
+                                // to get the "clean" sky. The photo's cover-fit repeat/offset are in
+                                // screen space, so the overscan has to come back out of uv first or
+                                // the whole mask sits inset from the frame it is meant to line up
+                                // with. Nothing is flipped on the way: uv is already the screen
+                                // coordinate, because the reflection renders from the real camera.
+                                // (A mirrored camera hands back x-mirrored UVs and would need one.)
+                                vec2 screenUv = (uv - ${(REFLECTION_EDGE_MARGIN).toFixed(6)}) * ${(1 + REFLECTION_OVERSCAN).toFixed(4)};
+                                vec2 bgReflectedUv = screenUv * tBackgroundRepeat + tBackgroundOffset;
                                 
                                 // Sample background to get the yellow channel for alpha masking
                                 vec4 bgColor = texture2D(tBackground, bgReflectedUv);
@@ -4786,50 +4815,117 @@ ${updateNearestCode}
                         depthWrite: false // false 
                     });
 
-                    // Ensure the render target has an alpha channel
-                    if (waterReflector.renderTarget) {
-                        waterReflector.renderTarget.texture.format = THREE.RGBAFormat;
-                    }
-
-                    // Enable layer 1 for the reflection camera so it sees ONLY the birds
-                    if (waterReflector.camera) {
-                        waterReflector.camera.layers.set(1); // ONLY reflect birds (layer 1)
-                    }
-
-                    // Override onBeforeRender to ensure background is white during reflection pass
-                    // This makes the original luminosity-based shader work (treating white as transparent)
-                    const originalOnBeforeRender = waterReflector.onBeforeRender.bind(waterReflector);
+                    // The reflection target stays RGB. The water shader derives its alpha from the
+                    // luminance of the reflected birds, so an alpha channel would only cost bandwidth.
+                    //
+                    // Reflector supplies the mesh and the render target, but the pass below is ours:
+                    // a true mirror image does not line up under its bird on screen here, so we cast
+                    // the reflection ourselves. See REFLECTION_DROP for why. The pass also clears to
+                    // transparent black, so the luminance the water shader reads is the birds' own
+                    // colour and bloom against nothing.
                     const blackColor = new THREE.Color(0x000000);
                     const tempColor = new THREE.Color();
+                    const reflectionCamera = new THREE.PerspectiveCamera();
+                    reflectionCamera.matrixAutoUpdate = false;
+                    const reflectionPlane = new THREE.Plane();
+                    const planeNormal = new THREE.Vector3();
+                    const planePoint = new THREE.Vector3();
+                    const planeRotation = new THREE.Matrix4();
+                    const dropMatrix = new THREE.Matrix4();
+                    // Clip space runs -1..1, texture space 0..1.
+                    const uvBias = new THREE.Matrix4().set(
+                        0.5, 0.0, 0.0, 0.5,
+                        0.0, 0.5, 0.0, 0.5,
+                        0.0, 0.0, 0.5, 0.5,
+                        0.0, 0.0, 0.0, 1.0
+                    );
+                    const reflectionTarget = waterReflector.getRenderTarget();
+                    const textureMatrix = waterReflector.material.uniforms.textureMatrix.value;
+
                     waterReflector.onBeforeRender = function(renderer, scene, camera) {
                         const oldBackground = scene.background;
                         const oldClearAlpha = renderer.getClearAlpha();
                         renderer.getClearColor(tempColor);
                         const oldClearColor = tempColor.clone();
-                        
-                        // Ensure the reflector's internal camera sees layer 1 (birds)
-                        const virtualCamera = this.camera || this.virtualCamera;
-                        let oldVirtualMask;
-                        if (virtualCamera) {
-                            oldVirtualMask = virtualCamera.layers.mask;
-                            virtualCamera.layers.set(1);
-                        }
-                        
-                        // Temporarily enable layer 0 for birds as a fallback
+
+                        // The birds live on layer 1, which the main camera renders on its own for the
+                        // bloom pass, and are lent to layer 0 for the length of the reflection pass.
+                        // The only other thing on layer 0 is the water itself, which is hidden while
+                        // the pass runs, so the reflection ends up holding nothing but birds.
                         birdMesh.layers.enable(0);
-                        
+
                         // Use black background for reflection pass to capture bird colors/bloom
                         scene.background = null;
                         renderer.setClearColor(blackColor, 0);
-                        
-                        // Call original Reflector logic with explicit arguments
-                        originalOnBeforeRender(renderer, scene, camera);
-                        
+
+                        // The water plane in camera space, as height(X) = normal.X + constant.
+                        planeRotation.extractRotation(waterReflector.matrixWorld);
+                        planeNormal.set(0, 0, 1).applyMatrix4(planeRotation);
+                        planePoint.setFromMatrixPosition(waterReflector.matrixWorld);
+                        reflectionPlane.setFromNormalAndCoplanarPoint(planeNormal, planePoint)
+                                       .applyMatrix4(camera.matrixWorldInverse);
+                        const n = reflectionPlane.normal;
+
+                        // Cast the reflection: slide every point down the camera's own up axis by
+                        // REFLECTION_DROP times its height above the water. Three things come out of
+                        // doing it this way rather than mirroring the world. Points on the water stay
+                        // put, so the surface's own UVs below are still plain screen coordinates.
+                        // Camera depth is untouched, so a reflection is the same size as its bird and
+                        // birds close to the lens can no longer fling theirs off the side of the
+                        // frame. And the slide runs parallel to the screen's vertical, so a bird and
+                        // its reflection share a screen column at any height or distance.
+                        //
+                        // n.y is how squarely the water faces the camera's up axis. It cannot reach
+                        // zero while we are looking down on the surface at all, but the water tilt is
+                        // on a slider, so it is clamped rather than trusted.
+                        const drop = REFLECTION_DROP / Math.max(n.y, 0.05);
+                        dropMatrix.set(
+                            1.0, 0.0, 0.0, 0.0,
+                            -drop * n.x, 1.0 - drop * n.y, -drop * n.z, -drop * reflectionPlane.constant,
+                            0.0, 0.0, 1.0, 0.0,
+                            0.0, 0.0, 0.0, 1.0
+                        );
+
+                        // Widen the frustum symmetrically for the overscan, then fold the drop in.
+                        reflectionCamera.matrixWorld.copy(camera.matrixWorld);
+                        reflectionCamera.matrixWorldInverse.copy(camera.matrixWorldInverse);
+                        reflectionCamera.near = camera.near;
+                        reflectionCamera.far = camera.far;
+                        reflectionCamera.viewport = camera.viewport;
+                        reflectionCamera.projectionMatrix.copy(camera.projectionMatrix);
+                        reflectionCamera.projectionMatrix.elements[0] /= (1 + REFLECTION_OVERSCAN);
+                        reflectionCamera.projectionMatrix.elements[5] /= (1 + REFLECTION_OVERSCAN);
+                        reflectionCamera.projectionMatrix.multiply(dropMatrix);
+                        reflectionCamera.projectionMatrixInverse.copy(reflectionCamera.projectionMatrix).invert();
+
+                        // Project the water's own vertices through that same matrix to get the UVs it
+                        // reads the reflection with. Because the drop leaves the water plane where it
+                        // is, these come out as screen coordinates, which is what the background mask
+                        // in the fragment shader counts on.
+                        textureMatrix.copy(uvBias)
+                                     .multiply(reflectionCamera.projectionMatrix)
+                                     .multiply(camera.matrixWorldInverse)
+                                     .multiply(waterReflector.matrixWorld);
+
+                        const oldRenderTarget = renderer.getRenderTarget();
+                        const oldXrEnabled = renderer.xr.enabled;
+                        const oldShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+                        renderer.xr.enabled = false; // Avoid camera modification
+                        renderer.shadowMap.autoUpdate = false; // Avoid re-computing shadows
+                        reflectionTarget.texture.encoding = renderer.outputEncoding;
+                        waterReflector.visible = false; // Keep the water out of its own reflection
+                        renderer.setRenderTarget(reflectionTarget);
+                        renderer.state.buffers.depth.setMask(true); // So the depth buffer can clear
+                        if (renderer.autoClear === false) renderer.clear();
+                        renderer.render(scene, reflectionCamera);
+                        waterReflector.visible = true;
+                        renderer.setRenderTarget(oldRenderTarget);
+                        renderer.xr.enabled = oldXrEnabled;
+                        renderer.shadowMap.autoUpdate = oldShadowAutoUpdate;
+                        if (camera.viewport !== undefined) renderer.state.viewport(camera.viewport);
+
                         // Restore
                         birdMesh.layers.disable(0);
-                        if (virtualCamera) {
-                            virtualCamera.layers.mask = oldVirtualMask;
-                        }
                         scene.background = oldBackground;
                         renderer.setClearColor(oldClearColor, oldClearAlpha);
                     };
@@ -6143,11 +6239,14 @@ ${updateNearestCode}
                 updateBackgroundCover(scene.background, width, height);
             }
 
-            if (waterReflector && waterReflector.renderTarget) {
+            if (waterReflector) {
+                // Same size initWaterReflector() picks: below native because the reflection is
+                // blurred, then scaled up by the overscan margin the blur reads into.
                 const dpr = renderer.getPixelRatio();
-                const w = width * dpr;
-                const h = height * dpr;
-                waterReflector.renderTarget.setSize(w, h);
+                const reflScale = WATER_REFLECTION_SCALE * (1 + REFLECTION_OVERSCAN);
+                const w = Math.max(1, Math.round(width * dpr * reflScale));
+                const h = Math.max(1, Math.round(height * dpr * reflScale));
+                waterReflector.getRenderTarget().setSize(w, h);
                 if (waterReflector.material.uniforms.resolution) {
                     waterReflector.material.uniforms.resolution.value.set(w, h);
                 }

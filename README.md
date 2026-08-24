@@ -242,7 +242,13 @@ Each force acts within its own **radius** and carries its own weight; the shader
 
 ### Reflections from a single image
 
-There is no second "reflection" texture and no second render of the flock from below. Instead, the water surface samples the rendered scene and **detects the sunset sky**: it looks at the region below the horizon for **bright pixels above a luminosity threshold whose red and green channels exceed their blue** — the signature of warm sunset light versus cool sky or shadow. Reflections are drawn **only where that test passes**, then **blurred far more vertically than horizontally** to mimic the long, smeared reflections of the reeds and mills already fixed in the background photograph. The effect is a reflection that feels painted into the same image — because, in a sense, it is.
+There is only **one image** in the scene — no foreground layer for the reeds, and no reflection painted into the photo. The flock is rendered a second time, cast beneath the water surface, then smeared **far more vertically than horizontally** to match the long, soft reflections of the reeds and mills already fixed in the background photograph.
+
+That cast is deliberately **not** a true mirror. The camera is pitched up by 34°, so vertical lines in the world converge on screen the way they do in a photograph of a tall building taken from the pavement — and a true mirror image lands nearer the lens than its own bird, which perspective then throws outward: imperceptibly at the centre of the frame, badly at the edges of a wide one. Instead each bird is slid down the **camera's own up axis** by a multiple of its height over the water (`REFLECTION_DROP`), folded into the reflection pass's projection matrix. That keeps every reflection in the same screen column as the bird casting it, at any height or distance, while the water's tilt still governs how far below the surface it lands.
+
+What sells it is the **occlusion trick**: a single background image, **no layers and no foreground images** — all mathematically applied masking. The shader reads the photograph itself at each water pixel and paints reflections only onto the **bright, peach-hued water** below the horizon, leaving anything remotely dark untouched. That one rule is what makes the birds appear to fly *behind* the windmills and the bushes on the far bank, and their reflections to slip *behind* the reeds on the near bank — the dark silhouettes simply never receive paint. The mask is deliberately **softened** rather than a hard cut, so reflections integrate smoothly with the photo's own reflections and the slightly blurry foreground reeds instead of snapping off at their edges.
+
+The reflection pass renders a little **wider than the screen**, so the long vertical blur still has real geometry to read where the water runs off the bottom of the frame.
 
 ### Light, bloom, and the setting sun
 
