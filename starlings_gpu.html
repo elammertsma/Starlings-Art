@@ -673,7 +673,7 @@
                     Each starling has a minimum and a maximum airspeed and transitions smoothly between them. A
                     <strong>momentum</strong> rule limits how quickly it may gather speed, and lets it shed speed
                     faster than it builds it, so birds flare to brake and flap harder when they climb or press for
-                    pace. Banking is eased into with a roll that grows with the turn, rather than an instant flip onto
+                    pace. Banking now leads the way: a bird rolls into the coming turn a beat before its path bends, the way tilted lift actually drives a turn, rather than flipping onto
                     one wingtip. A slow, drifting field of <strong>wind and turbulence</strong> breathes through the
                     whole flock, giving the murmuration its restless undulation. And a soft, invisible
                     <strong>encouragement to stay in view</strong> as a gentle bowl of force that strengthens the
@@ -1212,10 +1212,20 @@
         const BANKING_ALIGNMENT_WEIGHT = 800.0; // 800.0. How much birds try to match their neighbors' banking
         const BANKING_INTENSITY = 100.0; // 100.0. How much birds bank into turns
         const MAX_BANKING = 2.35619; // 2.35619. Limit to 2.35619 radians (135 degrees) to prevent fully upside-down flight.
-        // How quickly birds reach their target banking angle, per 60fps frame. Scaled by uDelta in
-        // the shader, so 0.04 here reproduces the previous desktop (120Hz physics) roll rate
-        // exactly, and mobile (60Hz physics) now matches it instead of rolling half as fast.
-        const BANKING_RESPONSIVENESS = 0.04; // 0.04 pre-uDelta-scaling (= 0.04 per 60fps frame)
+        // -- Bank-leads-turn timing --
+        // Real sequence: the bird ROLLS first, the tilted lift vector then develops the TURN.
+        // The old code had it backwards - the heading changed instantly and the roll eased in
+        // afterwards over ~0.4s (BANKING_RESPONSIVENESS 0.04/frame, retired 2026-08 with the
+        // introduction of these two knobs; do not re-add a slow roll ease on top of these).
+        // BANK_LEAD_TIME  - first-order lag on the applied TURN, in seconds. The roll answers the
+        //                   un-lagged command, so this is how far the bank precedes the developing
+        //                   turn - and how long the turn coasts after the command fades, which is
+        //                   what lets the bird level off (or reverse its bank) just before the
+        //                   turn ends. 0.0 disables the lag (old instant-turn behaviour).
+        // BANK_ROLL_TIME  - how fast the roll itself reaches its target, in seconds. Must be well
+        //                   under BANK_LEAD_TIME or the roll cannot get ahead of the turn.
+        const BANK_LEAD_TIME = 0.2;  // 0.2. Test 0.1-0.4. Seconds of bank lead over the turn.
+        const BANK_ROLL_TIME = 0.07; // 0.07. Test 0.04-0.15. Seconds for the roll to settle.
         const ALIGNMENT_DEV = 0.0; // 0.0 The percentage deviation of the alignment force. Not sure how much this really does. It may average to zero if this is random per frame.
         const STRAGGLER_DIST_SQ = 0.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers. The fuzz turned out to be a bug that was fixed, so disabled on the next line.
         const STRAGGLER_FORCE = 5.0; // 5.0
@@ -2950,7 +2960,8 @@
             #define BANKING_ALIGNMENT_WEIGHT ${BANKING_ALIGNMENT_WEIGHT.toFixed(2)}
             #define BANKING_INTENSITY ${BANKING_INTENSITY.toFixed(2)}
             #define MAX_BANKING ${MAX_BANKING.toFixed(2)}
-            #define BANKING_RESPONSIVENESS ${BANKING_RESPONSIVENESS.toFixed(2)}
+            #define BANK_LEAD_TIME ${BANK_LEAD_TIME.toFixed(3)}
+            #define BANK_ROLL_TIME ${BANK_ROLL_TIME.toFixed(3)}
             #define COHESION_WEIGHT ${COHESION_WEIGHT.toFixed(2)}
             #define COHESION_PEAK_MAG 1.0
             #define BOUNDARY_WEIGHT ${BOUNDARY_WEIGHT.toFixed(4)}
@@ -3706,28 +3717,39 @@ ${updateNearestCode}
                 float birdMinSpeed = uMinSpeed;
                 float birdMaxSpeed = uMaxSpeed;
 
-                // --- Behavioural inertia (see BEHAVIORAL_INERTIA) ---------------------------------
+                // --- Turn lag: behavioural inertia + bank-leads-turn ------------------------------
                 // textureAngular holds this bird's heading from the PREVIOUS step, tagged with its
                 // spawn ID. The tag matters: the sort moves birds between texels, so without it a
                 // bird that was just swapped would read a neighbour's heading as its own previous
                 // one and register an enormous phantom turn on exactly the frame the sort touched it.
-                if (uBehavioralInertia > 0.0001) {
+                //
+                // The same low-pass serves two features. BEHAVIORAL_INERTIA is the original,
+                // dormant turn-wave-propagation experiment. BANK_LEAD_TIME is the bank-leads-turn
+                // fix: the roll (further down) answers the UN-lagged steering command, while the
+                // heading only develops through this filter, so the bird visibly banks first, the
+                // turn follows ~BANK_LEAD_TIME later, and when the command fades the roll levels
+                // while the turn coasts through its exponential tail.
+                vec3 accCmd = acc; // un-lagged steering command - the roll responds to THIS
+                bool bankLead = BANK_LEAD_TIME > 0.001;
+                if (bankLead || uBehavioralInertia > 0.0001) {
                     vec4 angData = texture2D(textureAngular, uv);
                     vec3 hPrev = angData.xyz;
                     bool sameBird = (abs(angData.w - spawnId) < 0.5) && (dot(hPrev, hPrev) > 0.25);
                     if (sameBird) {
                         // omega from the heading change over the last step. cross() gives the axis
                         // scaled by sin(angle), which is the turn rate for the small angles involved.
-                        // Turn rate now, from the heading change over the last step.
                         vec3 omegaCur = cross(hPrev, visHeading) / max(uDelta, 0.0001);
 
                         float along0 = dot(acc, visHeading);
                         vec3 lat0 = acc - visHeading * along0;
 
-                        // Turn rate the neighbours are asking for. For a lateral acceleration a,
-                        // the turn it produces is omega = (v x a) / |v|^2.
+                        // Turn rate the steering is asking for. For a lateral acceleration a,
+                        // the turn it produces is omega = (v x a) / |v|^2. The bank-lead path
+                        // uses stiffness 1.0: it must not change the steady-state turn rate,
+                        // only delay its onset.
                         float sp2 = max(dot(vel, vel), 0.0001);
-                        vec3 omegaWant = cross(vel, lat0) * (uTurnStiffness / sp2);
+                        float stiffness = bankLead ? 1.0 : uTurnStiffness;
+                        vec3 omegaWant = cross(vel, lat0) * (stiffness / sp2);
 
                         // A LOW-PASS on turn rate, not an addition to the force. The first attempt
                         // added the sustaining acceleration on top of the full neighbour demand,
@@ -3737,14 +3759,26 @@ ${updateNearestCode}
                         // all. This form cannot amplify - the rate approaches the demand instead of
                         // stacking on it, so steady-state gain is exactly 1 and what changes is only
                         // how fast the bird can CHANGE its turn. That lag is the inertia.
-                        vec3 omegaNew = omegaCur + uTurnDamping * (omegaWant - omegaCur);
+                        //
+                        // For bank-lead the per-step gain comes from BANK_LEAD_TIME so the lag is a
+                        // wall-clock time constant at any physics rate. An URGENT command (a
+                        // separation burst near a collision) bypasses the lag progressively - an
+                        // emergency roll-and-yank together is also what a real bird does.
+                        float damping = uTurnDamping;
+                        if (bankLead) {
+                            damping = clamp(uDelta / (60.0 * BANK_LEAD_TIME), 0.0, 1.0);
+                            float urgent = smoothstep(0.5, 1.0, length(lat0) / max(MAX_FORCE * accelMul, 1e-5));
+                            damping = mix(damping, 1.0, urgent);
+                        }
+                        vec3 omegaNew = omegaCur + damping * (omegaWant - omegaCur);
 
-                        // Back to an acceleration. At uTurnDamping = 1.0 this is algebraically
+                        // Back to an acceleration. At damping = 1.0 this is algebraically
                         // identical to lat0, so the whole block is a no-op and the flock is
                         // bit-identical to first-order steering.
                         vec3 latNew = cross(omegaNew, vel);
                         // Longitudinal control is untouched - inertia is about heading, not speed.
-                        acc = visHeading * along0 + mix(lat0, latNew, uBehavioralInertia);
+                        float inertiaMix = bankLead ? 1.0 : uBehavioralInertia;
+                        acc = visHeading * along0 + mix(lat0, latNew, inertiaMix);
                     }
                 }
 
@@ -3771,6 +3805,21 @@ ${updateNearestCode}
                 float accCap = length(vec2(latCap, MAX_FORCE));
                 float accLen = length(acc);
                 if (accLen > accCap) acc = (acc / accLen) * accCap;
+
+                // Cap the un-lagged command identically, so the roll's magnitude calibration
+                // (BANKING_FORCE_REF and friends) sees the same scale it always did - the only
+                // difference between accCmd and acc is the turn lag, never the clamps.
+                {
+                    if (uLiftLimitedTurns > 0.0001) {
+                        float alongC = dot(accCmd, visHeading);
+                        vec3 latC = accCmd - visHeading * alongC;
+                        float latCLen = length(latC);
+                        if (latCLen > latCap) latC *= latCap / latCLen;
+                        accCmd = latC + visHeading * clamp(alongC, -MAX_FORCE, MAX_FORCE);
+                    }
+                    float cmdLen = length(accCmd);
+                    if (cmdLen > accCap) accCmd = (accCmd / cmdLen) * accCap;
+                }
 
                 // Vertical drag (see VERTICAL_DRAG). Applied after the cap so it is a genuine cost
                 // the bird cannot steer its way out of - sustained climbs and dives bleed away,
@@ -3848,9 +3897,13 @@ ${updateNearestCode}
                 }
                 vLen = length(vel);
 
-                // Calculate banking based on actual lateral velocity change
-                // We want the bird to bank into the turn
-                vec3 actualDeltaV = vel - oldVel;
+                // Banking is driven by the COMMANDED velocity change (accCmd), not the applied
+                // one: the applied turn is deliberately lagged by BANK_LEAD_TIME above, and a roll
+                // that answered it would trail the turn - the exact backwards look this replaces.
+                // Sourcing the roll from the command and lagging only the heading is what makes
+                // the bank lead. accCmd*uDelta has the same units and, thanks to the shared caps,
+                // the same scale as the old (vel - oldVel) source.
+                vec3 actualDeltaV = accCmd * uDelta;
                 
                 vec3 birdZ = normalize(vel);
                 vec3 birdUp = vec3(0.0, 1.0, 0.0);
@@ -3936,11 +3989,10 @@ ${updateNearestCode}
                 float levelGain = 0.8 * mix(1.0, 1.0 - 0.45 * bankFrac * bankFrac, clamp(uLevelingProgressive, 0.0, 1.0));
                 targetBanking *= levelGain;
 
-                // Frame-rate independent roll easing. BANKING_RESPONSIVENESS is expressed per
-                // 60fps frame and scaled by uDelta, so the roll settles at the same wall-clock
-                // rate on a 60Hz physics step (mobile) as on a 120Hz one (desktop). Previously
-                // this was a raw per-step lerp, so desktop birds rolled twice as fast as mobile.
-                float bankLerp = clamp(BANKING_RESPONSIVENESS * uDelta, 0.0, 1.0);
+                // Frame-rate independent roll easing with a wall-clock time constant. The roll
+                // must settle in BANK_ROLL_TIME (~0.07s) - much faster than the BANK_LEAD_TIME
+                // heading lag - or the bank could never get ahead of the turn it causes.
+                float bankLerp = 1.0 - exp(-uDelta / (60.0 * BANK_ROLL_TIME));
                 float newBanking = mix(currentBanking, targetBanking, bankLerp);
 
                 // Add a tiny bit of random noise to velocity to break symmetry (moved here to avoid banking jitter)
@@ -4217,9 +4269,11 @@ ${updateNearestCode}
                     vec4 posPrev = projectionMatrix * modelViewMatrix * vec4(worldPos - rawVel * 0.05, 1.0);
                     vec2 screenMotion = (gl_Position.xy / gl_Position.w - posPrev.xy / posPrev.w);
                     
-                    // Stretch weight: more stretch for the tail (position.z < 0)
-                    // position.z ranges from -2.3 to 1.0
-                    float stretchWeight = clamp((0.5 - position.z) / 2.8, 0.0, 1.0);
+                    // Stretch weight: more stretch for the tail (position.z < 0). Tied to the
+                    // mesh's own z extent, which the starling re-proportioning moved to
+                    // [-2.40, +2.00]: the ramp starts a third of the way back from the bill and
+                    // reaches ~0.89 at the tail tip, the same profile the old [-2.0, +1.7] mesh had.
+                    float stretchWeight = clamp((0.6 - position.z) / 3.36, 0.0, 1.0);
                     
                     // Apply stretch backwards along the motion vector
                     gl_Position.xy -= screenMotion * stretchWeight * uMotionBlurSize * 2.0 * gl_Position.w;
@@ -4779,7 +4833,7 @@ ${updateNearestCode}
                                 
                                 // Sharpen the reflection alpha
                                 float birdIntensity = clamp(pow(combinedLum, 0.3), 0.0, 1.0);
-                                birdIntensity = pow(birdIntensity, 5.5); // 4.5 / Increases constrast
+                                birdIntensity = pow(birdIntensity, 4.5); // 4.5 / Increases constrast
                                 
                                 // Tint the reflected color with the sunset color
                                 // We use the actual bird colors now, including bloom
@@ -5101,46 +5155,99 @@ ${updateNearestCode}
             initComputeRenderer();
 
             // Create Bird Geometry
-            // Geometry is created at unit size and scaled in the shader by uBirdSize
-            const geometry = new THREE.BufferGeometry();
-            const vertices = new Float32Array([
-                // Body Front (Nose to Mid)
-                // Top-Left: Nose, Mid-Top, Mid-Left
-                0, 0, 1.7,   0, 0.25, 0.0,   -0.3, 0, 0.0,
-                // Top-Right: Nose, Mid-Right, Mid-Top
-                0, 0, 1.7,   0.3, 0, 0.0,    0, 0.25, 0.0,
-                // Bottom-Left: Nose, Mid-Left, Mid-Bottom
-                0, 0, 1.7,   -0.3, 0, 0.0,   0, -0.25, 0.0,
-                // Bottom-Right: Nose, Mid-Bottom, Mid-Right
-                0, 0, 1.7,   0, -0.25, 0.0,  0.3, 0, 0.0,
-                
-                // Body Back (Mid to Tail-base)
-                // Top-Left: Tail-base, Mid-Left, Mid-Top
-                0, 0, -1.5,  -0.3, 0, 0.0,   0, 0.25, 0.0,
-                // Top-Right: Tail-base, Mid-Top, Mid-Right
-                0, 0, -1.5,  0, 0.25, 0.0,   0.3, 0, 0.0,
-                // Bottom-Left: Tail-base, Mid-Bottom, Mid-Left
-                0, 0, -1.5,  0, -0.25, 0.0,  -0.3, 0, 0.0,
-                // Bottom-Right: Tail-base, Mid-Right, Mid-Bottom
-                0, 0, -1.5,  0.3, 0, 0.0,    0, -0.25, 0.0,
-                
-                // Wings (3D)
-                // Left Wing Top
-                -0.3, 0.04, 0.6,  -0.3, 0.04, -0.7,  -4.0, 0, -0.9,
-                // Left Wing Bottom
-                -0.3, -0.04, 0.7, -4.0, 0, -0.9,  -0.3, -0.04, -0.7,
-                // Right Wing Top
-                0.3, 0.04, 0.7,   4.0, 0, -0.9,   0.3, 0.04, -0.7,
-                // Right Wing Bottom
-                0.3, -0.04, 0.7,  0.3, -0.04, -0.7,  4.0, 0, -0.9,
-                
-                // Tail (3D)
-                // Tail Top
-                -1.0, 0.04, -2.0,  0, 0, -0.8,       1.0, 0.04, -2.0,
-                // Tail Bottom
-                -1.0, -0.04, -2.0,   1.0, -0.04, -2.0,     0, 0, -0.8
+            // Geometry is created at unit size and scaled in the shader by uBirdSize.
+            //
+            // Proportioned to a real starling (Sturnus vulgaris). WINGSPAN is the fixed reference:
+            // the tips stay at x = +-4.0 because BIRD_WINGSPAN_HALF and every flocking radius is
+            // measured in wingspans, so moving them would rescale the whole flock. Holding
+            // 8.0 units = 38.2 cm (a starling's span) makes 1 unit = 4.775 cm, and every number
+            // below is a real measurement divided by that: 21 cm nose to tail, 229 cm2 of wing,
+            // 6.3 cm tail, a torso deeper than it is wide.
+            //
+            // The wing planform is traced from flight photos of spread-winged starlings:
+            // a near-straight leading edge (~9 deg sweep - the old 34 deg delta read as a jet),
+            // the tip carried just behind the shoulder line and squared off by a small convex
+            // corner (the fanned primaries), and a trailing edge that bulges aft through the
+            // secondaries before cutting forward to the tip. Chord is nearly constant over the
+            // inner 40% of the span, then tapers hard - that break at the wrist is the starling
+            // signature. Aspect ratio ~6.3 (a plain triangle lands at ~11, i.e. a glider).
+            //
+            // Constraint: nothing but a wing may pass |x| = 0.35, or it starts flapping. The
+            // vertex shader's wingMask is smoothstep(0.35, 0.6, abs(position.x)); the widest body
+            // ring is 0.328 and clears it. The tail's trailing corners at 0.60 do not, so they
+            // ride ~15% of the wingtip's amplitude (they rode 25% at the old 1.0 half-width).
+            const bodyRings = [
+                // [z, halfWidth, halfHeight, centreY]
+                [ 1.30, 0.210, 0.245, 0.050],   // head, ~2.0 cm across
+                [ 0.55, 0.328, 0.443, 0.000],   // breast - deepest section, 3.1 wide x 4.2 deep
+                [-0.45, 0.255, 0.345, 0.000],   // belly
+            ];
+            const billTip = [ 2.00, 0.000];     // [z, y]
+            const vent    = [-1.15, 0.050];
+            // Wing outline, right side, leading edge first: [x, y, z, halfThickness]. Thick
+            // along the leading edge where the arm bones run, a feather's thickness at the
+            // trailing edge. The inner edge slants to x = 0.10 so the root tucks into the
+            // flank instead of leaving a slit of sky (body half-width there is 0.091).
+            const wing = [
+                [0.300, 0.200,  0.880, 0.115],  // rootLE - the shoulder
+                [4.000, 0.180,  0.300, 0.010],  // tipLE  - span is pinned at x = 4.0
+                [3.990, 0.175, -0.020, 0.008],  // tipMid - convex corner: squared tip, not a point
+                [3.750, 0.170, -0.200, 0.008],  // tipTE
+                [2.700, 0.170, -0.680, 0.010],  // midTE  - bows the primaries' trailing edge
+                [1.600, 0.170, -0.930, 0.015],  // kinkTE - secondaries bulge, 40% of the semi-span
+                [0.100, 0.170, -0.900, 0.020],  // rootTE - meets the flank by the tail base
+            ];
+            // Tail: short and square, drawn part-spread. Real ones fan out only in hard turns, and
+            // this mesh cannot animate it, so half-spread is the honest compromise. The root edge
+            // sits forward at z = -0.78, corners at x = +-0.13 INSIDE the body flank (half-width
+            // 0.135 there) - further aft the body has narrowed past the tail and sky showed
+            // through the junction from above.
+            const tailRoot = [0.130, 0.050, -0.780, 0.035];  // [halfWidth, y, z, halfThickness]
+            const tailEdge = [0.600, 0.020, -2.400, 0.012];
 
-            ]);
+            // Faces are wound counter-clockwise seen from outside - the normals below are derived
+            // from the winding, so a flipped triangle lights up inside out.
+            const tris = [];
+            const T = (a, b, c) => tris.push(a, b, c);
+            const ring = ([z, hw, hh, cy]) => [[0, cy + hh, z], [hw, cy, z], [0, cy - hh, z], [-hw, cy, z]];
+            const [rHead, rBreast, rBelly] = bodyRings.map(ring);
+            const nose = [0, billTip[1], billTip[0]];
+            const tailBase = [0, vent[1], vent[0]];
+
+            for (let i = 0; i < 4; i++) T(nose, rHead[(i + 1) % 4], rHead[i]);      // bill + head cone
+            for (const [a, b] of [[rHead, rBreast], [rBreast, rBelly]]) {           // loft the torso
+                for (let i = 0; i < 4; i++) {
+                    const j = (i + 1) % 4;
+                    T(a[i], b[j], b[i]);
+                    T(a[i], a[j], b[j]);
+                }
+            }
+            for (let i = 0; i < 4; i++) T(rBelly[i], rBelly[(i + 1) % 4], tailBase); // rear cone
+
+            for (const side of [1, -1]) {
+                const p = ([x, y, z, t], up) => [side * x, up ? y + t : y - t, z];
+                const top = wing.map(v => p(v, 1));
+                const bot = wing.map(v => p(v, 0));
+                // Fan-triangulate the outline from the root leading edge, top and bottom skins.
+                for (let k = 1; k < wing.length - 1; k++) {
+                    if (side > 0) {
+                        T(top[0], top[k], top[k + 1]);
+                        T(bot[0], bot[k + 1], bot[k]);
+                    } else {
+                        T(top[0], top[k + 1], top[k]);
+                        T(bot[0], bot[k], bot[k + 1]);
+                    }
+                }
+            }
+
+            const tp = ([hx, y, z, t], sx, up) => [sx * hx, up ? y + t : y - t, z];
+            const tTop = [tp(tailRoot, -1, 1), tp(tailRoot, 1, 1), tp(tailEdge, 1, 1), tp(tailEdge, -1, 1)];
+            const tBot = [tp(tailRoot, -1, 0), tp(tailRoot, 1, 0), tp(tailEdge, 1, 0), tp(tailEdge, -1, 0)];
+            T(tTop[0], tTop[1], tTop[2]); T(tTop[0], tTop[2], tTop[3]);
+            T(tBot[0], tBot[2], tBot[1]); T(tBot[0], tBot[3], tBot[2]);
+
+            const geometry = new THREE.BufferGeometry();
+            const vertices = new Float32Array(tris.flat());
             geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
             
             const normals = new Float32Array(vertices.length);
