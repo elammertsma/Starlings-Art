@@ -68,6 +68,18 @@ Verified by replaying the shipped shader maths on the shipped mesh:
 | Flare / brake | 0.98 | **−13°** (forward) | 1.9× | wrists sweep forward, shoulders protract, tail fans |
 | Flap — upstroke flex | 0.41 | 68° | 1.0× | passerine span ratio 0.35–0.45 |
 | Banked turn | 1.00 | asymmetric | 1.0× | outer wing forward, inner wing back |
+| fold + flex (composed) | 0.34 | 50° (capped) | 0.15× | — |
+
+**Invariant: the wing outline must never self-intersect.** The pose weights *add*, so a fast bird
+on the upstroke asks for `MORPH_FOLD_HAND + MORPH_FLEX_HAND` = 95&deg; of hand sweep. Past about
+53&deg; the outline crosses itself — `midTE` has hand weight 1.0 and swings fully while `kinkTE` has
+0.26 and barely moves — and the fan triangles flip, which under `DoubleSide` renders as a dark patch
+blinking on every wingbeat. Measured over 54,756 pose combinations: **23% inverted uncapped**
+(flex plus a little turn asymmetry is already enough), **zero** at 52&deg; or below.
+`MORPH_HAND_MAX` caps it at 50&deg;, which is the deepest angle any single pose asks for, so every
+pose is unchanged on its own and only compositions saturate. The depth of a composed fold is carried
+by `MORPH_*_SPAN` instead, which multiplies and therefore cannot invert. **Verify poses in
+combination, not just in isolation** — the per-pose table above was all correct while this was broken.
 
 **Invariant: no pose may exceed span 1.00.** Maximum span is a hard anatomical limit, and 4.0 is
 not cosmetic here — `BIRD_WINGSPAN_HALF` and every flocking radius are measured against it, so a
@@ -93,6 +105,63 @@ Guardrail notes. These were all modelled the other way round at first; do not re
 
 Also worth keeping straight: the fold tracks **airspeed**, not dive steepness (a gliding jackdaw's
 span showed no significant dependence on glide angle, p = 0.53).
+
+## The beat
+
+How the flap responds to flight state (`FLAP_*` constants in the config block; each rule is
+toggleable by zeroing its constant). The organising fact, biological and technical at once:
+**wingbeat frequency is nearly constant** — 12–13 Hz in a real starling, ±20% across every
+measured context — and the shader cannot change frequency without a phase jump anyway. Amplitude
+and duty cycle carry all the modulation.
+
+| State | The beat | Driver | Source |
+|---|---|---|---|
+| Slow, level | MORE flapping, not less — high duty cycle | `FLAP_UCURVE`: demand rises below mid-band | percent-time-flapping is U-shaped in speed, maximum at the slow end (Tobalske 1995) |
+| Mid-band cruise | The duty-cycle minimum — bursts and glide pauses | the U's valley (both demand arms low) | minimum-power speed ≈ 10–12 m/s |
+| Fast, level | High demand again, folded pose | `cruiseDemand` (right arm of the U) | migrating starlings bound or flap continuously |
+| Descent | Beat fades over −2…−8°, *unless accelerating* | `FLAP_DIVE_START/FULL_SIN`, effort flag keeps it powered | whole-body glide slope 5–17°; real flock dives average −6°; pigeons still flap at −60° |
+| Flare / braking | Bigger, rounder, slower-*looking* strokes; overrides every relief | `FLAP_FLARE_DEMAND` (amplitude), `FLAP_FLARE_SOFT` (snap) | landing pigeons beat 192° vs 176° at slightly higher frequency; only sweep *velocity* drops |
+| Banked turn | Keeps flapping, harder when level (`FLAP_BANK_LOAD`) | load factor 1/cos φ | murmuration turns are flapping turns; 92% of swallow turns powered |
+| Hard turn, minority | ~8% of birds glide through their harder banks | `FLAP_GLIDE_TURN_*` lottery, rotating every ~6 s | 7.9% of barn-swallow turn segments are pure glides |
+
+The longitudinal signal behind the flare and the dive gate is **signed and eased**: +1 is full
+deliberate braking, −1 full deliberate thrust, computed from behaviour-only steering (neighbours,
+targets, predator — captured before turbulence and boundary forces in `accBehav`) and smoothed in
+the velocity shader. **Never gate any of this on the binary `effort` flag or the raw per-step
+speed delta** — that delta is mostly the symmetry-breaking noise; measured, gating the dive
+relief on it strobed the wings of a third of the flock every frame. The flag stays in the
+`velocity.w` layout but drives nothing.
+
+Two calibration facts, both measured on the live sim, that every threshold here depends on:
+
+- **Measure speed distributions only against the live real-time app.** Live percentiles of
+  `speedNorm` (2,000 birds): p10 0.08 / p50 0.47 / p90 0.85 — the flock uses its whole band.
+  Driving the sim with a pumped or faked clock instead collapses the flock onto its speed
+  floor (mean ≈ 0.05) and makes every speed threshold look mistuned; that artifact briefly
+  shipped a miscalibrated fold. `FLAP_SLOW_*` and `MORPH_FOLD_*` sit on the live percentiles.
+- **`MORPH_BRAKE_REF` = 3.0**: at 0.5, mean brake sat at ~0.5 — half the flock permanently
+  part-flared — because behavioural steering points backwards along the heading far more often
+  than intuition suggests (2.0 still averaged 0.19; 3.0 lands near 0.12).
+
+The glide-turn lottery is phase-offset per bird and enveloped (ease-in/out over ~0.7 s), because
+a shared epoch re-rolled the whole flock on one frame — measured, ~160 of 2,000 wings popped
+simultaneously every draw.
+
+## Banking is physical
+
+`BANKING_PHYSICAL` (default on) maps lateral steering to bank through the coordinated-turn
+relation `tan φ = v·ω / g_eff`, with `g_eff` calibrated so **a sustained 81°/s turn at
+mid-band cruise reads as a 60° bank** (a real starling's 8.5 m turn radius at 12 m/s), capped at
+`BANK_PHYS_MAX_DEG` = 75°. Verified: the calibration point holds exactly, is identical at 60 Hz
+and 120 Hz physics (the legacy ramp banked desktop birds HALF as deep — it multiplied by the
+physics step), and is speed-aware: the same 81°/s reads 49° at the bottom of the speed band and
+67° at the top, which is the physics. The legacy ramp remains behind the toggle.
+
+The turn-lag's **urgency bypass is now off by default** (`BANK_LEAD_URGENT`). Measured live, it
+was the flock's jitter: separation forces saturate so often the bypass was effectively always
+active, and a bird reversed turn direction in ~29% of consecutive 20 ms samples — with it off,
+~6–8%, banking retained, boundaries unaffected. Real starling tracks are smooth equal-radius
+arcs. If wing-overlap ever worsens, this is the first knob to revisit.
 
 ## Deliberately not implemented
 
