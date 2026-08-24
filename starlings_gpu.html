@@ -1034,6 +1034,15 @@
         // The bird size the neighbour weights were tuned against. NEIGHBOR_SCALE_BY_SIZE measures
         // against this, so scaling is a no-op here and only takes effect as the drawn size moves.
         const NEIGHBOR_REFERENCE_BIRD_SIZE = BIRD_SIZE * BIRD_SIZE_FACTOR;
+        // g_eff for the physical bank mapping (see BANKING_PHYSICAL): calibrated so a sustained
+        // turn of BANK_TURN_RATE_REF_DEG/s at the middle of the CURRENT speed band reads as
+        // BANK_AT_REF_DEG of bank. Depends on the live speed band, so it is re-evaluated in
+        // updateDynamicParameters() whenever the band moves.
+        function bankGEff() {
+            const vMid = (MIN_SPEED + MAX_SPEED) / 2;                        // units per 60fps frame
+            const omegaRef = (BANK_TURN_RATE_REF_DEG * Math.PI / 180) / 60;  // rad per 60fps frame
+            return (vMid * omegaRef) / Math.tan(BANK_AT_REF_DEG * Math.PI / 180);
+        }
         const BIRD_SIZE_VARIANCE = 0.2 // 0.0. Per-bird random size spread. 0.2 = birds spawn up to 20% larger or smaller.
         const BIRD_WINGSPAN_HALF = 4.0 // Half-wingspan in unit-geometry space (wing tips sit at x = ±4.0). Must match the bird geometry.
         
@@ -1082,6 +1091,38 @@
         // 30.2-45.2 across the per-bird spread, where the old magic numbers gave 30-45. So this
         // change makes the rate expressible without altering the shipped look.
         const FLAP_RATE_HZ       = 3.0;  // 3.0. Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
+
+        // -- The beat vs. flight state (see docs/WING_MORPHING.md, "The beat") --
+        // One biological fact organises all of these: wingbeat FREQUENCY is nearly constant
+        // (12-13 Hz in a real starling, +-20% across every context measured), and effort is
+        // carried by AMPLITUDE and DUTY CYCLE instead. That also matches the shader constraint -
+        // frequency is the sin() phase basis and cannot change without jumping the wings.
+        // Each rule is toggleable by zeroing its constant(s).
+        //
+        // Slow flight costs MORE, not less: percent-time-flapping is U-shaped in speed with its
+        // minimum at mid-band (the minimum-power speed) and its maximum at the slow end
+        // (Tobalske 1995: duty cycle greatest at 8 m/s, the slowest speed tested).
+        const FLAP_UCURVE       = 1.0;  // 0.0 = old monotone cruise demand only
+        const FLAP_SLOW_START   = 0.45; // extra demand begins below this fraction of the speed band
+        const FLAP_SLOW_FULL    = 0.15; // ...and reaches full by this fraction
+        // Unpowered descent starts far shallower than the old 9-40 deg ramp: a starling's
+        // whole-body glide slope is ~5-17 deg and real flock dives average -6 deg, so the beat
+        // fades over roughly -2 to -8 deg of descent - unless the bird is actively gaining speed
+        // (the effort flag), which keeps it powered at any angle. Old values: 0.15 / 0.7.
+        const FLAP_DIVE_START_SIN = 0.035; // sin(2 deg)
+        const FLAP_DIVE_FULL_SIN  = 0.14;  // sin(8 deg)
+        // A flare is a POWERED manoeuvre: landing birds beat BIGGER and slightly faster than
+        // cruise (pigeon: 192 vs 176 deg amplitude, 7.8 vs 6.6 Hz); what is slow is the sweep
+        // velocity. So braking drives demand up (amplitude), softens the phase snap (a rounder,
+        // slower-looking stroke), and overrides the dive relief.
+        const FLAP_FLARE_DEMAND = 0.9;  // demand contributed by a full flare (0 = off)
+        const FLAP_FLARE_SOFT   = 0.7;  // fraction of FLAP_SNAP removed at full flare
+        // Banked turns are powered (murmuration turns are flapping turns), but ~5-10% of hard
+        // turns in field data are glide turns. A slowly-rotating per-bird lottery marks that
+        // fraction, and those birds hold the beat through their harder banks. 0.0 = off.
+        const FLAP_GLIDE_TURN_FRACTION = 0.08;
+        const FLAP_GLIDE_TURN_BANK     = 0.35; // rad (~20 deg) where the glide-turn fades in
+        const FLAP_GLIDE_TURN_PERIOD   = 6.0;  // seconds per lottery draw
         const FLAP_RATE_VARIANCE = 0.3;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
 
         // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
@@ -1224,8 +1265,33 @@
         //                   turn ends. 0.0 disables the lag (old instant-turn behaviour).
         // BANK_ROLL_TIME  - how fast the roll itself reaches its target, in seconds. Must be well
         //                   under BANK_LEAD_TIME or the roll cannot get ahead of the turn.
-        const BANK_LEAD_TIME = 0.2;  // 0.2. Test 0.1-0.4. Seconds of bank lead over the turn.
+        const BANK_LEAD_TIME = 0.35; // 0.35. Test 0.1-0.5. Seconds of bank lead over the turn.
+        // The URGENCY BYPASS let separation bursts skip the turn lag. Measured live (2,000 birds,
+        // 5-second buckets over ~4 min per variant): with it ON, a bird REVERSES turn direction in
+        // ~29% of consecutive 20 ms samples - the whole flock jitters like bees - because
+        // separation forces saturate so often that the bypass was effectively always active
+        // (raising its threshold to 90% of max force only got 27%). With it OFF the flip share
+        // drops to ~6-8% while mean |bank| holds at ~18-19 deg, and boundary behaviour is
+        // unchanged (soft boundaries act over seconds; a 0.35 s heading lag is invisible to
+        // them). Real starling tracks are smooth equal-radius arcs, so OFF is the honest default.
+        // 1.0 restores the bypass. Watch wing-overlap stats if it stays off long-term - fast
+        // collision response was its original justification.
+        const BANK_LEAD_URGENT = 0.0; // 0.0 = separation bursts obey the turn lag too.
         const BANK_ROLL_TIME = 0.07; // 0.07. Test 0.04-0.15. Seconds for the roll to settle.
+        // -- Physical bank mapping --
+        // Coordinated-turn relation: tan(bank) = v * omega / g. The lateral steering command IS
+        // v * omega per step, so bank = atan(|lat| / g_eff) with one calibration constant, g_eff,
+        // chosen so a real starling reference point holds: a 60 deg bank corresponds to a
+        // sustained ~81 deg/s turn at cruise (tan 60 = v*omega/g at 12 m/s -> r = 8.5 m). This
+        // replaces the old linear force-to-bank ramp, which had two problems: it multiplied by
+        // uDelta, so desktop (120 Hz physics) banked HALF as deep as mobile for the same
+        // manoeuvre, and its cap chain (display scale x leveling) topped out near 49 deg.
+        // atan saturates naturally; BANK_PHYS_MAX_DEG stops short of knife-edge flight.
+        // 0.0 restores the legacy ramp (uDelta dependence and all).
+        const BANKING_PHYSICAL     = 1.0;  // 1.0 = coordinated-turn mapping, 0.0 = legacy ramp
+        const BANK_TURN_RATE_REF_DEG = 81.0; // deg/s of sustained turn that reads as BANK_AT_REF_DEG
+        const BANK_AT_REF_DEG      = 60.0;
+        const BANK_PHYS_MAX_DEG    = 75.0; // hard cap on the physical bank
 
         // == Wing morphing == //
         // A bird's wing is not one shape. The mesh outline is rigged as TWO HINGES - the hand
@@ -2979,6 +3045,7 @@
             uniform float uBankingProportional;
             uniform float uBankingForceRef;
             uniform float uBankingDisplayScale;
+            uniform float uBankGEff;
             uniform float uVisionBlindCos;
             uniform float uLiftLimitedTurns;
             uniform float uSepAnisotropy;
@@ -3023,6 +3090,10 @@
             #define MAX_BANKING ${MAX_BANKING.toFixed(2)}
             #define BANK_LEAD_TIME ${BANK_LEAD_TIME.toFixed(3)}
             #define BANK_ROLL_TIME ${BANK_ROLL_TIME.toFixed(3)}
+            #define BANK_LEAD_URGENT ${BANK_LEAD_URGENT.toFixed(2)}
+            #define BANKING_PHYSICAL ${BANKING_PHYSICAL.toFixed(2)}
+            #define BANK_PHYS_MAX ${(BANK_PHYS_MAX_DEG * Math.PI / 180).toFixed(4)}
+            #define MORPH_BRAKE_BEHAVIOR_ONLY 1.0
             #define MORPH_BLEND_TIME ${MORPH_BLEND_TIME.toFixed(3)}
             #define MORPH_BRAKE_REF ${MORPH_BRAKE_REF.toFixed(3)}
             #define COHESION_WEIGHT ${COHESION_WEIGHT.toFixed(2)}
@@ -3618,6 +3689,12 @@ ${updateNearestCode}
                     acc += steerB * uTargetBWeight * TARGET_WEIGHT * affinity;
                 }
 
+                // Deliberate, behaviour-driven steering only - neighbours, targets and (below)
+                // the predator - captured BEFORE turbulence and the boundary push are added.
+                // The flare pose keys off deceleration a bird CHOSE, and without this split a
+                // gust or a wall shove would read as intent and fan the tail.
+                vec3 accBehav = acc;
+
                 // Box-Aligned Transformations
                 vec3 boxLocalPos = pos;
                 boxLocalPos.z -= boundsData.w; // Shift to hinge point (far Z)
@@ -3766,6 +3843,7 @@ ${updateNearestCode}
                             float fForce = length(flee);
                             if (fForce > MAX_FORCE) flee = (flee / fForce) * MAX_FORCE;
                             acc += flee * pushWeight;
+                            accBehav += flee * pushWeight; // fleeing is deliberate - it may flare
                         }
                     }
                 }
@@ -3835,8 +3913,12 @@ ${updateNearestCode}
                         float damping = uTurnDamping;
                         if (bankLead) {
                             damping = clamp(uDelta / (60.0 * BANK_LEAD_TIME), 0.0, 1.0);
-                            float urgent = smoothstep(0.5, 1.0, length(lat0) / max(MAX_FORCE * accelMul, 1e-5));
-                            damping = mix(damping, 1.0, urgent);
+                            // Off by default: measured, this bypass WAS the flock's jitter - see
+                            // BANK_LEAD_URGENT in the config block for the numbers.
+                            if (BANK_LEAD_URGENT > 0.5) {
+                                float urgent = smoothstep(0.5, 1.0, length(lat0) / max(MAX_FORCE * accelMul, 1e-5));
+                                damping = mix(damping, 1.0, urgent);
+                            }
                         }
                         vec3 omegaNew = omegaCur + damping * (omegaWant - omegaCur);
 
@@ -4003,16 +4085,26 @@ ${updateNearestCode}
                 
                 float bankingFromAcc = 0.0;
                 if (totalForce > 0.0001) {
-                    // Directional banking: 135 deg for sideways/downward, less for upward
-                    // This satisfies point 1 (sideways -> max) and point 2 (vertical -> 0)
-                    // and point 3 (downward turn -> up to 135)
-                    bankingFromAcc = (forceX / (abs(forceX) + max(0.0, forceY) + 0.001)) * MAX_BANKING;
-                    // Scale by magnitude. Original (uBankingProportional = 0.0) saturates almost
-                    // instantly; the soft ramp banks proportionally to turn sharpness so gentle
-                    // turns bank gently instead of snapping to the max.
-                    float hardScale = clamp(totalForce * BANKING_INTENSITY, 0.0, 1.0);
-                    float softScale = clamp(totalForce / max(uBankingForceRef, 1e-5), 0.0, 1.0);
-                    bankingFromAcc *= mix(hardScale, softScale, clamp(uBankingProportional, 0.0, 1.0));
+                    // Direction + vertical attenuation: full weight for sideways/downward turns,
+                    // fading to none for a purely vertical pull-up.
+                    float dirW = forceX / (abs(forceX) + max(0.0, forceY) + 0.001);
+                    if (BANKING_PHYSICAL > 0.5) {
+                        // Coordinated-turn relation: tan(bank) = v*omega/g, and the lateral
+                        // command IS v*omega per frame. Dividing uDelta back out makes this the
+                        // same at 60 and 120 Hz physics - the legacy ramp below multiplied by
+                        // uDelta, so desktop banked HALF as deep as mobile. uBankGEff is
+                        // calibrated in JS so BANK_TURN_RATE_REF_DEG/s of turn = BANK_AT_REF_DEG.
+                        float latPerFrame = totalForce / max(uDelta, 0.0001);
+                        bankingFromAcc = dirW * min(atan(latPerFrame / max(uBankGEff, 1e-6)), BANK_PHYS_MAX);
+                    } else {
+                        bankingFromAcc = dirW * MAX_BANKING;
+                        // Scale by magnitude. Original (uBankingProportional = 0.0) saturates almost
+                        // instantly; the soft ramp banks proportionally to turn sharpness so gentle
+                        // turns bank gently instead of snapping to the max.
+                        float hardScale = clamp(totalForce * BANKING_INTENSITY, 0.0, 1.0);
+                        float softScale = clamp(totalForce / max(uBankingForceRef, 1e-5), 0.0, 1.0);
+                        bankingFromAcc *= mix(hardScale, softScale, clamp(uBankingProportional, 0.0, 1.0));
+                    }
                 }
                 
                 // Alignment of banking: birds try to match the banking of neighbors
@@ -4037,6 +4129,10 @@ ${updateNearestCode}
                 }
                 
                 float targetBanking = clamp(bankingFromAcc, -MAX_BANKING, MAX_BANKING);
+                // The display scale and the leveling gain below exist to tame the legacy ramp's
+                // near-instant 135 deg saturation. The physical mapping saturates by itself, so
+                // they would only distort the calibrated 81 deg/s -> 60 deg correspondence.
+                if (BANKING_PHYSICAL < 0.5) {
                 targetBanking *= uBankingDisplayScale; // soften visible roll (1.0 = original 135deg look)
 
                 // Leveling force: birds prefer to be upright.
@@ -4056,6 +4152,7 @@ ${updateNearestCode}
                 float bankFrac = clamp(abs(targetBanking) / max(MAX_BANKING * uBankingDisplayScale, 1e-4), 0.0, 1.0);
                 float levelGain = 0.8 * mix(1.0, 1.0 - 0.45 * bankFrac * bankFrac, clamp(uLevelingProgressive, 0.0, 1.0));
                 targetBanking *= levelGain;
+                }
 
                 // Frame-rate independent roll easing with a wall-clock time constant. The roll
                 // must settle in BANK_ROLL_TIME (~0.07s) - much faster than the BANK_LEAD_TIME
@@ -4077,7 +4174,8 @@ ${updateNearestCode}
                 // half the whole deceleration cap - so a speed-difference brake would be mostly
                 // noise, and clamping noise at zero would bias every bird into a permanent flare.
                 // accCmd carries no velocity noise at all.
-                float decelNow = clamp(-dot(accCmd, visHeading) / max(MAX_FORCE * accelMul * MORPH_BRAKE_REF, 1e-6), 0.0, 1.0);
+                float brakeAlong = -dot(mix(accCmd, accBehav, MORPH_BRAKE_BEHAVIOR_ONLY), visHeading);
+                float decelNow = clamp(brakeAlong / max(MAX_FORCE * accelMul * MORPH_BRAKE_REF, 1e-6), 0.0, 1.0);
                 // Ease toward it, but never by less than one quantisation level. brake is stored in
                 // 32 levels, and a plain exponential ease stalls dead once its per-step increment
                 // falls under half a level: measured, the flare would stick between 0.19 and 0.81 at
@@ -4113,6 +4211,16 @@ ${updateNearestCode}
         // --- Rendering Shaders ---
 
         const birdVS = `
+            #define FLAP_UCURVE ${FLAP_UCURVE.toFixed(2)}
+            #define FLAP_SLOW_START ${FLAP_SLOW_START.toFixed(3)}
+            #define FLAP_SLOW_FULL ${FLAP_SLOW_FULL.toFixed(3)}
+            #define FLAP_DIVE_START_SIN ${FLAP_DIVE_START_SIN.toFixed(3)}
+            #define FLAP_DIVE_FULL_SIN ${FLAP_DIVE_FULL_SIN.toFixed(3)}
+            #define FLAP_FLARE_DEMAND ${FLAP_FLARE_DEMAND.toFixed(2)}
+            #define FLAP_FLARE_SOFT ${FLAP_FLARE_SOFT.toFixed(2)}
+            #define FLAP_GLIDE_TURN_FRACTION ${FLAP_GLIDE_TURN_FRACTION.toFixed(3)}
+            #define FLAP_GLIDE_TURN_BANK ${FLAP_GLIDE_TURN_BANK.toFixed(3)}
+            #define FLAP_GLIDE_TURN_PERIOD ${FLAP_GLIDE_TURN_PERIOD.toFixed(2)}
             #define MORPH_ENABLE ${MORPH_ENABLE.toFixed(2)}
             #define MORPH_WRIST_X ${MORPH_WRIST_X.toFixed(3)}
             #define MORPH_WRIST_Z ${MORPH_WRIST_Z.toFixed(3)}
@@ -4228,7 +4336,9 @@ ${updateNearestCode}
 
                 // Gliding behavior: stop flapping when flying downward at > 35 degrees with low force
                 // sin(35) is approx 0.5736
-                float downward = smoothstep(0.0, -1.0, vel.y); // smoothstep(-0.5, -0.6, vel.y); / 35 degrees downward / changed to (hopefully) 0 to -90 degrees
+                // Unpowered descent starts SHALLOW (see FLAP_DIVE_* in the config block): the
+                // beat fades over roughly -2 to -8 deg. -vel.y is sin(descent angle).
+                float downward = smoothstep(FLAP_DIVE_START_SIN, FLAP_DIVE_FULL_SIN, -vel.y);
                 float isGliding = downward * forceLow;
 
                 // Construct rotation matrix from velocity
@@ -4304,8 +4414,17 @@ ${updateNearestCode}
                 // speed picked up in a dive is free, so it must not read as effort.
                 float levelness = 1.0 - smoothstep(0.2, 0.6, abs(climbSin));
                 float cruiseDemand = speedNorm * levelness;
+                // ...and cruising SLOW costs even more: percent-time-flapping is U-shaped in
+                // speed with its minimum at the middle of the band (the minimum-power speed)
+                // and its maximum at the slow end. This is the left arm of that U; cruiseDemand
+                // above is the right arm. See FLAP_UCURVE.
+                float slowDemand = FLAP_UCURVE
+                                 * (1.0 - smoothstep(FLAP_SLOW_FULL, FLAP_SLOW_START, speedNorm))
+                                 * levelness;
                 // Actively gaining airspeed (flag packed into banking.w by the velocity shader).
                 float effortDemand = effort * uEffortFlapGain;
+                // A flare is powered: braking birds beat bigger, not less (see FLAP_FLARE_*).
+                float flareDemand = brake * FLAP_FLARE_DEMAND;
 
                 // Banked turns. A bank needs more lift than straight flight - load factor
                 // n = 1 / cos(phi), and induced power grows with n^2 - so a hard turn HELD LEVEL is
@@ -4331,7 +4450,8 @@ ${updateNearestCode}
                 float descentCredit = smoothstep(0.05, 0.5, -climbSin);
                 float bankDemand = bankLoad * (1.0 - descentCredit) * uBankLoad;
 
-                float demand = clamp(max(max(climbDemand, cruiseDemand), max(effortDemand, bankDemand)), 0.0, 1.0);
+                float demand = clamp(max(max(max(climbDemand, cruiseDemand), max(slowDemand, flareDemand)),
+                                         max(effortDemand, bankDemand)), 0.0, 1.0);
 
                 // ---- and when does it not need to flap at all? ----
                 // Descending: gravity is doing the work, so the beat eases off with dive angle. This
@@ -4339,8 +4459,20 @@ ${updateNearestCode}
                 // isGliding (the existing flag) also requires the bird to be barely steering, and
                 // since the flocking forces sit at the force cap ~96% of the time that almost never
                 // fires on its own - it now deepens a dive-driven glide rather than gating it.
-                float diveRelief = smoothstep(0.15, 0.7, -climbSin) * uDiveGlide;
-                float relief = clamp(max(isGliding, diveRelief), 0.0, 1.0);
+                // Same shallow thresholds as isGliding, and an accelerating bird (the effort
+                // flag) stays powered at any descent angle - it is diving to GAIN speed.
+                float diveRelief = smoothstep(FLAP_DIVE_START_SIN, FLAP_DIVE_FULL_SIN, -climbSin)
+                                 * uDiveGlide * (1.0 - effort);
+                // The glide-turn lottery (see FLAP_GLIDE_TURN_*): a slowly-rotating ~8% of birds
+                // hold the beat through their harder banks, matching the minority of field turns
+                // that are glide turns. Everyone else powers through - murmuration turns are
+                // flapping turns.
+                float gtHash = fract(sin(spawnId * 37.719 + floor(time / FLAP_GLIDE_TURN_PERIOD) * 11.317) * 43758.5453);
+                float glideTurn = (gtHash < FLAP_GLIDE_TURN_FRACTION ? 1.0 : 0.0)
+                                * smoothstep(FLAP_GLIDE_TURN_BANK, FLAP_GLIDE_TURN_BANK + 0.25, abs(banking));
+                float relief = clamp(max(max(isGliding, diveRelief), glideTurn), 0.0, 1.0);
+                // A flare overrides every relief: braking is done WITH the wings.
+                relief *= (1.0 - brake);
 
                 // Low demand => bursts with pauses between them; high demand => continuous beating.
                 float isFlapping = mix(cycleFlapping, 1.0, demand) * (1.0 - relief);
@@ -4353,7 +4485,7 @@ ${updateNearestCode}
                 // shows through amplitude, duty cycle, and a phase warp that sharpens the
                 // downstroke under load - all of which leave the beat rate itself untouched.
                 float wavePhase = time * flapSpeed + hash * 6.28;
-                float wave = sin(wavePhase + uFlapSnap * demand * sin(wavePhase));
+                float wave = sin(wavePhase + uFlapSnap * demand * (1.0 - FLAP_FLARE_SOFT * brake) * sin(wavePhase));
 
                 // ---- Wing morphing (see the MORPH_* block) --------------------------------
                 // Four pose weights drive one two-hinge rig. Only the flare needs temporal state
@@ -4797,6 +4929,7 @@ ${updateNearestCode}
                 velocityUniforms["uMinSpeed"].value = MIN_SPEED;
                 velocityUniforms["uMaxSpeed"].value = MAX_SPEED;
                 velocityUniforms["uMaxTurnAngle"].value = MAX_TURN_ANGLE;
+                velocityUniforms["uBankGEff"].value = bankGEff(); // speed band moved with flock size
                 // See NEIGHBOR_RADIUS_ABSOLUTE: scale the wingspan radii back toward absolute
                 // units as bird size shrinks, so the effective outer radii stay matched to the
                 // sampler's (count-independent) resolving distance.
@@ -4903,6 +5036,7 @@ ${updateNearestCode}
             velocityUniforms["uEffortThreshold"] = { value: FLAP_EFFORT_THRESHOLD };
             velocityUniforms["uBankingProportional"] = { value: BANKING_PROPORTIONAL };
             velocityUniforms["uBankingForceRef"] = { value: BANKING_FORCE_REF };
+            velocityUniforms["uBankGEff"] = { value: bankGEff() };
             velocityUniforms["uBankingDisplayScale"] = { value: BANKING_DISPLAY_SCALE };
             velocityUniforms["uVisionBlindCos"] = { value: Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180) };
             velocityUniforms["uLiftLimitedTurns"] = { value: LIFT_LIMITED_TURNS };
@@ -5531,8 +5665,12 @@ ${updateNearestCode}
                     // gain falls to 0.8 * (1 - 0.45) at full bank, so the reachable maximum drops
                     // with it. Ignoring that would leave bankFrac topping out well below 1 and the
                     // banked-turn effort term permanently under-driven.
-                    uMaxVisibleBank: { value: MAX_BANKING * BANKING_DISPLAY_SCALE * 0.8
-                                              * (1.0 - 0.45 * LEVELING_PROGRESSIVE) },
+                    // Physical mapping saturates at BANK_PHYS_MAX_DEG; the legacy chain tops out
+                    // at MAX_BANKING x display scale x leveling gain.
+                    uMaxVisibleBank: { value: BANKING_PHYSICAL > 0.5
+                                              ? BANK_PHYS_MAX_DEG * Math.PI / 180
+                                              : MAX_BANKING * BANKING_DISPLAY_SCALE * 0.8
+                                                * (1.0 - 0.45 * LEVELING_PROGRESSIVE) },
                     uFlapSnap: { value: FLAP_SNAP },
                     uFlapSizeFreq: { value: FLAP_SIZE_FREQUENCY },
                     // Hz -> phase units. `time` advances at 0.5 per second and the wave is

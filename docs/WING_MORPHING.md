@@ -106,6 +106,44 @@ Guardrail notes. These were all modelled the other way round at first; do not re
 Also worth keeping straight: the fold tracks **airspeed**, not dive steepness (a gliding jackdaw's
 span showed no significant dependence on glide angle, p = 0.53).
 
+## The beat
+
+How the flap responds to flight state (`FLAP_*` constants in the config block; each rule is
+toggleable by zeroing its constant). The organising fact, biological and technical at once:
+**wingbeat frequency is nearly constant** — 12–13 Hz in a real starling, ±20% across every
+measured context — and the shader cannot change frequency without a phase jump anyway. Amplitude
+and duty cycle carry all the modulation.
+
+| State | The beat | Driver | Source |
+|---|---|---|---|
+| Slow, level | MORE flapping, not less — high duty cycle | `FLAP_UCURVE`: demand rises below mid-band | percent-time-flapping is U-shaped in speed, maximum at the slow end (Tobalske 1995) |
+| Mid-band cruise | The duty-cycle minimum — bursts and glide pauses | the U's valley (both demand arms low) | minimum-power speed ≈ 10–12 m/s |
+| Fast, level | High demand again, folded pose | `cruiseDemand` (right arm of the U) | migrating starlings bound or flap continuously |
+| Descent | Beat fades over −2…−8°, *unless accelerating* | `FLAP_DIVE_START/FULL_SIN`, effort flag keeps it powered | whole-body glide slope 5–17°; real flock dives average −6°; pigeons still flap at −60° |
+| Flare / braking | Bigger, rounder, slower-*looking* strokes; overrides every relief | `FLAP_FLARE_DEMAND` (amplitude), `FLAP_FLARE_SOFT` (snap) | landing pigeons beat 192° vs 176° at slightly higher frequency; only sweep *velocity* drops |
+| Banked turn | Keeps flapping, harder when level (`FLAP_BANK_LOAD`) | load factor 1/cos φ | murmuration turns are flapping turns; 92% of swallow turns powered |
+| Hard turn, minority | ~8% of birds glide through their harder banks | `FLAP_GLIDE_TURN_*` lottery, rotating every ~6 s | 7.9% of barn-swallow turn segments are pure glides |
+
+The flare's brake signal reads only *deliberate* deceleration — neighbour, target, and predator
+steering, captured before turbulence and boundary forces are added (`accBehav` in the velocity
+shader) — so a gust or a wall shove cannot fan the tail.
+
+## Banking is physical
+
+`BANKING_PHYSICAL` (default on) maps lateral steering to bank through the coordinated-turn
+relation `tan φ = v·ω / g_eff`, with `g_eff` calibrated so **a sustained 81°/s turn at
+mid-band cruise reads as a 60° bank** (a real starling's 8.5 m turn radius at 12 m/s), capped at
+`BANK_PHYS_MAX_DEG` = 75°. Verified: the calibration point holds exactly, is identical at 60 Hz
+and 120 Hz physics (the legacy ramp banked desktop birds HALF as deep — it multiplied by the
+physics step), and is speed-aware: the same 81°/s reads 49° at the bottom of the speed band and
+67° at the top, which is the physics. The legacy ramp remains behind the toggle.
+
+The turn-lag's **urgency bypass is now off by default** (`BANK_LEAD_URGENT`). Measured live, it
+was the flock's jitter: separation forces saturate so often the bypass was effectively always
+active, and a bird reversed turn direction in ~29% of consecutive 20 ms samples — with it off,
+~6–8%, banking retained, boundaries unaffected. Real starling tracks are smooth equal-radius
+arcs. If wing-overlap ever worsens, this is the first knob to revisit.
+
 ## Deliberately not implemented
 
 - **Bounds.** Starlings are flap-bounders: at speed they close the wings entirely for a ballistic
