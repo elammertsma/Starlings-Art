@@ -1226,6 +1226,55 @@
         //                   under BANK_LEAD_TIME or the roll cannot get ahead of the turn.
         const BANK_LEAD_TIME = 0.2;  // 0.2. Test 0.1-0.4. Seconds of bank lead over the turn.
         const BANK_ROLL_TIME = 0.07; // 0.07. Test 0.04-0.15. Seconds for the roll to settle.
+
+        // == Wing morphing == //
+        // A bird's wing is not one shape. The mesh outline is rigged as TWO HINGES - the hand
+        // rotates about the wrist, the whole wing about the shoulder - and each flight mode is a
+        // set of angles applied to that same outline, so the poses compose (a diving bird that
+        // banks gets both) and blend without any pose-keyframe buffers.
+        //
+        // Angles below are degrees; + sweeps the hand BACK, - sweeps it FORWARD. Values are from
+        // the flight-mechanics literature, not taste - see docs/WING_MORPHING.md for the sources
+        // and for the three claims the literature CORRECTED (flexion is on the upstroke, not the
+        // downstroke; turning birds show no span asymmetry; "full spread" is the slow-glide
+        // posture only). Do not "simplify" these back into a single flap pose.
+        const MORPH_ENABLE      = 1.0;   // 0.0 = every bird holds the glide shape (old behaviour)
+        const MORPH_BLEND_TIME  = 0.2;   // 0.2 s. Ease time for the flare, the one pose driven by
+                                         // a discrete signal. The rest ride already-smooth inputs.
+        // The rig. The wrist sits on the leading edge; MORPH_HAND_LO/HI is the blend band over
+        // which a vertex stops belonging to the arm and starts belonging to the hand.
+        const MORPH_WRIST_X     = 1.75;  // along the span, unit geometry (tips are at 4.0)
+        const MORPH_WRIST_Z     = 0.60;
+        const MORPH_HAND_LO     = 1.20;
+        const MORPH_HAND_HI     = 2.40;
+        // FOLD - fast glide through dive tuck. Driven by AIRSPEED, not dive angle: a gliding
+        // jackdaw's span tracks speed with no significant dependence on glide angle (p = 0.53).
+        // Targets: span 1.0 -> 0.72 b, hand sweep to ~45 deg, tail furled to a spike.
+        const MORPH_FOLD_START  = 0.35;  // normalised speed where folding starts
+        const MORPH_FOLD_HAND   = 45.0;
+        const MORPH_FOLD_ARM    = 12.0;
+        const MORPH_FOLD_SPAN   = 1.02;  // extra span scale ON TOP of what the sweep already costs
+                                         // (~1.0: at 45 deg the sweep alone already pays the span)
+        const MORPH_FOLD_TAIL   = 0.15;  // tail width multiplier at full fold
+        // FLEX - the upstroke. This is the big one and it is easy to get backwards: the DOWNSTROKE
+        // is the extended, force-producing posture; the wing folds on the way UP so it does not
+        // make negative lift. Passerine span ratio (mid-upstroke / mid-downstroke) is 0.35-0.45.
+        const MORPH_FLEX_HAND   = 50.0;
+        const MORPH_FLEX_ARM    = 18.0;
+        const MORPH_FLEX_SPAN   = 0.62;
+        // FLARE - braking. Wrists thrown forward, shoulders protracted, tail fanned wide.
+        const MORPH_FLARE_HAND  = 22.0;  // applied NEGATIVE: forward sweep
+        const MORPH_FLARE_ARM   = 8.0;
+        const MORPH_FLARE_PROT  = 0.45;  // shoulder protraction, unit geometry (~0.11 span)
+        const MORPH_FLARE_TAIL  = 1.9;   // tail fans wide
+        const MORPH_BRAKE_REF   = 0.5;   // fraction of MAX_FORCE commanded backwards that reads as a full flare
+        // TURN - the asymmetry of a banked turn. Measured birds show NO span asymmetry in a turn;
+        // the real signature is the OUTER wing swept forward and the inner one tracking more
+        // laterally. The familiar murmuration "flash" is the cos(bank) foreshortening of BOTH
+        // wings, which the render frame's roll already produces for free.
+        const MORPH_TURN_HAND   = 8.0;
+        const MORPH_TURN_PROT   = 0.22;
+        const MORPH_BANK_REF    = 0.5;   // radians of bank giving the full asymmetry
         const ALIGNMENT_DEV = 0.0; // 0.0 The percentage deviation of the alignment force. Not sure how much this really does. It may average to zero if this is random per frame.
         const STRAGGLER_DIST_SQ = 0.0; // 50.0. Supposed to decrease "fuzz" by pulling in stragglers. The fuzz turned out to be a bug that was fixed, so disabled on the next line.
         const STRAGGLER_FORCE = 5.0; // 5.0
@@ -2962,6 +3011,8 @@
             #define MAX_BANKING ${MAX_BANKING.toFixed(2)}
             #define BANK_LEAD_TIME ${BANK_LEAD_TIME.toFixed(3)}
             #define BANK_ROLL_TIME ${BANK_ROLL_TIME.toFixed(3)}
+            #define MORPH_BLEND_TIME ${MORPH_BLEND_TIME.toFixed(3)}
+            #define MORPH_BRAKE_REF ${MORPH_BRAKE_REF.toFixed(3)}
             #define COHESION_WEIGHT ${COHESION_WEIGHT.toFixed(2)}
             #define COHESION_PEAK_MAG 1.0
             #define BOUNDARY_WEIGHT ${BOUNDARY_WEIGHT.toFixed(4)}
@@ -3044,6 +3095,11 @@
                 vec3 vel = velData.xyz;
                 float rawBanking = velData.w;
                 float currentBanking = mod(abs(rawBanking), 5.0) * sign(rawBanking);
+                // Flag field above the banking residue (see the packing at the end of main).
+                // Bit 0 = effort, bit 1 = low-force glide, bits 2+ = a 32-level BRAKE amount that
+                // this shader eases and re-packs each step - velocity.w is the only per-bird state
+                // that persists, so the flare's temporal smoothing has to live here.
+                float prevBrake = floor(floor(abs(rawBanking) / 5.0) * 0.25) / 31.0;
                 float affinity = birdAffinity(spawnId);
                 vec3 pos = posData.xyz;
                 // Per-bird randomness must key off the spawn ID, not the texel, or every value
@@ -3998,12 +4054,43 @@ ${updateNearestCode}
                 // Add a tiny bit of random noise to velocity to break symmetry (moved here to avoid banking jitter)
                 vel += (vec3(rand(uv + tWrapped), rand(uv + tWrapped + 1.0), rand(uv + tWrapped + 2.0)) - 0.5) * 0.01;
 
+                // How hard this bird is braking, for the flare pose. Normalised against the same
+                // deceleration cap the speed model uses, then eased over MORPH_BLEND_TIME so the
+                // wings sweep forward and back smoothly instead of snapping on a noisy per-step
+                // speed difference. This is the only pose weight needing state; fold, flex and the
+                // turn asymmetry all ride quantities that are already smooth.
+                // Source it from the COMMANDED longitudinal force, not the realised speed change.
+                // The realised change is unusable here: the symmetry-breaking noise a few lines up
+                // is baked into oldVel via the texture, and at this step size that noise is roughly
+                // half the whole deceleration cap - so a speed-difference brake would be mostly
+                // noise, and clamping noise at zero would bias every bird into a permanent flare.
+                // accCmd carries no velocity noise at all.
+                float decelNow = clamp(-dot(accCmd, visHeading) / max(MAX_FORCE * accelMul * MORPH_BRAKE_REF, 1e-6), 0.0, 1.0);
+                // Ease toward it, but never by less than one quantisation level. brake is stored in
+                // 32 levels, and a plain exponential ease stalls dead once its per-step increment
+                // falls under half a level: measured, the flare would stick between 0.19 and 0.81 at
+                // 60 Hz and 0.39-0.61 at 120 Hz - wings permanently part-flared, never fully open,
+                // never fully closed. The floor guarantees convergence (0.26-0.40 s worst case)
+                // while the exponential still shapes the approach.
+                float brakeLerp = 1.0 - exp(-uDelta / (60.0 * MORPH_BLEND_TIME));
+                float bDelta = decelNow - prevBrake;
+                float bAbs2 = abs(bDelta);
+                float bLsb = 1.0 / 31.0;
+                float bStep = min(max(brakeLerp * bAbs2, (bAbs2 > 0.5 * bLsb) ? bLsb : 0.0), bAbs2);
+                float brake = clamp(prevBrake + sign(bDelta) * bStep, 0.0, 1.0);
+
                 // Pack flags into banking.w for the vertex shader. Offsets are multiples of 5 so
                 // mod(abs(w), 5.0) still decodes banking exactly (|banking| < MAX_BANKING < 5).
-                // forceLow (+10) = below-half-force (glide); effort (+5) = actively gaining speed (flap harder).
-                float forceLow = (length(acc) < MAX_FORCE * 0.5) ? 10.0 : 0.0;
-                float effort = (vLen - oldVLen > uEffortThreshold) ? 5.0 : 0.0;
-                float flags = forceLow + effort;
+                // Field layout, as an integer k where the packed offset is 5*k:
+                //   bit 0  (+5)   effort   - actively gaining speed, flap harder
+                //   bit 1  (+10)  forceLow - below half force, i.e. gliding
+                //   bits 2+ (+20) brake    - 32 levels of flare weight
+                // Worst case |w| ~ 637. The compute textures are 32-bit float (see
+                // GPUComputationRenderer), so the banking residue still resolves to ~8e-5 rad;
+                // this packing would NOT survive a half-float target.
+                float forceLow = (length(acc) < MAX_FORCE * 0.5) ? 1.0 : 0.0;
+                float effort = (vLen - oldVLen > uEffortThreshold) ? 1.0 : 0.0;
+                float flags = 5.0 * (effort + 2.0 * forceLow + 4.0 * floor(brake * 31.0 + 0.5));
                 float packedBanking = newBanking + (newBanking >= 0.0 ? flags : -flags);
 
                 gl_FragColor = vec4(vel, packedBanking);
@@ -4014,7 +4101,27 @@ ${updateNearestCode}
         // --- Rendering Shaders ---
 
         const birdVS = `
+            #define MORPH_ENABLE ${MORPH_ENABLE.toFixed(2)}
+            #define MORPH_WRIST_X ${MORPH_WRIST_X.toFixed(3)}
+            #define MORPH_WRIST_Z ${MORPH_WRIST_Z.toFixed(3)}
+            #define MORPH_FOLD_START ${MORPH_FOLD_START.toFixed(3)}
+            #define MORPH_FOLD_HAND ${MORPH_FOLD_HAND.toFixed(2)}
+            #define MORPH_FOLD_ARM ${MORPH_FOLD_ARM.toFixed(2)}
+            #define MORPH_FOLD_SPAN ${MORPH_FOLD_SPAN.toFixed(3)}
+            #define MORPH_FOLD_TAIL ${MORPH_FOLD_TAIL.toFixed(3)}
+            #define MORPH_FLEX_HAND ${MORPH_FLEX_HAND.toFixed(2)}
+            #define MORPH_FLEX_ARM ${MORPH_FLEX_ARM.toFixed(2)}
+            #define MORPH_FLEX_SPAN ${MORPH_FLEX_SPAN.toFixed(3)}
+            #define MORPH_FLARE_HAND ${MORPH_FLARE_HAND.toFixed(2)}
+            #define MORPH_FLARE_ARM ${MORPH_FLARE_ARM.toFixed(2)}
+            #define MORPH_FLARE_PROT ${MORPH_FLARE_PROT.toFixed(3)}
+            #define MORPH_FLARE_TAIL ${MORPH_FLARE_TAIL.toFixed(3)}
+            #define MORPH_TURN_HAND ${MORPH_TURN_HAND.toFixed(2)}
+            #define MORPH_TURN_PROT ${MORPH_TURN_PROT.toFixed(3)}
+            #define MORPH_BANK_REF ${MORPH_BANK_REF.toFixed(3)}
+            #define MORPH_SPAN_MAX ${BIRD_WINGSPAN_HALF.toFixed(2)}
             attribute vec2 reference;
+            attribute vec3 aRig;   // x = hand weight (wrist hinge), y = is wing, z = is tail
             uniform sampler2D texturePosition;
             uniform sampler2D textureVelocity;
             uniform float uActiveBoids;
@@ -4097,9 +4204,10 @@ ${updateNearestCode}
                 // Decode flags packed as multiples of 5 (see velocity shader). floor() is robust to
                 // float error because the banking residue (< MAX_BANKING) keeps abs/5 away from integers.
                 float bAbs = abs(rawBanking);
-                float bFlagQ = floor(bAbs / 5.0);            // 0,1,2,3 = flag combo
-                float effort = mod(bFlagQ, 2.0);             // 1.0 if +5 bit set (accelerating)
-                float forceLow = (bFlagQ >= 2.0) ? 1.0 : 0.0; // 1.0 if +10 bit set (low force / glide)
+                float bFlagQ = floor(bAbs / 5.0);            // packed flag field
+                float effort = mod(bFlagQ, 2.0);             // bit 0: accelerating
+                float forceLow = mod(floor(bFlagQ * 0.5), 2.0); // bit 1: low force / glide
+                float brake = floor(bFlagQ * 0.25) / 31.0;   // bits 2+: 32-level flare weight
                 float banking = (bAbs - bFlagQ * 5.0) * sign(rawBanking);
                 vec3 vel = rawVel;
                 if (length(vel) < 0.0001) vel = vec3(0.0, 0.0, 1.0);
@@ -4234,15 +4342,89 @@ ${updateNearestCode}
                 float wavePhase = time * flapSpeed + hash * 6.28;
                 float wave = sin(wavePhase + uFlapSnap * demand * sin(wavePhase));
 
-                // Flap amount based on position.x (wings)
+                // ---- Wing morphing (see the MORPH_* block) --------------------------------
+                // Four pose weights drive one two-hinge rig. Only the flare needs temporal state
+                // and it arrives pre-eased in 'brake'; the rest are continuous functions of
+                // quantities that are already smooth, so the poses blend for free and compose -
+                // a fast bird that is also banking gets the fold AND the asymmetry.
+                vec3 mPos = position;
+                vec3 mNrm = normal;
+                float tailScale = 1.0;
+                if (MORPH_ENABLE > 0.5) {
+                    float wFold  = smoothstep(MORPH_FOLD_START, 1.0, speedNorm);
+                    // Flexion is on the UPSTROKE. 'wave' drives the wing's vertical offset, so
+                    // wave > 0 is the wing raised - that is the folded half of the beat, not the
+                    // extended one. Getting this backwards inflates the wing on the power stroke.
+                    float wFlex  = smoothstep(-0.15, 0.85, wave) * flapAmp;
+                    float wFlare = brake;
+                    // Signed turn asymmetry. banking > 0 is a right bank, so the OUTER wing is the
+                    // left one (mesh -x); it sweeps forward while the inner tracks back.
+                    float asym   = clamp(banking / MORPH_BANK_REF, -1.0, 1.0);
+
+                    tailScale = mix(mix(1.0, MORPH_FOLD_TAIL, wFold), MORPH_FLARE_TAIL, wFlare);
+
+                    if (aRig.y > 0.5) {
+                        float sx = sign(mPos.x);
+                        if (sx == 0.0) sx = 1.0;
+                        float handAng = radians(MORPH_FOLD_HAND * wFold
+                                              + MORPH_FLEX_HAND * wFlex
+                                              - MORPH_FLARE_HAND * wFlare
+                                              + MORPH_TURN_HAND * asym * sx);
+                        float armAng  = radians(MORPH_FOLD_ARM * wFold
+                                              + MORPH_FLEX_ARM * wFlex
+                                              - MORPH_FLARE_ARM * wFlare);
+                        float spanS   = mix(1.0, MORPH_FOLD_SPAN, wFold) * mix(1.0, MORPH_FLEX_SPAN, wFlex);
+                        float protr   = MORPH_FLARE_PROT * wFlare - MORPH_TURN_PROT * asym * sx;
+
+                        // Work in the mirrored right-hand frame (|x|, z) so one set of maths
+                        // serves both wings and the two stay exact mirrors.
+                        vec2 q = vec2(abs(mPos.x), mPos.z);
+                        // Hand hinge at the wrist, weighted so the arm stays put. Positive sweeps
+                        // the hand aft, which also foreshortens the span - the sweep pays for most
+                        // of the span loss, and MORPH_*_SPAN only trims the remainder.
+                        float ha = handAng * aRig.x;
+                        vec2 d = q - vec2(MORPH_WRIST_X, MORPH_WRIST_Z);
+                        q = vec2(MORPH_WRIST_X, MORPH_WRIST_Z)
+                          + vec2(d.x * cos(ha) + d.y * sin(ha), -d.x * sin(ha) + d.y * cos(ha));
+                        // Shoulder hinge, carrying the already-rotated hand with it.
+                        vec2 sh = vec2(0.30, 0.0);
+                        d = q - sh;
+                        q = sh + vec2(d.x * cos(armAng) + d.y * sin(armAng),
+                                     -d.x * sin(armAng) + d.y * cos(armAng));
+                        // Never wider than a fully spread wing. Swinging the hand FORWARD about a
+                        // wrist that sits ahead of the tip can push a vertex a hair past x = 4.0,
+                        // and 4.0 is not cosmetic: BIRD_WINGSPAN_HALF and every flocking radius are
+                        // measured against it, so a bird must never draw wider than it collides.
+                        q.x = min(sh.x + (q.x - sh.x) * spanS, MORPH_SPAN_MAX);
+                        q.y += protr;
+                        mPos.x = sx * q.x;
+                        mPos.z = q.y;
+
+                        // Normals ride the same rotation. Both hinges turn about the vertical, so
+                        // only the normal's xz part moves; without this a folded wing lights as if
+                        // it were still spread.
+                        float na = ha + armAng;
+                        vec2 n2 = vec2(sx * mNrm.x, mNrm.z);
+                        n2 = vec2(n2.x * cos(na) + n2.y * sin(na), -n2.x * sin(na) + n2.y * cos(na));
+                        mNrm = normalize(vec3(sx * n2.x, mNrm.y, n2.y));
+                    } else if (aRig.z > 0.5) {
+                        mPos.x *= tailScale;   // furled to a spike in a dive, fanned in a flare
+                    }
+                }
+
+                // Flap amount. The MASK keys off the original position.x - it is a static
+                // statement about which vertices are wing, and reading it from the morphed x could
+                // let a deeply folded wing fall below the threshold and stop flapping mid-stroke.
+                // The AMPLITUDE keys off the morphed x, so a folded or flexed wing sweeps through a
+                // correspondingly smaller arc instead of hinging as if it were still fully spread.
                 float wingMask = smoothstep(0.35, 0.6, abs(position.x));
-                float flap = wave * flapAmp * wingMask * abs(position.x) * 0.5;
+                float flap = wave * flapAmp * wingMask * abs(mPos.x) * 0.5;
                 float bounce = wave * flapAmp * 0.05;
 
                 // Bouncing and wing effect for flapping
                 // Per-bird size: global size scaled by this bird's random size variance.
                 float birdSize = uBirdSize * birdSizeMul(spawnId);
-                vec3 birdPos = position * birdSize;
+                vec3 birdPos = mPos * birdSize;
 
                 if (uIs2D > 0.5) {
                     // Flatten the bird for 2D mode (deprecated?)
@@ -4273,7 +4455,7 @@ ${updateNearestCode}
                     // mesh's own z extent, which the starling re-proportioning moved to
                     // [-2.40, +2.00]: the ramp starts a third of the way back from the bill and
                     // reaches ~0.89 at the tail tip, the same profile the old [-2.0, +1.7] mesh had.
-                    float stretchWeight = clamp((0.6 - position.z) / 3.36, 0.0, 1.0);
+                    float stretchWeight = clamp((0.6 - mPos.z) / 3.36, 0.0, 1.0);
                     
                     // Apply stretch backwards along the motion vector
                     gl_Position.xy -= screenMotion * stretchWeight * uMotionBlurSize * 2.0 * gl_Position.w;
@@ -4287,7 +4469,7 @@ ${updateNearestCode}
                 }
                 
                 // Lighting and Fog in View Space for stability
-                vNormal = normalMatrix * (rot * normal);
+                vNormal = normalMatrix * (rot * mNrm);
                 vLightDir = (viewMatrix * vec4(uLightPos, 1.0)).xyz - mvPosition.xyz;
                 vViewDir = -mvPosition.xyz;
                 vDepth = -mvPosition.z;
@@ -5207,8 +5389,27 @@ ${updateNearestCode}
 
             // Faces are wound counter-clockwise seen from outside - the normals below are derived
             // from the winding, so a flipped triangle lights up inside out.
+            //
+            // Every vertex also carries a RIG tag for the morphing in the vertex shader:
+            //   .x = hand weight  - 0 on the arm, 1 out past the wrist, smooth across the band.
+            //                       This is what makes the hand hinge at the wrist instead of the
+            //                       whole wing rotating rigidly.
+            //   .y = 1 for a wing vertex, .z = 1 for a tail vertex, both 0 on the body.
+            // Section-tagging beats inferring it from position: the tail's corners reach |x| = 0.6,
+            // well past the body, so |x| alone cannot tell a tail vertex from a wing one.
             const tris = [];
-            const T = (a, b, c) => tris.push(a, b, c);
+            const rigs = [];
+            let section = 0;                       // 0 body, 1 wing, 2 tail
+            const handWeight = (v) => {
+                const t = Math.min(1, Math.max(0, (Math.abs(v[0]) - MORPH_HAND_LO) / (MORPH_HAND_HI - MORPH_HAND_LO)));
+                return t * t * (3 - 2 * t);        // smoothstep, matching the shader's feel
+            };
+            const T = (a, b, c) => {
+                tris.push(a, b, c);
+                for (const v of [a, b, c]) {
+                    rigs.push([section === 1 ? handWeight(v) : 0, section === 1 ? 1 : 0, section === 2 ? 1 : 0]);
+                }
+            };
             const ring = ([z, hw, hh, cy]) => [[0, cy + hh, z], [hw, cy, z], [0, cy - hh, z], [-hw, cy, z]];
             const [rHead, rBreast, rBelly] = bodyRings.map(ring);
             const nose = [0, billTip[1], billTip[0]];
@@ -5224,6 +5425,7 @@ ${updateNearestCode}
             }
             for (let i = 0; i < 4; i++) T(rBelly[i], rBelly[(i + 1) % 4], tailBase); // rear cone
 
+            section = 1;
             for (const side of [1, -1]) {
                 const p = ([x, y, z, t], up) => [side * x, up ? y + t : y - t, z];
                 const top = wing.map(v => p(v, 1));
@@ -5240,6 +5442,7 @@ ${updateNearestCode}
                 }
             }
 
+            section = 2;
             const tp = ([hx, y, z, t], sx, up) => [sx * hx, up ? y + t : y - t, z];
             const tTop = [tp(tailRoot, -1, 1), tp(tailRoot, 1, 1), tp(tailEdge, 1, 1), tp(tailEdge, -1, 1)];
             const tBot = [tp(tailRoot, -1, 0), tp(tailRoot, 1, 0), tp(tailEdge, 1, 0), tp(tailEdge, -1, 0)];
@@ -5269,6 +5472,9 @@ ${updateNearestCode}
             const instancedGeometry = new THREE.InstancedBufferGeometry();
             instancedGeometry.setAttribute('position', geometry.getAttribute('position'));
             instancedGeometry.setAttribute('normal', geometry.getAttribute('normal'));
+            // Per-vertex rig tag (see the rigs build above). Shared by every instance, so this is
+            // ~1.7 KB total for the whole flock, not per bird.
+            instancedGeometry.setAttribute('aRig', new THREE.BufferAttribute(new Float32Array(rigs.flat()), 3));
             instancedGeometry.instanceCount = activeBoids;
 
             const references = new Float32Array(MAX_BIRDS * 2);
