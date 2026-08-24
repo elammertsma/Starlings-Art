@@ -1103,8 +1103,15 @@
         // minimum at mid-band (the minimum-power speed) and its maximum at the slow end
         // (Tobalske 1995: duty cycle greatest at 8 m/s, the slowest speed tested).
         const FLAP_UCURVE       = 1.0;  // 0.0 = old monotone cruise demand only
-        const FLAP_SLOW_START   = 0.45; // extra demand begins below this fraction of the speed band
-        const FLAP_SLOW_FULL    = 0.15; // ...and reaches full by this fraction
+        // Calibration: measured LIVE in the real-time app (2,000 birds, 26 five-second
+        // buckets), speedNorm percentiles are p10 0.08 / p25 0.24 / p50 0.47 / p75 0.70 /
+        // p90 0.85 - the flock genuinely uses its whole band. CAUTION for future measurement:
+        // driving the sim with a pumped/faked clock instead of real time collapses the flock
+        // onto its speed floor and makes every speed threshold look mistuned - measure speed
+        // distributions only against the live app. Thresholds below sit on the live percentiles:
+        // the slow arm covers roughly the slowest quarter, full below p10.
+        const FLAP_SLOW_START   = 0.25; // extra demand begins below this fraction of the speed band
+        const FLAP_SLOW_FULL    = 0.08; // ...and reaches full by this fraction
         // Unpowered descent starts far shallower than the old 9-40 deg ramp: a starling's
         // whole-body glide slope is ~5-17 deg and real flock dives average -6 deg, so the beat
         // fades over roughly -2 to -8 deg of descent - unless the bird is actively gaining speed
@@ -1120,7 +1127,7 @@
         // Banked turns are powered (murmuration turns are flapping turns), but ~5-10% of hard
         // turns in field data are glide turns. A slowly-rotating per-bird lottery marks that
         // fraction, and those birds hold the beat through their harder banks. 0.0 = off.
-        const FLAP_GLIDE_TURN_FRACTION = 0.08;
+        const FLAP_GLIDE_TURN_FRACTION = 0.10; // effective ~0.08 after the ease-in/out envelope
         const FLAP_GLIDE_TURN_BANK     = 0.35; // rad (~20 deg) where the glide-turn fades in
         const FLAP_GLIDE_TURN_PERIOD   = 6.0;  // seconds per lottery draw
         const FLAP_RATE_VARIANCE = 0.3;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
@@ -1316,7 +1323,10 @@
         // FOLD - fast glide through dive tuck. Driven by AIRSPEED, not dive angle: a gliding
         // jackdaw's span tracks speed with no significant dependence on glide angle (p = 0.53).
         // Targets: span 1.0 -> 0.72 b, hand sweep to ~45 deg, tail furled to a spike.
-        const MORPH_FOLD_START  = 0.35;  // normalised speed where folding starts
+        const MORPH_FOLD_START  = 0.55;  // normalised speed where folding starts (~live p60)
+        const MORPH_FOLD_FULL   = 0.92;  // ...full dive tuck by ~the live p95, so the fast tail
+                                         // folds visibly and the median bird stays spread. Tuned
+                                         // against the LIVE percentiles in the FLAP_UCURVE note.
         const MORPH_FOLD_HAND   = 45.0;
         const MORPH_FOLD_ARM    = 12.0;
         const MORPH_FOLD_SPAN   = 1.02;  // extra span scale ON TOP of what the sweep already costs
@@ -1333,7 +1343,12 @@
         const MORPH_FLARE_ARM   = 8.0;
         const MORPH_FLARE_PROT  = 0.45;  // shoulder protraction, unit geometry (~0.11 span)
         const MORPH_FLARE_TAIL  = 1.9;   // tail fans wide
-        const MORPH_BRAKE_REF   = 0.5;   // fraction of MAX_FORCE commanded backwards that reads as a full flare
+        const MORPH_BRAKE_REF   = 3.0;   // fraction of MAX_FORCE commanded backwards that reads as a full
+                                         // flare. Retuned 0.5 -> 3.0: measured live, 0.5 left mean brake at
+                                         // ~0.5-0.65 - half the flock permanently part-flared - because the
+                                         // behavioural steering points backwards along the heading far more
+                                         // often than intuition suggests (2.0 still averaged 0.19). At 3.0
+                                         // a flare needs a genuinely hard, sustained deceleration command.
         // TURN - the asymmetry of a banked turn. Measured birds show NO span asymmetry in a turn;
         // the real signature is the OUTER wing swept forward and the inner one tracking more
         // laterally. The familiar murmuration "flash" is the cos(bank) foreshortening of BOTH
@@ -3179,10 +3194,15 @@
                 float rawBanking = velData.w;
                 float currentBanking = mod(abs(rawBanking), 5.0) * sign(rawBanking);
                 // Flag field above the banking residue (see the packing at the end of main).
-                // Bit 0 = effort, bit 1 = low-force glide, bits 2+ = a 32-level BRAKE amount that
-                // this shader eases and re-packs each step - velocity.w is the only per-bird state
-                // that persists, so the flare's temporal smoothing has to live here.
-                float prevBrake = floor(floor(abs(rawBanking) / 5.0) * 0.25) / 31.0;
+                // Bit 0 = effort, bit 1 = low-force glide, bits 2+ = a 32-level SIGNED longitudinal
+                // command (+1 = full braking, -1 = full thrust) that this shader eases and re-packs
+                // each step - velocity.w is the only per-bird state that persists, so this field's
+                // temporal smoothing has to live here. Both poses that need a longitudinal signal
+                // read it: the flare from the braking side, the dive-relief gate from the thrust
+                // side. Neither may come from the raw per-step speed delta - that delta is mostly
+                // the symmetry-breaking noise (measured: gating on it strobed the wings of a third
+                // of the flock every frame).
+                float prevLong = floor(floor(abs(rawBanking) / 5.0) * 0.25) / 31.0 * 2.0 - 1.0;
                 float affinity = birdAffinity(spawnId);
                 vec3 pos = posData.xyz;
                 // Per-bird randomness must key off the spawn ID, not the texel, or every value
@@ -4175,32 +4195,37 @@ ${updateNearestCode}
                 // noise, and clamping noise at zero would bias every bird into a permanent flare.
                 // accCmd carries no velocity noise at all.
                 float brakeAlong = -dot(mix(accCmd, accBehav, MORPH_BRAKE_BEHAVIOR_ONLY), visHeading);
-                float decelNow = clamp(brakeAlong / max(MAX_FORCE * accelMul * MORPH_BRAKE_REF, 1e-6), 0.0, 1.0);
-                // Ease toward it, but never by less than one quantisation level. brake is stored in
-                // 32 levels, and a plain exponential ease stalls dead once its per-step increment
-                // falls under half a level: measured, the flare would stick between 0.19 and 0.81 at
-                // 60 Hz and 0.39-0.61 at 120 Hz - wings permanently part-flared, never fully open,
-                // never fully closed. The floor guarantees convergence (0.26-0.40 s worst case)
-                // while the exponential still shapes the approach.
+                // Signed target: positive = deliberate braking, negative = deliberate thrust.
+                float longNow = clamp(brakeAlong / max(MAX_FORCE * accelMul * MORPH_BRAKE_REF, 1e-6), -1.0, 1.0);
+                // Ease toward it, but never by less than one quantisation level. The field is
+                // stored in 32 levels across [-1, 1], and a plain exponential ease stalls dead
+                // once its per-step increment falls under half a level: measured, the flare would
+                // stick between 0.19 and 0.81 at 60 Hz and 0.39-0.61 at 120 Hz - wings permanently
+                // part-flared, never fully open, never fully closed. The floor guarantees
+                // convergence while the exponential still shapes the approach.
                 float brakeLerp = 1.0 - exp(-uDelta / (60.0 * MORPH_BLEND_TIME));
-                float bDelta = decelNow - prevBrake;
+                float bDelta = longNow - prevLong;
                 float bAbs2 = abs(bDelta);
-                float bLsb = 1.0 / 31.0;
+                float bLsb = 2.0 / 31.0;
                 float bStep = min(max(brakeLerp * bAbs2, (bAbs2 > 0.5 * bLsb) ? bLsb : 0.0), bAbs2);
-                float brake = clamp(prevBrake + sign(bDelta) * bStep, 0.0, 1.0);
+                float longSm = clamp(prevLong + sign(bDelta) * bStep, -1.0, 1.0);
 
                 // Pack flags into banking.w for the vertex shader. Offsets are multiples of 5 so
                 // mod(abs(w), 5.0) still decodes banking exactly (|banking| < MAX_BANKING < 5).
                 // Field layout, as an integer k where the packed offset is 5*k:
-                //   bit 0  (+5)   effort   - actively gaining speed, flap harder
+                //   bit 0  (+5)   effort   - legacy accelerating flag; retained in the layout but
+                //                 no longer drives the beat (superseded by the signed field, which
+                //                 is smooth where this is a noise-dominated coin flip)
                 //   bit 1  (+10)  forceLow - below half force, i.e. gliding
-                //   bits 2+ (+20) brake    - 32 levels of flare weight
+                //   bits 2+ (+20) signed longitudinal command, 32 levels across [-1, 1]:
+                //                 +1 full braking (drives the flare), -1 full thrust (keeps a
+                //                 speed-gaining dive powered)
                 // Worst case |w| ~ 637. The compute textures are 32-bit float (see
                 // GPUComputationRenderer), so the banking residue still resolves to ~8e-5 rad;
                 // this packing would NOT survive a half-float target.
                 float forceLow = (length(acc) < MAX_FORCE * 0.5) ? 1.0 : 0.0;
                 float effort = (vLen - oldVLen > uEffortThreshold) ? 1.0 : 0.0;
-                float flags = 5.0 * (effort + 2.0 * forceLow + 4.0 * floor(brake * 31.0 + 0.5));
+                float flags = 5.0 * (effort + 2.0 * forceLow + 4.0 * floor((longSm * 0.5 + 0.5) * 31.0 + 0.5));
                 float packedBanking = newBanking + (newBanking >= 0.0 ? flags : -flags);
 
                 gl_FragColor = vec4(vel, packedBanking);
@@ -4225,6 +4250,7 @@ ${updateNearestCode}
             #define MORPH_WRIST_X ${MORPH_WRIST_X.toFixed(3)}
             #define MORPH_WRIST_Z ${MORPH_WRIST_Z.toFixed(3)}
             #define MORPH_FOLD_START ${MORPH_FOLD_START.toFixed(3)}
+            #define MORPH_FOLD_FULL ${MORPH_FOLD_FULL.toFixed(3)}
             #define MORPH_FOLD_HAND ${MORPH_FOLD_HAND.toFixed(2)}
             #define MORPH_FOLD_ARM ${MORPH_FOLD_ARM.toFixed(2)}
             #define MORPH_FOLD_SPAN ${MORPH_FOLD_SPAN.toFixed(3)}
@@ -4326,9 +4352,12 @@ ${updateNearestCode}
                 // float error because the banking residue (< MAX_BANKING) keeps abs/5 away from integers.
                 float bAbs = abs(rawBanking);
                 float bFlagQ = floor(bAbs / 5.0);            // packed flag field
-                float effort = mod(bFlagQ, 2.0);             // bit 0: accelerating
+                float effort = mod(bFlagQ, 2.0);             // bit 0: legacy flag (unused by the beat)
                 float forceLow = mod(floor(bFlagQ * 0.5), 2.0); // bit 1: low force / glide
-                float brake = floor(bFlagQ * 0.25) / 31.0;   // bits 2+: 32-level flare weight
+                // bits 2+: signed longitudinal command, eased in the velocity shader.
+                float longSm = floor(bFlagQ * 0.25) / 31.0 * 2.0 - 1.0;
+                float brake  = max(longSm, 0.0);             // deliberate deceleration -> flare
+                float thrust = max(-longSm, 0.0);            // deliberate acceleration -> stay powered
                 float banking = (bAbs - bFlagQ * 5.0) * sign(rawBanking);
                 vec3 vel = rawVel;
                 if (length(vel) < 0.0001) vel = vec3(0.0, 0.0, 1.0);
@@ -4421,8 +4450,11 @@ ${updateNearestCode}
                 float slowDemand = FLAP_UCURVE
                                  * (1.0 - smoothstep(FLAP_SLOW_FULL, FLAP_SLOW_START, speedNorm))
                                  * levelness;
-                // Actively gaining airspeed (flag packed into banking.w by the velocity shader).
-                float effortDemand = effort * uEffortFlapGain;
+                // Actively gaining airspeed - the smooth thrust side of the signed longitudinal
+                // field. The old binary effort flag tested the raw per-step speed delta, which is
+                // mostly the symmetry-breaking noise: measured, it flipped for ~a third of the
+                // flock every frame. Do not gate anything on that flag.
+                float effortDemand = smoothstep(0.03, 0.4, thrust) * uEffortFlapGain;
                 // A flare is powered: braking birds beat bigger, not less (see FLAP_FLARE_*).
                 float flareDemand = brake * FLAP_FLARE_DEMAND;
 
@@ -4459,16 +4491,25 @@ ${updateNearestCode}
                 // isGliding (the existing flag) also requires the bird to be barely steering, and
                 // since the flocking forces sit at the force cap ~96% of the time that almost never
                 // fires on its own - it now deepens a dive-driven glide rather than gating it.
-                // Same shallow thresholds as isGliding, and an accelerating bird (the effort
-                // flag) stays powered at any descent angle - it is diving to GAIN speed.
+                // Same shallow thresholds as isGliding, and a bird COMMANDING acceleration stays
+                // powered at any descent angle - it is diving to gain speed. The gate is the
+                // smooth thrust signal; it must never be the binary effort flag (see above).
                 float diveRelief = smoothstep(FLAP_DIVE_START_SIN, FLAP_DIVE_FULL_SIN, -climbSin)
-                                 * uDiveGlide * (1.0 - effort);
-                // The glide-turn lottery (see FLAP_GLIDE_TURN_*): a slowly-rotating ~8% of birds
-                // hold the beat through their harder banks, matching the minority of field turns
-                // that are glide turns. Everyone else powers through - murmuration turns are
-                // flapping turns.
-                float gtHash = fract(sin(spawnId * 37.719 + floor(time / FLAP_GLIDE_TURN_PERIOD) * 11.317) * 43758.5453);
-                float glideTurn = (gtHash < FLAP_GLIDE_TURN_FRACTION ? 1.0 : 0.0)
+                                 * uDiveGlide * (1.0 - smoothstep(0.03, 0.4, thrust));
+                // The glide-turn lottery (see FLAP_GLIDE_TURN_*): a slowly-rotating minority of
+                // birds hold the beat through their harder banks, matching the minority of field
+                // turns that are glide turns. Everyone else powers through - murmuration turns
+                // are flapping turns. Two things keep it smooth: each bird's epoch is PHASE
+                // OFFSET (a shared floor(time/period) re-rolled the whole flock on one frame -
+                // measured, ~160 of 2,000 wings popped simultaneously every draw), and a
+                // trapezoid envelope eases each bird's episode in and out over ~0.7 s, so
+                // membership changes happen exactly where the envelope is zero.
+                float gtPhase = fract(sin(spawnId * 91.017) * 15731.743);
+                float gtT = time / FLAP_GLIDE_TURN_PERIOD + gtPhase;
+                float gtHash = fract(sin(spawnId * 37.719 + floor(gtT) * 11.317) * 43758.5453);
+                float gtWin = fract(gtT);
+                float gtEnv = smoothstep(0.0, 0.12, gtWin) * (1.0 - smoothstep(0.88, 1.0, gtWin));
+                float glideTurn = (gtHash < FLAP_GLIDE_TURN_FRACTION ? 1.0 : 0.0) * gtEnv
                                 * smoothstep(FLAP_GLIDE_TURN_BANK, FLAP_GLIDE_TURN_BANK + 0.25, abs(banking));
                 float relief = clamp(max(max(isGliding, diveRelief), glideTurn), 0.0, 1.0);
                 // A flare overrides every relief: braking is done WITH the wings.
@@ -4496,7 +4537,7 @@ ${updateNearestCode}
                 vec3 mNrm = normal;
                 float tailScale = 1.0;
                 if (MORPH_ENABLE > 0.5) {
-                    float wFold  = smoothstep(MORPH_FOLD_START, 1.0, speedNorm);
+                    float wFold  = smoothstep(MORPH_FOLD_START, MORPH_FOLD_FULL, speedNorm);
                     // Flexion is on the UPSTROKE. 'wave' drives the wing's vertical offset, so
                     // wave > 0 is the wing raised - that is the folded half of the beat, not the
                     // extended one. Getting this backwards inflates the wing on the power stroke.

@@ -124,9 +124,28 @@ and duty cycle carry all the modulation.
 | Banked turn | Keeps flapping, harder when level (`FLAP_BANK_LOAD`) | load factor 1/cos φ | murmuration turns are flapping turns; 92% of swallow turns powered |
 | Hard turn, minority | ~8% of birds glide through their harder banks | `FLAP_GLIDE_TURN_*` lottery, rotating every ~6 s | 7.9% of barn-swallow turn segments are pure glides |
 
-The flare's brake signal reads only *deliberate* deceleration — neighbour, target, and predator
-steering, captured before turbulence and boundary forces are added (`accBehav` in the velocity
-shader) — so a gust or a wall shove cannot fan the tail.
+The longitudinal signal behind the flare and the dive gate is **signed and eased**: +1 is full
+deliberate braking, −1 full deliberate thrust, computed from behaviour-only steering (neighbours,
+targets, predator — captured before turbulence and boundary forces in `accBehav`) and smoothed in
+the velocity shader. **Never gate any of this on the binary `effort` flag or the raw per-step
+speed delta** — that delta is mostly the symmetry-breaking noise; measured, gating the dive
+relief on it strobed the wings of a third of the flock every frame. The flag stays in the
+`velocity.w` layout but drives nothing.
+
+Two calibration facts, both measured on the live sim, that every threshold here depends on:
+
+- **Measure speed distributions only against the live real-time app.** Live percentiles of
+  `speedNorm` (2,000 birds): p10 0.08 / p50 0.47 / p90 0.85 — the flock uses its whole band.
+  Driving the sim with a pumped or faked clock instead collapses the flock onto its speed
+  floor (mean ≈ 0.05) and makes every speed threshold look mistuned; that artifact briefly
+  shipped a miscalibrated fold. `FLAP_SLOW_*` and `MORPH_FOLD_*` sit on the live percentiles.
+- **`MORPH_BRAKE_REF` = 3.0**: at 0.5, mean brake sat at ~0.5 — half the flock permanently
+  part-flared — because behavioural steering points backwards along the heading far more often
+  than intuition suggests (2.0 still averaged 0.19; 3.0 lands near 0.12).
+
+The glide-turn lottery is phase-offset per bird and enveloped (ease-in/out over ~0.7 s), because
+a shared epoch re-rolled the whole flock on one frame — measured, ~160 of 2,000 wings popped
+simultaneously every draw.
 
 ## Banking is physical
 
