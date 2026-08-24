@@ -68,6 +68,18 @@ Verified by replaying the shipped shader maths on the shipped mesh:
 | Flare / brake | 0.98 | **−13°** (forward) | 1.9× | wrists sweep forward, shoulders protract, tail fans |
 | Flap — upstroke flex | 0.41 | 68° | 1.0× | passerine span ratio 0.35–0.45 |
 | Banked turn | 1.00 | asymmetric | 1.0× | outer wing forward, inner wing back |
+| fold + flex (composed) | 0.34 | 50° (capped) | 0.15× | — |
+
+**Invariant: the wing outline must never self-intersect.** The pose weights *add*, so a fast bird
+on the upstroke asks for `MORPH_FOLD_HAND + MORPH_FLEX_HAND` = 95&deg; of hand sweep. Past about
+53&deg; the outline crosses itself — `midTE` has hand weight 1.0 and swings fully while `kinkTE` has
+0.26 and barely moves — and the fan triangles flip, which under `DoubleSide` renders as a dark patch
+blinking on every wingbeat. Measured over 54,756 pose combinations: **23% inverted uncapped**
+(flex plus a little turn asymmetry is already enough), **zero** at 52&deg; or below.
+`MORPH_HAND_MAX` caps it at 50&deg;, which is the deepest angle any single pose asks for, so every
+pose is unchanged on its own and only compositions saturate. The depth of a composed fold is carried
+by `MORPH_*_SPAN` instead, which multiplies and therefore cannot invert. **Verify poses in
+combination, not just in isolation** — the per-pose table above was all correct while this was broken.
 
 **Invariant: no pose may exceed span 1.00.** Maximum span is a hard anatomical limit, and 4.0 is
 not cosmetic here — `BIRD_WINGSPAN_HALF` and every flocking radius are measured against it, so a

@@ -1272,6 +1272,17 @@
         // the real signature is the OUTER wing swept forward and the inner one tracking more
         // laterally. The familiar murmuration "flash" is the cos(bank) foreshortening of BOTH
         // wings, which the render frame's roll already produces for free.
+        // Hard cap on hand sweep, and it is load-bearing. The pose weights ADD, so a fast bird
+        // on the upstroke would otherwise ask for MORPH_FOLD_HAND + MORPH_FLEX_HAND = 95 deg -
+        // past straight aft. The outline self-intersects beyond ~53 deg, because midTE (hand
+        // weight 1.0) swings fully while kinkTE (weight 0.26) barely moves, so the two cross and
+        // the fan triangles flip: back faces render ambient-only under DoubleSide, i.e. a dark
+        // patch blinking on every beat. Measured over 15,876 pose combinations, 23% inverted
+        // uncapped - flex plus a little turn asymmetry is already enough - and zero invert at 52
+        // or below. 50 is the deepest angle any SINGLE pose asks for, so capping here leaves every
+        // pose unchanged on its own and only saturates compositions. Depth of a composed fold is
+        // carried by MORPH_*_SPAN instead, which multiplies and cannot invert.
+        const MORPH_HAND_MAX    = 50.0;
         const MORPH_TURN_HAND   = 8.0;
         const MORPH_TURN_PROT   = 0.22;
         const MORPH_BANK_REF    = 0.5;   // radians of bank giving the full asymmetry
@@ -2810,7 +2821,8 @@
         // straight at the neighbour average and smears information instead of moving it.
         //
         // It needs its own texture: position.w is the stable spawn ID the sort depends on, and
-        // velocity.w carries banking plus two flags encoded as multiples of 5. Nothing left to pack.
+        // velocity.w carries banking plus a flag field of effort, low-force and a 32-level brake
+        // (see the packing note in the velocity shader). Nothing left to pack.
         //
         // What is stored is the bird's HEADING, tagged with its spawn ID; the velocity shader derives
         // the turn rate from the difference against its current heading. Storing the heading rather
@@ -4116,6 +4128,7 @@ ${updateNearestCode}
             #define MORPH_FLARE_ARM ${MORPH_FLARE_ARM.toFixed(2)}
             #define MORPH_FLARE_PROT ${MORPH_FLARE_PROT.toFixed(3)}
             #define MORPH_FLARE_TAIL ${MORPH_FLARE_TAIL.toFixed(3)}
+            #define MORPH_HAND_MAX ${MORPH_HAND_MAX.toFixed(2)}
             #define MORPH_TURN_HAND ${MORPH_TURN_HAND.toFixed(2)}
             #define MORPH_TURN_PROT ${MORPH_TURN_PROT.toFixed(3)}
             #define MORPH_BANK_REF ${MORPH_BANK_REF.toFixed(3)}
@@ -4366,10 +4379,13 @@ ${updateNearestCode}
                     if (aRig.y > 0.5) {
                         float sx = sign(mPos.x);
                         if (sx == 0.0) sx = 1.0;
-                        float handAng = radians(MORPH_FOLD_HAND * wFold
-                                              + MORPH_FLEX_HAND * wFlex
-                                              - MORPH_FLARE_HAND * wFlare
-                                              + MORPH_TURN_HAND * asym * sx);
+                        // Clamped: see MORPH_HAND_MAX. The weights add, and past ~53 deg the
+                        // outline crosses itself and the wing lights inside out.
+                        float handAng = radians(clamp(MORPH_FOLD_HAND * wFold
+                                                    + MORPH_FLEX_HAND * wFlex
+                                                    - MORPH_FLARE_HAND * wFlare
+                                                    + MORPH_TURN_HAND * asym * sx,
+                                                    -MORPH_HAND_MAX, MORPH_HAND_MAX));
                         float armAng  = radians(MORPH_FOLD_ARM * wFold
                                               + MORPH_FLEX_ARM * wFlex
                                               - MORPH_FLARE_ARM * wFlare);
@@ -5357,7 +5373,9 @@ ${updateNearestCode}
             // Constraint: nothing but a wing may pass |x| = 0.35, or it starts flapping. The
             // vertex shader's wingMask is smoothstep(0.35, 0.6, abs(position.x)); the widest body
             // ring is 0.328 and clears it. The tail's trailing corners at 0.60 do not, so they
-            // ride ~15% of the wingtip's amplitude (they rode 25% at the old 1.0 half-width).
+            // ride a fraction of the wingtip's amplitude - ~15% at rest, and varying with the
+            // morph, since the flap amplitude scales with the MORPHED x while the mask reads the
+            // original (3% at full furl, ~28% at full fan).
             const bodyRings = [
                 // [z, halfWidth, halfHeight, centreY]
                 [ 1.30, 0.210, 0.245, 0.050],   // head, ~2.0 cm across
@@ -5379,8 +5397,8 @@ ${updateNearestCode}
                 [1.600, 0.170, -0.930, 0.015],  // kinkTE - secondaries bulge, 40% of the semi-span
                 [0.100, 0.170, -0.900, 0.020],  // rootTE - meets the flank by the tail base
             ];
-            // Tail: short and square, drawn part-spread. Real ones fan out only in hard turns, and
-            // this mesh cannot animate it, so half-spread is the honest compromise. The root edge
+            // Tail: short and square. These are its REST dimensions - the morph block scales the
+            // width at runtime, furling it to a spike in a dive and fanning it wide in a flare. The root edge
             // sits forward at z = -0.78, corners at x = +-0.13 INSIDE the body flank (half-width
             // 0.135 there) - further aft the body has narrowed past the tail and sky showed
             // through the junction from above.
