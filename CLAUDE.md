@@ -1,0 +1,25 @@
+# Starlings — project notes for Claude
+
+## Branch workflow
+
+- Base every feature/fix branch off `dev`. Build and test there.
+- When done, open the PR against `dev` and merge to `dev`.
+- **Only promote `dev` to `main` with explicit permission** — pushing `main`
+  triggers the production deploy through CI (Firebase Hosting).
+- Every PR push deploys a Firebase preview channel and the bot comments the
+  preview URL on the PR — use it for on-device testing before merging.
+
+## Source of truth
+
+- `starlings_gpu.html` in the repo root is the entire simulation and the only
+  file to edit. The copies under `public/` and the platform wrappers are
+  generated — never edit them by hand.
+- The version label lives in `.VERSION` (the HTML keeps a
+  "Version X.Y.Z build N" placeholder, stamped into generated copies at build
+  time). Bump `.VERSION` on `dev`; the Android `versionCode` is the git commit
+  count and needs no manual step.
+
+## Commands
+
+See `docs/commands.md` for the build/run/deploy reference (web preview,
+standalone debug APK via `npm run deploy:android`, release AAB).

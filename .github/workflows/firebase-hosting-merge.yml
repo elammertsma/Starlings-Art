@@ -15,6 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history: the build stamps versionCode from `git rev-list --count`,
+          # and the default shallow clone made every web build show "build 1".
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 20
