@@ -8,8 +8,11 @@ web-build/
 *.key
 *.mobileprovision
 *.orig.*
-android/
-ios/
+# Only the GENERATED native projects at the repo root. Unanchored, these also
+# swallowed plugins/android/ - the wallpaper service's Kotlin sources - which
+# left them untracked and unbuildable from a fresh clone.
+/android/
+/ios/
 npm-debug.*
 yarn-debug.*
 yarn-error.*
