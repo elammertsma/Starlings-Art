@@ -900,10 +900,10 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30  },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120 },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.45, waterReflection: false },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45,  sortPasses: 6,  prettyScale: 0.7,  waterReflection: true  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120, sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1858,7 +1858,11 @@
         // spread across frames instead, which is safe because the array is a valid permutation at
         // every intermediate step - a half-finished sweep costs coherence, never birds. Higher =
         // tighter neighbourhoods and more GPU cost.
-        const SORT_PASSES_PER_FRAME = 12; // Test 4-24. Watch neighbour quality vs frame time.
+        // Per quality tier (see QUALITY_MODES). Measured under software GL: the sort was the
+        // single largest fixed cost in the pipeline - 12 passes x 3 textures x 512x512 is more
+        // shader invocations per frame than the whole screen-space stack at High - and it used
+        // to run at 12 for every tier. Test 4-24; watch neighbour quality vs frame time.
+        const SORT_PASSES_PER_FRAME = Q.sortPasses;
         // --- Full-sweep (re-seed) rate limits ------------------------------------------------
         // A full bitonic sweep is 171 compare-exchange passes, each permuting position, velocity
         // and angular - 513 full-screen 512x512 draws inside ONE frame. Measured at ~420ms under
@@ -1978,7 +1982,9 @@
             const pixels = (width * dpr) * (height * dpr);
             const prettyRatio = Math.min(pixels / (3440 * 1440), 1.0);
             const oldPretty = PRETTY_BIRDS;
-            PRETTY_BIRDS = Math.round(prettyRatio * PRETTY_NUMBER);
+            // Scaled per quality tier: bird count is the one lever measured to move cost
+            // linearly, and every tier used to target the same flock.
+            PRETTY_BIRDS = Math.round(prettyRatio * PRETTY_NUMBER * Q.prettyScale);
 
             if (PRETTY_BIRDS !== oldPretty) {
                 PERF_CAP_HIT = false; // Screen size changed, reset cap
@@ -2036,6 +2042,7 @@
         let sortSeeded = false;  // has the one-shot bitonic sweep run yet?
         let sortSeedActive = -1; // activeBoids at the last seed; a change invalidates the ordering
         let sortSeedTime = -Infinity;   // performance.now() of the last full sweep
+        let sortWorkPending = false;    // compute ran since the last rendered frame
         let sortReseedCount = 0;        // full sweeps since load (exposed for diagnostics)
         let sortSettledSince = -1;      // when the flock's leading edge last stopped moving, or -1
         // Highest simulation count seen since the last full re-seed. This, not the current count,
@@ -2490,7 +2497,8 @@
             const u = { texturePosition: { value: null },
                         textureVelocity: { value: null },
                         time:            { value: 0.0 },
-                        uPoseOut:        { value: 0.0 } };
+                        uPoseOut:        { value: 0.0 },
+                        uActive:         { value: 0.0 } };
             // Placeholders; bindPoseUniforms() swaps in the bird material's own objects as soon
             // as it exists, so there is exactly one {value} per tunable and nothing to keep in
             // sync by hand.
@@ -2523,6 +2531,7 @@
             u.texturePosition.value = posTex;
             u.textureVelocity.value = velTex;
             u.time.value = timeSeconds;
+            u.uActive.value = velocityUniforms ? velocityUniforms['activeBoids'].value : 0.0;
             u.uPoseOut.value = 0.0;
             gpuCompute.doRenderTarget(poseMaterial, poseRenderTarget1);
             u.uPoseOut.value = 1.0;
@@ -4804,6 +4813,7 @@ ${updateNearestCode}
             // rounding error next to what it saves in the vertex stage, and it keeps the shader
             // on plain GLSL1 like every other compute pass here.
             uniform float uPoseOut;
+            uniform float uActive;
 
             // Deterministic per-bird size multiplier in [1 - VARIANCE, 1 + VARIANCE].
             // Must stay in sync with the same function in the velocity and bird shaders.
@@ -4819,6 +4829,10 @@ ${updateNearestCode}
                 // Identity is the stable spawn ID in position.w, not the texel: the spatial sort
                 // moves birds between texels, and every per-bird hash below keys off this.
                 float spawnId = posData.w;
+                // Inactive texels get no pose: their birds are clipped before the mesh ever
+                // reads these textures, so the ~150 lines below would be wasted on up to
+                // 254k of 262k texels at small flocks.
+                if (spawnId >= uActive) { gl_FragColor = vec4(0.0); return; }
                 vec4 velData = texture2D(textureVelocity, reference);
                 vec3 rawVel = velData.xyz;
                 float rawBanking = velData.w;
@@ -6377,7 +6391,10 @@ ${updateNearestCode}
             darkenMaterial = new THREE.ShaderMaterial(darkenShader);
 
             // Move water reflector creation to the end of init to ensure birds are created first
-            initWaterReflector();
+            // The reflection re-renders every bird into its own target; the Low tier skips the
+            // pass entirely (measured at ~15% of a frame). The photo's own baked reflections
+            // remain; only the dynamic bird reflections go. All uses are null-guarded.
+            if (Q.waterReflection) initWaterReflector();
 
             if (DEBUG_WIND) {
                 const planeGeo = new THREE.PlaneGeometry(400, 400);
@@ -6549,6 +6566,23 @@ ${updateNearestCode}
             animate();
         }
 
+        // Native hook for the Android live wallpaper (and any embedder): the wallpaper
+        // engine's onVisibilityChanged should call this via evaluateJavascript, because a
+        // WebView drawn onto a wallpaper surface never fires the page's own visibilitychange
+        // when an app covers the launcher or the screen locks - the loop kept running at full
+        // rate behind everything. Mirrors the visibilitychange handler below exactly.
+        window.starlingsSetVisible = function (visible) {
+            if (!visible) {
+                lastHiddenTime = performance.now();
+                pauseSimulation();
+                return;
+            }
+            if (performance.now() - lastHiddenTime > RESET_AFTER_HIDDEN_MS) {
+                resetSimulationState();
+            }
+            resumeSimulation();
+        };
+
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 lastHiddenTime = performance.now();
@@ -6568,7 +6602,15 @@ ${updateNearestCode}
         let physicsAccumulator = 0;
         let lastRenderTime = 0; // Timestamp of the last GPU render pass, for the wallpaper frame-rate cap.
         // Use 60Hz on mobile/small screens to save performance, 120Hz on desktop for smoothness
-        const PHYSICS_STEP = (isMobile || MIN_FPS < 90 || window.innerWidth < 768) ? 1000 / 60 : 1000 / 120;
+        // In wallpaper mode, physics steps at the wallpaper's render rate (capped at 60Hz)
+        // instead of a fixed 60Hz. The render cap used to gate only the draw half while compute
+        // ran at full rate behind it - at the Low tier that fixed sim work was 93% of all shader
+        // invocations per second, which is why quality settings barely moved wallpaper battery.
+        // uDelta scales the integration, so flock speed is unchanged; a 30Hz step integrates
+        // coarser, which a wallpaper doesn't show.
+        const PHYSICS_STEP = WALLPAPER_RENDER_FPS > 0
+            ? 1000 / Math.min(WALLPAPER_RENDER_FPS, 60)
+            : ((isMobile || MIN_FPS < 90 || window.innerWidth < 768) ? 1000 / 60 : 1000 / 120);
         let simulationTime = performance.now() * 0.0005;
 
         let smoothActiveBoids = 0; // Start at 0 to allow initial birds to fade in
@@ -6602,6 +6644,9 @@ ${updateNearestCode}
             // single most expensive thing a frame can do, so a climbing count on a settled flock
             // is the signature of the once-a-second stutter returning.
             get sortReseeds()     { return sortReseedCount; },
+            get physicsStepMs()   { return PHYSICS_STEP; },
+            get sortPassesPerFrame() { return SORT_PASSES_PER_FRAME; },
+            get waterReflection() { return !!waterReflector; },
             // Read back a sample of the per-bird pose textures. xAxisBanked must be unit length
             // and the morph weights must sit in range; all-zero means the pass is not running or
             // the mesh is reading the wrong texture, which renders without any GL error at all.
@@ -7055,10 +7100,13 @@ ${updateNearestCode}
                     }
                 }
 
-                // Keep the arrays roughly Morton-sorted. Once per rendered frame rather than per
-                // physics step: the sort is maintenance, not simulation, and it permutes both
-                // textures together so it is safe to run between compute() calls.
-                if (didCompute) runSortPasses();
+                // Sort maintenance is deferred to RENDERED frames (below the cap). It used to
+                // run here, above the cap, which meant a render-capped wallpaper still paid the
+                // full 3-texture sweep on every SKIPPED frame - at 60Hz, whatever the tier's
+                // wallpaperFps said. The ordering decays slightly more between renders; odd-even
+                // transposition is maintenance, not correctness (sortDrawBound covers the draw),
+                // so it degrades gracefully.
+                if (didCompute) sortWorkPending = true;
 
                 // Frame-rate cap (wallpaper mode): the physics/compute above already advanced via the
                 // accumulator this tick; skip the expensive GPU render passes until a frame is due.
@@ -7067,6 +7115,13 @@ ${updateNearestCode}
                     return;
                 }
                 lastRenderTime = now;
+
+                // Keep the arrays roughly Morton-sorted - once per rendered frame; it permutes
+                // both textures together so it is safe to run between compute() calls.
+                if (sortWorkPending) {
+                    runSortPasses();
+                    sortWorkPending = false;
+                }
 
                 // Update dynamic parameters once per frame (60Hz) instead of once per physics step (120Hz)
                 // to reduce driver overhead from uniform updates.
