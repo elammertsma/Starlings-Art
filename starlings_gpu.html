@@ -927,6 +927,32 @@
         let MIN_FPS = 60; // Dynamically adjusted based on actual performance.
         const MIN_FPS_PCT = isMobile ? 0.75 : 0.6; // Under this percentage, birds are removed.
         const MAX_FPS_PCT = isMobile ? 0.95 : 0.95; // Above this percentage, birds are added, up to the lowest value between PRETTY_BIRDS if active, the bird count slider if adjusted, or URL_BIRD_COUNT if specified.
+        // The rate the simulation actually aims for, and the ceiling on both thresholds above.
+        // The calibration window runs while the sky is still nearly empty, so on a 120Hz phone
+        // (or a 144Hz monitor) MEASURED_FPS latches the PANEL's rate, not a rate the loaded flock
+        // can ever reach. MIN_FPS was already clamped to this for exactly that reason; MAX_FPS was
+        // not, which left "add birds" permanently unreachable while "remove birds" still fired on
+        // every dip - a one-way ratchet that drained the flock over minutes. Both are clamped now.
+        const FPS_TARGET_CAP = 60;
+        // Minimum gap between the two thresholds. Without it a high-refresh device lands with
+        // MIN_FPS == MAX_FPS and the controller adds and removes on alternate samples.
+        const FPS_BAND_MIN_GAP = 5;
+
+        // Derive the add/remove thresholds from a peak measurement. Used by both the initial
+        // calibration and the later "performance improved" recalibration, so the two can't drift.
+        function setFpsTargets(measuredPeak) {
+            MAX_FPS = Math.min(measuredPeak * MAX_FPS_PCT, FPS_TARGET_CAP);
+            // The gap shrinks with MAX_FPS so a very slow device still gets a working band
+            // (a fixed 5 against a single-digit MAX_FPS would push MIN_FPS negative and
+            // disable removal pressure entirely).
+            const gap = Math.min(FPS_BAND_MIN_GAP, MAX_FPS * 0.25);
+            // Floor at 50 so mobile keeps a decent target, but never within the gap of
+            // MAX_FPS. On a 60Hz panel this reproduces the previous 50/57 band exactly.
+            // On a device whose measured peak is BELOW ~58 the old hard 50 floor was
+            // unreachable by construction and pinned the flock at minimum; the cap makes the
+            // band proportional there instead, which is what MIN_FPS_PCT always intended.
+            MIN_FPS = Math.min(Math.max(measuredPeak * MIN_FPS_PCT, 50), MAX_FPS - gap);
+        }
         // Render frame-rate cap for the wallpaper — per quality mode (see wallpaperFps above). A 120Hz
         // panel otherwise runs the full ~8-pass render stack 120x/s behind the home screen.
         // Physics/compute still step via the accumulator; only the (dominant) render passes throttle.
@@ -1737,6 +1763,14 @@
         // every intermediate step - a half-finished sweep costs coherence, never birds. Higher =
         // tighter neighbourhoods and more GPU cost.
         const SORT_PASSES_PER_FRAME = 12; // Test 4-24. Watch neighbour quality vs frame time.
+        // --- Full-sweep (re-seed) rate limits ------------------------------------------------
+        // A full bitonic sweep is 171 compare-exchange passes, each permuting position, velocity
+        // and angular - 513 full-screen 512x512 draws inside ONE frame. Measured at ~420ms under
+        // software GL; tens of ms on real hardware, but always far past a frame budget. It is a
+        // load-time cost that must not become a running one, so these are deliberately generous.
+        const SORT_SETTLE_MS = 250;      // flock edge must be still this long before a sweep
+        const SORT_RESEED_MIN_MS = 3000; // never sweep more often than this
+        const SORT_RESEED_MAX_MS = 8000; // ...unless a quarter of the array is wasted range
 
         // --- Boundary Configuration ---
         // Master switch for the whole containment system: the soft centering bowl AND the hard
@@ -1905,7 +1939,9 @@
         let sortSchedule = [];   // the full bitonic (k, j) sequence, used once to seed the order
         let sortSeeded = false;  // has the one-shot bitonic sweep run yet?
         let sortSeedActive = -1; // activeBoids at the last seed; a change invalidates the ordering
-        let sortSeedFrame = 0;   // frame counter, to rate-limit re-seeds
+        let sortSeedTime = -Infinity;   // performance.now() of the last full sweep
+        let sortReseedCount = 0;        // full sweeps since load (exposed for diagnostics)
+        let sortSettledSince = -1;      // when the flock's leading edge last stopped moving, or -1
         // Highest simulation count seen since the last full re-seed. This, not the current count,
         // is the bound on where an active bird can be sitting - see runSortPasses().
         let sortDrawBound = 0;
@@ -2026,30 +2062,47 @@
             // 200,000 to texel 500 would take 200,000 sequential swaps. Rate-limited, because
             // activeBoids animates and re-seeding every frame would be ruinous.
             const activeNow = u.uActive.value;
-            sortSeedFrame++;
+            const nowMs = performance.now();
             const drift = Math.abs(activeNow - sortSeedActive);
-            // The spawn-ID-ordered tail (see keyAt) makes ACTIVATION cheap - a bird crosses the
-            // boundary at the boundary and odd-even walks it inward. DEACTIVATION is not: a bird
-            // that goes inactive is somewhere in the middle of the array holding a Morton key, and
-            // its key jumps to a tail key, so it has to cross the entire array at one texel per
-            // pass. It never gets there. Those stale birds sit below the boundary and push real
-            // active birds ABOVE the current count. Hence sortDrawBound below, and hence a
-            // threshold that is not too loose - the re-seed is what reclaims the wasted range.
             // Growth and shrinkage are not symmetric. A bird that ACTIVATES enters at the
-            // boundary and odd-even walks it inward from there, so growth is self-maintaining and
-            // can tolerate a loose threshold. A bird that DEACTIVATES is somewhere in the middle
-            // holding a Morton key; its key jumps to a tail key and it must then cross the entire
-            // array at one texel per pass. It never gets there, and while it sits below the
-            // boundary it pushes genuinely live birds far above the count - measured on real
-            // hardware, live birds cut from the draw for 228 of 240 frames after a big slider
-            // move, recovering only over tens of seconds. Only a full sweep repairs that, so any
-            // real decrease triggers one.
-            const shrank = sortSeedActive >= 0 && (sortSeedActive - activeNow) > Math.max(8, sortSeedActive * 0.01);
+            // boundary and odd-even walks it inward from there, so growth is self-maintaining. A
+            // bird that DEACTIVATES is somewhere in the middle holding a Morton key; its key jumps
+            // to a tail key and it must then cross the entire array at one texel per pass. It
+            // never gets there, and while it sits below the boundary it pushes genuinely live
+            // birds above the current count. sortDrawBound below is what keeps those birds drawn;
+            // the sweep is what reclaims the range they waste.
+            //
+            // WHEN to pay for that sweep is the whole question, and the answer used to be "almost
+            // constantly". The gate was a FRAME counter - 20 frames after a shrink, 30 after a
+            // drift - against a count that moves EVERY frame while the flock ramps (activeNow
+            // follows smoothActiveBoids, which slews at BIRD_SLIDER_DELTA). While the adaptive
+            // controller nudged the target every 500ms, the thresholds were crossed within a
+            // handful of frames and the sweep re-fired the moment the frame counter allowed it:
+            // measured on a 60Hz timeline, 26 sweeps a minute at a median 0.6s apart. That is the
+            // once-a-second stutter, and it fed itself - each sweep dragged the frame-rate sample
+            // down, the controller stripped birds, the shrink re-armed the gate.
+            //
+            // Three things change. The rate limit is WALL CLOCK, not frames: a frame budget makes
+            // sweeps *more* frequent on fast devices, which is exactly backwards. Re-seeding waits
+            // for the flock to SETTLE, because a sweep run mid-ramp is stale before it finishes
+            // and will only be needed again. And the loose threshold is fine to sit on, because
+            // sortDrawBound below already keeps stale birds drawn - the sweep reclaims wasted draw
+            // range, it is not needed for correctness.
+            const settled = sortSettledSince >= 0 && (nowMs - sortSettledSince) >= SORT_SETTLE_MS;
+            const sinceSeed = nowMs - sortSeedTime;
             const needReseed = sortSeedActive < 0
-                || (shrank && sortSeedFrame > 20)
-                || (drift > Math.max(256, sortSeedActive * 0.03) && sortSeedFrame > 30);
+                // The normal path: the flock has stopped moving and the ordering has gone stale.
+                || (settled && drift > Math.max(64, sortSeedActive * 0.02) && sinceSeed > SORT_RESEED_MIN_MS)
+                // Backstop for a flock that never settles (a slider being dragged for a minute):
+                // once a quarter of the array is wasted range, take the hitch regardless.
+                || (drift > sortSeedActive * 0.25 && sinceSeed > SORT_RESEED_MAX_MS);
 
             if (!sortSeeded || needReseed) {
+                // 513 full-screen passes in one frame. Whatever it costs, it is a one-off and must
+                // not be read as "this flock is too big" by the bird-count controller.
+                markFrameAsOutlier();
+                sortSeedTime = nowMs;
+                sortReseedCount++;
                 u.uMode.value = 0;
                 for (let i = 0; i < sortSchedule.length; i++) {
                     u.uK.value = sortSchedule[i][0];
@@ -2058,7 +2111,6 @@
                 }
                 sortSeeded = true;
                 sortSeedActive = activeNow;
-                sortSeedFrame = 0;
                 // The sweep is complete, so every active bird is provably inside [0, activeNow).
                 // This is the only moment the draw bound may shrink.
                 sortDrawBound = activeNow;
@@ -2084,6 +2136,305 @@
             u.uData.value = null;
             u.uPosKey.value = null;
         }
+        // --- Bird geometry -----------------------------------------------------------------
+        // Created at unit size and scaled in the shader by uBirdSize.
+        //
+        // Proportioned to a real starling (Sturnus vulgaris). WINGSPAN is the fixed reference:
+        // the tips stay at x = +-4.0 because BIRD_WINGSPAN_HALF and every flocking radius is
+        // measured in wingspans, so moving them would rescale the whole flock. Holding
+        // 8.0 units = 38.2 cm (a starling's span) makes 1 unit = 4.775 cm, and every number
+        // below is a real measurement divided by that: 21 cm nose to tail, 229 cm2 of wing,
+        // 6.3 cm tail, a torso deeper than it is wide.
+        //
+        // The wing planform is traced from flight photos of spread-winged starlings:
+        // a near-straight leading edge (~9 deg sweep - the old 34 deg delta read as a jet),
+        // the tip carried just behind the shoulder line and squared off by a small convex
+        // corner (the fanned primaries), and a trailing edge that bulges aft through the
+        // secondaries before cutting forward to the tip. Chord is nearly constant over the
+        // inner 40% of the span, then tapers hard - that break at the wrist is the starling
+        // signature. Aspect ratio ~6.3 (a plain triangle lands at ~11, i.e. a glider).
+        //
+        // Constraint: nothing but a wing may pass |x| = 0.35, or it starts flapping. The
+        // vertex shader's wingMask is smoothstep(0.35, 0.6, abs(position.x)); the widest body
+        // ring is 0.328 and clears it. The tail's trailing corners at 0.60 do not, so they
+        // ride a fraction of the wingtip's amplitude - ~15% at rest, and varying with the
+        // morph, since the flap amplitude scales with the MORPHED x while the mask reads the
+        // original (3% at full furl, ~28% at full fan).
+        // How many vertices in each body cross-section ring. 4 is the original diamond prism;
+        // 8 matches the same half-width/half-height with intermediate points on the ellipse
+        // through them, which is what a starling torso actually is. The mesh is indexed with
+        // shared smooth normals, so raising this grows unique vertices far slower than the old
+        // per-corner layout did.
+        const BODY_RING_SEGMENTS = 8;
+
+        // Builds the starling mesh as INDEXED data with selectively smoothed normals.
+        //
+        // Pure data in, pure data out - no THREE - so it can be unit-tested headlessly. Returns
+        // { positions, normals, rigs, indices } sized to the unique-vertex count.
+        //
+        // Indexing is what the smoothing rules decide: two faces share a vertex entry (and so
+        // average their normals into one) only when they belong to the same smoothing group at
+        // the same position. Where a crease is wanted, the groups differ, the entry is
+        // duplicated, and each side keeps its own normal. The rules here:
+        //
+        //   - BODY: one group. Every ring vertex is shared by its four adjacent faces, so the
+        //     torso, head cone flanks and rear cone shade as one rounded surface. The vent apex
+        //     is shared too - the rear rounds off.
+        //   - BILL: the apex is duplicated per cone face. Each copy keeps its own flat face
+        //     normal, so the head rounds INTO the bill but the tip itself stays a crisp point.
+        //   - WINGS: top skin and bottom skin are separate groups per side. They never merge,
+        //     which makes the TRAILING EDGE a sharp crease for free - while within each skin
+        //     the fan's faces share vertices, so the crease line still shades smoothly from
+        //     root to tip. The LEADING EDGE is closed by a rim quad (the outline is otherwise
+        //     an open slit, visible at the thick shoulder) whose shared vertices round the
+        //     nose; its influence fades with the wing's thickness, so the TIP stays sharp.
+        //   - TAIL: top and bottom skins separate, nothing shared - thin feathers, all edges
+        //     sharp, exactly as before.
+        //
+        // The geometry itself (positions, outline, extents) is unchanged for wings and tail;
+        // only the body gains ring vertices (see BODY_RING_SEGMENTS). Wing tips stay pinned at
+        // x = +-4.0 and the widest body ring at 0.328 still clears the shader's wingMask
+        // threshold of 0.35.
+        function buildBirdMeshData(morphHandLo, morphHandHi, ringSegments) {
+            const bodyRings = [
+                // [z, halfWidth, halfHeight, centreY]
+                [ 1.30, 0.210, 0.245, 0.050],   // head, ~2.0 cm across
+                [ 0.55, 0.328, 0.443, 0.000],   // breast - deepest section, 3.1 wide x 4.2 deep
+                [-0.45, 0.255, 0.345, 0.000],   // belly
+            ];
+            const billTip = [ 2.00, 0.000];     // [z, y]
+            const vent    = [-1.15, 0.050];
+            // Wing outline, right side, leading edge first: [x, y, z, halfThickness]. Thick
+            // along the leading edge where the arm bones run, a feather's thickness at the
+            // trailing edge. The inner edge slants to x = 0.10 so the root tucks into the
+            // flank instead of leaving a slit of sky (body half-width there is 0.091).
+            const wing = [
+                [0.300, 0.200,  0.880, 0.115],  // rootLE - the shoulder
+                [4.000, 0.180,  0.300, 0.010],  // tipLE  - span is pinned at x = 4.0
+                [3.990, 0.175, -0.020, 0.008],  // tipMid - convex corner: squared tip, not a point
+                [3.750, 0.170, -0.200, 0.008],  // tipTE
+                [2.700, 0.170, -0.680, 0.010],  // midTE  - bows the primaries' trailing edge
+                [1.600, 0.170, -0.930, 0.015],  // kinkTE - secondaries bulge, 40% of the semi-span
+                [0.100, 0.170, -0.900, 0.020],  // rootTE - meets the flank by the tail base
+            ];
+            // Tail: short and square. REST dimensions - the morph scales the width at runtime.
+            const tailRoot = [0.130, 0.050, -0.780, 0.035];  // [halfWidth, y, z, halfThickness]
+            const tailEdge = [0.600, 0.020, -2.400, 0.012];
+
+            // --- vertex table -------------------------------------------------------------
+            const verts = [];            // { p, n (accumulator), rig }
+            const lookup = new Map();
+            const vid = (group, p, rig) => {
+                const key = group + '|' + p[0].toFixed(6) + ',' + p[1].toFixed(6) + ',' + p[2].toFixed(6);
+                let i = lookup.get(key);
+                if (i === undefined) {
+                    i = verts.length;
+                    verts.push({ p: [p[0], p[1], p[2]], n: [0, 0, 0], rig });
+                    lookup.set(key, i);
+                }
+                return i;
+            };
+            const indices = [];
+            // Faces are wound counter-clockwise seen from outside, as before. Contributions to
+            // a shared vertex are ANGLE-weighted (Thurmer & Wuthrich), not area-weighted: a fan
+            // or a quad strip triangulated along one diagonal gives some vertices two slivers
+            // where their mirror twin gets one big face, and area weighting turns that into a
+            // visibly asymmetric shading tilt. The corner angle is what actually measures how
+            // much of the vertex's surroundings a face accounts for.
+            const sub = (A, B) => [A[0]-B[0], A[1]-B[1], A[2]-B[2]];
+            const cross = (u, v) => [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+            const angleAt = (P, Q, R) => {          // angle at P between PQ and PR
+                const u = sub(Q, P), v = sub(R, P);
+                const lu = Math.hypot(...u) || 1, lv = Math.hypot(...v) || 1;
+                const d = (u[0]*v[0] + u[1]*v[1] + u[2]*v[2]) / (lu * lv);
+                return Math.acos(Math.min(1, Math.max(-1, d)));
+            };
+            const addN = (i, n, w) => {
+                const l = Math.hypot(...n) || 1;
+                verts[i].n[0] += n[0]/l*w; verts[i].n[1] += n[1]/l*w; verts[i].n[2] += n[2]/l*w;
+            };
+            const tri = (ia, ib, ic) => {
+                indices.push(ia, ib, ic);
+                const A = verts[ia].p, B = verts[ib].p, C = verts[ic].p;
+                const n = cross(sub(B, A), sub(C, A));
+                addN(ia, n, angleAt(A, B, C));
+                addN(ib, n, angleAt(B, C, A));
+                addN(ic, n, angleAt(C, A, B));
+            };
+            // A lofted quad A->B->C->D (CCW outside) still rasterizes as two triangles, but for
+            // NORMALS it counts as one face - the bilinear patch normal cross(C-A, D-B) - so the
+            // choice of split diagonal cannot bias a shared vertex toward one side.
+            // wMul optionally scales each corner's contribution on top of the angle weight -
+            // the LE rim uses it to fade its rounding with the wing's thickness.
+            const quad = (ia, ib, ic, id, wMul) => {
+                indices.push(ia, ic, id,  ia, ib, ic);
+                const A = verts[ia].p, B = verts[ib].p, C = verts[ic].p, D = verts[id].p;
+                const n = cross(sub(C, A), sub(D, B));
+                const w = wMul || [1, 1, 1, 1];
+                addN(ia, n, angleAt(A, B, D) * w[0]);
+                addN(ib, n, angleAt(B, C, A) * w[1]);
+                addN(ic, n, angleAt(C, D, B) * w[2]);
+                addN(id, n, angleAt(D, A, C) * w[3]);
+            };
+            // Rig tags, as before: x = hand weight (wrist hinge), y = is wing, z = is tail.
+            const handWeight = (x) => {
+                const t = Math.min(1, Math.max(0, (Math.abs(x) - morphHandLo) / (morphHandHi - morphHandLo)));
+                return t * t * (3 - 2 * t);
+            };
+            const RIG_BODY = [0, 0, 0], RIG_TAIL = [0, 0, 1];
+
+            // --- body ---------------------------------------------------------------------
+            // Ring vertex 0 is the top of the section, walking toward +x; with ringSegments = 4
+            // this reproduces the original diamond exactly (top, right, bottom, left).
+            const ringPts = ([z, hw, hh, cy]) => {
+                const pts = [];
+                for (let k = 0; k < ringSegments; k++) {
+                    const th = 2 * Math.PI * k / ringSegments;
+                    // Snap the trig to exact zeros: sin(PI) is 1.2e-16 in floats, and that
+                    // residue would put mirror-plane vertices a hair off x = 0, breaking the
+                    // exact left/right symmetry everything downstream (and the tests) rely on.
+                    const sn = Math.abs(Math.sin(th)) < 1e-9 ? 0 : Math.sin(th);
+                    const cs = Math.abs(Math.cos(th)) < 1e-9 ? 0 : Math.cos(th);
+                    pts.push([hw * sn, cy + hh * cs, z]);
+                }
+                return pts;
+            };
+            const rings = bodyRings.map(r => ringPts(r).map(p => vid('body', p, RIG_BODY)));
+            const noseP = [0, billTip[1], billTip[0]];
+            const ventId = vid('body', [0, vent[1], vent[0]], RIG_BODY);
+
+            for (let i = 0; i < ringSegments; i++) {          // bill + head cone, sharp apex
+                const j = (i + 1) % ringSegments;
+                tri(vid('bill' + i, noseP, RIG_BODY), rings[0][j], rings[0][i]);
+            }
+            for (const [a, b] of [[rings[0], rings[1]], [rings[1], rings[2]]]) {  // loft the torso
+                for (let i = 0; i < ringSegments; i++) {
+                    const j = (i + 1) % ringSegments;
+                    quad(a[i], a[j], b[j], b[i]);
+                }
+            }
+            for (let i = 0; i < ringSegments; i++)            // rear cone, rounded apex
+                tri(rings[2][i], rings[2][(i + 1) % ringSegments], ventId);
+
+            // --- wings --------------------------------------------------------------------
+            const wingSkins = [];
+            for (const side of [1, -1]) {
+                const rigW = wing.map(v => [handWeight(v[0]), 1, 0]);
+                const top = wing.map((v, i) => vid('wt' + side, [side * v[0], v[1] + v[3], v[2]], rigW[i]));
+                const bot = wing.map((v, i) => vid('wb' + side, [side * v[0], v[1] - v[3], v[2]], rigW[i]));
+                for (let k = 1; k < wing.length - 1; k++) {
+                    if (side > 0) { tri(top[0], top[k], top[k + 1]); tri(bot[0], bot[k + 1], bot[k]); }
+                    else          { tri(top[0], top[k + 1], top[k]); tri(bot[0], bot[k], bot[k + 1]); }
+                }
+                // LEADING-EDGE RIM: one quad closing the gap between the two skins from
+                // rootLE to tipLE - the only stretch of the outline thick enough to show the
+                // open edge (0.23 units at the shoulder; every other rim gap is 1-2px even in
+                // close-up, and leaving the trailing edge open IS its knife edge). Its corners
+                // REUSE the skin vertices, so it adds four triangles and no vertices - and its
+                // face normal (forward, +z-ish) flows into both skins' LE vertices through the
+                // shared accumulation, which is what rounds the nose: the top LE normal tilts
+                // forward-up, the bottom forward-down, and the rim in between shades as a
+                // smooth wrap from one skin to the other. The corner weights fade that
+                // contribution with the outline's own halfThickness (full at the thick root,
+                // ~9% at the thin tip), because a sliver quad's corner ANGLE stays ~90 degrees
+                // no matter how thin it gets - unweighted, it would blunt the tip the user of
+                // this mesh wants sharp.
+                const leFade = [1, wing[1][3] / wing[0][3], wing[1][3] / wing[0][3], 1];
+                if (side > 0) quad(bot[0], bot[1], top[1], top[0], leFade);
+                else          quad(top[0], top[1], bot[1], bot[0], leFade);
+                wingSkins.push({ top, bot });
+            }
+
+            // --- tail ---------------------------------------------------------------------
+            const tp = ([hx, y, z, t], sx, up) => [sx * hx, up ? y + t : y - t, z];
+            const tt = [tp(tailRoot, -1, 1), tp(tailRoot, 1, 1), tp(tailEdge, 1, 1), tp(tailEdge, -1, 1)]
+                .map(p => vid('tt', p, RIG_TAIL));
+            const tb = [tp(tailRoot, -1, 0), tp(tailRoot, 1, 0), tp(tailEdge, 1, 0), tp(tailEdge, -1, 0)]
+                .map(p => vid('tb', p, RIG_TAIL));
+            tri(tt[0], tt[1], tt[2]); tri(tt[0], tt[2], tt[3]);
+            tri(tb[0], tb[2], tb[1]); tri(tb[0], tb[3], tb[2]);
+
+            // --- normalize -----------------------------------------------------------------
+            // (The leading-edge rounding needs no post-pass any more: the rim quad above is
+            // real geometry, and its weighted contribution to the shared LE vertices does it.)
+            for (const v of verts) {
+                const l = Math.hypot(v.n[0], v.n[1], v.n[2]) || 1;
+                v.n[0] /= l; v.n[1] /= l; v.n[2] /= l;
+            }
+
+            // --- pack ---------------------------------------------------------------------
+            const positions = new Float32Array(verts.length * 3);
+            const normals   = new Float32Array(verts.length * 3);
+            const rigs      = new Float32Array(verts.length * 3);
+            verts.forEach((v, i) => {
+                positions.set(v.p,   i * 3);
+                normals.set(v.n,     i * 3);
+                rigs.set(v.rig,      i * 3);
+            });
+            return { positions, normals, rigs, indices: new Uint16Array(indices) };
+        }
+
+
+        // --- Per-bird pose pass ------------------------------------------------------------
+        // Two 512x512 float targets holding, for every bird, the pose its vertices need:
+        // the banked X axis plus the wingbeat in one, the four morph weights in the other.
+        // See birdPoseFS for why this is not simply done in the vertex shader.
+        let poseMaterial = null;
+        let poseRenderTarget1 = null, poseRenderTarget2 = null;
+
+        function initBirdPose() {
+            if (!gpuCompute) return;
+            // A context loss re-runs initComputeRenderer(), which lands back here; drop the
+            // targets bound to the dead context rather than leaking them.
+            if (poseRenderTarget1) poseRenderTarget1.dispose();
+            if (poseRenderTarget2) poseRenderTarget2.dispose();
+            if (poseMaterial) poseMaterial.dispose();
+            poseRenderTarget1 = gpuCompute.createRenderTarget();
+            poseRenderTarget2 = gpuCompute.createRenderTarget();
+            const u = { texturePosition: { value: null },
+                        textureVelocity: { value: null },
+                        time:            { value: 0.0 },
+                        uPoseOut:        { value: 0.0 } };
+            // Placeholders; bindPoseUniforms() swaps in the bird material's own objects as soon
+            // as it exists, so there is exactly one {value} per tunable and nothing to keep in
+            // sync by hand.
+            for (const name of POSE_SHARED_UNIFORMS) u[name] = { value: 0.0 };
+            poseMaterial = gpuCompute.createShaderMaterial(birdPoseFS, u);
+            bindPoseUniforms(material);
+        }
+
+        // The flapping model's tunables live on the bird material and are retuned at runtime by
+        // updateDynamicParameters() and the debug sliders. The pose pass must read the SAME
+        // objects: if it computed a pose from one set of numbers while the mesh was built for
+        // another, wings would hinge around angles the beat never asked for.
+        const POSE_SHARED_UNIFORMS = ['uBirdSizeVariance', 'uEffortFlapGain', 'uMinSpeed',
+            'uMaxSpeed', 'uFlapCruiseAmp', 'uBankLoad', 'uDiveGlide', 'uMaxVisibleBank',
+            'uFlapSnap', 'uFlapSizeFreq', 'uFlapRate', 'uFlapRateVar'];
+
+        function bindPoseUniforms(birdMaterial) {
+            if (!poseMaterial || !birdMaterial) return;
+            for (const name of POSE_SHARED_UNIFORMS) {
+                if (birdMaterial.uniforms[name]) poseMaterial.uniforms[name] = birdMaterial.uniforms[name];
+            }
+        }
+
+        // Runs once per rendered frame, after the compute step and the spatial sort (which
+        // permutes texels, so the pose has to be written against the final layout) and before
+        // anything draws the flock. All four bird passes then read the same two textures.
+        function runBirdPosePass(posTex, velTex, timeSeconds) {
+            if (!poseMaterial || !gpuInitialized) return;
+            const u = poseMaterial.uniforms;
+            u.texturePosition.value = posTex;
+            u.textureVelocity.value = velTex;
+            u.time.value = timeSeconds;
+            u.uPoseOut.value = 0.0;
+            gpuCompute.doRenderTarget(poseMaterial, poseRenderTarget1);
+            u.uPoseOut.value = 1.0;
+            gpuCompute.doRenderTarget(poseMaterial, poseRenderTarget2);
+            u.texturePosition.value = null;
+            u.textureVelocity.value = null;
+        }
+
         let positionUniforms, velocityUniforms;
         let birdMesh;
         let birdRenderTarget, blurRenderTarget1, blurRenderTarget2;
@@ -2793,6 +3144,57 @@
 
         let lastTime = performance.now();
         let frames = 0;
+        let lastFpsFrameTime = performance.now(); // end of the previous rendered frame
+
+        // --- Frame-time sampling ---------------------------------------------------------------
+        // The bird-count controller used to divide a frame COUNT by the window length, i.e. the
+        // mean frame time. A mean is the wrong statistic here: one 90ms hitch inside a 500ms
+        // window drags a solid 60fps down to ~45 and trips the "remove birds" branch, even though
+        // every other frame in that window was on time. Birds then get stripped for a stall that
+        // has nothing to do with how many birds there are.
+        //
+        // Instead we keep the individual frame times and take a TRIMMED MEAN: sort, drop the
+        // slowest FPS_TRIM_FRACTION, average the rest. That ignores an occasional hitch but still
+        // tracks real, sustained load - if the flock is genuinely too big, every frame is slow and
+        // trimming changes nothing.
+        const FPS_TRIM_FRACTION = 0.2;   // discard the slowest 20% of frames in each window
+        const FPS_SAMPLE_MS = 500;       // controller sample window
+        const FPS_MAX_SAMPLES = 512;     // ring capacity; a 500ms window at 240Hz is ~120 frames
+        const frameTimeSamples = new Float32Array(FPS_MAX_SAMPLES);
+        let frameSampleCount = 0;
+        // Frames we KNOW were one-offs, so they are dropped outright rather than left to the trim:
+        // a full sort re-seed, a resize, a resume, a context restore. Set via markFrameAsOutlier().
+        let frameOutlierPending = false;
+        let frameOutlierCount = 0;
+        const _fpsSortScratch = new Float32Array(FPS_MAX_SAMPLES);
+
+        // Flag the frame currently being built as unrepresentative of steady-state cost.
+        function markFrameAsOutlier() { frameOutlierPending = true; }
+
+        function recordFrameTime(ms) {
+            if (frameOutlierPending) { frameOutlierPending = false; frameOutlierCount++; return; }
+            if (frameSampleCount < FPS_MAX_SAMPLES) frameTimeSamples[frameSampleCount++] = ms;
+        }
+
+        function resetFrameSamples() {
+            frameSampleCount = 0;
+            frameOutlierCount = 0;
+            frameOutlierPending = false;
+        }
+
+        // Trimmed-mean frame rate over the samples collected since the last reset, or 0 if the
+        // window held nothing but outliers (in which case the caller skips the sample entirely).
+        function sampledFps() {
+            if (frameSampleCount === 0) return 0;
+            const n = frameSampleCount;
+            _fpsSortScratch.set(frameTimeSamples.subarray(0, n));
+            const sorted = _fpsSortScratch.subarray(0, n).sort();
+            const keep = Math.max(1, Math.floor(n * (1 - FPS_TRIM_FRACTION)));
+            let total = 0;
+            for (let i = 0; i < keep; i++) total += sorted[i];
+            const mean = total / keep;
+            return mean > 0 ? 1000 / mean : 0;
+        }
         
         const fpsCounterEl = document.getElementById('fps-counter');
 
@@ -4235,7 +4637,10 @@ ${updateNearestCode}
 
         // --- Rendering Shaders ---
 
-        const birdVS = `
+        // Constants shared by the per-bird pose pass and the bird vertex shader. The two must see
+        // identical values: the pass computes a pose, the vertex shader unpacks it, and any
+        // disagreement between them shows up as wings that hinge around the wrong angle.
+        const BIRD_SHADER_DEFINES = `
             #define FLAP_UCURVE ${FLAP_UCURVE.toFixed(2)}
             #define FLAP_SLOW_START ${FLAP_SLOW_START.toFixed(3)}
             #define FLAP_SLOW_FULL ${FLAP_SLOW_FULL.toFixed(3)}
@@ -4267,26 +4672,26 @@ ${updateNearestCode}
             #define MORPH_TURN_PROT ${MORPH_TURN_PROT.toFixed(3)}
             #define MORPH_BANK_REF ${MORPH_BANK_REF.toFixed(3)}
             #define MORPH_SPAN_MAX ${BIRD_WINGSPAN_HALF.toFixed(2)}
-            attribute vec2 reference;
-            attribute vec3 aRig;   // x = hand weight (wrist hinge), y = is wing, z = is tail
+            #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
+        `;
+
+        // --- Per-bird pose pass ------------------------------------------------------------------
+        // Everything below used to live in the bird VERTEX shader, where it was recomputed for
+        // all 144 vertices of every bird, in each of the up to four passes that draw the flock
+        // (sun depth, sun density, water reflection, main scene). None of it varies across a
+        // bird's vertices - it is a pure function of that bird's position, velocity and the clock
+        // - so at 11,500 birds the same ~150 lines of ALU, including a dozen transcendentals, ran
+        // about 6.6 million times a frame to produce 11,500 distinct answers.
+        //
+        // It runs once per bird here instead, into two texels the vertex shader reads back. The
+        // vertex shader keeps only what genuinely differs vertex to vertex: which wing a vertex
+        // is on, how far past the wrist it sits, and the hinge maths that follow from those.
+        const birdPoseFS = `
+            ${BIRD_SHADER_DEFINES}
             uniform sampler2D texturePosition;
             uniform sampler2D textureVelocity;
-            uniform float uActiveBoids;
-            uniform float uMaxBoids;
-            uniform float uUserLimit;
-            uniform float uBirdSize;
-            uniform float uBirdSizeVariance;
-            uniform float uIs2D;
-            uniform float uFadeWindow;
-            uniform float uGlobalFade;
             uniform float time;
-            uniform vec2 resolution;
-            uniform float uBirdBlur;
-            uniform float uMotionBlurSize;
-            uniform vec2 uScreenResolution;
-            uniform float uBlockReflections;
-            uniform float uBirdShadows;
-            uniform mat4 uSunMatrix;
+            uniform float uBirdSizeVariance;
             uniform float uEffortFlapGain;
             uniform float uMinSpeed;
             uniform float uMaxSpeed;
@@ -4298,53 +4703,26 @@ ${updateNearestCode}
             uniform float uFlapSizeFreq;
             uniform float uFlapRate;
             uniform float uFlapRateVar;
-
-            #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
-
-            varying vec3 vNormal;
-            varying vec3 vLightDir;
-            varying vec3 vViewDir;
-            varying float vDepth;
-            varying float vAlpha;
-            varying float vFresnel;
-            varying vec4 vSunPos;
-
-            uniform vec3 uLightPos;
+            // 0 -> banked X axis + beat, 1 -> the four morph pose weights. Two passes instead of
+            // one MRT pass: the whole thing is 512x512, so running the shared prologue twice is a
+            // rounding error next to what it saves in the vertex stage, and it keeps the shader
+            // on plain GLSL1 like every other compute pass here.
+            uniform float uPoseOut;
 
             // Deterministic per-bird size multiplier in [1 - VARIANCE, 1 + VARIANCE].
-            // Must stay in sync with the same function in the velocity compute shader.
+            // Must stay in sync with the same function in the velocity and bird shaders.
             float birdSizeMul(float index){
                 float h = fract(sin(index * 91.7351 + 13.137) * 24634.6345);
                 return 1.0 + (h * 2.0 - 1.0) * uBirdSizeVariance;
             }
 
             void main() {
-                float myIndex = floor(reference.y * resolution.y) * resolution.x + floor(reference.x * resolution.x);
-                // Identity comes from the stable spawn ID in position.w, never from the texel
-                // index: the spatial sort moves birds between texels as they fly, so keying the
-                // fade band or the per-bird size off the texel would make a bird change size and
-                // fade state simply by flying somewhere else.
-                float spawnId = texture2D(texturePosition, reference).w;
-                // Rolling fade: birds fade in/out based on their spawn ID relative to uActiveBoids
-                // We use uFadeWindow to create a smooth transition at the leading edge
-                vAlpha = clamp((uActiveBoids - spawnId) / max(1.0, uFadeWindow), 0.0, 1.0);
-                
-                if (spawnId >= uMaxBoids) {
-                    vAlpha = 0.0;
-                }
-
-                // Global fade envelope: fades the whole flock in from nothing on a fresh
-                // start (and despawn/reset), so even the lowest-index birds - which sit at the
-                // opaque trailing edge and can't fade via the rolling band - ease in over time.
-                vAlpha *= uGlobalFade;
-
-                if (vAlpha <= 0.0) {
-                    gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // Clip it
-                    return;
-                }
-
+                // resolution is a #define supplied by GPUComputationRenderer.createShaderMaterial.
+                vec2 reference = gl_FragCoord.xy / resolution.xy;
                 vec4 posData = texture2D(texturePosition, reference);
-                vec3 pos = posData.xyz;
+                // Identity is the stable spawn ID in position.w, not the texel: the spatial sort
+                // moves birds between texels, and every per-bird hash below keys off this.
+                float spawnId = posData.w;
                 vec4 velData = texture2D(textureVelocity, reference);
                 vec3 rawVel = velData.xyz;
                 float rawBanking = velData.w;
@@ -4352,7 +4730,6 @@ ${updateNearestCode}
                 // float error because the banking residue (< MAX_BANKING) keeps abs/5 away from integers.
                 float bAbs = abs(rawBanking);
                 float bFlagQ = floor(bAbs / 5.0);            // packed flag field
-                float effort = mod(bFlagQ, 2.0);             // bit 0: legacy flag (unused by the beat)
                 float forceLow = mod(floor(bFlagQ * 0.5), 2.0); // bit 1: low force / glide
                 // bits 2+: signed longitudinal command, eased in the velocity shader.
                 float longSm = floor(bFlagQ * 0.25) / 31.0 * 2.0 - 1.0;
@@ -4527,16 +4904,6 @@ ${updateNearestCode}
                 // downstroke under load - all of which leave the beat rate itself untouched.
                 float wavePhase = time * flapSpeed + hash * 6.28;
                 float wave = sin(wavePhase + uFlapSnap * demand * (1.0 - FLAP_FLARE_SOFT * brake) * sin(wavePhase));
-
-                // ---- Wing morphing (see the MORPH_* block) --------------------------------
-                // Four pose weights drive one two-hinge rig. Only the flare needs temporal state
-                // and it arrives pre-eased in 'brake'; the rest are continuous functions of
-                // quantities that are already smooth, so the poses blend for free and compose -
-                // a fast bird that is also banking gets the fold AND the asymmetry.
-                vec3 mPos = position;
-                vec3 mNrm = normal;
-                float tailScale = 1.0;
-                if (MORPH_ENABLE > 0.5) {
                     float wFold  = smoothstep(MORPH_FOLD_START, MORPH_FOLD_FULL, speedNorm);
                     // Flexion is on the UPSTROKE. 'wave' drives the wing's vertical offset, so
                     // wave > 0 is the wing raised - that is the folded half of the beat, not the
@@ -4546,6 +4913,135 @@ ${updateNearestCode}
                     // Signed turn asymmetry. banking > 0 is a right bank, so the OUTER wing is the
                     // left one (mesh -x); it sweeps forward while the inner tracks back.
                     float asym   = clamp(banking / MORPH_BANK_REF, -1.0, 1.0);
+
+                if (uPoseOut < 0.5) {
+                    // The banked frame is orthonormal, so the vertex shader can rebuild the Y
+                    // axis as cross(zAxis, xAxisBanked) and zAxis from the velocity it already
+                    // reads. Only the X axis has to travel. The fourth channel is the beat -
+                    // wave * flapAmp - which is the only combination of the two the mesh uses.
+                    gl_FragColor = vec4(xAxisBanked, wave * flapAmp);
+                } else {
+                    gl_FragColor = vec4(wFold, wFlex, wFlare, asym);
+                }
+            }
+        `;
+
+        const birdVS = `
+            ${BIRD_SHADER_DEFINES}
+            attribute vec2 reference;
+            attribute vec3 aRig;   // x = hand weight (wrist hinge), y = is wing, z = is tail
+            uniform sampler2D texturePosition;
+            uniform sampler2D textureVelocity;
+            uniform float uActiveBoids;
+            uniform float uMaxBoids;
+            uniform float uUserLimit;
+            uniform float uBirdSize;
+            uniform float uBirdSizeVariance;
+            uniform float uIs2D;
+            uniform float uFadeWindow;
+            uniform float uGlobalFade;
+            uniform float time;
+            uniform vec2 resolution;
+            uniform float uBirdBlur;
+            uniform float uMotionBlurSize;
+            uniform vec2 uScreenResolution;
+            uniform float uBlockReflections;
+            uniform float uBirdShadows;
+            uniform mat4 uSunMatrix;
+            uniform float uEffortFlapGain;
+            uniform float uMinSpeed;
+            uniform float uMaxSpeed;
+            uniform float uFlapCruiseAmp;
+            uniform float uBankLoad;
+            uniform float uDiveGlide;
+            uniform float uMaxVisibleBank;
+            uniform float uFlapSnap;
+            uniform float uFlapSizeFreq;
+            uniform float uFlapRate;
+            uniform float uFlapRateVar;
+
+            #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
+
+            varying vec3 vNormal;
+            varying vec3 vLightDir;
+            varying vec3 vViewDir;
+            varying float vDepth;
+            varying float vAlpha;
+            varying float vFresnel;
+            varying vec4 vSunPos;
+
+            uniform vec3 uLightPos;
+
+            // Deterministic per-bird size multiplier in [1 - VARIANCE, 1 + VARIANCE].
+            // Must stay in sync with the same function in the velocity compute shader.
+            float birdSizeMul(float index){
+                float h = fract(sin(index * 91.7351 + 13.137) * 24634.6345);
+                return 1.0 + (h * 2.0 - 1.0) * uBirdSizeVariance;
+            }
+
+            // Per-bird pose, computed once per bird per frame by birdPoseFS.
+            uniform sampler2D texturePose1;   // xyz = banked X axis, w = beat (wave * flapAmp)
+            uniform sampler2D texturePose2;   // morph weights: fold, flex, flare, turn asymmetry
+
+            void main() {
+                // Identity comes from the stable spawn ID in position.w, never from the texel
+                // index: the spatial sort moves birds between texels as they fly, so keying the
+                // fade band or the per-bird size off the texel would make a bird change size and
+                // fade state simply by flying somewhere else.
+                vec4 posData = texture2D(texturePosition, reference);
+                float spawnId = posData.w;
+                // Rolling fade: birds fade in/out based on their spawn ID relative to uActiveBoids
+                // We use uFadeWindow to create a smooth transition at the leading edge
+                vAlpha = clamp((uActiveBoids - spawnId) / max(1.0, uFadeWindow), 0.0, 1.0);
+
+                if (spawnId >= uMaxBoids) {
+                    vAlpha = 0.0;
+                }
+
+                // Global fade envelope: fades the whole flock in from nothing on a fresh
+                // start (and despawn/reset), so even the lowest-index birds - which sit at the
+                // opaque trailing edge and can't fade via the rolling band - ease in over time.
+                vAlpha *= uGlobalFade;
+
+                // Clipped instances cost one fetch and nothing else. Most of the draw range is
+                // usually clipped instances, so this stays the very first thing the shader does.
+                if (vAlpha <= 0.0) {
+                    gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // Clip it
+                    return;
+                }
+
+                vec3 pos = posData.xyz;
+                vec4 velData = texture2D(textureVelocity, reference);
+                vec3 rawVel = velData.xyz;
+                vec4 pose1 = texture2D(texturePose1, reference);
+                vec4 pose2 = texture2D(texturePose2, reference);
+
+                // Heading. Derived exactly as birdPoseFS derives it, because the X axis it
+                // returns was banked against THIS zAxis - a different degenerate-velocity
+                // fallback here would tear the frame apart.
+                vec3 zAxis = rawVel;
+                if (length(zAxis) < 0.0001) zAxis = vec3(0.0, 0.0, 1.0);
+                zAxis = normalize(zAxis);
+                vec3 xAxisBanked = pose1.xyz;
+                // yAxisBanked. The pose pass builds it as xAxis * sinB + yAxis * cosB; for an
+                // orthonormal frame that is identically cross(zAxis, xAxisBanked), so it costs a
+                // cross product here rather than a channel in the texture.
+                mat3 rot = mat3(xAxisBanked, cross(zAxis, xAxisBanked), zAxis);
+                float beat = pose1.w;
+                float speed = length(rawVel);
+
+                // ---- Wing morphing (see the MORPH_* block) --------------------------------
+                // Four pose weights drive one two-hinge rig. They arrive from the pose pass; what
+                // is left here is only the part that depends on WHICH vertex this is - the wing
+                // side, and how far past the wrist the vertex sits.
+                vec3 mPos = position;
+                vec3 mNrm = normal;
+                float tailScale = 1.0;
+                if (MORPH_ENABLE > 0.5) {
+                    float wFold  = pose2.x;
+                    float wFlex  = pose2.y;
+                    float wFlare = pose2.z;
+                    float asym   = pose2.w;
 
                     tailScale = mix(mix(1.0, MORPH_FOLD_TAIL, wFold), MORPH_FLARE_TAIL, wFlare);
 
@@ -4607,8 +5103,8 @@ ${updateNearestCode}
                 // The AMPLITUDE keys off the morphed x, so a folded or flexed wing sweeps through a
                 // correspondingly smaller arc instead of hinging as if it were still fully spread.
                 float wingMask = smoothstep(0.35, 0.6, abs(position.x));
-                float flap = wave * flapAmp * wingMask * abs(mPos.x) * 0.5;
-                float bounce = wave * flapAmp * 0.05;
+                float flap = beat * wingMask * abs(mPos.x) * 0.5;
+                float bounce = beat * 0.05;
 
                 // Bouncing and wing effect for flapping
                 // Per-bird size: global size scaled by this bird's random size variance.
@@ -4683,6 +5179,7 @@ ${updateNearestCode}
 
             }
         `;
+
 
         const birdFS = `
             #define SUN_BRIGHTNESS ${SUN_BRIGHTNESS.toFixed(2)}
@@ -5109,6 +5606,7 @@ ${updateNearestCode}
             } else {
                 gpuInitialized = true;
                 initSpatialSort();
+                initBirdPose();
                 birdFadeInAfter = performance.now() + BIRD_FADE_IN_DELAY;
             }
         }
@@ -5527,147 +6025,20 @@ ${updateNearestCode}
             updateBoundaries();
             initComputeRenderer();
 
-            // Create Bird Geometry
-            // Geometry is created at unit size and scaled in the shader by uBirdSize.
-            //
-            // Proportioned to a real starling (Sturnus vulgaris). WINGSPAN is the fixed reference:
-            // the tips stay at x = +-4.0 because BIRD_WINGSPAN_HALF and every flocking radius is
-            // measured in wingspans, so moving them would rescale the whole flock. Holding
-            // 8.0 units = 38.2 cm (a starling's span) makes 1 unit = 4.775 cm, and every number
-            // below is a real measurement divided by that: 21 cm nose to tail, 229 cm2 of wing,
-            // 6.3 cm tail, a torso deeper than it is wide.
-            //
-            // The wing planform is traced from flight photos of spread-winged starlings:
-            // a near-straight leading edge (~9 deg sweep - the old 34 deg delta read as a jet),
-            // the tip carried just behind the shoulder line and squared off by a small convex
-            // corner (the fanned primaries), and a trailing edge that bulges aft through the
-            // secondaries before cutting forward to the tip. Chord is nearly constant over the
-            // inner 40% of the span, then tapers hard - that break at the wrist is the starling
-            // signature. Aspect ratio ~6.3 (a plain triangle lands at ~11, i.e. a glider).
-            //
-            // Constraint: nothing but a wing may pass |x| = 0.35, or it starts flapping. The
-            // vertex shader's wingMask is smoothstep(0.35, 0.6, abs(position.x)); the widest body
-            // ring is 0.328 and clears it. The tail's trailing corners at 0.60 do not, so they
-            // ride a fraction of the wingtip's amplitude - ~15% at rest, and varying with the
-            // morph, since the flap amplitude scales with the MORPHED x while the mask reads the
-            // original (3% at full furl, ~28% at full fan).
-            const bodyRings = [
-                // [z, halfWidth, halfHeight, centreY]
-                [ 1.30, 0.210, 0.245, 0.050],   // head, ~2.0 cm across
-                [ 0.55, 0.328, 0.443, 0.000],   // breast - deepest section, 3.1 wide x 4.2 deep
-                [-0.45, 0.255, 0.345, 0.000],   // belly
-            ];
-            const billTip = [ 2.00, 0.000];     // [z, y]
-            const vent    = [-1.15, 0.050];
-            // Wing outline, right side, leading edge first: [x, y, z, halfThickness]. Thick
-            // along the leading edge where the arm bones run, a feather's thickness at the
-            // trailing edge. The inner edge slants to x = 0.10 so the root tucks into the
-            // flank instead of leaving a slit of sky (body half-width there is 0.091).
-            const wing = [
-                [0.300, 0.200,  0.880, 0.115],  // rootLE - the shoulder
-                [4.000, 0.180,  0.300, 0.010],  // tipLE  - span is pinned at x = 4.0
-                [3.990, 0.175, -0.020, 0.008],  // tipMid - convex corner: squared tip, not a point
-                [3.750, 0.170, -0.200, 0.008],  // tipTE
-                [2.700, 0.170, -0.680, 0.010],  // midTE  - bows the primaries' trailing edge
-                [1.600, 0.170, -0.930, 0.015],  // kinkTE - secondaries bulge, 40% of the semi-span
-                [0.100, 0.170, -0.900, 0.020],  // rootTE - meets the flank by the tail base
-            ];
-            // Tail: short and square. These are its REST dimensions - the morph block scales the
-            // width at runtime, furling it to a spike in a dive and fanning it wide in a flare. The root edge
-            // sits forward at z = -0.78, corners at x = +-0.13 INSIDE the body flank (half-width
-            // 0.135 there) - further aft the body has narrowed past the tail and sky showed
-            // through the junction from above.
-            const tailRoot = [0.130, 0.050, -0.780, 0.035];  // [halfWidth, y, z, halfThickness]
-            const tailEdge = [0.600, 0.020, -2.400, 0.012];
-
-            // Faces are wound counter-clockwise seen from outside - the normals below are derived
-            // from the winding, so a flipped triangle lights up inside out.
-            //
-            // Every vertex also carries a RIG tag for the morphing in the vertex shader:
-            //   .x = hand weight  - 0 on the arm, 1 out past the wrist, smooth across the band.
-            //                       This is what makes the hand hinge at the wrist instead of the
-            //                       whole wing rotating rigidly.
-            //   .y = 1 for a wing vertex, .z = 1 for a tail vertex, both 0 on the body.
-            // Section-tagging beats inferring it from position: the tail's corners reach |x| = 0.6,
-            // well past the body, so |x| alone cannot tell a tail vertex from a wing one.
-            const tris = [];
-            const rigs = [];
-            let section = 0;                       // 0 body, 1 wing, 2 tail
-            const handWeight = (v) => {
-                const t = Math.min(1, Math.max(0, (Math.abs(v[0]) - MORPH_HAND_LO) / (MORPH_HAND_HI - MORPH_HAND_LO)));
-                return t * t * (3 - 2 * t);        // smoothstep, matching the shader's feel
-            };
-            const T = (a, b, c) => {
-                tris.push(a, b, c);
-                for (const v of [a, b, c]) {
-                    rigs.push([section === 1 ? handWeight(v) : 0, section === 1 ? 1 : 0, section === 2 ? 1 : 0]);
-                }
-            };
-            const ring = ([z, hw, hh, cy]) => [[0, cy + hh, z], [hw, cy, z], [0, cy - hh, z], [-hw, cy, z]];
-            const [rHead, rBreast, rBelly] = bodyRings.map(ring);
-            const nose = [0, billTip[1], billTip[0]];
-            const tailBase = [0, vent[1], vent[0]];
-
-            for (let i = 0; i < 4; i++) T(nose, rHead[(i + 1) % 4], rHead[i]);      // bill + head cone
-            for (const [a, b] of [[rHead, rBreast], [rBreast, rBelly]]) {           // loft the torso
-                for (let i = 0; i < 4; i++) {
-                    const j = (i + 1) % 4;
-                    T(a[i], b[j], b[i]);
-                    T(a[i], a[j], b[j]);
-                }
-            }
-            for (let i = 0; i < 4; i++) T(rBelly[i], rBelly[(i + 1) % 4], tailBase); // rear cone
-
-            section = 1;
-            for (const side of [1, -1]) {
-                const p = ([x, y, z, t], up) => [side * x, up ? y + t : y - t, z];
-                const top = wing.map(v => p(v, 1));
-                const bot = wing.map(v => p(v, 0));
-                // Fan-triangulate the outline from the root leading edge, top and bottom skins.
-                for (let k = 1; k < wing.length - 1; k++) {
-                    if (side > 0) {
-                        T(top[0], top[k], top[k + 1]);
-                        T(bot[0], bot[k + 1], bot[k]);
-                    } else {
-                        T(top[0], top[k + 1], top[k]);
-                        T(bot[0], bot[k], bot[k + 1]);
-                    }
-                }
-            }
-
-            section = 2;
-            const tp = ([hx, y, z, t], sx, up) => [sx * hx, up ? y + t : y - t, z];
-            const tTop = [tp(tailRoot, -1, 1), tp(tailRoot, 1, 1), tp(tailEdge, 1, 1), tp(tailEdge, -1, 1)];
-            const tBot = [tp(tailRoot, -1, 0), tp(tailRoot, 1, 0), tp(tailEdge, 1, 0), tp(tailEdge, -1, 0)];
-            T(tTop[0], tTop[1], tTop[2]); T(tTop[0], tTop[2], tTop[3]);
-            T(tBot[0], tBot[2], tBot[1]); T(tBot[0], tBot[3], tBot[2]);
-
-            const geometry = new THREE.BufferGeometry();
-            const vertices = new Float32Array(tris.flat());
-            geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-            
-            const normals = new Float32Array(vertices.length);
-            for (let i = 0; i < vertices.length; i += 9) {
-                const p1 = new THREE.Vector3(vertices[i], vertices[i+1], vertices[i+2]);
-                const p2 = new THREE.Vector3(vertices[i+3], vertices[i+4], vertices[i+5]);
-                const p3 = new THREE.Vector3(vertices[i+6], vertices[i+7], vertices[i+8]);
-                
-                const v1 = new THREE.Vector3().subVectors(p2, p1);
-                const v2 = new THREE.Vector3().subVectors(p3, p1);
-                const n = new THREE.Vector3().crossVectors(v1, v2).normalize();
-                
-                normals[i] = normals[i+3] = normals[i+6] = n.x;
-                normals[i+1] = normals[i+4] = normals[i+7] = n.y;
-                normals[i+2] = normals[i+5] = normals[i+8] = n.z;
-            }
-            geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+            // Bird geometry: built by buildBirdMeshData() above - see it for the anatomy and
+            // the selective-smoothing rules. Indexed, so shared vertices carry shared normals:
+            // ~69 unique vertices instead of the 144 corner-duplicated ones of the flat-shaded
+            // mesh, in each of the up-to-four draws of every bird every frame. The LE rim adds
+            // four triangles but reuses the skins' vertices, so the count stands.
+            const mesh = buildBirdMeshData(MORPH_HAND_LO, MORPH_HAND_HI, BODY_RING_SEGMENTS);
 
             const instancedGeometry = new THREE.InstancedBufferGeometry();
-            instancedGeometry.setAttribute('position', geometry.getAttribute('position'));
-            instancedGeometry.setAttribute('normal', geometry.getAttribute('normal'));
-            // Per-vertex rig tag (see the rigs build above). Shared by every instance, so this is
-            // ~1.7 KB total for the whole flock, not per bird.
-            instancedGeometry.setAttribute('aRig', new THREE.BufferAttribute(new Float32Array(rigs.flat()), 3));
+            instancedGeometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+            instancedGeometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
+            instancedGeometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
+            // Per-vertex rig tag (see buildBirdMeshData). Shared by every instance, so this is
+            // tiny for the whole flock, not per bird.
+            instancedGeometry.setAttribute('aRig', new THREE.BufferAttribute(mesh.rigs, 3));
             instancedGeometry.instanceCount = activeBoids;
 
             const references = new Float32Array(MAX_BIRDS * 2);
@@ -5683,6 +6054,9 @@ ${updateNearestCode}
                 uniforms: {
                     texturePosition: { value: null },
                     textureVelocity: { value: null },
+                    // Per-bird pose, written each frame by birdPoseFS.
+                    texturePose1: { value: null },
+                    texturePose2: { value: null },
                     // Start the visibility edge at 0 so the very first frames render nothing
                     // and the initial flock fades in via the animate loop (which drives these
                     // from smoothActiveBoids), instead of popping in as a full batch.
@@ -5750,6 +6124,10 @@ ${updateNearestCode}
                 blending: THREE.NormalBlending,
                 depthWrite: true // Keep on for visible depth of darker foreground birds against lighter background birds
             });
+
+            // The pose pass drives this material's vertices, so give it the material's own
+            // uniform objects now that they exist. (initBirdPose ran during GPGPU setup.)
+            bindPoseUniforms(material);
 
             // Sun-view Materials
             sunDepthMaterial = material.clone();
@@ -5990,7 +6368,9 @@ ${updateNearestCode}
             
             // Reset FPS measurement on resume to avoid stale data or resume-lag impact
             lastTime = performance.now();
+            lastFpsFrameTime = lastTime;
             frames = 0;
+            resetFrameSamples();
             isMeasuringFPS = true;
             measurementStartTime = performance.now();
             MEASURED_FPS = 0;
@@ -6048,6 +6428,43 @@ ${updateNearestCode}
             get fpsCapBirds()     { return activeBoids; },
             get userBirdCount()   { return userBirdCount; },
             get sorting()         { return SPATIAL_SORT_ENABLED && !!sortMaterial; },
+            // Full bitonic sweeps since load, and how long ago the last one was. A sweep is the
+            // single most expensive thing a frame can do, so a climbing count on a settled flock
+            // is the signature of the once-a-second stutter returning.
+            get sortReseeds()     { return sortReseedCount; },
+            // Read back a sample of the per-bird pose textures. xAxisBanked must be unit length
+            // and the morph weights must sit in range; all-zero means the pass is not running or
+            // the mesh is reading the wrong texture, which renders without any GL error at all.
+            poseStats: function () {
+                if (!poseRenderTarget1 || !poseRenderTarget2 || !renderer) return null;
+                const n = 64, out = {};
+                for (const [key, rt] of [['pose1', poseRenderTarget1], ['pose2', poseRenderTarget2]]) {
+                    const buf = new Float32Array(n * n * 4);
+                    renderer.readRenderTargetPixels(rt, 0, 0, n, n, buf);
+                    let zero = 0, minW = Infinity, maxW = -Infinity, badLen = 0, checked = 0;
+                    for (let i = 0; i < n * n; i++) {
+                        const x = buf[i*4], y = buf[i*4+1], z = buf[i*4+2], w = buf[i*4+3];
+                        if (x === 0 && y === 0 && z === 0 && w === 0) { zero++; continue; }
+                        checked++;
+                        if (w < minW) minW = w; if (w > maxW) maxW = w;
+                        if (key === 'pose1') {
+                            const len = Math.sqrt(x*x + y*y + z*z);
+                            if (Math.abs(len - 1) > 0.01) badLen++;
+                        }
+                    }
+                    out[key] = { sampled: n*n, allZero: zero, nonZero: checked,
+                                 wMin: Number(minW.toFixed(4)), wMax: Number(maxW.toFixed(4)),
+                                 nonUnitAxis: key === 'pose1' ? badLen : undefined };
+                }
+                return out;
+            },
+            get msSinceReseed()   { return Math.round(performance.now() - sortSeedTime); },
+            // What the bird-count controller is actually acting on.
+            get fpsTargets()      { return { min: Math.round(MIN_FPS), max: Math.round(MAX_FPS),
+                                             measuredPeak: MEASURED_FPS,
+                                             sampled: Math.round(sampledFps()),
+                                             samples: frameSampleCount,
+                                             droppedOutliers: frameOutlierCount }; },
             // Where do live birds actually sit in the array? maxLiveTexel above instanceCount
             // means live birds are being cut from the draw.
             sortStats: function () {
@@ -6198,6 +6615,11 @@ ${updateNearestCode}
                         window.isSpawningState = edgeDist > 0;
                         window.isMovingState = Math.abs(edgeDist) >= 1.0;
                         window.lastEffectiveTarget = effectiveTarget;
+
+                        // The spatial sort re-seeds only once the leading edge has come to rest -
+                        // a full sweep run mid-ramp is stale before it finishes. See runSortPasses().
+                        if (window.isMovingState) sortSettledSince = -1;
+                        else if (sortSettledSince < 0) sortSettledSince = now;
 
                         // Hold the flock at 0 (empty sky) for BIRD_FADE_IN_DELAY after a fresh
                         // start before letting the edge move, so the first birds fade in after a beat.
@@ -6491,12 +6913,20 @@ ${updateNearestCode}
                     // and so can't fade via the rolling band); it rests at 1 during normal use.
                     const globalFade = Math.max(0, Math.min(1, (now - birdFadeInAfter) / (BIRD_FADE_SECONDS * 1000)));
 
+                    // One pose pass feeds all four bird draws (sun depth, sun density, water
+                    // reflection, main scene). It has to run after the sort - which permutes
+                    // texels - so the pose lands on the same texel the mesh will read it from.
+                    const birdTime = performance.now() * 0.001;
+                    runBirdPosePass(posRT.texture, velRT.texture, birdTime);
+
                     // Update all materials
                     [material, sunDepthMaterial, sunDensityMaterial].forEach(m => {
                         if (m && m.uniforms.texturePosition) {
                             m.uniforms.texturePosition.value = posRT.texture;
                             m.uniforms.textureVelocity.value = velRT.texture;
-                            m.uniforms.time.value = performance.now() * 0.001;
+                            m.uniforms.texturePose1.value = poseRenderTarget1 ? poseRenderTarget1.texture : null;
+                            m.uniforms.texturePose2.value = poseRenderTarget2 ? poseRenderTarget2.texture : null;
+                            m.uniforms.time.value = birdTime;
                             m.uniforms.uUserLimit.value = userBirdCount;
                             m.uniforms.uActiveBoids.value = smoothActiveBoids;
                             m.uniforms.uMaxBoids.value = material.uniforms.uMaxBoids.value;
@@ -6619,18 +7049,22 @@ ${updateNearestCode}
                 // FPS Tracking
                 frames++;
                 const currentFpsTime = performance.now();
-                if (currentFpsTime - lastTime >= 500) {
-                    if (gpuInitialized) {
-                        const fps = Math.round((frames * 1000) / (currentFpsTime - lastTime));
+                // Per-frame cost, before the window check - see the frame-time sampling block.
+                recordFrameTime(currentFpsTime - lastFpsFrameTime);
+                lastFpsFrameTime = currentFpsTime;
+                if (currentFpsTime - lastTime >= FPS_SAMPLE_MS) {
+                    // A window with no usable samples (every frame flagged an outlier) tells us
+                    // nothing, so let it roll into the next one rather than acting on noise.
+                    const sampled = gpuInitialized ? sampledFps() : 0;
+                    if (gpuInitialized && sampled > 0) {
+                        const fps = Math.round(sampled);
                         
                         if (isMeasuringFPS) {
                             if (fps > MEASURED_FPS) MEASURED_FPS = fps;
                             
                             if (currentFpsTime - measurementStartTime >= 3000) {
                                 isMeasuringFPS = false;
-                                MAX_FPS = MEASURED_FPS * MAX_FPS_PCT;
-                                MIN_FPS = Math.max(MEASURED_FPS * MIN_FPS_PCT, 50); // Ensures that mobile has decent performance, since 60 is usually the max FPS.
-                                MIN_FPS = Math.min(MIN_FPS, 60); // Ensures that desktop never dips below 60 FPS, while retaining a lower MIN_FPS for mobile.
+                                setFpsTargets(MEASURED_FPS);
                             }
                         } else if (!WALLPAPER_MODE) {
                             // Skip FPS-driven bird add/remove in wallpaper mode: the deliberate render
@@ -6653,9 +7087,8 @@ ${updateNearestCode}
                                     
                                     if (currentFpsTime - sustainedFpsStartTime >= 3000) {
                                         MEASURED_FPS = sustainedFpsValue;
-                                        MAX_FPS = MEASURED_FPS * MAX_FPS_PCT;
-                                        MIN_FPS = Math.max(MEASURED_FPS * MIN_FPS_PCT, 50);
-                                        MIN_FPS = Math.min(MIN_FPS, 60); // Match initial calibration: desktop never demands more than 60, so a fullscreen refresh-rate cap (e.g. G-Sync/MPO) can't trigger a runaway downscale.
+                                        // Same derivation as the initial calibration, so the two can't drift.
+                                        setFpsTargets(MEASURED_FPS);
                                         isTrackingSustainedFps = false;
                                         
                                         // Performance improved significantly, reset cap
@@ -6702,6 +7135,7 @@ ${updateNearestCode}
                         fpsCounterEl.innerHTML = `FPS: ${fps} <br />Birds: ${Math.round(smoothActiveBoids)}`;
                     }
                     frames = 0;
+                    resetFrameSamples();
                     lastTime = currentFpsTime;
                 }
             } catch (e) {
