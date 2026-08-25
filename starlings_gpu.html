@@ -2185,8 +2185,9 @@
         //   - WINGS: top skin and bottom skin are separate groups per side. They never merge,
         //     which makes the TRAILING EDGE a sharp crease for free - while within each skin
         //     the fan's faces share vertices, so the crease line still shades smoothly from
-        //     root to tip. The LEADING EDGE is rounded by the wrap pass below. The TIP is
-        //     where the wrap has faded to nothing, so it stays sharp.
+        //     root to tip. The LEADING EDGE is closed by a rim quad (the outline is otherwise
+        //     an open slit, visible at the thick shoulder) whose shared vertices round the
+        //     nose; its influence fades with the wing's thickness, so the TIP stays sharp.
         //   - TAIL: top and bottom skins separate, nothing shared - thin feathers, all edges
         //     sharp, exactly as before.
         //
@@ -2263,14 +2264,17 @@
             // A lofted quad A->B->C->D (CCW outside) still rasterizes as two triangles, but for
             // NORMALS it counts as one face - the bilinear patch normal cross(C-A, D-B) - so the
             // choice of split diagonal cannot bias a shared vertex toward one side.
-            const quad = (ia, ib, ic, id) => {
+            // wMul optionally scales each corner's contribution on top of the angle weight -
+            // the LE rim uses it to fade its rounding with the wing's thickness.
+            const quad = (ia, ib, ic, id, wMul) => {
                 indices.push(ia, ic, id,  ia, ib, ic);
                 const A = verts[ia].p, B = verts[ib].p, C = verts[ic].p, D = verts[id].p;
                 const n = cross(sub(C, A), sub(D, B));
-                addN(ia, n, angleAt(A, B, D));
-                addN(ib, n, angleAt(B, C, A));
-                addN(ic, n, angleAt(C, D, B));
-                addN(id, n, angleAt(D, A, C));
+                const w = wMul || [1, 1, 1, 1];
+                addN(ia, n, angleAt(A, B, D) * w[0]);
+                addN(ib, n, angleAt(B, C, A) * w[1]);
+                addN(ic, n, angleAt(C, D, B) * w[2]);
+                addN(id, n, angleAt(D, A, C) * w[3]);
             };
             // Rig tags, as before: x = hand weight (wrist hinge), y = is wing, z = is tail.
             const handWeight = (x) => {
@@ -2322,6 +2326,22 @@
                     if (side > 0) { tri(top[0], top[k], top[k + 1]); tri(bot[0], bot[k + 1], bot[k]); }
                     else          { tri(top[0], top[k + 1], top[k]); tri(bot[0], bot[k], bot[k + 1]); }
                 }
+                // LEADING-EDGE RIM: one quad closing the gap between the two skins from
+                // rootLE to tipLE - the only stretch of the outline thick enough to show the
+                // open edge (0.23 units at the shoulder; every other rim gap is 1-2px even in
+                // close-up, and leaving the trailing edge open IS its knife edge). Its corners
+                // REUSE the skin vertices, so it adds four triangles and no vertices - and its
+                // face normal (forward, +z-ish) flows into both skins' LE vertices through the
+                // shared accumulation, which is what rounds the nose: the top LE normal tilts
+                // forward-up, the bottom forward-down, and the rim in between shades as a
+                // smooth wrap from one skin to the other. The corner weights fade that
+                // contribution with the outline's own halfThickness (full at the thick root,
+                // ~9% at the thin tip), because a sliver quad's corner ANGLE stays ~90 degrees
+                // no matter how thin it gets - unweighted, it would blunt the tip the user of
+                // this mesh wants sharp.
+                const leFade = [1, wing[1][3] / wing[0][3], wing[1][3] / wing[0][3], 1];
+                if (side > 0) quad(bot[0], bot[1], top[1], top[0], leFade);
+                else          quad(top[0], top[1], bot[1], bot[0], leFade);
                 wingSkins.push({ top, bot });
             }
 
@@ -2334,31 +2354,12 @@
             tri(tt[0], tt[1], tt[2]); tri(tt[0], tt[2], tt[3]);
             tri(tb[0], tb[2], tb[1]); tri(tb[0], tb[3], tb[2]);
 
-            // --- normalize, then round the leading edge -----------------------------------
+            // --- normalize -----------------------------------------------------------------
+            // (The leading-edge rounding needs no post-pass any more: the rim quad above is
+            // real geometry, and its weighted contribution to the shared LE vertices does it.)
             for (const v of verts) {
                 const l = Math.hypot(v.n[0], v.n[1], v.n[2]) || 1;
                 v.n[0] /= l; v.n[1] /= l; v.n[2] /= l;
-            }
-            // The wing is two open skins - no rim faces connect them - so adjacency alone
-            // leaves the leading edge shading like the flat skin it borders. Real wings have a
-            // rounded nose there (bone, muscle, covert feathers), so the LE vertices' normals
-            // are tilted forward by hand: mixed toward +z (the LE runs within 9 degrees of the
-            // x axis, so in-plane forward is +z to within rounding). The wrap is scaled by the
-            // outline's own halfThickness - full at the thick root, ~9% at the thin tip - so
-            // the rounding fades exactly as the real wing thins, and the tip stays sharp.
-            const tRoot = wing[0][3];
-            for (const { top, bot } of wingSkins) {
-                for (const k of [0, 1]) {                     // rootLE, tipLE
-                    const w = 0.5 * (wing[k][3] / tRoot);
-                    for (const id of [top[k], bot[k]]) {
-                        const n = verts[id].n;
-                        n[0] = n[0] * (1 - w);
-                        n[1] = n[1] * (1 - w);
-                        n[2] = n[2] * (1 - w) + w;
-                        const l = Math.hypot(n[0], n[1], n[2]) || 1;
-                        n[0] /= l; n[1] /= l; n[2] /= l;
-                    }
-                }
             }
 
             // --- pack ---------------------------------------------------------------------
@@ -6027,7 +6028,8 @@ ${updateNearestCode}
             // Bird geometry: built by buildBirdMeshData() above - see it for the anatomy and
             // the selective-smoothing rules. Indexed, so shared vertices carry shared normals:
             // ~69 unique vertices instead of the 144 corner-duplicated ones of the flat-shaded
-            // mesh, in each of the up-to-four draws of every bird every frame.
+            // mesh, in each of the up-to-four draws of every bird every frame. The LE rim adds
+            // four triangles but reuses the skins' vertices, so the count stands.
             const mesh = buildBirdMeshData(MORPH_HAND_LO, MORPH_HAND_HI, BODY_RING_SEGMENTS);
 
             const instancedGeometry = new THREE.InstancedBufferGeometry();
