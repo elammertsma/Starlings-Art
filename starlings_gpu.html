@@ -166,6 +166,23 @@
         #bird-toggle:hover, #pretty-toggle:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
             opacity: 1;
         }
+        /* The info icon doubles as the secret-mode switch (press and hold): keep the browser's
+           own long-press behaviours - text selection, iOS callout - off it. */
+        #info-toggle {
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+            touch-action: manipulation;
+        }
+        /* Quiet acknowledgment that a long-press landed: one soft swell of the icon. */
+        #info-toggle.secret-pulse {
+            animation: secret-pulse 0.45s ease-out;
+        }
+        @keyframes secret-pulse {
+            0% { transform: scale(1); opacity: 1; }
+            35% { transform: scale(1.22); }
+            100% { transform: scale(1); }
+        }
         #slider-container {
             z-index: 20;
             display: none;
@@ -1917,6 +1934,24 @@
         const CAMERA_Y = 10;
         const CAMERA_Z = 180;
 
+        // --- Secret mode Configuration ---
+        // A hidden scene, toggled by PRESSING AND HOLDING the info icon (bottom right): a
+        // hand-drawn monogram floats in mid-air, centered horizontally, and the flock streams
+        // around it without ever touching it. The birds feel the artwork through a signed
+        // distance field built from the same vector paths that draw it, so the keep-out bubble
+        // follows the letterforms, not just a box around them.
+        const SECRET_LONGPRESS_MS = 700;   // press-and-hold time on the info icon to toggle
+        const SECRET_CLEARANCE = 14.0;     // hard keep-out distance from the ink, world units (fixed gap birds never enter)
+        const SECRET_SOFTNESS = 24.0;      // width of the soft approach band beyond the clearance, world units
+        const SECRET_AVOID_WEIGHT = 10.0;  // steering weight in the soft band (cohesion is 10, predator 15)
+        const SECRET_HARD_WEIGHT = 40.0;   // extra shove inside the hard clearance (rises quadratically)
+        const SECRET_HEIGHT = 150.0;       // rendered height of the monogram, world units (the box is ~135 tall - the art may poke above it)
+        const SECRET_Y_FRACTION = 0.52;    // vertical anchor in the flight box: 0 = bottom, 1 = top
+        const SECRET_Z_FRACTION = 0.5;     // depth anchor in the flight box: 0 = far wall, 1 = near wall (0.5 lands it at screen center)
+        const SECRET_FADE_SECONDS = 1.6;   // fade in/out of both the artwork and its keep-out force
+        const SECRET_SDF_RES = 288;        // distance-field width in texels (height follows aspect)
+        const SECRET_INK = '#221c17';      // near-black warm ink, matching the birds against the sunset
+
         let BOUNDARY_X = 0; // This value is overwritten dynamically in updateBoundaries()
         let BOUNDARY_Y = 0;  // Unused. The Y boundaries are calculated by BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT
 
@@ -1966,6 +2001,7 @@
             if (valWaterY) valWaterY.textContent = WATER_Y.toFixed(1);
 
             updateDynamicParameters();
+            updateSecretPlacement(); // the monogram anchors to the box, so it tracks resizes
 
             // -- STARTING BIRD COUNT -- //
             //
@@ -2633,6 +2669,46 @@
                     if (promo) promo.style.display = 'none';
                 }
 
+                // --- Secret mode: press and hold the info icon ---
+                // A long-press (SECRET_LONGPRESS_MS) toggles the mode; the click that the
+                // release still fires is swallowed in the capture phase so the tap/hover
+                // handlers below never see it and the modal stays closed. Small pointer
+                // drifts are tolerated (a finger held on glass always wobbles a little);
+                // a real drag or an early release cancels cleanly.
+                let secretPressTimer = null;
+                let secretSwallowClick = false;
+                let secretPressX = 0, secretPressY = 0;
+                const cancelSecretPress = () => {
+                    if (secretPressTimer) { clearTimeout(secretPressTimer); secretPressTimer = null; }
+                };
+                infoToggle.addEventListener('pointerdown', (event) => {
+                    cancelSecretPress();
+                    secretSwallowClick = false;
+                    secretPressX = event.clientX; secretPressY = event.clientY;
+                    secretPressTimer = setTimeout(() => {
+                        secretPressTimer = null;
+                        secretSwallowClick = true; // the pointerup's click is the long-press's tail
+                        toggleSecretMode();
+                    }, SECRET_LONGPRESS_MS);
+                });
+                infoToggle.addEventListener('pointermove', (event) => {
+                    if (secretPressTimer &&
+                        Math.hypot(event.clientX - secretPressX, event.clientY - secretPressY) > 12) {
+                        cancelSecretPress(); // it became a drag, not a hold
+                    }
+                });
+                ['pointerup', 'pointerleave', 'pointercancel'].forEach((type) =>
+                    infoToggle.addEventListener(type, cancelSecretPress));
+                infoToggle.addEventListener('click', (event) => {
+                    if (secretSwallowClick) {
+                        secretSwallowClick = false;
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                    }
+                }, { capture: true });
+                // A held touch must not summon the browser's context menu over the icon.
+                infoToggle.addEventListener('contextmenu', (event) => event.preventDefault());
+
                 if (isMobile) {
                     // Centered, scrollable modal that stays open until explicitly dismissed.
                     infoModal.classList.add('mobile');
@@ -3230,6 +3306,268 @@
             );
         }
 
+        // === Secret mode =========================================================================
+        // See the SECRET_* config block. Everything here is dormant until the first long-press on
+        // the info icon: the assets (ink texture, distance field, mesh) are built lazily on that
+        // first toggle, so the normal path pays nothing but a handful of uniform floats.
+        //
+        // Two textures come out of the SAME vector paths:
+        //  - an ink CanvasTexture the viewer sees, on a plane in the bird render layer so real
+        //    depth ordering puts birds in front of or behind the artwork per-pixel;
+        //  - a signed distance field the VELOCITY SHADER samples, extruding the flat glyph into a
+        //    3D keep-out: inside the silhouette the distance is the depth to its plane, elsewhere
+        //    it rounds over the planar signed distance. The shader steers birds away with a soft
+        //    approach band (SECRET_SOFTNESS) around a hard clearance (SECRET_CLEARANCE).
+        //
+        // The monogram (an "M & P" calligraphy piece) was vectorized from the original artwork;
+        // subpaths use the even-odd rule so the counters (letter holes) stay open in the INK.
+        // The distance field ignores holes narrower than twice the clearance by construction -
+        // the field just never gets that far from ink inside them.
+        const SECRET_SVG = {
+            width: 758, height: 445,
+            fillRule: 'evenodd',
+            d: 'M 685.200 9.386 C 683.720 11.894, 681.919 13.198, 678.257 14.415 C 666.831 18.210, 662 23.865, 662 33.444 C 662 39.931, 659.059 42.722, 644.784 49.786 C 632.758 55.736, 618.426 65.624, 608.762 74.639 L 604.024 79.058 597.262 78.279 C 584.745 76.837, 562.201 77.406, 553 79.396 C 548.325 80.407, 543.913 81.294, 543.195 81.367 C 542.478 81.440, 541.084 79.250, 540.097 76.500 C 523.057 28.985, 468.559 6.641, 419.509 27.061 C 375.359 45.440, 358.278 94.733, 385.385 125.538 L 389.727 130.473 382.977 140.534 C 368.289 162.426, 348.461 195.944, 334.691 222.156 L 330.144 230.812 329.578 227.156 C 325.072 198.077, 324.991 159.871, 329.398 142.271 C 332.717 129.013, 337.283 117.266, 341.623 110.817 C 346.897 102.980, 344.280 100.234, 337.017 105.987 C 325.906 114.787, 310.498 118.586, 276.079 121.012 C 245.818 123.145, 234.215 125.692, 219.062 133.528 C 189.238 148.949, 177.614 181.571, 195.551 199.508 C 212.946 216.903, 245.864 209.968, 256.851 186.593 C 261.065 177.629, 258.467 165.082, 252.211 164.180 C 248.901 163.702, 248.495 166.404, 251.435 169.344 C 256.785 174.694, 253.497 187.704, 244.813 195.550 C 231.951 207.170, 211.628 207.693, 200.165 196.699 C 187.260 184.323, 195.253 162.677, 218.459 147.156 C 234.945 136.129, 250.893 131.553, 295.714 124.988 C 303.531 123.843, 313.139 121.813, 317.065 120.478 C 323.161 118.405, 324.006 118.302, 322.852 119.774 C 322.108 120.722, 319.475 123.976, 317 127.005 C 310.998 134.351, 302.368 147.462, 296.270 158.500 C 285.780 177.485, 277.664 197.158, 260.088 246.207 C 234.965 316.310, 213.657 352.674, 185.463 373.552 C 155.448 395.780, 119.854 397.039, 99.412 376.597 C 82.530 359.715, 78.202 331.719, 88.035 303 C 104.568 254.711, 152.588 218.664, 184.121 230.871 C 211.685 241.542, 208.715 287.875, 178.500 318.570 C 162.369 334.958, 144.350 338.410, 135.678 326.775 C 132.715 322.800, 132.789 315.133, 135.831 311.017 C 138.253 307.739, 138.139 305, 135.582 305 C 134.768 305, 133.010 306.462, 131.675 308.250 C 124.344 318.066, 126.273 329.680, 136.411 336.766 C 141.742 340.492, 156.635 341.270, 164.612 338.239 C 179.956 332.409, 197.083 315.028, 205.406 296.840 C 216.669 272.227, 213.476 244.257, 198.005 232.004 C 189.339 225.140, 183.836 223.500, 169.500 223.504 C 158.580 223.508, 155.380 223.881, 149.500 225.832 C 115.176 237.225, 87.218 266.209, 76.317 301.701 C 72.431 314.353, 72.192 341.871, 75.880 352 C 82.696 370.718, 93.844 384.289, 108.032 391.138 C 133.698 403.528, 165.968 397.790, 195.500 375.585 C 227.579 351.466, 248.575 316.740, 265.989 259 C 288.681 183.763, 298.815 159.639, 319.530 131.546 C 330.947 116.061, 331.371 115.728, 326.585 126 C 308.716 164.347, 304.483 199.782, 311.955 248.456 L 313.914 261.217 309.378 270.859 C 292.443 306.856, 285.901 338.787, 293.589 347.923 C 303.123 359.254, 320.411 337.208, 328.781 303.046 C 331.199 293.176, 331.372 290.833, 331.490 266.500 L 331.616 240.500 339.197 225.500 C 353.033 198.121, 381.401 150.051, 392.065 135.914 L 393.747 133.684 397.124 136.018 C 398.981 137.302, 400.615 138.425, 400.755 138.515 C 400.896 138.604, 398.267 144.456, 394.914 151.519 C 387.324 167.504, 375.961 201.417, 372.631 218.019 C 363.867 261.719, 367.061 299.408, 382.314 332.270 C 395.852 361.437, 421.758 384.772, 449.831 393.083 L 454.161 394.365 450.331 397.736 C 409.413 433.745, 351.502 443.458, 328.903 418.101 C 316.214 403.865, 318.456 382.803, 333.485 375.055 C 338.162 372.644, 340.535 372.504, 345.128 374.370 C 349.313 376.070, 351 375.525, 351 372.473 C 351 368.810, 347.442 367, 340.244 367 C 314.409 367, 303.384 401.179, 322.543 421.873 C 342.463 443.389, 383.797 444.294, 423.820 424.091 C 431.590 420.168, 451.999 406.463, 458.867 400.556 C 462.786 397.185, 464.769 396.109, 466.217 396.569 C 469.679 397.668, 497.233 397.370, 504.148 396.159 C 533.209 391.069, 560.534 375.988, 578.264 355.252 C 585.985 346.224, 592.733 335.755, 601.225 319.635 C 615.549 292.442, 626.493 278.869, 638.537 273.354 C 652.847 266.803, 663.896 271.102, 660.054 281.726 C 658.630 285.667, 659.016 286.447, 661.936 285.520 C 670.516 282.797, 666.844 263, 657.758 263 C 657.036 263, 655.261 261.650, 653.813 260 C 651.561 257.434, 650.473 257, 646.286 257 C 638.251 257, 631.035 262.459, 620.410 276.576 C 613.392 285.901, 612.646 286.336, 614.911 279.783 C 626.047 247.557, 648.120 226.772, 666.222 231.468 C 672.458 233.085, 677 237.506, 677 241.957 C 677 245.246, 675.391 246.791, 673.713 245.113 C 671.995 243.395, 667.495 243.795, 665.655 245.829 C 659.318 252.831, 674.074 258.772, 680.885 251.961 C 686.658 246.188, 685.915 237.866, 679.075 231.687 C 668.029 221.707, 650.685 224.458, 635.129 238.655 C 622.671 250.026, 615.874 262.187, 605.876 291 C 600.364 306.884, 599.099 309.746, 599.055 306.432 C 598.911 295.788, 592.931 284.721, 584.805 280.061 C 574.595 274.206, 560.619 277.021, 553.908 286.285 C 548.404 293.884, 550.750 306.323, 558.176 308.912 C 562.222 310.322, 562.562 310.296, 564.429 308.429 C 566.740 306.117, 566.385 305.188, 562.580 303.598 C 551.886 299.130, 557.852 285, 570.433 285 C 588.412 285, 596.170 310.578, 585.153 333.536 C 571.195 362.627, 541.510 383.202, 503.667 390.016 C 489.584 392.552, 471 392.510, 471 389.943 C 471 389.511, 473.816 386.085, 477.258 382.329 C 509.543 347.099, 530.697 302.971, 546.010 238.905 C 561.963 172.165, 570.348 146.841, 586.077 117.889 C 592.964 105.211, 604.525 88, 606.153 88 C 608.913 88, 621.908 95.980, 626.456 100.467 C 638.987 112.831, 643.351 124.531, 643.440 146 C 643.531 167.861, 638.732 180.183, 624.504 194.625 C 613.422 205.875, 602.420 211.025, 589.568 210.978 C 576.290 210.930, 567.104 201.908, 569.452 191.219 C 570.655 185.743, 580.354 179.528, 582.438 182.899 C 583.419 184.487, 586.546 184.252, 588.016 182.481 C 591.906 177.793, 579.022 174.860, 572.366 178.919 C 560.769 185.990, 560.155 200.985, 571.080 210.337 C 581.945 219.636, 607.148 218.031, 625.577 206.865 C 666.869 181.846, 676.090 134.418, 645.856 102.556 C 637.436 93.682, 630.910 89.302, 618.883 84.453 L 610.915 81.240 618.207 74.546 C 634.309 59.768, 652.182 50.283, 662.128 51.238 C 667.698 51.773, 669.908 53.539, 674.500 61.123 C 677.120 65.449, 682.023 68.668, 687.273 69.509 C 689.598 69.881, 693.158 71.492, 695.184 73.087 C 698.736 75.884, 698.892 75.916, 699.515 73.952 C 700.317 71.426, 699.199 64.342, 697.471 61 C 693.834 53.966, 682.994 48.062, 673.500 47.946 C 668.392 47.884, 667.872 47.720, 670 46.842 C 675.205 44.696, 689.122 46.415, 695.934 50.046 C 705.362 55.071, 708 58.838, 708 67.280 L 708 74.104 715 81.500 C 719.906 86.684, 722 89.659, 722 91.448 C 722 96.340, 725.872 93.224, 727.992 86.625 C 731.647 75.253, 723.459 61.342, 707.614 52.001 C 698.915 46.873, 698.564 46.267, 705.910 49.058 C 734.365 59.870, 749.825 86.930, 742.007 112.242 C 735.417 133.577, 710.184 143.262, 690.511 132.006 C 672.815 121.882, 672.561 96.799, 690.122 93.505 C 698.117 92.005, 704.996 98.342, 699.622 102.257 C 694.358 106.092, 697.272 113, 704.154 113 C 712.148 113, 715.062 102.170, 709.035 94.858 C 695.778 78.776, 669.074 92.050, 671.300 113.614 C 674.717 146.726, 727.739 152.897, 745.687 122.272 C 769.561 81.533, 725.923 34.505, 671.500 42.322 L 666.500 43.040 671.500 40.834 C 680.744 36.756, 684.615 33.459, 687.918 26.849 C 693.547 15.583, 691.042 -0.516, 685.200 9.386 M 439.221 27.090 C 389.925 37.442, 362.998 82.628, 385.410 117.387 C 391.853 127.378, 391.768 127.378, 399.563 117.297 C 408.990 105.105, 434.839 79.523, 444.618 72.707 C 465.407 58.217, 479.900 56.030, 487.201 66.282 C 496.474 79.305, 481.490 102.007, 458.761 109.366 C 457.336 109.827, 457.201 110.398, 458.011 112.529 C 461.667 122.146, 454.862 134.047, 442.181 140.211 C 435.822 143.303, 434.938 143.460, 423.819 143.480 L 412.138 143.500 406.596 160 C 389.820 209.953, 383.195 263.860, 389.516 299 C 397.385 342.749, 420.506 374.510, 452.921 386.097 L 459.343 388.393 463.757 383.446 C 470.658 375.712, 483.322 356.042, 490.543 341.841 C 503.947 315.481, 515.867 280.344, 528.485 230 C 544.346 166.720, 560.381 130.999, 588.864 95.501 C 596.539 85.937, 596.792 85.460, 594.693 84.531 C 591.341 83.046, 557.576 83.498, 550.500 85.122 L 544.500 86.500 544.712 90.500 C 545.584 106.946, 545.130 122.174, 543.549 129.500 C 537.838 155.976, 522.053 178.925, 503.099 188.311 C 495.028 192.307, 494.221 192.499, 485.569 192.483 C 458.175 192.431, 449.532 165.582, 467.238 135.539 C 477.938 117.382, 506.131 94.726, 528.283 86.483 C 534.502 84.169, 534.445 84.366, 531.402 75.832 C 518.258 38.962, 479.722 18.586, 439.221 27.090 M 674.822 26.750 C 671.967 30.107, 668.616 35.356, 669.790 34.630 C 670.441 34.227, 672.352 31.896, 674.035 29.449 C 677.137 24.941, 677.542 23.551, 674.822 26.750 M 696.998 30.697 C 684.231 37.326, 682.435 39.104, 689.718 37.906 C 692.348 37.473, 698.787 37.092, 704.027 37.060 C 714.499 36.994, 718 35.635, 718 31.634 C 718 23.564, 711.312 23.265, 696.998 30.697 M 728.635 36.073 C 724.181 39.576, 726.381 46, 732.034 46 C 738.018 46, 739.904 37.644, 734.477 35.171 C 731.260 33.706, 731.737 33.632, 728.635 36.073 M 680.404 54.236 C 681.452 54.931, 683.927 56.833, 685.904 58.463 L 689.500 61.426 687 58.618 C 685.625 57.074, 683.150 55.171, 681.500 54.391 C 679.795 53.584, 679.322 53.517, 680.404 54.236 M 468.037 65.177 C 453.810 69.249, 434.056 94.265, 419.392 126.781 C 413.990 138.761, 413.990 138.726, 419.506 139.553 C 441.857 142.905, 463.487 122.590, 450.367 110.569 C 445.727 106.319, 446.603 105, 454.066 105 C 471.500 105, 490.132 82.824, 483.490 69.980 C 481.071 65.304, 474.610 63.295, 468.037 65.177 M 718.121 69.023 C 719.635 73.501, 720.488 74.370, 719.570 70.500 C 719.179 68.850, 718.428 67.060, 717.902 66.523 C 717.376 65.985, 717.475 67.110, 718.121 69.023 M 529 91.928 C 501.508 102.547, 473.186 128.835, 465.895 150.500 C 454.753 183.610, 482.650 200.446, 508.356 176.125 C 524.363 160.980, 534.491 135.882, 535.698 108.366 C 536.253 95.738, 535.783 89.893, 534.231 90.095 C 533.829 90.148, 531.475 90.973, 529 91.928 M 421.480 99.250 C 412.920 108.430, 397 128.299, 397 129.802 C 397 130.844, 401.364 134, 402.804 134 C 403.285 134, 404.230 132.791, 404.904 131.312 C 407.114 126.461, 422.866 100.605, 426.569 95.750 C 431.919 88.735, 430.152 89.951, 421.480 99.250 M 86.914 187.956 C 74.051 191.854, 71.144 209, 83.345 209 C 89.802 209, 92.066 202.976, 87.374 198.283 C 84.847 195.757, 84.819 195.605, 86.624 194.285 C 93.385 189.340, 103.879 194.510, 105.590 203.627 C 108.193 217.502, 101.082 230.913, 77.023 257.500 C 72.544 262.450, 65.443 271.099, 61.243 276.720 C 57.044 282.342, 53.519 286.842, 53.412 286.720 C 53.304 286.599, 53.591 284.250, 54.048 281.500 C 56.571 266.345, 50.839 253.318, 42.562 255.395 C 35.010 257.290, 34.440 262.672, 40.881 271.263 C 47.662 280.309, 48.472 287.720, 44.568 305 L 42.197 315.500 42.098 308.432 C 41.860 291.303, 33.469 280, 20.992 280 C 12.852 280, 6 285.933, 6 292.981 C 6 299.158, 14.966 304.634, 18.800 300.800 C 20.599 299.001, 20.269 298.053, 17.474 296.990 C 11.875 294.861, 14.321 289, 20.810 289 C 23.580 289, 25.087 289.817, 28.035 292.916 C 32.559 297.672, 33.622 301.760, 34.946 319.500 C 37.321 351.333, 47.163 374.411, 66.012 392.349 C 77.452 403.236, 96.818 413.531, 99.053 409.915 C 100.306 407.887, 99.575 407.322, 89.185 402.296 C 71.367 393.676, 56.455 375.931, 49.791 355.417 C 46.510 345.316, 46.517 324.125, 49.806 312 C 54.606 294.301, 62.586 282.015, 83.587 259.988 C 104.273 238.291, 112.700 225.400, 113.747 213.853 C 115.289 196.850, 101.494 183.537, 86.914 187.956 M 445 192.307 C 443.075 192.914, 439.206 195.696, 436.402 198.488 C 427.658 207.197, 427.026 216.640, 434.528 226.468 C 438.790 232.052, 438.948 231.183, 432.975 235.016 C 410.507 249.434, 402.872 279.519, 417.542 295.835 C 430.021 309.715, 453.095 310.039, 467.183 296.531 C 471.857 292.050, 471.645 291.972, 473.038 298.683 C 477.651 320.904, 468.056 341.977, 453.318 341.995 C 449.824 341.999, 448.790 341.514, 447.032 339.045 C 443.593 334.215, 440.146 337.668, 443.030 343.055 C 446.871 350.233, 459.529 349.203, 470.163 340.848 C 484.124 329.878, 488.559 303.518, 479.417 285.839 C 478.146 283.381, 478.209 282.543, 480.011 277.972 C 484.524 266.522, 484.495 253.399, 479.936 244.653 C 478.820 242.512, 478.043 240.623, 478.210 240.456 C 478.377 240.289, 483.011 237.883, 488.507 235.110 C 506.214 226.173, 515 216.812, 515 206.880 C 515 199.021, 506.165 193.845, 501.517 198.981 C 498.916 201.855, 501.272 204.969, 504.106 202.404 C 508.086 198.802, 511.424 204.346, 508.582 209.841 C 506.200 214.448, 501.552 217.481, 485.822 224.697 C 462.819 235.248, 453.222 242.715, 447.421 254.572 C 444.321 260.908, 443.262 270.298, 445.230 274 C 446.730 276.821, 451.834 277.693, 451.081 275 C 447.959 263.834, 453.999 252.673, 466.988 245.603 C 471.916 242.921, 472.208 242.878, 474.068 244.562 C 477.993 248.114, 479.459 261.750, 477.012 271.949 C 475.509 278.214, 475.271 278.203, 471.169 271.668 C 464.542 261.111, 455 252.662, 455 257.352 C 455 258.095, 457.214 262.033, 459.921 266.102 C 464.847 273.507, 469 282.532, 469 285.829 C 469 286.794, 467.087 289.453, 464.750 291.739 C 454.927 301.342, 441.719 302.806, 433.658 295.186 C 421.115 283.328, 423.937 253.672, 439.005 238.995 L 444.092 234.040 449.796 234.633 C 454.659 235.138, 455.762 234.935, 457.274 233.257 C 460.932 229.199, 456.606 226.168, 448.912 227.398 C 444.980 228.027, 444.889 227.971, 442.981 223.768 C 437.200 211.030, 444.358 194.720, 455 196.385 C 461.956 197.473, 463.825 201.776, 461.455 211.250 C 460.452 215.259, 464.378 215.103, 466.474 211.050 C 472.729 198.954, 459.777 187.650, 445 192.307 M 582.719 238.709 C 581.875 240.198, 583.858 253.825, 585.335 256.682 L 586.811 259.535 583.022 259.174 C 576.854 258.585, 577.549 260.229, 587.644 270.111 C 593.328 275.676, 598.020 281.231, 599.164 283.750 C 600.225 286.087, 601.437 288, 601.857 288 C 602.571 288, 608.220 268.369, 609.540 261.299 C 610.222 257.642, 609.278 250.017, 607.882 247.915 C 607.128 246.780, 606.374 247.161, 604.069 249.845 C 601.346 253.015, 601.160 253.080, 600.529 251.090 C 598.667 245.224, 584.580 235.431, 582.719 238.709 M 594.417 259 C 595.762 262.575, 597.812 267.750, 598.972 270.500 L 601.082 275.500 600.554 271.403 C 599.983 266.979, 596.166 257.735, 593.573 254.500 C 592.470 253.123, 592.732 254.524, 594.417 259 M 309.748 283.581 C 299.430 308.164, 293.803 334.092, 296.975 342.435 C 300.372 351.368, 310.521 334.623, 314.587 313.375 C 316.391 303.948, 316.770 279.256, 315.177 274.948 C 314.451 272.986, 313.679 274.212, 309.748 283.581 M 623.082 296.401 C 620.306 299.746, 625.254 304.694, 628.599 301.918 C 631.053 299.881, 629.968 295.554, 626.914 295.199 C 625.492 295.034, 623.768 295.575, 623.082 296.401 M 614.571 310.571 C 611.614 313.529, 613.901 318, 618.371 318 C 621.171 318, 623 316.222, 623 313.500 C 623 309.222, 617.747 307.396, 614.571 310.571 M 607.200 325.200 C 606.540 325.860, 606 327.345, 606 328.500 C 606 329.655, 606.540 331.140, 607.200 331.800 C 607.860 332.460, 609.345 333, 610.500 333 C 611.655 333, 613.140 332.460, 613.800 331.800 C 614.460 331.140, 615 329.655, 615 328.500 C 615 327.345, 614.460 325.860, 613.800 325.200 C 613.140 324.540, 611.655 324, 610.500 324 C 609.345 324, 607.860 324.540, 607.200 325.200 M 112.571 410.571 C 110.345 412.798, 110.620 414.705, 113.433 416.548 C 116.503 418.560, 120 417.024, 120 413.665 C 120 409.302, 115.652 407.491, 112.571 410.571 M 135.200 411.200 C 132.395 414.005, 134.508 419, 138.500 419 C 141.180 419, 143 417.180, 143 414.500 C 143 411.820, 141.180 410, 138.500 410 C 137.345 410, 135.860 410.540, 135.200 411.200'
+        };
+
+        let secretMode = false;         // target state, toggled by the long-press
+        let secretFactor = 0.0;         // eased 0..1; drives the force gate and the artwork opacity
+        let secretAssetsReady = false;  // lazy build guard
+        let secretMesh = null;
+        let secretInkTexture = null;
+        let secretSdfTexture = null;
+        const secretCenter = new THREE.Vector3();          // world anchor (x = 0: centered horizontally)
+        const secretCoverageHalf = new THREE.Vector2(1, 1); // half-extents of the SDF coverage, world units
+        const secretSdfTexel = new THREE.Vector2(0, 0);     // one texel in UV, for gradient taps
+        const secretDistRange = new THREE.Vector2(0, 1);    // (min, span) that decodes the 8-bit field
+        const SECRET_SDF_DIST_MIN = -12.0; // deepest inside-ink distance the field can express
+
+        // Squared 1D distance transform (Felzenszwalb & Huttenlocher). f holds squared distances
+        // going in, d the lower envelope coming out; v/z are scratch (parabola indices/boundaries).
+        function secretEdt1d(f, d, v, z, n) {
+            let k = 0;
+            v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+            for (let q = 1; q < n; q++) {
+                let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+                while (s <= z[k]) {
+                    k--;
+                    s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+                }
+                k++;
+                v[k] = q; z[k] = s; z[k + 1] = Infinity;
+            }
+            k = 0;
+            for (let q = 0; q < n; q++) {
+                while (z[k + 1] < q) k++;
+                d[q] = (q - v[k]) * (q - v[k]) + f[v[k]];
+            }
+        }
+
+        // Exact squared Euclidean distance to the nearest seed pixel, whole grid at once.
+        function secretEdt2d(seed, w, h) {
+            const INF = 1e12;
+            const g = new Float64Array(w * h);
+            for (let i = 0; i < w * h; i++) g[i] = seed[i] ? 0 : INF;
+            const n = Math.max(w, h);
+            const f = new Float64Array(n), d = new Float64Array(n);
+            const v = new Int32Array(n), z = new Float64Array(n + 1);
+            for (let x = 0; x < w; x++) {           // columns
+                for (let y = 0; y < h; y++) f[y] = g[y * w + x];
+                secretEdt1d(f, d, v, z, h);
+                for (let y = 0; y < h; y++) g[y * w + x] = d[y];
+            }
+            for (let y = 0; y < h; y++) {           // rows
+                for (let x = 0; x < w; x++) f[x] = g[y * w + x];
+                secretEdt1d(f, d, v, z, w);
+                for (let x = 0; x < w; x++) g[y * w + x] = d[x];
+            }
+            return g;
+        }
+
+        // Draw the monogram's paths into a 2D canvas, mapping the SVG viewBox into a rectangle
+        // of `pxPerWorld`-scaled world units centered in the canvas. Shared by the ink texture
+        // and the SDF rasterization so the two can never disagree about where the ink is.
+        function secretDrawPaths(ctx, canvasW, canvasH, pxPerWorld, worldH) {
+            const svgScale = (worldH / SECRET_SVG.height) * pxPerWorld; // canvas px per SVG unit
+            ctx.setTransform(svgScale, 0, 0, svgScale,
+                canvasW * 0.5 - SECRET_SVG.width * 0.5 * svgScale,
+                canvasH * 0.5 - SECRET_SVG.height * 0.5 * svgScale);
+            ctx.fill(new Path2D(SECRET_SVG.d), SECRET_SVG.fillRule);
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+        }
+
+        // Build the ink texture, the distance field, and the scene mesh. Idempotent; returns
+        // whether the assets are usable. Any failure leaves the sim exactly as it was.
+        function initSecretAssets() {
+            if (secretAssetsReady) return true;
+            if (!scene) return false;
+            try {
+                const aspect = SECRET_SVG.width / SECRET_SVG.height;
+                const worldH = SECRET_HEIGHT;
+                const worldW = worldH * aspect;
+
+                // --- Ink texture (what the viewer sees) ---
+                const inkW = 1536, inkH = Math.round(inkW / aspect);
+                const inkCanvas = document.createElement('canvas');
+                inkCanvas.width = inkW; inkCanvas.height = inkH;
+                const inkCtx = inkCanvas.getContext('2d');
+                inkCtx.fillStyle = SECRET_INK;
+                secretDrawPaths(inkCtx, inkW, inkH, inkW / worldW, worldH);
+                secretInkTexture = new THREE.CanvasTexture(inkCanvas);
+                secretInkTexture.minFilter = THREE.LinearFilter;
+                secretInkTexture.magFilter = THREE.LinearFilter;
+                secretInkTexture.generateMipmaps = false;
+                secretInkTexture.wrapS = secretInkTexture.wrapT = THREE.ClampToEdgeWrapping;
+
+                // --- Distance field (what the birds feel) ---
+                // Coverage pads the glyph rect far enough that the field still measures real
+                // distances across the whole influence radius; beyond it the shader adds the
+                // rect-exit distance analytically, so any config stays safe.
+                const pad = (SECRET_CLEARANCE + SECRET_SOFTNESS) * 1.15 + 4.0;
+                const halfW = worldW * 0.5 + pad;
+                const halfH = worldH * 0.5 + pad;
+                const resX = SECRET_SDF_RES;
+                const resY = Math.min(512, Math.round(resX * halfH / halfW));
+                const pxPerWorld = resX / (2 * halfW);
+                const sdfCanvas = document.createElement('canvas');
+                sdfCanvas.width = resX; sdfCanvas.height = resY;
+                const sdfCtx = sdfCanvas.getContext('2d', { willReadFrequently: true });
+                sdfCtx.fillStyle = '#fff';
+                secretDrawPaths(sdfCtx, resX, resY, pxPerWorld, worldH);
+                const img = sdfCtx.getImageData(0, 0, resX, resY).data;
+
+                const ink = new Uint8Array(resX * resY);
+                const open = new Uint8Array(resX * resY);
+                for (let i = 0; i < resX * resY; i++) {
+                    const isInk = img[i * 4 + 3] > 127 ? 1 : 0;
+                    ink[i] = isInk;
+                    open[i] = 1 - isInk;
+                }
+                const dOut = secretEdt2d(ink, resX, resY);  // squared px distance to ink
+                const dIn = secretEdt2d(open, resX, resY);  // squared px distance to open air
+
+                const distMin = SECRET_SDF_DIST_MIN;
+                const distSpan = (pad - distMin);
+                const texData = new Uint8Array(resX * resY * 4);
+                for (let y = 0; y < resY; y++) {
+                    for (let x = 0; x < resX; x++) {
+                        const i = y * resX + x;
+                        // Signed world-space distance: positive in open air, negative inside ink.
+                        const d = (ink[i] ? -Math.sqrt(dIn[i]) : Math.sqrt(dOut[i])) / pxPerWorld;
+                        const v = Math.max(0, Math.min(255, Math.round((d - distMin) / distSpan * 255)));
+                        // Canvas rows run top-down, texture V runs bottom-up: flip on write.
+                        const o = ((resY - 1 - y) * resX + x) * 4;
+                        texData[o] = texData[o + 1] = texData[o + 2] = v;
+                        texData[o + 3] = 255;
+                    }
+                }
+                secretSdfTexture = new THREE.DataTexture(texData, resX, resY, THREE.RGBAFormat, THREE.UnsignedByteType);
+                secretSdfTexture.minFilter = THREE.LinearFilter;
+                secretSdfTexture.magFilter = THREE.LinearFilter;
+                secretSdfTexture.generateMipmaps = false;
+                secretSdfTexture.wrapS = secretSdfTexture.wrapT = THREE.ClampToEdgeWrapping;
+                secretSdfTexture.needsUpdate = true;
+
+                secretCoverageHalf.set(halfW, halfH);
+                secretSdfTexel.set(1 / resX, 1 / resY);
+                secretDistRange.set(distMin, distSpan);
+
+                // --- The floating artwork ---
+                // Lives on the bird layer (1) so the bird pass depth-sorts it against the flock:
+                // it draws first (renderOrder -1) writing depth where there is ink, birds behind
+                // it fail the depth test, birds in front paint over it. It is hidden during the
+                // sun shadow passes (see animate) so it cannot pollute the swarm-shadow maps,
+                // and it is never lent to layer 0, so the water reflection stays birds-only.
+                const geo = new THREE.PlaneGeometry(worldW, worldH);
+                const mat = new THREE.ShaderMaterial({
+                    uniforms: {
+                        uMap: { value: secretInkTexture },
+                        uOpacity: { value: 0.0 }
+                    },
+                    vertexShader: `
+                        varying vec2 vUv;
+                        void main() {
+                            vUv = uv;
+                            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                        }
+                    `,
+                    fragmentShader: `
+                        uniform sampler2D uMap;
+                        uniform float uOpacity;
+                        varying vec2 vUv;
+                        void main() {
+                            vec4 tex = texture2D(uMap, vUv);
+                            // Keep depth writes to actual ink; the quad is mostly empty.
+                            if (tex.a < 0.02) discard;
+                            gl_FragColor = vec4(tex.rgb, tex.a * uOpacity);
+                        }
+                    `,
+                    transparent: true,
+                    depthTest: true,
+                    depthWrite: true,
+                    side: THREE.DoubleSide
+                });
+                secretMesh = new THREE.Mesh(geo, mat);
+                secretMesh.renderOrder = -1; // before the flock within the transparent pass
+                secretMesh.layers.set(1);
+                secretMesh.frustumCulled = false;
+                secretMesh.visible = false;
+                scene.add(secretMesh);
+
+                updateSecretPlacement();
+                secretRefreshUniforms();
+                secretAssetsReady = true;
+                return true;
+            } catch (e) {
+                console.warn('Secret mode assets failed to build:', e);
+                return false;
+            }
+        }
+
+        // Anchor the monogram in the flight box: centered horizontally, at the configured
+        // fractions of the box's height and depth, following the box tilt the same way
+        // placeTargetOnOrbit does. Re-run on every updateBoundaries() so it tracks resizes.
+        function updateSecretPlacement() {
+            const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
+            const centerY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5;
+            const tiltAngle = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+            const cT = Math.cos(tiltAngle), sT = Math.sin(tiltAngle);
+            const ly = (SECRET_Y_FRACTION - 0.5) * BOUNDARY_HEIGHT;
+            const zFromMin = SECRET_Z_FRACTION * depth;
+            secretCenter.set(
+                0,
+                centerY + ly * cT - zFromMin * sT,
+                ly * sT + zFromMin * cT + BOUNDARY_Z_MIN
+            );
+            if (secretMesh) secretMesh.position.copy(secretCenter);
+            if (typeof velocityUniforms !== 'undefined' && velocityUniforms && velocityUniforms["uSecretCenter"]) {
+                velocityUniforms["uSecretCenter"].value.copy(secretCenter);
+            }
+        }
+
+        // Push the built assets into the compute uniforms. Called after the lazy build and
+        // from initComputeRenderer, whichever runs second (a context-loss re-init included).
+        function secretRefreshUniforms() {
+            if (typeof velocityUniforms === 'undefined' || !velocityUniforms || !velocityUniforms["uSecretSdf"]) return;
+            velocityUniforms["uSecretSdf"].value = secretSdfTexture;
+            velocityUniforms["uSecretHalf"].value.copy(secretCoverageHalf);
+            velocityUniforms["uSecretSdfTexel"].value.copy(secretSdfTexel);
+            velocityUniforms["uSecretDistRange"].value.copy(secretDistRange);
+            velocityUniforms["uSecretCenter"].value.copy(secretCenter);
+        }
+
+        function toggleSecretMode() {
+            if (!secretMode && !initSecretAssets()) return; // couldn't build - stay dormant
+            secretMode = !secretMode;
+            window.secretModeActive = secretMode; // observable state, like isSpawningState
+            // Subtle acknowledgment on the icon itself; no text, it is a secret.
+            const icon = document.getElementById('info-toggle');
+            if (icon) {
+                icon.classList.remove('secret-pulse');
+                void icon.offsetWidth; // restart the animation
+                icon.classList.add('secret-pulse');
+            }
+        }
+
         // Interaction variables
         let tiltVector = new THREE.Vector3();
         let predatorActive = false;
@@ -3586,6 +3924,14 @@
             uniform vec3 uBoundarySoftWeight;
             uniform vec3 uBoundarySoftStart;
 
+            // -- Secret mode (floating monogram keep-out) -- //
+            uniform float uSecretActive;      // eased 0..1: gates the force and carries the fade
+            uniform vec3 uSecretCenter;       // world anchor of the artwork plane
+            uniform vec2 uSecretHalf;         // half-extents of the SDF coverage, world units
+            uniform vec2 uSecretSdfTexel;     // one SDF texel in UV, for gradient taps
+            uniform vec2 uSecretDistRange;    // (min, span) decoding the 8-bit field to world units
+            uniform sampler2D uSecretSdf;     // signed planar distance to the ink
+
             #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
             #define MAX_CHECKS ${MAX_CHECKS}
             #define WINDOW_HALF ${NEIGHBOR_WINDOW_HALF}
@@ -3628,6 +3974,10 @@
             #define TURBULENCE_FREQUENCY ${TURBULENCE_FREQUENCY.toFixed(4)}
             #define PREDATOR_WEIGHT ${PREDATOR_WEIGHT.toFixed(2)}
             #define SUN_BRIGHTNESS ${SUN_BRIGHTNESS.toFixed(2)}
+            #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
+            #define SECRET_SOFTNESS ${SECRET_SOFTNESS.toFixed(2)}
+            #define SECRET_AVOID_WEIGHT ${SECRET_AVOID_WEIGHT.toFixed(2)}
+            #define SECRET_HARD_WEIGHT ${SECRET_HARD_WEIGHT.toFixed(2)}
             
             uniform float time;
             uniform vec2 mousePos;
@@ -3651,6 +4001,13 @@
             // Pseudo-random function
             float rand(vec2 co){
                 return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
+            }
+
+            // Signed planar distance to the monogram ink (world units), decoded from the
+            // 8-bit field. Bilinear filtering interpolates the encoded value, which is fine:
+            // distance fields are locally linear away from skeleton points.
+            float secretSdf(vec2 uv) {
+                return uSecretDistRange.x + texture2D(uSecretSdf, uv).r * uSecretDistRange.y;
             }
 
             // Which of the two wandering targets this bird prefers, in [0, 1].
@@ -4372,6 +4729,53 @@ ${updateNearestCode}
                             acc += flee * pushWeight;
                             accBehav += flee * pushWeight; // fleeing is deliberate - it may flare
                         }
+                    }
+                }
+
+                // Secret mode: steer around the floating monogram (see the SECRET_* config).
+                // The 2D field is extruded into 3D the standard way: within the silhouette the
+                // distance is the depth |z| to the artwork's plane, outside it rounds over the
+                // planar signed distance - so a bird approaching face-on is shed sideways off
+                // the plane while one approaching edge-on parts around the letterforms. Two
+                // rings do the steering: a soft approach band SECRET_SOFTNESS wide that bends
+                // paths early, and the hard SECRET_CLEARANCE bubble the flock must never
+                // enter, whose shove rises quadratically to a predator-beating weight.
+                // uSecretActive is uniform, so the texture taps stay in uniform control flow.
+                if (uSecretActive > 0.001) {
+                    vec3 sp = pos - uSecretCenter;
+                    vec2 uvRaw = sp.xy / (2.0 * uSecretHalf) + 0.5;
+                    vec2 uvC = clamp(uvRaw, 0.0, 1.0);
+                    // World offset back to the coverage rect, so distances keep growing (and
+                    // the force stays zero) however far outside the field a bird flies.
+                    vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
+                    float sPlan = secretSdf(uvC) + length(beyond);
+                    float planD = max(sPlan, 0.0);
+                    float d3 = length(vec2(planD, sp.z));
+                    float sOuter = SECRET_CLEARANCE + SECRET_SOFTNESS;
+                    if (d3 < sOuter) {
+                        // Planar out-direction: central-difference gradient of the field inside
+                        // the coverage rect, the rect-exit direction beyond it.
+                        vec2 gPlan = vec2(
+                            secretSdf(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretSdf(uvC - vec2(uSecretSdfTexel.x, 0.0)),
+                            secretSdf(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretSdf(uvC - vec2(0.0, uSecretSdfTexel.y))
+                        ) + beyond;
+                        float gLen = length(gPlan);
+                        gPlan = (gLen > 0.0001) ? gPlan / gLen : vec2(0.0, 1.0);
+                        // Gradient of the extruded distance: the planar part weighted by the
+                        // planar distance, the depth part by the depth - inside the silhouette
+                        // (planD = 0) this is a pure push off the plane, exactly right.
+                        vec3 away = (d3 > 0.0001)
+                            ? normalize(vec3(gPlan * planD, sp.z))
+                            : vec3(0.0, 0.0, 1.0);
+                        float sT = clamp((sOuter - d3) / max(SECRET_SOFTNESS, 0.001), 0.0, 1.0);
+                        float sPush = sT * sT * (3.0 - 2.0 * sT); // soft approach band
+                        float sHard = clamp((SECRET_CLEARANCE - d3) / max(SECRET_CLEARANCE, 0.001), 0.0, 1.0);
+                        vec3 sSteer = away * uMaxSpeed - vel;
+                        float sLen2 = length(sSteer);
+                        if (sLen2 > MAX_FORCE) sSteer = (sSteer / sLen2) * MAX_FORCE;
+                        vec3 sForce = sSteer * uSecretActive * (SECRET_AVOID_WEIGHT * sPush + SECRET_HARD_WEIGHT * sHard * sHard);
+                        acc += sForce;
+                        accBehav += sForce; // dodging the artwork is deliberate - it may flare
                     }
                 }
 
@@ -5774,6 +6178,15 @@ ${updateNearestCode}
             velocityUniforms["uLevelingProgressive"] = { value: LEVELING_PROGRESSIVE };
             velocityUniforms["uBoundarySoftWeight"] = { value: new THREE.Vector3(BOUNDARY_SOFT_WEIGHT_X, BOUNDARY_SOFT_WEIGHT_Y, BOUNDARY_SOFT_WEIGHT_Z) };
             velocityUniforms["uBoundarySoftStart"] = { value: new THREE.Vector3(BOUNDARY_SOFT_START_X, BOUNDARY_SOFT_START_Y, BOUNDARY_SOFT_START_Z) };
+            // Secret mode (dormant until the long-press builds the assets; survives a
+            // context-loss re-init because secretRefreshUniforms re-reads the built state).
+            velocityUniforms["uSecretActive"] = { value: 0.0 };
+            velocityUniforms["uSecretCenter"] = { value: new THREE.Vector3() };
+            velocityUniforms["uSecretHalf"] = { value: new THREE.Vector2(1, 1) };
+            velocityUniforms["uSecretSdfTexel"] = { value: new THREE.Vector2(0, 0) };
+            velocityUniforms["uSecretDistRange"] = { value: new THREE.Vector2(0, 1) };
+            velocityUniforms["uSecretSdf"] = { value: null };
+            secretRefreshUniforms();
 
             positionUniforms = positionVariable.material.uniforms;
             positionUniforms["time"] = { value: 0.0 };
@@ -6902,6 +7315,14 @@ ${updateNearestCode}
                         if (Math.abs(predatorTarget - predatorFactor) < predatorStep) predatorFactor = predatorTarget;
                         else predatorFactor += Math.sign(predatorTarget - predatorFactor) * predatorStep;
 
+                        // Secret mode fade: one eased factor drives both the keep-out force and
+                        // the artwork's opacity, so the bubble inflates as the ink appears.
+                        const secretTarget = secretMode ? 1.0 : 0.0;
+                        const secretStep = (PHYSICS_STEP / 1000.0) / SECRET_FADE_SECONDS;
+                        if (Math.abs(secretTarget - secretFactor) <= secretStep) secretFactor = secretTarget;
+                        else secretFactor += Math.sign(secretTarget - secretFactor) * secretStep;
+                        velocityUniforms["uSecretActive"].value = secretFactor;
+
                         // Update GPGPU Uniforms
                         velocityUniforms["time"].value = time;
                         velocityUniforms["mousePos"].value.copy(mouse);
@@ -7187,6 +7608,14 @@ ${updateNearestCode}
                     birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
                 }
 
+                // Secret mode artwork: opacity follows the eased factor (smoothstepped so the
+                // ends of the fade are gentle); fully faded out it stops rendering entirely.
+                if (secretMesh) {
+                    secretMesh.visible = secretFactor > 0.001;
+                    const so = secretFactor * secretFactor * (3.0 - 2.0 * secretFactor);
+                    secretMesh.material.uniforms.uOpacity.value = so;
+                }
+
                 // 0. Render volumetric swarm shadows from sun's perspective
                 if (SWARM_SHADOWS) {
                     // Update sun matrix
@@ -7204,7 +7633,13 @@ ${updateNearestCode}
                     
                     material.uniforms.uSunDepthMap.value = sunDepthRenderTarget.texture;
                     material.uniforms.uSunDensityMap.value = sunDensityRenderTarget.texture;
-                    
+
+                    // The sun camera sees layer 1, where the secret-mode artwork also lives; it
+                    // must not smear its own colors into the depth/density maps, so it sits the
+                    // two shadow passes out. (Its own shadow on the flock is not modeled.)
+                    const secretWasVisible = secretMesh && secretMesh.visible;
+                    if (secretWasVisible) secretMesh.visible = false;
+
                     // Pass 1: Depth
                     birdMesh.material = sunDepthMaterial;
                     renderer.setRenderTarget(sunDepthRenderTarget);
@@ -7221,6 +7656,7 @@ ${updateNearestCode}
                     
                     // Restore
                     birdMesh.material = material;
+                    if (secretWasVisible) secretMesh.visible = true;
                 }
 
                 // 1. Render birds to birdRenderTarget
