@@ -1954,10 +1954,21 @@
         // steering alone cannot promise a distance, because all forces share the global
         // acceleration cap, and a bird shoved by its own flock can out-carve the push.
         const SECRET_LONGPRESS_MS = 700;   // press-and-hold time on the info icon to toggle
-        const SECRET_CLEARANCE = 10.0;     // hard keep-out margin around the ink, plane units (a guarantee, not a tendency)
+        const SECRET_CLEARANCE = 10.0;     // hard keep-out margin around the hull, plane units (a guarantee, not a tendency)
         const SECRET_SOFTNESS = 18.0;      // width of the soft approach band beyond the clearance, plane units
         const SECRET_AVOID_WEIGHT = 5.0;   // steering weight in the soft band (cohesion is 10, predator 15)
         const SECRET_HARD_WEIGHT = 20.0;   // extra shove inside the hard clearance (rises quadratically)
+        // The obstacle the birds feel is the design CLOSED into one smooth blob: the ink
+        // dilated then eroded by this radius (a fraction of the artwork's height), which
+        // seals every open swirl, hollow and inter-letter channel whose mouth is narrower
+        // than twice the seal. Without it, birds get steered into the calligraphy's concave
+        // crannies and cluster there, walled in on three sides.
+        const SECRET_HULL_SEAL = 0.09;
+        // In the soft band the outward push is traded for a TANGENTIAL slide as a bird
+        // approaches head-on (0 = pure repulsion, 1 = pure slide at full approach). This is
+        // what turns a flock pressing toward the far side into streams that arc around the
+        // design, instead of a tight ball piling against it.
+        const SECRET_DEFLECT = 0.8;
         // Birds caught INSIDE the letterforms when the mode toggles on (the design's pockets:
         // the P's bowl, the M's arches, the swirl loops) must not be caged there by the
         // corridor walls. A second field over the artwork's OUTER hull (silhouette with all
@@ -3483,18 +3494,39 @@
             const dOut = secretEdt2d(ink, resX, resY);  // squared px distance to ink
             const dIn = secretEdt2d(open, resX, resY);  // squared px distance to open air
 
-            // --- Outer hull: the silhouette with every enclosed pocket filled -------------
-            // Flood the open air from the coverage border; whatever open air the flood can't
-            // reach is a POCKET (the P's bowl, the M's arches, the swirl loops). The hull
-            // (ink + pockets) gets its own signed field in the G channel, which is what lets
-            // a bird caught inside when the mode toggles on find the nearest way OUT (see
-            // SECRET_ESCAPE_WEIGHT) instead of being caged by the stroke walls.
+            // --- Outer hull: the design closed into ONE smooth obstacle --------------------
+            // A plain flood fill only seals CLOSED pockets, but this calligraphy is mostly
+            // open swirls and half-cavities - concave hollows a bird can be steered into and
+            // then cluster in, walled on three sides. So the hull is a MORPHOLOGICAL CLOSING
+            // of the silhouette: dilate the ink by the sealing radius, erode back by the
+            // same amount. Every hollow, swirl and inter-letter channel whose mouth is
+            // narrower than twice the seal becomes hull interior; what remains is a smooth
+            // rounded outline of the design as a whole - no crannies to trap or cluster in,
+            // and an ideal surface for the tangential slide that carries streams around it.
+            // A flood fill on top still seals anything fully enclosed that the closing
+            // radius alone might miss. The hull's signed field lives in the G channel; it
+            // is the field the birds actually feel (walls, slide, and the escape push for
+            // any bird caught inside at toggle-on - see SECRET_ESCAPE_WEIGHT).
+            const rSeal = Math.max(2, SECRET_HULL_SEAL * worldH * pxPerWorld); // px
+            const dilated = new Uint8Array(resX * resY);
+            const notDilated = new Uint8Array(resX * resY);
+            for (let i = 0; i < resX * resY; i++) {
+                dilated[i] = dOut[i] <= rSeal * rSeal ? 1 : 0;
+                notDilated[i] = 1 - dilated[i];
+            }
+            const dNotDil = secretEdt2d(notDilated, resX, resY);
+            const closed = new Uint8Array(resX * resY);
+            const closedOpen = new Uint8Array(resX * resY);
+            for (let i = 0; i < resX * resY; i++) {
+                closed[i] = (ink[i] || dNotDil[i] > rSeal * rSeal) ? 1 : 0;
+                closedOpen[i] = 1 - closed[i];
+            }
             const exterior = new Uint8Array(resX * resY);
             {
                 const stack = [];
                 const push = (x, y) => {
                     const i = y * resX + x;
-                    if (!exterior[i] && open[i]) { exterior[i] = 1; stack.push(i); }
+                    if (!exterior[i] && closedOpen[i]) { exterior[i] = 1; stack.push(i); }
                 };
                 for (let x = 0; x < resX; x++) { push(x, 0); push(x, resY - 1); }
                 for (let y = 0; y < resY; y++) { push(0, y); push(resX - 1, y); }
@@ -4103,25 +4135,25 @@
                     vec2 uvRaw = sp / (2.0 * uSecretHalf) + 0.5;
                     vec2 uvC = clamp(uvRaw, 0.0, 1.0);
                     vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
-                    float sPlan = secretSdf(uvC) + length(beyond);
+                    // The wall is the HULL surface (the design closed into one smooth
+                    // obstacle - see SECRET_HULL_SEAL). Only birds OUTSIDE it are held
+                    // off; one caught inside at toggle-on must be free to cross strokes
+                    // on its way out - the velocity shader's escape steer is walking it
+                    // to the nearest exit.
                     float sHull = secretHull(uvC) + length(beyond);
                     float keep = SECRET_CLEARANCE * uSecretActive;
-                    // Only birds OUTSIDE the artwork's hull are held off the walls; one
-                    // caught inside (a pocket at toggle-on, or mid-escape through a stroke)
-                    // must be free to cross them on its way out - the velocity shader's
-                    // escape steer is walking it to the nearest exit.
-                    if (sPlan < keep && sHull >= 0.0) {
-                        vec2 gPlan = vec2(
-                            secretSdf(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretSdf(uvC - vec2(uSecretSdfTexel.x, 0.0)),
-                            secretSdf(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretSdf(uvC - vec2(0.0, uSecretSdfTexel.y))
+                    if (sHull >= 0.0 && sHull < keep) {
+                        vec2 gH = vec2(
+                            secretHull(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretHull(uvC - vec2(uSecretSdfTexel.x, 0.0)),
+                            secretHull(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretHull(uvC - vec2(0.0, uSecretSdfTexel.y))
                         ) + beyond;
-                        float gLen = length(gPlan);
-                        gPlan = (gLen > 0.0001) ? gPlan / gLen : vec2(0.0, 1.0);
+                        float gLen = length(gH);
+                        gH = (gLen > 0.0001) ? gH / gLen : vec2(0.0, 1.0);
                         // Footprint correction in plane units, capped (see above); the move
                         // is the plane-basis direction mapped back to world, un-projected
                         // to the bird's own depth.
-                        float sMove = min(keep - sPlan, SECRET_EVICT_STEP * uDelta);
-                        pos += vec3(gPlan.x, -SECRET_VIEW_DZ * gPlan.y, SECRET_VIEW_DY * gPlan.y)
+                        float sMove = min(keep - sHull, SECRET_EVICT_STEP * uDelta);
+                        pos += vec3(gH.x, -SECRET_VIEW_DZ * gH.y, SECRET_VIEW_DY * gH.y)
                              * (sMove / max(sT0, 0.2));
                     }
                 }
@@ -4249,6 +4281,7 @@
             #define SECRET_AVOID_WEIGHT ${SECRET_AVOID_WEIGHT.toFixed(2)}
             #define SECRET_HARD_WEIGHT ${SECRET_HARD_WEIGHT.toFixed(2)}
             #define SECRET_ESCAPE_WEIGHT ${SECRET_ESCAPE_WEIGHT.toFixed(2)}
+            #define SECRET_DEFLECT ${SECRET_DEFLECT.toFixed(2)}
             #define SECRET_CAM_Y ${CAMERA_Y.toFixed(2)}
             #define SECRET_CAM_Z ${CAMERA_Z.toFixed(2)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
@@ -5059,54 +5092,59 @@ ${updateNearestCode}
                     // Plane offset back to the coverage rect, so distances keep growing (and
                     // the force stays zero) however far outside the field a footprint lands.
                     vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
-                    // Signed distance of the footprint to the ink, in plane units. Negative
-                    // inside the silhouette - a bird whose sight line crosses the ink.
-                    float sPlan = secretSdf(uvC) + length(beyond);
+                    // What the birds feel is the HULL field: the design closed into one
+                    // smooth obstacle (see SECRET_HULL_SEAL). Negative = inside it.
                     float sHull = secretHull(uvC) + length(beyond);
                     float sOuter = SECRET_CLEARANCE + SECRET_SOFTNESS;
-                    if (sHull < 0.0) {
-                        // Inside the artwork's hull: a bird caught in a pocket (or crossing
-                        // a stroke on its way out). The corridor walls do NOT cage it here -
-                        // instead a gentle steer along the hull's gradient walks it to the
-                        // nearest exit, through strokes if it must. From outside, the walls
-                        // are hard, so a pocket can never be entered - only left.
+                    if (sHull < sOuter) {
+                        // Out-direction: central-difference gradient of the hull field
+                        // inside the coverage rect, the rect-exit direction beyond it.
                         vec2 gH = vec2(
                             secretHull(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretHull(uvC - vec2(uSecretSdfTexel.x, 0.0)),
                             secretHull(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretHull(uvC - vec2(0.0, uSecretSdfTexel.y))
-                        );
+                        ) + beyond;
                         float gHL = length(gH);
                         gH = (gHL > 0.0001) ? gH / gHL : vec2(0.0, 1.0);
-                        vec3 awayH = vec3(gH.x, -SECRET_VIEW_DZ * gH.y, SECRET_VIEW_DY * gH.y);
-                        vec3 eSteer = awayH * uMaxSpeed - vel;
-                        float eLen = length(eSteer);
-                        if (eLen > MAX_FORCE) eSteer = (eSteer / eLen) * MAX_FORCE;
-                        vec3 eForce = eSteer * uSecretActive * SECRET_ESCAPE_WEIGHT;
-                        acc += eForce;
-                        accBehav += eForce; // leaving is deliberate too
-                    } else if (sPlan < sOuter) {
-                        // Planar out-direction: central-difference gradient of the field inside
-                        // the coverage rect, the rect-exit direction beyond it. Inside the
-                        // silhouette the gradient points toward the nearest gap between the
-                        // letterforms, which is also the shortest way out of the corridor.
-                        vec2 gPlan = vec2(
-                            secretSdf(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretSdf(uvC - vec2(uSecretSdfTexel.x, 0.0)),
-                            secretSdf(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretSdf(uvC - vec2(0.0, uSecretSdfTexel.y))
-                        ) + beyond;
-                        float gLen = length(gPlan);
-                        gPlan = (gLen > 0.0001) ? gPlan / gLen : vec2(0.0, 1.0);
-                        // Lateral escape: the plane-basis gradient mapped back to world -
-                        // perpendicular to the view axis, so it moves the footprint along
-                        // the gradient without changing what the bird occludes en route.
-                        vec3 away = vec3(gPlan.x, -SECRET_VIEW_DZ * gPlan.y, SECRET_VIEW_DY * gPlan.y);
-                        float sT = clamp((sOuter - sPlan) / max(SECRET_SOFTNESS, 0.001), 0.0, 1.0);
-                        float sPush = sT * sT * (3.0 - 2.0 * sT); // soft approach band
-                        float sHard = clamp((SECRET_CLEARANCE - sPlan) / max(SECRET_CLEARANCE, 0.001), 0.0, 1.0);
-                        vec3 sSteer = away * uMaxSpeed - vel;
-                        float sLen2 = length(sSteer);
-                        if (sLen2 > MAX_FORCE) sSteer = (sSteer / sLen2) * MAX_FORCE;
-                        vec3 sForce = sSteer * uSecretActive * (SECRET_AVOID_WEIGHT * sPush + SECRET_HARD_WEIGHT * sHard * sHard);
-                        acc += sForce;
-                        accBehav += sForce; // dodging the artwork is deliberate - it may flare
+                        if (sHull < 0.0) {
+                            // Caught inside at toggle-on: no walls in here - a gentle steer
+                            // along the hull gradient walks the bird out, over strokes if it
+                            // must. From outside, the hull can never be entered - only left.
+                            vec3 awayH = vec3(gH.x, -SECRET_VIEW_DZ * gH.y, SECRET_VIEW_DY * gH.y);
+                            vec3 eSteer = awayH * uMaxSpeed - vel;
+                            float eLen = length(eSteer);
+                            if (eLen > MAX_FORCE) eSteer = (eSteer / eLen) * MAX_FORCE;
+                            vec3 eForce = eSteer * uSecretActive * SECRET_ESCAPE_WEIGHT;
+                            acc += eForce;
+                            accBehav += eForce; // leaving is deliberate too
+                        } else {
+                            // The soft band trades its outward push for a TANGENTIAL slide
+                            // as the bird bears in head-on: a flock pressing toward the far
+                            // side becomes streams arcing around the design instead of a
+                            // ball piling against it. The slide runs whichever way the bird
+                            // is already moving, so streams keep their sense of direction.
+                            vec2 vPlane = vec2(vel.x, dot(vel, sU));
+                            float vpl = length(vPlane);
+                            vec2 vDir = (vpl > 0.0001) ? vPlane / vpl : vec2(1.0, 0.0);
+                            vec2 tang = vec2(-gH.y, gH.x);
+                            if (dot(tang, vDir) < 0.0) tang = -tang;
+                            float approach = clamp(-dot(vDir, gH), 0.0, 1.0);
+                            vec2 slide = normalize(mix(gH, tang, SECRET_DEFLECT * approach));
+                            vec3 awaySoft = vec3(slide.x, -SECRET_VIEW_DZ * slide.y, SECRET_VIEW_DY * slide.y);
+                            vec3 awayHard = vec3(gH.x, -SECRET_VIEW_DZ * gH.y, SECRET_VIEW_DY * gH.y);
+                            float sT = clamp((sOuter - sHull) / max(SECRET_SOFTNESS, 0.001), 0.0, 1.0);
+                            float sPush = sT * sT * (3.0 - 2.0 * sT); // soft approach band
+                            float sHard = clamp((SECRET_CLEARANCE - sHull) / max(SECRET_CLEARANCE, 0.001), 0.0, 1.0);
+                            vec3 sSteer = awaySoft * uMaxSpeed - vel;
+                            float sLen2 = length(sSteer);
+                            if (sLen2 > MAX_FORCE) sSteer = (sSteer / sLen2) * MAX_FORCE;
+                            vec3 hSteer = awayHard * uMaxSpeed - vel;
+                            float hLen2 = length(hSteer);
+                            if (hLen2 > MAX_FORCE) hSteer = (hSteer / hLen2) * MAX_FORCE;
+                            vec3 sForce = (sSteer * SECRET_AVOID_WEIGHT * sPush
+                                         + hSteer * SECRET_HARD_WEIGHT * sHard * sHard) * uSecretActive;
+                            acc += sForce;
+                            accBehav += sForce; // dodging the artwork is deliberate - it may flare
+                        }
                     }
                 }
 
