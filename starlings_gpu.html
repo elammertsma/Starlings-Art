@@ -1954,10 +1954,10 @@
         // steering alone cannot promise a distance, because all forces share the global
         // acceleration cap, and a bird shoved by its own flock can out-carve the push.
         const SECRET_LONGPRESS_MS = 700;   // press-and-hold time on the info icon to toggle
-        const SECRET_CLEARANCE = 10.0;     // hard keep-out margin around the hull, plane units (a guarantee, not a tendency)
-        const SECRET_SOFTNESS = 18.0;      // width of the soft approach band beyond the clearance, plane units
-        const SECRET_AVOID_WEIGHT = 5.0;   // steering weight in the soft band (cohesion is 10, predator 15)
-        const SECRET_HARD_WEIGHT = 20.0;   // extra shove inside the hard clearance (rises quadratically)
+        const SECRET_CLEARANCE = 12.0;     // hard keep-out margin around the hull, plane units (a guarantee, not a tendency)
+        const SECRET_SOFTNESS = 23.4;      // width of the soft approach band beyond the clearance, plane units
+        const SECRET_AVOID_WEIGHT = 2.5;   // steering weight in the soft band (gentle - the wall guarantees the gap)
+        const SECRET_HARD_WEIGHT = 10.0;   // extra shove inside the hard clearance (rises quadratically)
         // The obstacle the birds feel is the design CLOSED into one smooth blob: the ink
         // dilated then eroded by this radius (a fraction of the artwork's height), which
         // seals every open swirl, hollow and inter-letter channel whose mouth is narrower
