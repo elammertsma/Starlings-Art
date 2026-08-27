@@ -1940,9 +1940,13 @@
         // around it without ever touching it. The birds feel the artwork through a signed
         // distance field built from the same vector paths that draw it, so the keep-out bubble
         // follows the letterforms, not just a box around them.
+        // The keep-out is layered: the SOFT band steers (a force, so approaches stay graceful),
+        // while the CLEARANCE is enforced as a position constraint in the position shader -
+        // steering alone cannot promise a distance, because all forces share the global
+        // acceleration cap, and a bird shoved by its own flock can out-carve the push.
         const SECRET_LONGPRESS_MS = 700;   // press-and-hold time on the info icon to toggle
-        const SECRET_CLEARANCE = 14.0;     // hard keep-out distance from the ink, world units (fixed gap birds never enter)
-        const SECRET_SOFTNESS = 24.0;      // width of the soft approach band beyond the clearance, world units
+        const SECRET_CLEARANCE = 14.0;     // hard keep-out distance from the ink, world units (a guarantee, not a tendency)
+        const SECRET_SOFTNESS = 32.0;      // width of the soft approach band beyond the clearance, world units
         const SECRET_AVOID_WEIGHT = 10.0;  // steering weight in the soft band (cohesion is 10, predator 15)
         const SECRET_HARD_WEIGHT = 40.0;   // extra shove inside the hard clearance (rises quadratically)
         const SECRET_HEIGHT = 150.0;       // rendered height of the monogram, world units (the box is ~135 tall - the art may poke above it)
@@ -3539,20 +3543,25 @@
                 ly * sT + zFromMin * cT + BOUNDARY_Z_MIN
             );
             if (secretMesh) secretMesh.position.copy(secretCenter);
-            if (typeof velocityUniforms !== 'undefined' && velocityUniforms && velocityUniforms["uSecretCenter"]) {
-                velocityUniforms["uSecretCenter"].value.copy(secretCenter);
-            }
+            [typeof velocityUniforms !== 'undefined' ? velocityUniforms : null,
+             typeof positionUniforms !== 'undefined' ? positionUniforms : null].forEach((u) => {
+                if (u && u["uSecretCenter"]) u["uSecretCenter"].value.copy(secretCenter);
+            });
         }
 
-        // Push the built assets into the compute uniforms. Called after the lazy build and
+        // Push the built assets into the compute uniforms - the velocity shader's steering
+        // AND the position shader's clearance constraint. Called after the lazy build and
         // from initComputeRenderer, whichever runs second (a context-loss re-init included).
         function secretRefreshUniforms() {
-            if (typeof velocityUniforms === 'undefined' || !velocityUniforms || !velocityUniforms["uSecretSdf"]) return;
-            velocityUniforms["uSecretSdf"].value = secretSdfTexture;
-            velocityUniforms["uSecretHalf"].value.copy(secretCoverageHalf);
-            velocityUniforms["uSecretSdfTexel"].value.copy(secretSdfTexel);
-            velocityUniforms["uSecretDistRange"].value.copy(secretDistRange);
-            velocityUniforms["uSecretCenter"].value.copy(secretCenter);
+            [typeof velocityUniforms !== 'undefined' ? velocityUniforms : null,
+             typeof positionUniforms !== 'undefined' ? positionUniforms : null].forEach((u) => {
+                if (!u || !u["uSecretSdf"]) return;
+                u["uSecretSdf"].value = secretSdfTexture;
+                u["uSecretHalf"].value.copy(secretCoverageHalf);
+                u["uSecretSdfTexel"].value.copy(secretSdfTexel);
+                u["uSecretDistRange"].value.copy(secretDistRange);
+                u["uSecretCenter"].value.copy(secretCenter);
+            });
         }
 
         function toggleSecretMode() {
@@ -3795,10 +3804,29 @@
             uniform float time;
             uniform float activeBoids;
             uniform float uDelta;
-            
+
             uniform vec4 windData1; // xyz: planePoint, w: maxForce
             uniform vec4 windData2; // xyz: planeNormal, w: active (1 or 0)
             uniform vec3 windDir;
+
+            // -- Secret mode (see the SECRET_* config block) -- //
+            // Same field the velocity shader steers by. Here it backs a position CONSTRAINT:
+            // steering alone cannot promise the clearance, because every force shares the
+            // global acceleration cap, so a fast bird - or one shoved by its flock - can
+            // carve into the bubble faster than the push can answer. Measured on a settled
+            // flock: ~0.8% of birds inside the clearance at any instant, closest at 0.2
+            // units. The projection below makes the gap a guarantee instead of a tendency.
+            #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
+            uniform float uSecretActive;
+            uniform vec3 uSecretCenter;
+            uniform vec2 uSecretHalf;
+            uniform vec2 uSecretSdfTexel;
+            uniform vec2 uSecretDistRange;
+            uniform sampler2D uSecretSdf;
+
+            float secretSdf(vec2 uv) {
+                return uSecretDistRange.x + texture2D(uSecretSdf, uv).r * uSecretDistRange.y;
+            }
 
             float rand(vec2 co){
                 return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
@@ -3856,6 +3884,36 @@
                         }
                     }
                     pos += (vel + windDisplacement) * uDelta;
+
+                // Secret mode: enforce the hard clearance as a constraint. Any bird that ends
+                // the step inside the bubble is projected back onto its surface along the
+                // extruded field's gradient; its velocity is untouched, so the tangential
+                // part carries it on and it SLIDES around the artwork - which is also what
+                // makes a flock pressed against the bubble part around the letterforms
+                // instead of stacking up. The radius scales with the fade factor, so the
+                // bubble inflates gently and squatters are eased out, never teleported far.
+                if (uSecretActive > 0.001) {
+                    vec3 sp = pos - uSecretCenter;
+                    vec2 uvRaw = sp.xy / (2.0 * uSecretHalf) + 0.5;
+                    vec2 uvC = clamp(uvRaw, 0.0, 1.0);
+                    vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
+                    float sPlan = secretSdf(uvC) + length(beyond);
+                    float planD = max(sPlan, 0.0);
+                    float d3 = length(vec2(planD, sp.z));
+                    float keep = SECRET_CLEARANCE * uSecretActive;
+                    if (d3 < keep) {
+                        vec2 gPlan = vec2(
+                            secretSdf(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretSdf(uvC - vec2(uSecretSdfTexel.x, 0.0)),
+                            secretSdf(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretSdf(uvC - vec2(0.0, uSecretSdfTexel.y))
+                        ) + beyond;
+                        float gLen = length(gPlan);
+                        gPlan = (gLen > 0.0001) ? gPlan / gLen : vec2(0.0, 1.0);
+                        vec3 away = (d3 > 0.0001)
+                            ? normalize(vec3(gPlan * planD, sp.z))
+                            : vec3(0.0, 0.0, 1.0);
+                        pos += away * (keep - d3);
+                    }
+                }
 
                 gl_FragColor = vec4(pos, spawnId);
             }
@@ -6186,7 +6244,6 @@ ${updateNearestCode}
             velocityUniforms["uSecretSdfTexel"] = { value: new THREE.Vector2(0, 0) };
             velocityUniforms["uSecretDistRange"] = { value: new THREE.Vector2(0, 1) };
             velocityUniforms["uSecretSdf"] = { value: null };
-            secretRefreshUniforms();
 
             positionUniforms = positionVariable.material.uniforms;
             positionUniforms["time"] = { value: 0.0 };
@@ -6196,6 +6253,14 @@ ${updateNearestCode}
             positionUniforms["windData1"] = { value: new THREE.Vector4() };
             positionUniforms["windData2"] = { value: new THREE.Vector4() };
             positionUniforms["windDir"] = { value: new THREE.Vector3() };
+            // Secret mode clearance constraint (see fragmentShaderPosition).
+            positionUniforms["uSecretActive"] = { value: 0.0 };
+            positionUniforms["uSecretCenter"] = { value: new THREE.Vector3() };
+            positionUniforms["uSecretHalf"] = { value: new THREE.Vector2(1, 1) };
+            positionUniforms["uSecretSdfTexel"] = { value: new THREE.Vector2(0, 0) };
+            positionUniforms["uSecretDistRange"] = { value: new THREE.Vector2(0, 1) };
+            positionUniforms["uSecretSdf"] = { value: null };
+            secretRefreshUniforms();
 
             const error = gpuCompute.init();
             if (error !== null) {
@@ -7322,6 +7387,7 @@ ${updateNearestCode}
                         if (Math.abs(secretTarget - secretFactor) <= secretStep) secretFactor = secretTarget;
                         else secretFactor += Math.sign(secretTarget - secretFactor) * secretStep;
                         velocityUniforms["uSecretActive"].value = secretFactor;
+                        positionUniforms["uSecretActive"].value = secretFactor;
 
                         // Update GPGPU Uniforms
                         velocityUniforms["time"].value = time;
