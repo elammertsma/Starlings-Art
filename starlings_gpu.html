@@ -1954,10 +1954,18 @@
         // steering alone cannot promise a distance, because all forces share the global
         // acceleration cap, and a bird shoved by its own flock can out-carve the push.
         const SECRET_LONGPRESS_MS = 700;   // press-and-hold time on the info icon to toggle
-        const SECRET_CLEARANCE = 20.0;     // hard keep-out margin around the ink, plane units (a guarantee, not a tendency; sized to cover a wingspan, not just a bird's center)
-        const SECRET_SOFTNESS = 36.0;      // width of the soft approach band beyond the clearance, plane units
-        const SECRET_AVOID_WEIGHT = 10.0;  // steering weight in the soft band (cohesion is 10, predator 15)
-        const SECRET_HARD_WEIGHT = 40.0;   // extra shove inside the hard clearance (rises quadratically)
+        const SECRET_CLEARANCE = 10.0;     // hard keep-out margin around the ink, plane units (a guarantee, not a tendency)
+        const SECRET_SOFTNESS = 18.0;      // width of the soft approach band beyond the clearance, plane units
+        const SECRET_AVOID_WEIGHT = 5.0;   // steering weight in the soft band (cohesion is 10, predator 15)
+        const SECRET_HARD_WEIGHT = 20.0;   // extra shove inside the hard clearance (rises quadratically)
+        // Birds caught INSIDE the letterforms when the mode toggles on (the design's pockets:
+        // the P's bowl, the M's arches, the swirl loops) must not be caged there by the
+        // corridor walls. A second field over the artwork's OUTER hull (silhouette with all
+        // pockets filled, via flood fill) gives them a gentle way out: inside the hull the
+        // stroke walls don't constrain and this weight steers them along the hull's gradient
+        // to the nearest exit, crossing strokes if needed; once outside, the walls are hard
+        // again - and from outside, birds can never enter a pocket in the first place.
+        const SECRET_ESCAPE_WEIGHT = 2.5;  // gentle - the fade is still running while they leave
         // Cap on the constraint's footprint correction per physics step, plane units. Must
         // exceed the fastest footprint travel per step (bird speed x projection ratio, < 8)
         // so no bird can out-run the wall; kept small so birds caught deep inside the
@@ -3368,7 +3376,8 @@
         const secretCenter = new THREE.Vector3();          // world anchor (x = 0: centered horizontally)
         const secretCoverageHalf = new THREE.Vector2(1, 1); // half-extents of the SDF coverage, world units
         const secretSdfTexel = new THREE.Vector2(0, 0);     // one texel in UV, for gradient taps
-        const secretDistRange = new THREE.Vector2(0, 1);    // (min, span) that decodes the 8-bit field
+        const secretDistRange = new THREE.Vector2(0, 1);    // (min, span) that decodes the 8-bit stroke field (R)
+        const secretHullRange = new THREE.Vector2(0, 1);    // (min, span) that decodes the 8-bit hull field (G)
         const SECRET_SDF_DIST_MIN = -12.0; // deepest inside-ink distance the field can express
         let secretWorldH = SECRET_HEIGHT_FALLBACK;      // current world height, derived from the screen
         let secretBuiltWorldH = 0;                      // world height the distance field was built at
@@ -3474,18 +3483,55 @@
             const dOut = secretEdt2d(ink, resX, resY);  // squared px distance to ink
             const dIn = secretEdt2d(open, resX, resY);  // squared px distance to open air
 
+            // --- Outer hull: the silhouette with every enclosed pocket filled -------------
+            // Flood the open air from the coverage border; whatever open air the flood can't
+            // reach is a POCKET (the P's bowl, the M's arches, the swirl loops). The hull
+            // (ink + pockets) gets its own signed field in the G channel, which is what lets
+            // a bird caught inside when the mode toggles on find the nearest way OUT (see
+            // SECRET_ESCAPE_WEIGHT) instead of being caged by the stroke walls.
+            const exterior = new Uint8Array(resX * resY);
+            {
+                const stack = [];
+                const push = (x, y) => {
+                    const i = y * resX + x;
+                    if (!exterior[i] && open[i]) { exterior[i] = 1; stack.push(i); }
+                };
+                for (let x = 0; x < resX; x++) { push(x, 0); push(x, resY - 1); }
+                for (let y = 0; y < resY; y++) { push(0, y); push(resX - 1, y); }
+                while (stack.length) {
+                    const i = stack.pop();
+                    const x = i % resX, y = (i / resX) | 0;
+                    if (x > 0) push(x - 1, y);
+                    if (x < resX - 1) push(x + 1, y);
+                    if (y > 0) push(x, y - 1);
+                    if (y < resY - 1) push(x, y + 1);
+                }
+            }
+            const hull = new Uint8Array(resX * resY);
+            for (let i = 0; i < resX * resY; i++) hull[i] = exterior[i] ? 0 : 1;
+            const dHullOut = secretEdt2d(hull, resX, resY);     // squared px distance to hull
+            const dHullIn = secretEdt2d(exterior, resX, resY);  // squared px distance to exterior
+
             const distMin = SECRET_SDF_DIST_MIN;
             const distSpan = (pad - distMin);
+            // The hull field must express depths down to the artwork's core (its inradius
+            // is bounded by the shorter coverage half-extent) and positives only far enough
+            // to know "outside" - the stroke field handles everything out there.
+            const hullMin = -(Math.min(halfW, halfH));
+            const hullSpan = (pad - hullMin);
             const texData = new Uint8Array(resX * resY * 4);
             for (let y = 0; y < resY; y++) {
                 for (let x = 0; x < resX; x++) {
                     const i = y * resX + x;
-                    // Signed world-space distance: positive in open air, negative inside ink.
+                    // Signed world-space distances: positive in open air / outside the hull.
                     const d = (ink[i] ? -Math.sqrt(dIn[i]) : Math.sqrt(dOut[i])) / pxPerWorld;
+                    const h = (hull[i] ? -Math.sqrt(dHullIn[i]) : Math.sqrt(dHullOut[i])) / pxPerWorld;
                     const v = Math.max(0, Math.min(255, Math.round((d - distMin) / distSpan * 255)));
+                    const vh = Math.max(0, Math.min(255, Math.round((h - hullMin) / hullSpan * 255)));
                     // Canvas rows run top-down, texture V runs bottom-up: flip on write.
                     const o = ((resY - 1 - y) * resX + x) * 4;
-                    texData[o] = texData[o + 1] = texData[o + 2] = v;
+                    texData[o] = texData[o + 2] = v;
+                    texData[o + 1] = vh;
                     texData[o + 3] = 255;
                 }
             }
@@ -3501,6 +3547,7 @@
             secretCoverageHalf.set(halfW, halfH);
             secretSdfTexel.set(1 / resX, 1 / resY);
             secretDistRange.set(distMin, distSpan);
+            secretHullRange.set(hullMin, hullSpan);
             secretBuiltWorldH = worldH;
         }
 
@@ -3685,6 +3732,7 @@
                 u["uSecretHalf"].value.copy(secretCoverageHalf);
                 u["uSecretSdfTexel"].value.copy(secretSdfTexel);
                 u["uSecretDistRange"].value.copy(secretDistRange);
+                u["uSecretHullRange"].value.copy(secretHullRange);
                 u["uSecretCenter"].value.copy(secretCenter);
             });
         }
@@ -3952,10 +4000,17 @@
             uniform vec2 uSecretHalf;
             uniform vec2 uSecretSdfTexel;
             uniform vec2 uSecretDistRange;
+            uniform vec2 uSecretHullRange;
             uniform sampler2D uSecretSdf;
 
             float secretSdf(vec2 uv) {
                 return uSecretDistRange.x + texture2D(uSecretSdf, uv).r * uSecretDistRange.y;
+            }
+
+            // Signed distance to the artwork's OUTER hull (pockets filled) - negative while
+            // a footprint is anywhere inside the design, the escape field for trapped birds.
+            float secretHull(vec2 uv) {
+                return uSecretHullRange.x + texture2D(uSecretSdf, uv).g * uSecretHullRange.y;
             }
 
             float rand(vec2 co){
@@ -4049,8 +4104,13 @@
                     vec2 uvC = clamp(uvRaw, 0.0, 1.0);
                     vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
                     float sPlan = secretSdf(uvC) + length(beyond);
+                    float sHull = secretHull(uvC) + length(beyond);
                     float keep = SECRET_CLEARANCE * uSecretActive;
-                    if (sPlan < keep) {
+                    // Only birds OUTSIDE the artwork's hull are held off the walls; one
+                    // caught inside (a pocket at toggle-on, or mid-escape through a stroke)
+                    // must be free to cross them on its way out - the velocity shader's
+                    // escape steer is walking it to the nearest exit.
+                    if (sPlan < keep && sHull >= 0.0) {
                         vec2 gPlan = vec2(
                             secretSdf(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretSdf(uvC - vec2(uSecretSdfTexel.x, 0.0)),
                             secretSdf(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretSdf(uvC - vec2(0.0, uSecretSdfTexel.y))
@@ -4139,6 +4199,7 @@
             uniform vec2 uSecretHalf;         // half-extents of the SDF coverage, world units
             uniform vec2 uSecretSdfTexel;     // one SDF texel in UV, for gradient taps
             uniform vec2 uSecretDistRange;    // (min, span) decoding the 8-bit field to world units
+            uniform vec2 uSecretHullRange;    // (min, span) decoding the 8-bit hull field (G)
             uniform sampler2D uSecretSdf;     // signed planar distance to the ink
 
             #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
@@ -4187,6 +4248,7 @@
             #define SECRET_SOFTNESS ${SECRET_SOFTNESS.toFixed(2)}
             #define SECRET_AVOID_WEIGHT ${SECRET_AVOID_WEIGHT.toFixed(2)}
             #define SECRET_HARD_WEIGHT ${SECRET_HARD_WEIGHT.toFixed(2)}
+            #define SECRET_ESCAPE_WEIGHT ${SECRET_ESCAPE_WEIGHT.toFixed(2)}
             #define SECRET_CAM_Y ${CAMERA_Y.toFixed(2)}
             #define SECRET_CAM_Z ${CAMERA_Z.toFixed(2)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
@@ -4221,6 +4283,12 @@
             // distance fields are locally linear away from skeleton points.
             float secretSdf(vec2 uv) {
                 return uSecretDistRange.x + texture2D(uSecretSdf, uv).r * uSecretDistRange.y;
+            }
+
+            // Signed distance to the artwork's OUTER hull (pockets filled) - negative while
+            // a footprint is anywhere inside the design, the escape field for trapped birds.
+            float secretHull(vec2 uv) {
+                return uSecretHullRange.x + texture2D(uSecretSdf, uv).g * uSecretHullRange.y;
             }
 
             // Which of the two wandering targets this bird prefers, in [0, 1].
@@ -4994,8 +5062,28 @@ ${updateNearestCode}
                     // Signed distance of the footprint to the ink, in plane units. Negative
                     // inside the silhouette - a bird whose sight line crosses the ink.
                     float sPlan = secretSdf(uvC) + length(beyond);
+                    float sHull = secretHull(uvC) + length(beyond);
                     float sOuter = SECRET_CLEARANCE + SECRET_SOFTNESS;
-                    if (sPlan < sOuter) {
+                    if (sHull < 0.0) {
+                        // Inside the artwork's hull: a bird caught in a pocket (or crossing
+                        // a stroke on its way out). The corridor walls do NOT cage it here -
+                        // instead a gentle steer along the hull's gradient walks it to the
+                        // nearest exit, through strokes if it must. From outside, the walls
+                        // are hard, so a pocket can never be entered - only left.
+                        vec2 gH = vec2(
+                            secretHull(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretHull(uvC - vec2(uSecretSdfTexel.x, 0.0)),
+                            secretHull(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretHull(uvC - vec2(0.0, uSecretSdfTexel.y))
+                        );
+                        float gHL = length(gH);
+                        gH = (gHL > 0.0001) ? gH / gHL : vec2(0.0, 1.0);
+                        vec3 awayH = vec3(gH.x, -SECRET_VIEW_DZ * gH.y, SECRET_VIEW_DY * gH.y);
+                        vec3 eSteer = awayH * uMaxSpeed - vel;
+                        float eLen = length(eSteer);
+                        if (eLen > MAX_FORCE) eSteer = (eSteer / eLen) * MAX_FORCE;
+                        vec3 eForce = eSteer * uSecretActive * SECRET_ESCAPE_WEIGHT;
+                        acc += eForce;
+                        accBehav += eForce; // leaving is deliberate too
+                    } else if (sPlan < sOuter) {
                         // Planar out-direction: central-difference gradient of the field inside
                         // the coverage rect, the rect-exit direction beyond it. Inside the
                         // silhouette the gradient points toward the nearest gap between the
@@ -6428,6 +6516,7 @@ ${updateNearestCode}
             velocityUniforms["uSecretHalf"] = { value: new THREE.Vector2(1, 1) };
             velocityUniforms["uSecretSdfTexel"] = { value: new THREE.Vector2(0, 0) };
             velocityUniforms["uSecretDistRange"] = { value: new THREE.Vector2(0, 1) };
+            velocityUniforms["uSecretHullRange"] = { value: new THREE.Vector2(0, 1) };
             velocityUniforms["uSecretSdf"] = { value: null };
 
             positionUniforms = positionVariable.material.uniforms;
@@ -6444,6 +6533,7 @@ ${updateNearestCode}
             positionUniforms["uSecretHalf"] = { value: new THREE.Vector2(1, 1) };
             positionUniforms["uSecretSdfTexel"] = { value: new THREE.Vector2(0, 0) };
             positionUniforms["uSecretDistRange"] = { value: new THREE.Vector2(0, 1) };
+            positionUniforms["uSecretHullRange"] = { value: new THREE.Vector2(0, 1) };
             positionUniforms["uSecretSdf"] = { value: null };
             secretRefreshUniforms();
 
