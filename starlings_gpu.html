@@ -1961,12 +1961,18 @@
         const SECRET_AVOID_WEIGHT = 2.5;   // steering weight in the soft band (gentle - the wall guarantees the gap)
         const SECRET_HARD_WEIGHT = 10.0;   // extra shove inside the hard clearance (rises quadratically)
         // How far behind the artwork the cone's rounded tip closes (world units along the
-        // view axis), what fraction of that run is the dome, and how fast the cross-section
-        // grows toward the camera (scale per unit; 0.007 out-grows perspective across the
-        // whole flight box, which is what guarantees nothing crosses in front).
+        // view axis) and what fraction of that run is the dome. The cross-section scale
+        // toward the camera is not a knob: it follows the camera's own PERSPECTIVE curve,
+        // so on screen the keep-out is always exactly the monogram's ellipse plus the
+        // clearance - no wider - at every depth, while still guaranteeing that no bird
+        // can ever appear between the camera and the artwork.
         const SECRET_TIP_BEHIND = 160.0;
         const SECRET_TIP_ROUND = 0.5;
-        const SECRET_CONE_SLOPE = 0.007;
+        // Cap on the perspective growth: past the point where the flight box ends, the
+        // cone continues as a constant tube instead of ballooning at the camera. 4.0 is
+        // comfortably above the ~3.3 perspective needs at the box's nearest reachable
+        // depth, so the no-crossing guarantee keeps its margin.
+        const SECRET_BASE_MAX = 4.0;
         // In the soft band the outward push is traded for a TANGENTIAL slide as a bird
         // approaches head-on (0 = pure repulsion, 1 = pure slide at full approach). This is
         // what turns a flock pressing toward the far side into streams that arc around the
@@ -3631,10 +3637,13 @@
         // from initComputeRenderer, whichever runs second (a context-loss re-init included).
         function secretRefreshUniforms() {
             const e = secretEllipseNorm;
+            const camDist = (secretCenter.y - CAMERA_Y) * SECRET_VIEW_DIR.y
+                          + (secretCenter.z - CAMERA_Z) * SECRET_VIEW_DIR.z;
             [typeof velocityUniforms !== 'undefined' ? velocityUniforms : null,
              typeof positionUniforms !== 'undefined' ? positionUniforms : null].forEach((u) => {
                 if (!u || !u["uSecretCenter"]) return;
                 u["uSecretCenter"].value.copy(secretCenter);
+                u["uSecretCamDist"].value = Math.max(camDist, 50.0);
                 if (e) {
                     u["uSecretEllC"].value.set(e.cx * secretWorldH, e.cy * secretWorldH);
                     u["uSecretEllAxes"].value.set(e.a * secretWorldH, e.b * secretWorldH);
@@ -3899,7 +3908,7 @@
             #define SECRET_EVICT_STEP ${SECRET_EVICT_STEP.toFixed(2)}
             #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
-            #define SECRET_CONE_SLOPE ${SECRET_CONE_SLOPE.toFixed(5)}
+            #define SECRET_BASE_MAX ${SECRET_BASE_MAX.toFixed(2)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
             #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
             uniform float uSecretActive;
@@ -3907,6 +3916,7 @@
             uniform vec2 uSecretEllC;     // fitted ellipse center in the plane, plane units
             uniform vec2 uSecretEllAxes;  // fitted ellipse semi-axes, plane units
             uniform vec2 uSecretEllRot;   // (cos, sin) of the ellipse orientation
+            uniform float uSecretCamDist; // camera-to-artwork distance along the view axis
 
             // Approximate signed distance to an ellipse with semi-axes ab (exact on the
             // axes, close everywhere at these aspect ratios).
@@ -3916,13 +3926,15 @@
                 return k1 * (k1 - 1.0) / max(k2, 1e-6);
             }
             // Cross-section scale of the keep-out cone at signed depth w behind the
-            // artwork's plane: linear growth toward the camera (out-growing perspective,
-            // so nothing ever crosses in front), linear shrink behind, closing over a
-            // quarter-ellipse dome at the rounded tip.
+            // artwork's plane. It follows the camera's own perspective toward the viewer
+            // (and gently behind), so the cone's SCREEN footprint is constant - always
+            // the fitted ellipse plus the margins, never wider - while guaranteeing that
+            // nothing can appear between the camera and the artwork. The last stretch
+            // behind closes over a quarter-ellipse dome into the rounded tip.
             float secretConeScale(float w) {
                 float wL = SECRET_TIP_BEHIND * (1.0 - SECRET_TIP_ROUND);
-                if (w <= wL) return max(1.0 - w * SECRET_CONE_SLOPE, 0.02);
-                float sJoin = max(1.0 - wL * SECRET_CONE_SLOPE, 0.02);
+                if (w <= wL) return min(uSecretCamDist / max(uSecretCamDist + w, 1.0), SECRET_BASE_MAX);
+                float sJoin = uSecretCamDist / (uSecretCamDist + wL);
                 float f = clamp((w - wL) / max(SECRET_TIP_BEHIND - wL, 0.001), 0.0, 1.0);
                 return max(sJoin * sqrt(max(1.0 - f * f, 0.0)), 0.02);
             }
@@ -4110,6 +4122,7 @@
             uniform vec2 uSecretEllC;         // fitted ellipse center in the plane, plane units
             uniform vec2 uSecretEllAxes;      // fitted ellipse semi-axes, plane units
             uniform vec2 uSecretEllRot;       // (cos, sin) of the ellipse orientation
+            uniform float uSecretCamDist;     // camera-to-artwork distance along the view axis
 
             #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
             #define MAX_CHECKS ${MAX_CHECKS}
@@ -4161,7 +4174,7 @@
             #define SECRET_DEFLECT ${SECRET_DEFLECT.toFixed(2)}
             #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
-            #define SECRET_CONE_SLOPE ${SECRET_CONE_SLOPE.toFixed(5)}
+            #define SECRET_BASE_MAX ${SECRET_BASE_MAX.toFixed(2)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
             #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
 
@@ -4198,13 +4211,15 @@
                 return k1 * (k1 - 1.0) / max(k2, 1e-6);
             }
             // Cross-section scale of the keep-out cone at signed depth w behind the
-            // artwork's plane: linear growth toward the camera (out-growing perspective,
-            // so nothing ever crosses in front), linear shrink behind, closing over a
-            // quarter-ellipse dome at the rounded tip.
+            // artwork's plane. It follows the camera's own perspective toward the viewer
+            // (and gently behind), so the cone's SCREEN footprint is constant - always
+            // the fitted ellipse plus the margins, never wider - while guaranteeing that
+            // nothing can appear between the camera and the artwork. The last stretch
+            // behind closes over a quarter-ellipse dome into the rounded tip.
             float secretConeScale(float w) {
                 float wL = SECRET_TIP_BEHIND * (1.0 - SECRET_TIP_ROUND);
-                if (w <= wL) return max(1.0 - w * SECRET_CONE_SLOPE, 0.02);
-                float sJoin = max(1.0 - wL * SECRET_CONE_SLOPE, 0.02);
+                if (w <= wL) return min(uSecretCamDist / max(uSecretCamDist + w, 1.0), SECRET_BASE_MAX);
+                float sJoin = uSecretCamDist / (uSecretCamDist + wL);
                 float f = clamp((w - wL) / max(SECRET_TIP_BEHIND - wL, 0.001), 0.0, 1.0);
                 return max(sJoin * sqrt(max(1.0 - f * f, 0.0)), 0.02);
             }
@@ -6433,6 +6448,7 @@ ${updateNearestCode}
             velocityUniforms["uSecretEllC"] = { value: new THREE.Vector2(0, 0) };
             velocityUniforms["uSecretEllAxes"] = { value: new THREE.Vector2(1, 1) };
             velocityUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
+            velocityUniforms["uSecretCamDist"] = { value: 500.0 };
 
             positionUniforms = positionVariable.material.uniforms;
             positionUniforms["time"] = { value: 0.0 };
@@ -6448,6 +6464,7 @@ ${updateNearestCode}
             positionUniforms["uSecretEllC"] = { value: new THREE.Vector2(0, 0) };
             positionUniforms["uSecretEllAxes"] = { value: new THREE.Vector2(1, 1) };
             positionUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
+            positionUniforms["uSecretCamDist"] = { value: 500.0 };
             secretRefreshUniforms();
 
             const error = gpuCompute.init();
