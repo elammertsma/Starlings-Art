@@ -1969,10 +1969,17 @@
         // what turns a flock pressing toward the far side into streams that arc around the
         // design, instead of a tight ball piling against it.
         const SECRET_DEFLECT = 0.8;
-        // Axial extent of the capsule: total depth as a fraction of the flight box's depth,
-        // and how much of each half-depth is spent on the domed cap.
-        const SECRET_DEPTH_FRACTION = 0.4;
-        const SECRET_DEPTH_ROUND = 0.75;
+        // Axial extent of the capsule: total depth as a fraction of the flight box's depth.
+        // The profile along the depth is a straight, view-perpendicular wall through the
+        // artwork's own depth (the flat core), then an ELLIPTIC taper toward each end:
+        // SECRET_DEPTH_ROUND of each half-depth is cap, stretched axially so the shrink is
+        // gradual at its onset and steepest right at the tips - most of the rounding lives
+        // at the near and far ends. SECRET_CAP_LATERAL is how far the cross-section pulls
+        // in laterally by the very tip (plane units); the axial-to-lateral ratio is the
+        // cap's stretch.
+        const SECRET_DEPTH_FRACTION = 0.6;
+        const SECRET_DEPTH_ROUND = 0.65;
+        const SECRET_CAP_LATERAL = 40.0;
         // Birds caught INSIDE the letterforms when the mode toggles on (the design's pockets:
         // the P's bowl, the M's arches, the swirl loops) must not be caged there by the
         // corridor walls. A second field over the artwork's OUTER hull (silhouette with all
@@ -4028,7 +4035,9 @@
             #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
             #define SECRET_EVICT_STEP ${SECRET_EVICT_STEP.toFixed(2)}
             #define SECRET_HALF_DEPTH ${(SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN)).toFixed(2)}
-            #define SECRET_CAP_R ${(SECRET_DEPTH_ROUND * SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN)).toFixed(2)}
+            #define SECRET_CAP_AXIAL ${(SECRET_DEPTH_ROUND * SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN)).toFixed(2)}
+            #define SECRET_CAP_LAT ${SECRET_CAP_LATERAL.toFixed(2)}
+            #define SECRET_CAP_STRETCH ${(SECRET_DEPTH_ROUND * SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) / SECRET_CAP_LATERAL).toFixed(4)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
             #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
             uniform float uSecretActive;
@@ -4135,9 +4144,9 @@
                     vec2 uvC = clamp(uvRaw, 0.0, 1.0);
                     vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
                     float sHull = secretHull(uvC) + length(beyond);
-                    float sX = sHull + SECRET_CAP_R;
-                    float sY = abs(sW) - (SECRET_HALF_DEPTH - SECRET_CAP_R);
-                    float d3 = min(max(sX, sY), 0.0) + length(max(vec2(sX, sY), vec2(0.0))) - SECRET_CAP_R;
+                    float sX = sHull + SECRET_CAP_LAT;
+                    float sY = (abs(sW) - (SECRET_HALF_DEPTH - SECRET_CAP_AXIAL)) / SECRET_CAP_STRETCH;
+                    float d3 = min(max(sX, sY), 0.0) + length(max(vec2(sX, sY), vec2(0.0))) - SECRET_CAP_LAT;
                     float keep = SECRET_CLEARANCE * uSecretActive;
                     if (d3 >= 0.0 && d3 < keep) {
                         vec2 gH = vec2(
@@ -4153,7 +4162,7 @@
                             outDir = (sX > sY) ? gPlanar : gAxial;
                         } else {
                             vec2 sM = max(vec2(sX, sY), vec2(0.0));
-                            outDir = normalize(gPlanar * sM.x + gAxial * sM.y);
+                            outDir = normalize(gPlanar * sM.x + gAxial * (sM.y / SECRET_CAP_STRETCH));
                         }
                         // True 3D correction, capped (see SECRET_EVICT_STEP).
                         float sMove = min(keep - d3, SECRET_EVICT_STEP * uDelta);
@@ -4286,7 +4295,9 @@
             #define SECRET_ESCAPE_WEIGHT ${SECRET_ESCAPE_WEIGHT.toFixed(2)}
             #define SECRET_DEFLECT ${SECRET_DEFLECT.toFixed(2)}
             #define SECRET_HALF_DEPTH ${(SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN)).toFixed(2)}
-            #define SECRET_CAP_R ${(SECRET_DEPTH_ROUND * SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN)).toFixed(2)}
+            #define SECRET_CAP_AXIAL ${(SECRET_DEPTH_ROUND * SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN)).toFixed(2)}
+            #define SECRET_CAP_LAT ${SECRET_CAP_LATERAL.toFixed(2)}
+            #define SECRET_CAP_STRETCH ${(SECRET_DEPTH_ROUND * SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) / SECRET_CAP_LATERAL).toFixed(4)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
             #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
 
@@ -5081,14 +5092,16 @@ ${updateNearestCode}
                     // the force stays zero) however far outside the field a footprint lands.
                     vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
                     // The hull field (the design closed into one smooth obstacle - see
-                    // SECRET_HULL_SEAL), extruded into a ROUNDED ROD: +-SECRET_HALF_DEPTH
-                    // along the axis with rim and ends domed by SECRET_CAP_R. At the plane
+                    // SECRET_HULL_SEAL), extruded into a ROUNDED ROD: a straight,
+                    // view-perpendicular wall through the artwork's own depth, then an
+                    // ELLIPTIC taper over each cap - stretched axially, so the shrink is
+                    // gradual at its onset and steepest right at the tips. At the plane
                     // this reduces exactly to the planar hull distance; past the caps it
                     // goes positive and the sky is free again.
                     float sHull = secretHull(uvC) + length(beyond);
-                    float sX = sHull + SECRET_CAP_R;
-                    float sY = abs(sW) - (SECRET_HALF_DEPTH - SECRET_CAP_R);
-                    float d3 = min(max(sX, sY), 0.0) + length(max(vec2(sX, sY), vec2(0.0))) - SECRET_CAP_R;
+                    float sX = sHull + SECRET_CAP_LAT;
+                    float sY = (abs(sW) - (SECRET_HALF_DEPTH - SECRET_CAP_AXIAL)) / SECRET_CAP_STRETCH;
+                    float d3 = min(max(sX, sY), 0.0) + length(max(vec2(sX, sY), vec2(0.0))) - SECRET_CAP_LAT;
                     float sOuter = SECRET_CLEARANCE + SECRET_SOFTNESS;
                     if (d3 < sOuter) {
                         // Out-direction: the planar hull gradient on the side wall, the
@@ -5107,7 +5120,7 @@ ${updateNearestCode}
                             outDir = (sX > sY) ? gPlanar : gAxial;
                         } else {
                             vec2 sM = max(vec2(sX, sY), vec2(0.0));
-                            outDir = normalize(gPlanar * sM.x + gAxial * sM.y);
+                            outDir = normalize(gPlanar * sM.x + gAxial * (sM.y / SECRET_CAP_STRETCH));
                         }
                         if (d3 < 0.0) {
                             // Caught inside at toggle-on: no walls in here - a gentle steer
