@@ -1940,15 +1940,15 @@
         // around it without ever touching it. The birds feel the artwork through a signed
         // distance field built from the same vector paths that draw it, so the keep-out bubble
         // follows the letterforms, not just a box around them.
-        // The keep-out is a VIEW-ALIGNED CORRIDOR through the artwork's silhouette, in two
-        // halves that meet at its plane. IN FRONT of the artwork it is an ORTHOGONAL TUBE
-        // along the camera's central view axis - "a ray straight out of the screen", no
-        // perspective - whose world cross-section never narrows toward the camera, so even
-        // a close bird (huge on screen) clears the ink with its whole wingspan. BEHIND the
-        // artwork it follows the eye's perspective cone, which WIDENS with distance
-        // (negative perspective), so a far bird never slips into the screen silhouette and
-        // vanishes behind the ink. Birds at ANY depth part around the monogram on screen.
-        // Distances are measured in the artwork's plane (a fixed SCREEN margin per depth).
+        // The keep-out is a ROUNDED ROD: the artwork's closed hull extruded a finite depth
+        // along the camera's central view axis, with heavily domed (egg-like) ends - a
+        // monogram-shaped capsule. At the artwork's plane the felt boundary is exactly the
+        // hull; toward the front and back the cross-section shrinks over the cap rounding
+        // and the volume ends, so birds far enough in front of or behind the design fly
+        // straight through its screen area with honest parallax, instead of the sky
+        // carrying an infinite dead lane at every depth. The total depth is a fraction of
+        // the flight box's depth (SECRET_DEPTH_FRACTION); the cap rounding is a fraction
+        // of the half-depth (SECRET_DEPTH_ROUND - 1.0 would be a pure dome, no flat wall).
         // It is layered: the SOFT band steers (a force, so approaches stay graceful), while
         // the CLEARANCE is enforced as a position constraint in the position shader -
         // steering alone cannot promise a distance, because all forces share the global
@@ -1969,6 +1969,10 @@
         // what turns a flock pressing toward the far side into streams that arc around the
         // design, instead of a tight ball piling against it.
         const SECRET_DEFLECT = 0.8;
+        // Axial extent of the capsule: total depth as a fraction of the flight box's depth,
+        // and how much of each half-depth is spent on the domed cap.
+        const SECRET_DEPTH_FRACTION = 0.4;
+        const SECRET_DEPTH_ROUND = 0.75;
         // Birds caught INSIDE the letterforms when the mode toggles on (the design's pockets:
         // the P's bowl, the M's arches, the swirl loops) must not be caged there by the
         // corridor walls. A second field over the artwork's OUTER hull (silhouette with all
@@ -4023,8 +4027,8 @@
             // units. The projection below makes the gap a guarantee instead of a tendency.
             #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
             #define SECRET_EVICT_STEP ${SECRET_EVICT_STEP.toFixed(2)}
-            #define SECRET_CAM_Y ${CAMERA_Y.toFixed(2)}
-            #define SECRET_CAM_Z ${CAMERA_Z.toFixed(2)}
+            #define SECRET_HALF_DEPTH ${(SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN)).toFixed(2)}
+            #define SECRET_CAP_R ${(SECRET_DEPTH_ROUND * SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN)).toFixed(2)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
             #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
             uniform float uSecretActive;
@@ -4116,45 +4120,44 @@
                 // a few frames instead of teleporting. The radius also scales with the fade
                 // factor, so the corridor inflates gently.
                 if (uSecretActive > 0.001) {
-                    // Same two-half corridor as the velocity shader: orthogonal prism in
-                    // front of the artwork's billboarded plane, widening eye-cone behind it.
+                    // Same rounded-rod capsule as the velocity shader: the closed hull
+                    // extruded +-SECRET_HALF_DEPTH along the camera's central view axis
+                    // with domed ends. Only birds OUTSIDE the volume are held off its
+                    // wall; one caught inside at toggle-on must be free to cross strokes
+                    // on its way out - the velocity shader's escape steer is walking it
+                    // to the nearest exit.
                     vec3 sD = vec3(0.0, SECRET_VIEW_DY, SECRET_VIEW_DZ);   // central view axis
                     vec3 sU = vec3(0.0, -SECRET_VIEW_DZ, SECRET_VIEW_DY);  // in-plane screen-up
                     vec3 sRel = pos - uSecretCenter;
-                    float sT0 = 1.0;
-                    vec2 sp;
-                    if (dot(sRel, sD) <= 0.0) {
-                        sp = vec2(sRel.x, dot(sRel, sU));
-                    } else {
-                        vec3 sRc = pos - vec3(0.0, SECRET_CAM_Y, SECRET_CAM_Z);
-                        vec3 sCc = uSecretCenter - vec3(0.0, SECRET_CAM_Y, SECRET_CAM_Z);
-                        sT0 = dot(sCc, sD) / max(dot(sRc, sD), 20.0);
-                        vec3 sHit = sRc * sT0 - sCc;
-                        sp = vec2(sHit.x, dot(sHit, sU));
-                    }
+                    vec2 sp = vec2(sRel.x, dot(sRel, sU));
+                    float sW = dot(sRel, sD);
                     vec2 uvRaw = sp / (2.0 * uSecretHalf) + 0.5;
                     vec2 uvC = clamp(uvRaw, 0.0, 1.0);
                     vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
-                    // The wall is the HULL surface (the design closed into one smooth
-                    // obstacle - see SECRET_HULL_SEAL). Only birds OUTSIDE it are held
-                    // off; one caught inside at toggle-on must be free to cross strokes
-                    // on its way out - the velocity shader's escape steer is walking it
-                    // to the nearest exit.
                     float sHull = secretHull(uvC) + length(beyond);
+                    float sX = sHull + SECRET_CAP_R;
+                    float sY = abs(sW) - (SECRET_HALF_DEPTH - SECRET_CAP_R);
+                    float d3 = min(max(sX, sY), 0.0) + length(max(vec2(sX, sY), vec2(0.0))) - SECRET_CAP_R;
                     float keep = SECRET_CLEARANCE * uSecretActive;
-                    if (sHull >= 0.0 && sHull < keep) {
+                    if (d3 >= 0.0 && d3 < keep) {
                         vec2 gH = vec2(
                             secretHull(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretHull(uvC - vec2(uSecretSdfTexel.x, 0.0)),
                             secretHull(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretHull(uvC - vec2(0.0, uSecretSdfTexel.y))
                         ) + beyond;
                         float gLen = length(gH);
                         gH = (gLen > 0.0001) ? gH / gLen : vec2(0.0, 1.0);
-                        // Footprint correction in plane units, capped (see above); the move
-                        // is the plane-basis direction mapped back to world, un-projected
-                        // to the bird's own depth.
-                        float sMove = min(keep - sHull, SECRET_EVICT_STEP * uDelta);
-                        pos += vec3(gH.x, -SECRET_VIEW_DZ * gH.y, SECRET_VIEW_DY * gH.y)
-                             * (sMove / max(sT0, 0.2));
+                        vec3 gPlanar = vec3(gH.x, -SECRET_VIEW_DZ * gH.y, SECRET_VIEW_DY * gH.y);
+                        vec3 gAxial = sD * ((sW >= 0.0) ? 1.0 : -1.0);
+                        vec3 outDir;
+                        if (sX <= 0.0 && sY <= 0.0) {
+                            outDir = (sX > sY) ? gPlanar : gAxial;
+                        } else {
+                            vec2 sM = max(vec2(sX, sY), vec2(0.0));
+                            outDir = normalize(gPlanar * sM.x + gAxial * sM.y);
+                        }
+                        // True 3D correction, capped (see SECRET_EVICT_STEP).
+                        float sMove = min(keep - d3, SECRET_EVICT_STEP * uDelta);
+                        pos += outDir * sMove;
                     }
                 }
 
@@ -4282,8 +4285,8 @@
             #define SECRET_HARD_WEIGHT ${SECRET_HARD_WEIGHT.toFixed(2)}
             #define SECRET_ESCAPE_WEIGHT ${SECRET_ESCAPE_WEIGHT.toFixed(2)}
             #define SECRET_DEFLECT ${SECRET_DEFLECT.toFixed(2)}
-            #define SECRET_CAM_Y ${CAMERA_Y.toFixed(2)}
-            #define SECRET_CAM_Z ${CAMERA_Z.toFixed(2)}
+            #define SECRET_HALF_DEPTH ${(SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN)).toFixed(2)}
+            #define SECRET_CAP_R ${(SECRET_DEPTH_ROUND * SECRET_DEPTH_FRACTION * 0.5 * (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN)).toFixed(2)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
             #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
 
@@ -5063,54 +5066,55 @@ ${updateNearestCode}
                 // never enter, whose shove rises quadratically to a predator-beating weight.
                 // uSecretActive is uniform, so the texture taps stay in uniform control flow.
                 if (uSecretActive > 0.001) {
-                    // Corridor footprint on the artwork plane, in the plane's own basis
-                    // (world X across, screen-up along). The artwork is billboarded
-                    // perpendicular to the camera's central view axis; the camera never
-                    // moves, so axis and basis are baked constants.
+                    // Capsule coordinates: the bird's offset in the billboarded plane's
+                    // basis (world X across, screen-up along) plus its signed depth along
+                    // the camera's central view axis. The camera never moves, so the basis
+                    // is baked; the volume is local to the artwork - no eye projection.
                     vec3 sD = vec3(0.0, SECRET_VIEW_DY, SECRET_VIEW_DZ);   // central view axis
                     vec3 sU = vec3(0.0, -SECRET_VIEW_DZ, SECRET_VIEW_DY);  // in-plane screen-up
                     vec3 sRel = pos - uSecretCenter;
-                    float sT0 = 1.0;
-                    vec2 sp;
-                    if (dot(sRel, sD) <= 0.0) {
-                        // In front of the plane: orthogonal projection along the view axis -
-                        // the corridor is the silhouette's own prism, straight out of the
-                        // screen, so even a bird right at the lens clears the whole design.
-                        sp = vec2(sRel.x, dot(sRel, sU));
-                    } else {
-                        // Behind: project through the camera eye - the cone that widens with
-                        // distance (denominator clamped so a transient outlier near the
-                        // camera cannot blow the projection up).
-                        vec3 sRc = pos - vec3(0.0, SECRET_CAM_Y, SECRET_CAM_Z);
-                        vec3 sCc = uSecretCenter - vec3(0.0, SECRET_CAM_Y, SECRET_CAM_Z);
-                        sT0 = dot(sCc, sD) / max(dot(sRc, sD), 20.0);
-                        vec3 sHit = sRc * sT0 - sCc;
-                        sp = vec2(sHit.x, dot(sHit, sU));
-                    }
+                    vec2 sp = vec2(sRel.x, dot(sRel, sU));
+                    float sW = dot(sRel, sD);
                     vec2 uvRaw = sp / (2.0 * uSecretHalf) + 0.5;
                     vec2 uvC = clamp(uvRaw, 0.0, 1.0);
                     // Plane offset back to the coverage rect, so distances keep growing (and
                     // the force stays zero) however far outside the field a footprint lands.
                     vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
-                    // What the birds feel is the HULL field: the design closed into one
-                    // smooth obstacle (see SECRET_HULL_SEAL). Negative = inside it.
+                    // The hull field (the design closed into one smooth obstacle - see
+                    // SECRET_HULL_SEAL), extruded into a ROUNDED ROD: +-SECRET_HALF_DEPTH
+                    // along the axis with rim and ends domed by SECRET_CAP_R. At the plane
+                    // this reduces exactly to the planar hull distance; past the caps it
+                    // goes positive and the sky is free again.
                     float sHull = secretHull(uvC) + length(beyond);
+                    float sX = sHull + SECRET_CAP_R;
+                    float sY = abs(sW) - (SECRET_HALF_DEPTH - SECRET_CAP_R);
+                    float d3 = min(max(sX, sY), 0.0) + length(max(vec2(sX, sY), vec2(0.0))) - SECRET_CAP_R;
                     float sOuter = SECRET_CLEARANCE + SECRET_SOFTNESS;
-                    if (sHull < sOuter) {
-                        // Out-direction: central-difference gradient of the hull field
-                        // inside the coverage rect, the rect-exit direction beyond it.
+                    if (d3 < sOuter) {
+                        // Out-direction: the planar hull gradient on the side wall, the
+                        // axis on the caps, blended around the rim by each component's
+                        // overshoot - the gradient of the rounded-rod distance.
                         vec2 gH = vec2(
                             secretHull(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretHull(uvC - vec2(uSecretSdfTexel.x, 0.0)),
                             secretHull(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretHull(uvC - vec2(0.0, uSecretSdfTexel.y))
                         ) + beyond;
                         float gHL = length(gH);
                         gH = (gHL > 0.0001) ? gH / gHL : vec2(0.0, 1.0);
-                        if (sHull < 0.0) {
+                        vec3 gPlanar = vec3(gH.x, -SECRET_VIEW_DZ * gH.y, SECRET_VIEW_DY * gH.y);
+                        vec3 gAxial = sD * ((sW >= 0.0) ? 1.0 : -1.0);
+                        vec3 outDir;
+                        if (sX <= 0.0 && sY <= 0.0) {
+                            outDir = (sX > sY) ? gPlanar : gAxial;
+                        } else {
+                            vec2 sM = max(vec2(sX, sY), vec2(0.0));
+                            outDir = normalize(gPlanar * sM.x + gAxial * sM.y);
+                        }
+                        if (d3 < 0.0) {
                             // Caught inside at toggle-on: no walls in here - a gentle steer
-                            // along the hull gradient walks the bird out, over strokes if it
-                            // must. From outside, the hull can never be entered - only left.
-                            vec3 awayH = vec3(gH.x, -SECRET_VIEW_DZ * gH.y, SECRET_VIEW_DY * gH.y);
-                            vec3 eSteer = awayH * uMaxSpeed - vel;
+                            // along the capsule's gradient walks the bird out the nearest
+                            // way (often straight out a cap), over strokes if it must.
+                            // From outside, the volume can never be entered - only left.
+                            vec3 eSteer = outDir * uMaxSpeed - vel;
                             float eLen = length(eSteer);
                             if (eLen > MAX_FORCE) eSteer = (eSteer / eLen) * MAX_FORCE;
                             vec3 eForce = eSteer * uSecretActive * SECRET_ESCAPE_WEIGHT;
@@ -5119,25 +5123,29 @@ ${updateNearestCode}
                         } else {
                             // The soft band trades its outward push for a TANGENTIAL slide
                             // as the bird bears in head-on: a flock pressing toward the far
-                            // side becomes streams arcing around the design instead of a
-                            // ball piling against it. The slide runs whichever way the bird
-                            // is already moving, so streams keep their sense of direction.
-                            vec2 vPlane = vec2(vel.x, dot(vel, sU));
-                            float vpl = length(vPlane);
-                            vec2 vDir = (vpl > 0.0001) ? vPlane / vpl : vec2(1.0, 0.0);
-                            vec2 tang = vec2(-gH.y, gH.x);
-                            if (dot(tang, vDir) < 0.0) tang = -tang;
-                            float approach = clamp(-dot(vDir, gH), 0.0, 1.0);
-                            vec2 slide = normalize(mix(gH, tang, SECRET_DEFLECT * approach));
-                            vec3 awaySoft = vec3(slide.x, -SECRET_VIEW_DZ * slide.y, SECRET_VIEW_DY * slide.y);
-                            vec3 awayHard = vec3(gH.x, -SECRET_VIEW_DZ * gH.y, SECRET_VIEW_DY * gH.y);
-                            float sT = clamp((sOuter - sHull) / max(SECRET_SOFTNESS, 0.001), 0.0, 1.0);
+                            // side becomes streams arcing around (or over the caps of) the
+                            // design instead of a ball piling against it. The slide runs
+                            // whichever way the bird is already moving.
+                            float spd = length(vel);
+                            vec3 vDir = (spd > 0.0001) ? vel / spd : vec3(1.0, 0.0, 0.0);
+                            vec3 tang = vDir - outDir * dot(vDir, outDir);
+                            float tvl = length(tang);
+                            if (tvl > 0.0001) {
+                                tang /= tvl;
+                            } else {
+                                tang = cross(outDir, sU);
+                                float tfl = length(tang);
+                                tang = (tfl > 0.0001) ? tang / tfl : vec3(1.0, 0.0, 0.0);
+                            }
+                            float approach = clamp(-dot(vDir, outDir), 0.0, 1.0);
+                            vec3 slide = normalize(mix(outDir, tang, SECRET_DEFLECT * approach));
+                            float sT = clamp((sOuter - d3) / max(SECRET_SOFTNESS, 0.001), 0.0, 1.0);
                             float sPush = sT * sT * (3.0 - 2.0 * sT); // soft approach band
-                            float sHard = clamp((SECRET_CLEARANCE - sHull) / max(SECRET_CLEARANCE, 0.001), 0.0, 1.0);
-                            vec3 sSteer = awaySoft * uMaxSpeed - vel;
+                            float sHard = clamp((SECRET_CLEARANCE - d3) / max(SECRET_CLEARANCE, 0.001), 0.0, 1.0);
+                            vec3 sSteer = slide * uMaxSpeed - vel;
                             float sLen2 = length(sSteer);
                             if (sLen2 > MAX_FORCE) sSteer = (sSteer / sLen2) * MAX_FORCE;
-                            vec3 hSteer = awayHard * uMaxSpeed - vel;
+                            vec3 hSteer = outDir * uMaxSpeed - vel;
                             float hLen2 = length(hSteer);
                             if (hLen2 > MAX_FORCE) hSteer = (hSteer / hLen2) * MAX_FORCE;
                             vec3 sForce = (sSteer * SECRET_AVOID_WEIGHT * sPush
