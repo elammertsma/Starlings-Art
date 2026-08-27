@@ -1994,19 +1994,20 @@
         const SECRET_SOFTNESS = 23.4;      // width of the soft approach band beyond the clearance, plane units
         const SECRET_AVOID_WEIGHT = 2.5;   // steering weight in the soft band (gentle - the wall guarantees the gap)
         const SECRET_HARD_WEIGHT = 10.0;   // extra shove inside the hard clearance (rises quadratically)
-        // How far behind the artwork the cone's rounded tip closes (world units along the
-        // view axis) and what fraction of that run is the dome. The cross-section scale
-        // toward the camera is not a knob: it follows the camera's own PERSPECTIVE curve,
-        // so on screen the keep-out is always exactly the monogram's ellipse plus the
-        // clearance - no wider - at every depth, while still guaranteeing that no bird
-        // can ever appear between the camera and the artwork.
-        const SECRET_TIP_BEHIND = 160.0;
+        // How far behind the artwork the keep-out's rounded tip closes (world units
+        // along the view axis) and what fraction of that run is the dome. Behind the
+        // plane the cross-section shrinks along the camera's perspective curve, then
+        // domes shut - so birds wrap around the design's back at a comfortable reach.
+        const SECRET_TIP_BEHIND = 200.0;
         const SECRET_TIP_ROUND = 0.5;
-        // Cap on the perspective growth: past the point where the flight box ends, the
-        // cone continues as a constant tube instead of ballooning at the camera. 4.0 is
-        // comfortably above the ~3.3 perspective needs at the box's nearest reachable
-        // depth, so the no-crossing guarantee keeps its margin.
-        const SECRET_BASE_MAX = 4.0;
+        // Cap on the cross-section scale in FRONT of the artwork. At 1.0 the keep-out
+        // is a straight ROD of the fitted ellipse from the artwork's plane back past the
+        // camera: birds can come as close beside the design as the ellipse itself at any
+        // depth, yet none can cross between the camera and the artwork - the camera's
+        // footprint sits inside the ellipse, and a convex section contains every sight
+        // line whose two ends it contains. (>1 would let the front flare with
+        // perspective; that read as huge diagonal walls in the near field.)
+        const SECRET_BASE_MAX = 1.0;
         // In the soft band the outward push is traded for a TANGENTIAL slide as a bird
         // approaches head-on (0 = pure repulsion, 1 = pure slide at full approach). This is
         // what turns a flock pressing toward the far side into streams that arc around the
@@ -3959,12 +3960,12 @@
                 float k2 = length(p / (ab * ab));
                 return k1 * (k1 - 1.0) / max(k2, 1e-6);
             }
-            // Cross-section scale of the keep-out cone at signed depth w behind the
-            // artwork's plane. It follows the camera's own perspective toward the viewer
-            // (and gently behind), so the cone's SCREEN footprint is constant - always
-            // the fitted ellipse plus the margins, never wider - while guaranteeing that
-            // nothing can appear between the camera and the artwork. The last stretch
-            // behind closes over a quarter-ellipse dome into the rounded tip.
+            // Cross-section scale of the keep-out at signed depth w behind the artwork's
+            // plane. In front (w <= 0) it clamps at SECRET_BASE_MAX = 1: a straight rod
+            // of the fitted ellipse running from the artwork past the camera, which the
+            // convexity of the section turns into the no-crossing guarantee (see the
+            // config block). Behind, the section shrinks along the perspective curve and
+            // closes over a quarter-ellipse dome into the rounded tip.
             float secretConeScale(float w) {
                 float wL = SECRET_TIP_BEHIND * (1.0 - SECRET_TIP_ROUND);
                 if (w <= wL) return min(uSecretCamDist / max(uSecretCamDist + w, 1.0), SECRET_BASE_MAX);
@@ -4245,12 +4246,12 @@
                 float k2 = length(p / (ab * ab));
                 return k1 * (k1 - 1.0) / max(k2, 1e-6);
             }
-            // Cross-section scale of the keep-out cone at signed depth w behind the
-            // artwork's plane. It follows the camera's own perspective toward the viewer
-            // (and gently behind), so the cone's SCREEN footprint is constant - always
-            // the fitted ellipse plus the margins, never wider - while guaranteeing that
-            // nothing can appear between the camera and the artwork. The last stretch
-            // behind closes over a quarter-ellipse dome into the rounded tip.
+            // Cross-section scale of the keep-out at signed depth w behind the artwork's
+            // plane. In front (w <= 0) it clamps at SECRET_BASE_MAX = 1: a straight rod
+            // of the fitted ellipse running from the artwork past the camera, which the
+            // convexity of the section turns into the no-crossing guarantee (see the
+            // config block). Behind, the section shrinks along the perspective curve and
+            // closes over a quarter-ellipse dome into the rounded tip.
             float secretConeScale(float w) {
                 float wL = SECRET_TIP_BEHIND * (1.0 - SECRET_TIP_ROUND);
                 if (w <= wL) return min(uSecretCamDist / max(uSecretCamDist + w, 1.0), SECRET_BASE_MAX);
