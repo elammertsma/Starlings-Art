@@ -1940,15 +1940,25 @@
         // around it without ever touching it. The birds feel the artwork through a signed
         // distance field built from the same vector paths that draw it, so the keep-out bubble
         // follows the letterforms, not just a box around them.
-        // The keep-out is layered: the SOFT band steers (a force, so approaches stay graceful),
-        // while the CLEARANCE is enforced as a position constraint in the position shader -
+        // The keep-out is a VIEW-ALIGNED CORRIDOR, like the predator's ray: each bird is
+        // projected along the camera's sight line onto the artwork's plane and kept clear of
+        // the silhouette there, so birds at ANY depth part around the monogram on screen -
+        // none cross in front of it or vanish behind it. Distances are measured in the
+        // artwork's plane (world units at its depth = a fixed SCREEN margin at every depth).
+        // It is layered: the SOFT band steers (a force, so approaches stay graceful), while
+        // the CLEARANCE is enforced as a position constraint in the position shader -
         // steering alone cannot promise a distance, because all forces share the global
         // acceleration cap, and a bird shoved by its own flock can out-carve the push.
         const SECRET_LONGPRESS_MS = 700;   // press-and-hold time on the info icon to toggle
-        const SECRET_CLEARANCE = 14.0;     // hard keep-out distance from the ink, world units (a guarantee, not a tendency)
-        const SECRET_SOFTNESS = 32.0;      // width of the soft approach band beyond the clearance, world units
+        const SECRET_CLEARANCE = 14.0;     // hard keep-out margin around the ink, plane units (a guarantee, not a tendency)
+        const SECRET_SOFTNESS = 32.0;      // width of the soft approach band beyond the clearance, plane units
         const SECRET_AVOID_WEIGHT = 10.0;  // steering weight in the soft band (cohesion is 10, predator 15)
         const SECRET_HARD_WEIGHT = 40.0;   // extra shove inside the hard clearance (rises quadratically)
+        // Cap on the constraint's footprint correction per physics step, plane units. Must
+        // exceed the fastest footprint travel per step (bird speed x projection ratio, < 8)
+        // so no bird can out-run the wall; kept small so birds caught deep inside the
+        // corridor when the mode toggles on sweep out over a few frames, never teleport.
+        const SECRET_EVICT_STEP = 8.0;
         const SECRET_HEIGHT = 150.0;       // rendered height of the monogram, world units (the box is ~135 tall - the art may poke above it)
         const SECRET_Y_FRACTION = 0.52;    // vertical anchor in the flight box: 0 = bottom, 1 = top
         const SECRET_Z_FRACTION = 0.5;     // depth anchor in the flight box: 0 = far wall, 1 = near wall (0.5 lands it at screen center)
@@ -3316,12 +3326,12 @@
         // first toggle, so the normal path pays nothing but a handful of uniform floats.
         //
         // Two textures come out of the SAME vector paths:
-        //  - an ink CanvasTexture the viewer sees, on a plane in the bird render layer so real
-        //    depth ordering puts birds in front of or behind the artwork per-pixel;
-        //  - a signed distance field the VELOCITY SHADER samples, extruding the flat glyph into a
-        //    3D keep-out: inside the silhouette the distance is the depth to its plane, elsewhere
-        //    it rounds over the planar signed distance. The shader steers birds away with a soft
-        //    approach band (SECRET_SOFTNESS) around a hard clearance (SECRET_CLEARANCE).
+        //  - an ink CanvasTexture the viewer sees, on a plane in the bird render layer (kept
+        //    for correct compositing, though the corridor keeps birds out of its sight lines);
+        //  - a signed distance field both COMPUTE SHADERS sample at each bird's camera-ray
+        //    footprint on the artwork's plane, keeping every sight line through the silhouette
+        //    clear at any depth - a soft approach band (SECRET_SOFTNESS) steers, and the hard
+        //    clearance (SECRET_CLEARANCE) is enforced as a position constraint.
         //
         // The monogram (an "M & P" calligraphy piece) was vectorized from the original artwork;
         // subpaths use the even-odd rule so the counters (letter holes) stay open in the INK.
@@ -3813,10 +3823,13 @@
             // Same field the velocity shader steers by. Here it backs a position CONSTRAINT:
             // steering alone cannot promise the clearance, because every force shares the
             // global acceleration cap, so a fast bird - or one shoved by its flock - can
-            // carve into the bubble faster than the push can answer. Measured on a settled
+            // carve into the corridor faster than the push can answer. Measured on a settled
             // flock: ~0.8% of birds inside the clearance at any instant, closest at 0.2
             // units. The projection below makes the gap a guarantee instead of a tendency.
             #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
+            #define SECRET_EVICT_STEP ${SECRET_EVICT_STEP.toFixed(2)}
+            #define SECRET_CAM_Y ${CAMERA_Y.toFixed(2)}
+            #define SECRET_CAM_Z ${CAMERA_Z.toFixed(2)}
             uniform float uSecretActive;
             uniform vec3 uSecretCenter;
             uniform vec2 uSecretHalf;
@@ -3885,33 +3898,39 @@
                     }
                     pos += (vel + windDisplacement) * uDelta;
 
-                // Secret mode: enforce the hard clearance as a constraint. Any bird that ends
-                // the step inside the bubble is projected back onto its surface along the
-                // extruded field's gradient; its velocity is untouched, so the tangential
-                // part carries it on and it SLIDES around the artwork - which is also what
-                // makes a flock pressed against the bubble part around the letterforms
-                // instead of stacking up. The radius scales with the fade factor, so the
-                // bubble inflates gently and squatters are eased out, never teleported far.
+                // Secret mode: enforce the hard clearance as a constraint. The keep-out is a
+                // view-aligned corridor (see the velocity shader): the bird's footprint along
+                // the camera's sight line is projected onto the artwork's plane, and a bird
+                // whose footprint ends the step inside the cleared silhouette is moved
+                // LATERALLY - in its own depth plane, scaled by the projection ratio - until
+                // its footprint sits back on the corridor wall. Velocity is untouched, so the
+                // tangential part carries it on and it SLIDES around the letterforms at
+                // whatever depth it flies. The correction per step is capped: fast enough
+                // that no bird can out-run it through the wall (max footprint travel per step
+                // is speed x projection ratio, well under the cap), slow enough that birds
+                // caught deep inside the corridor when the mode toggles on are swept out over
+                // a few frames instead of teleporting. The radius also scales with the fade
+                // factor, so the corridor inflates gently.
                 if (uSecretActive > 0.001) {
-                    vec3 sp = pos - uSecretCenter;
-                    vec2 uvRaw = sp.xy / (2.0 * uSecretHalf) + 0.5;
+                    float sT0 = (uSecretCenter.z - SECRET_CAM_Z) / min(pos.z - SECRET_CAM_Z, -20.0);
+                    vec2 sHit = vec2(0.0, SECRET_CAM_Y) + (pos.xy - vec2(0.0, SECRET_CAM_Y)) * sT0;
+                    vec2 sp = sHit - uSecretCenter.xy;
+                    vec2 uvRaw = sp / (2.0 * uSecretHalf) + 0.5;
                     vec2 uvC = clamp(uvRaw, 0.0, 1.0);
                     vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
                     float sPlan = secretSdf(uvC) + length(beyond);
-                    float planD = max(sPlan, 0.0);
-                    float d3 = length(vec2(planD, sp.z));
                     float keep = SECRET_CLEARANCE * uSecretActive;
-                    if (d3 < keep) {
+                    if (sPlan < keep) {
                         vec2 gPlan = vec2(
                             secretSdf(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretSdf(uvC - vec2(uSecretSdfTexel.x, 0.0)),
                             secretSdf(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretSdf(uvC - vec2(0.0, uSecretSdfTexel.y))
                         ) + beyond;
                         float gLen = length(gPlan);
                         gPlan = (gLen > 0.0001) ? gPlan / gLen : vec2(0.0, 1.0);
-                        vec3 away = (d3 > 0.0001)
-                            ? normalize(vec3(gPlan * planD, sp.z))
-                            : vec3(0.0, 0.0, 1.0);
-                        pos += away * (keep - d3);
+                        // Footprint correction in plane units, capped (see above); the bird's
+                        // own lateral move is the footprint move un-projected to its depth.
+                        float sMove = min(keep - sPlan, SECRET_EVICT_STEP * uDelta);
+                        pos.xy += gPlan * (sMove / max(sT0, 0.2));
                     }
                 }
 
@@ -4036,7 +4055,9 @@
             #define SECRET_SOFTNESS ${SECRET_SOFTNESS.toFixed(2)}
             #define SECRET_AVOID_WEIGHT ${SECRET_AVOID_WEIGHT.toFixed(2)}
             #define SECRET_HARD_WEIGHT ${SECRET_HARD_WEIGHT.toFixed(2)}
-            
+            #define SECRET_CAM_Y ${CAMERA_Y.toFixed(2)}
+            #define SECRET_CAM_Z ${CAMERA_Z.toFixed(2)}
+
             uniform float time;
             uniform vec2 mousePos;
             uniform float cameraZ;
@@ -4791,43 +4812,52 @@ ${updateNearestCode}
                 }
 
                 // Secret mode: steer around the floating monogram (see the SECRET_* config).
-                // The 2D field is extruded into 3D the standard way: within the silhouette the
-                // distance is the depth |z| to the artwork's plane, outside it rounds over the
-                // planar signed distance - so a bird approaching face-on is shed sideways off
-                // the plane while one approaching edge-on parts around the letterforms. Two
-                // rings do the steering: a soft approach band SECRET_SOFTNESS wide that bends
-                // paths early, and the hard SECRET_CLEARANCE bubble the flock must never
-                // enter, whose shove rises quadratically to a predator-beating weight.
+                // The keep-out is a VIEW-ALIGNED CORRIDOR, like the predator's ray: each bird
+                // is projected along the camera's sight line onto the artwork's plane, the 2D
+                // field is sampled at that footprint, and the steer is purely lateral (world
+                // XY) - along the ray the occlusion never changes, so no force acts there.
+                // A bird at ANY depth whose footprint nears the silhouette is bent around it;
+                // an extruded 3D bubble was tried first and let birds cross in front of and
+                // behind the artwork, obscuring it. Distances are measured in the plane, so
+                // the cleared margin is the same SCREEN margin at every depth. Two rings do
+                // the steering: a soft approach band SECRET_SOFTNESS wide that bends paths
+                // early, and the hard SECRET_CLEARANCE ring the flock must never enter, whose
+                // shove rises quadratically to a predator-beating weight.
                 // uSecretActive is uniform, so the texture taps stay in uniform control flow.
                 if (uSecretActive > 0.001) {
-                    vec3 sp = pos - uSecretCenter;
-                    vec2 uvRaw = sp.xy / (2.0 * uSecretHalf) + 0.5;
+                    // Camera ray footprint on the artwork plane. The camera never moves, so
+                    // its position is baked. The denominator is clamped away from zero so a
+                    // (transient, out-of-bounds) bird near the camera plane cannot blow up
+                    // the projection.
+                    float sT0 = (uSecretCenter.z - SECRET_CAM_Z) / min(pos.z - SECRET_CAM_Z, -20.0);
+                    vec2 sHit = vec2(0.0, SECRET_CAM_Y) + (pos.xy - vec2(0.0, SECRET_CAM_Y)) * sT0;
+                    vec2 sp = sHit - uSecretCenter.xy;
+                    vec2 uvRaw = sp / (2.0 * uSecretHalf) + 0.5;
                     vec2 uvC = clamp(uvRaw, 0.0, 1.0);
-                    // World offset back to the coverage rect, so distances keep growing (and
-                    // the force stays zero) however far outside the field a bird flies.
+                    // Plane offset back to the coverage rect, so distances keep growing (and
+                    // the force stays zero) however far outside the field a footprint lands.
                     vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
+                    // Signed distance of the footprint to the ink, in plane units. Negative
+                    // inside the silhouette - a bird whose sight line crosses the ink.
                     float sPlan = secretSdf(uvC) + length(beyond);
-                    float planD = max(sPlan, 0.0);
-                    float d3 = length(vec2(planD, sp.z));
                     float sOuter = SECRET_CLEARANCE + SECRET_SOFTNESS;
-                    if (d3 < sOuter) {
+                    if (sPlan < sOuter) {
                         // Planar out-direction: central-difference gradient of the field inside
-                        // the coverage rect, the rect-exit direction beyond it.
+                        // the coverage rect, the rect-exit direction beyond it. Inside the
+                        // silhouette the gradient points toward the nearest gap between the
+                        // letterforms, which is also the shortest way out of the corridor.
                         vec2 gPlan = vec2(
                             secretSdf(uvC + vec2(uSecretSdfTexel.x, 0.0)) - secretSdf(uvC - vec2(uSecretSdfTexel.x, 0.0)),
                             secretSdf(uvC + vec2(0.0, uSecretSdfTexel.y)) - secretSdf(uvC - vec2(0.0, uSecretSdfTexel.y))
                         ) + beyond;
                         float gLen = length(gPlan);
                         gPlan = (gLen > 0.0001) ? gPlan / gLen : vec2(0.0, 1.0);
-                        // Gradient of the extruded distance: the planar part weighted by the
-                        // planar distance, the depth part by the depth - inside the silhouette
-                        // (planD = 0) this is a pure push off the plane, exactly right.
-                        vec3 away = (d3 > 0.0001)
-                            ? normalize(vec3(gPlan * planD, sp.z))
-                            : vec3(0.0, 0.0, 1.0);
-                        float sT = clamp((sOuter - d3) / max(SECRET_SOFTNESS, 0.001), 0.0, 1.0);
+                        // Lateral escape: the same direction in the bird's own (parallel) plane
+                        // moves the footprint along the gradient, scaled by the projection.
+                        vec3 away = vec3(gPlan, 0.0);
+                        float sT = clamp((sOuter - sPlan) / max(SECRET_SOFTNESS, 0.001), 0.0, 1.0);
                         float sPush = sT * sT * (3.0 - 2.0 * sT); // soft approach band
-                        float sHard = clamp((SECRET_CLEARANCE - d3) / max(SECRET_CLEARANCE, 0.001), 0.0, 1.0);
+                        float sHard = clamp((SECRET_CLEARANCE - sPlan) / max(SECRET_CLEARANCE, 0.001), 0.0, 1.0);
                         vec3 sSteer = away * uMaxSpeed - vel;
                         float sLen2 = length(sSteer);
                         if (sLen2 > MAX_FORCE) sSteer = (sSteer / sLen2) * MAX_FORCE;
