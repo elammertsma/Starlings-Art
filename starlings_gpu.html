@@ -1220,6 +1220,37 @@
         // pull toward level scale with bank angle instead of being a flat multiplier.
         const LEVELING_PROGRESSIVE = 1.0; // 0.0 = the previous flat 0.8 gain (neutral); 1.0 = fully progressive
 
+        // Change 8: flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
+        // down about once a second. Measured: every bird carries a ~0.5 Hz vertical oscillation
+        // (~4-8u amplitude), partially phase-locked across the flock (coherence 0.6 across 16
+        // birds sampled flock-wide vs 0.25 for random phases), so the sheet rings as one.
+        //
+        // The oscillator is the neighbour blend itself: it is a spring toward the local sheet
+        // (displaced bird gets pulled back, overshoots, repeats - sqrt(NEIGHBOR_BLEND_WEIGHT *
+        // MAX_FORCE / spacing) lands right at the observed 0.4-0.6 Hz), the per-step velocity
+        // noise pumps it, and the targets' common-mode pull roughly doubles the synchronised
+        // part (measured: freezing both target weights halves it; the 52s target bob is NOT the
+        // driver). Alignment cannot damp it: velocity matching only removes RELATIVE motion, and
+        // this is the mode where neighbours already agree. The only absolute-frame damper,
+        // VERTICAL_DRAG, gives the mode a damping ratio of ~0.03 - a ~30x shortfall from
+        // critical - and raising it is off the table (it is a per-bird rectifier: banding
+        // risk, see Change 6).
+        //
+        // So damp the SHARED motion instead: each bird bleeds vertical velocity in proportion to
+        // its neighbourhood's alignment-weighted mean vy. For the in-phase mode that mean IS the
+        // bird's own vy, so the bounce sees near-critical damping (0.05/frame ~ zeta 0.5 at
+        // 0.5 Hz); a lone bird swooping through a level flock sees ~0, so individual dives,
+        // climbs and the knot-relief vertical escapes keep their full budget; and slow coordinated
+        // travel (following a target, the 0.1-0.3 Hz undulation) is driven far below resonance
+        // where response is damping-limited only weakly. Unlike VERTICAL_DRAG it exerts no
+        // per-bird pull toward level flight, so it adds no banding pressure.
+        // Measured (1,100-bird settled captures, 40 sim-s, headless): the coherent flock-wide
+        // bounce band (0.35-1.5 Hz) drops ~60% and per-bird bounce energy ~35%, while the slow
+        // undulation band (0.08-0.35 Hz) and the sheet's vertical extent stay within run-to-run
+        // variance. 0.08 measured no better than 0.05, and past critical damping it only starts
+        // to drag legitimate collective travel, so 0.05 it is.
+        const FLOCK_VERTICAL_DAMP = 0.05; // 0.0 = off. Damping per frame against the local mean vy.
+
 
         // == Bird behavior == //
         // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
@@ -4115,6 +4146,7 @@
             uniform float uUseWindow;
             uniform float uTotalTexels;
             uniform float uVerticalDrag;
+            uniform float uFlockVyDamp;
             uniform float uLevelingProgressive;
             uniform vec3 uBoundarySoftWeight;
             uniform vec3 uBoundarySoftStart;
@@ -4664,6 +4696,7 @@ ${updateNearestCode}
                     vec3 sepSum = vec3(0.0); float sepWSum = 0.0; float sepPeak = 0.0;
                     vec3 cohSum = vec3(0.0); float cohWSum = 0.0;
                     vec3 aliSum = vec3(0.0); float aliWSum = 0.0;
+                    float aliVySum = 0.0; // neighbours' actual vy, for the flock-scale damper
                     float hood = 0.0;
 
                     for (int j = 0; j < NUM_NEIGHBORS; j++) {
@@ -4714,6 +4747,7 @@ ${updateNearestCode}
                         sepSum += (-dirToward) * sepW; sepWSum += sepW;
                         cohSum += dirToward * cohW;    cohWSum += cohW;
                         aliSum += aliDir * aliW;       aliWSum += aliW;
+                        aliVySum += nearestVels[j].y * aliW;
                         sepPeak = max(sepPeak, sepW);
                         hood += max(max(sepW, cohW), aliW);
                     }
@@ -4775,6 +4809,16 @@ ${updateNearestCode}
                             float urgency = clamp(hood / max(uUrgencyRef, 0.0001), 0.0, 1.0);
                             acc += steer * uBlendWeight * drive * urgency * uUnifiedBlend;
                         }
+                    }
+
+                    // Flock-scale vertical damping (see FLOCK_VERTICAL_DAMP): bleed vy against the
+                    // neighbourhood's alignment-weighted mean vy. In-phase bounce -> that mean is
+                    // the bird's own vy and the ring-down is fast; a lone swoop through a level
+                    // flock -> the mean is ~0 and the manoeuvre keeps its full budget. Alignment
+                    // weights already carry the blind zone and topological falloff, so "what the
+                    // neighbourhood is doing" is measured exactly as the bird perceives it.
+                    if (uFlockVyDamp > 0.0001 && aliWSum > 0.0001) {
+                        acc.y -= (aliVySum / aliWSum) * uFlockVyDamp * uUnifiedBlend;
                     }
                 }
 
@@ -6441,6 +6485,7 @@ ${updateNearestCode}
             velocityUniforms["uUseWindow"] = { value: SPATIAL_SORT_ENABLED ? 1.0 : 0.0 };
             velocityUniforms["uTotalTexels"] = { value: WIDTH * WIDTH };
             velocityUniforms["uVerticalDrag"] = { value: VERTICAL_DRAG };
+            velocityUniforms["uFlockVyDamp"] = { value: FLOCK_VERTICAL_DAMP };
             velocityUniforms["uLevelingProgressive"] = { value: LEVELING_PROGRESSIVE };
             velocityUniforms["uBoundarySoftWeight"] = { value: new THREE.Vector3(BOUNDARY_SOFT_WEIGHT_X, BOUNDARY_SOFT_WEIGHT_Y, BOUNDARY_SOFT_WEIGHT_Z) };
             velocityUniforms["uBoundarySoftStart"] = { value: new THREE.Vector3(BOUNDARY_SOFT_START_X, BOUNDARY_SOFT_START_Y, BOUNDARY_SOFT_START_Z) };
