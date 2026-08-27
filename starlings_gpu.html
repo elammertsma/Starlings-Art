@@ -889,6 +889,9 @@
         // map the remote's D-pad to the few controls worth changing from the couch (see the TV block
         // in the load handler). Append ?tv=1 in a desktop browser to preview the behaviour.
         const IS_TV = STARLINGS_PARAMS.has('tv');
+        // Shareable reveal link: ?mp presets the secret monogram on from the first frame,
+        // no long-press needed. The long-press still toggles it off (and back) as usual.
+        const SECRET_PRESET = STARLINGS_PARAMS.has('mp');
 
         // How long the sim can be hidden/off-screen before we re-seed the flock on return.
         // Under this, we pause and seamlessly continue; over it, birds start fresh (with a gentle fade-in).
@@ -6935,6 +6938,12 @@ ${updateNearestCode}
             }, false);
 
             updateBoundaries();
+            // ?mp reveals the secret before the first frame. The fade is skipped: the page is
+            // still loading, so there is no toggle moment to ease from - it is simply already on.
+            if (SECRET_PRESET && !secretMode) {
+                toggleSecretMode();
+                if (secretMode) secretFactor = 1.0;
+            }
             initComputeRenderer();
 
             // Bird geometry: built by buildBirdMeshData() above - see it for the anatomy and
