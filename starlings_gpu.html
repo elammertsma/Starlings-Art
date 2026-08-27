@@ -1940,18 +1940,22 @@
         // around it without ever touching it. The birds feel the artwork through a signed
         // distance field built from the same vector paths that draw it, so the keep-out bubble
         // follows the letterforms, not just a box around them.
-        // The keep-out is a VIEW-ALIGNED CORRIDOR, like the predator's ray: each bird is
-        // projected along the camera's sight line onto the artwork's plane and kept clear of
-        // the silhouette there, so birds at ANY depth part around the monogram on screen -
-        // none cross in front of it or vanish behind it. Distances are measured in the
-        // artwork's plane (world units at its depth = a fixed SCREEN margin at every depth).
+        // The keep-out is a VIEW-ALIGNED CORRIDOR through the artwork's silhouette, in two
+        // halves that meet at its plane. IN FRONT of the artwork it is an ORTHOGONAL TUBE
+        // along the camera's central view axis - "a ray straight out of the screen", no
+        // perspective - whose world cross-section never narrows toward the camera, so even
+        // a close bird (huge on screen) clears the ink with its whole wingspan. BEHIND the
+        // artwork it follows the eye's perspective cone, which WIDENS with distance
+        // (negative perspective), so a far bird never slips into the screen silhouette and
+        // vanishes behind the ink. Birds at ANY depth part around the monogram on screen.
+        // Distances are measured in the artwork's plane (a fixed SCREEN margin per depth).
         // It is layered: the SOFT band steers (a force, so approaches stay graceful), while
         // the CLEARANCE is enforced as a position constraint in the position shader -
         // steering alone cannot promise a distance, because all forces share the global
         // acceleration cap, and a bird shoved by its own flock can out-carve the push.
         const SECRET_LONGPRESS_MS = 700;   // press-and-hold time on the info icon to toggle
-        const SECRET_CLEARANCE = 14.0;     // hard keep-out margin around the ink, plane units (a guarantee, not a tendency)
-        const SECRET_SOFTNESS = 32.0;      // width of the soft approach band beyond the clearance, plane units
+        const SECRET_CLEARANCE = 20.0;     // hard keep-out margin around the ink, plane units (a guarantee, not a tendency; sized to cover a wingspan, not just a bird's center)
+        const SECRET_SOFTNESS = 36.0;      // width of the soft approach band beyond the clearance, plane units
         const SECRET_AVOID_WEIGHT = 10.0;  // steering weight in the soft band (cohesion is 10, predator 15)
         const SECRET_HARD_WEIGHT = 40.0;   // extra shove inside the hard clearance (rises quadratically)
         // Cap on the constraint's footprint correction per physics step, plane units. Must
@@ -1959,11 +1963,23 @@
         // so no bird can out-run the wall; kept small so birds caught deep inside the
         // corridor when the mode toggles on sweep out over a few frames, never teleport.
         const SECRET_EVICT_STEP = 8.0;
-        const SECRET_HEIGHT = 150.0;       // rendered height of the monogram, world units (the box is ~135 tall - the art may poke above it)
-        const SECRET_Y_FRACTION = 0.52;    // vertical anchor in the flight box: 0 = bottom, 1 = top
+        // The monogram is sized from the SCREEN, not the world: it always takes up
+        // SECRET_SCREEN_FRACTION of the narrowest screen dimension - its width on portrait
+        // screens, its height on landscape ones - so it reads the same on a phone, a laptop
+        // and an ultrawide. The world height that achieves this is derived per resize from
+        // the camera projection at the artwork's depth (see updateSecretPlacement), and the
+        // distance field is rebuilt when the size moves materially, keeping the clearance
+        // in true plane units at any size.
+        const SECRET_SCREEN_FRACTION = 0.40;
+        const SECRET_HEIGHT_FALLBACK = 150.0; // world height until the camera exists to measure against
+        // Vertical anchor: the artwork's BOTTOM edge floats this many world units above the
+        // flight box's bottom, which tracks the photo's horizon across aspects - so however
+        // large the responsive sizing makes the artwork, it grows UPWARD from just above
+        // the windmill line into the sunset glow, and never sinks into the trees.
+        const SECRET_BOTTOM_LIFT = 18.0;
         const SECRET_Z_FRACTION = 0.5;     // depth anchor in the flight box: 0 = far wall, 1 = near wall (0.5 lands it at screen center)
         const SECRET_FADE_SECONDS = 1.6;   // fade in/out of both the artwork and its keep-out force
-        const SECRET_SDF_RES = 288;        // distance-field width in texels (height follows aspect)
+        const SECRET_SDF_RES = 384;        // distance-field width in texels (height follows aspect)
         const SECRET_INK = '#221c17';      // near-black warm ink, matching the birds against the sunset
 
         let BOUNDARY_X = 0; // This value is overwritten dynamically in updateBoundaries()
@@ -3354,6 +3370,11 @@
         const secretSdfTexel = new THREE.Vector2(0, 0);     // one texel in UV, for gradient taps
         const secretDistRange = new THREE.Vector2(0, 1);    // (min, span) that decodes the 8-bit field
         const SECRET_SDF_DIST_MIN = -12.0; // deepest inside-ink distance the field can express
+        let secretWorldH = SECRET_HEIGHT_FALLBACK;      // current world height, derived from the screen
+        let secretBuiltWorldH = 0;                      // world height the distance field was built at
+        // Scratch for the projection derivatives in updateSecretPlacement.
+        const _secretProj0 = new THREE.Vector3();
+        const _secretProj1 = new THREE.Vector3();
 
         // Squared 1D distance transform (Felzenszwalb & Huttenlocher). f holds squared distances
         // going in, d the lower envelope coming out; v/z are scratch (parabola indices/boundaries).
@@ -3400,13 +3421,87 @@
         // Draw the monogram's paths into a 2D canvas, mapping the SVG viewBox into a rectangle
         // of `pxPerWorld`-scaled world units centered in the canvas. Shared by the ink texture
         // and the SDF rasterization so the two can never disagree about where the ink is.
-        function secretDrawPaths(ctx, canvasW, canvasH, pxPerWorld, worldH) {
+        function secretDrawPaths(ctx, canvasW, canvasH, pxPerWorld, worldH, strokeWorld) {
             const svgScale = (worldH / SECRET_SVG.height) * pxPerWorld; // canvas px per SVG unit
             ctx.setTransform(svgScale, 0, 0, svgScale,
                 canvasW * 0.5 - SECRET_SVG.width * 0.5 * svgScale,
                 canvasH * 0.5 - SECRET_SVG.height * 0.5 * svgScale);
-            ctx.fill(new Path2D(SECRET_SVG.d), SECRET_SVG.fillRule);
+            const path = new Path2D(SECRET_SVG.d);
+            ctx.fill(path, SECRET_SVG.fillRule);
+            // Optional dilation for the distance-field mask: the calligraphy's hairline
+            // flourishes and ornamental dots are thinner than a field texel, and a feature
+            // the rasterized mask misses is a feature the birds fly straight through
+            // (measured: birds pressed ~6 units INSIDE the clearance around the dots).
+            // Stroking the outlines about a texel and a half wide guarantees every feature
+            // registers; the margin only ever errs outward, so it is invisible on screen.
+            if (strokeWorld > 0) {
+                ctx.lineWidth = strokeWorld * (SECRET_SVG.height / worldH); // world -> SVG units
+                ctx.stroke(path);
+            }
             ctx.setTransform(1, 0, 0, 1, 0, 0);
+        }
+
+        // Build (or rebuild) the distance field for a given rendered world height. The field
+        // stores absolute plane-unit distances, so it depends on the artwork's size: it is
+        // rebuilt whenever the responsive sizing moves materially (see updateSecretPlacement).
+        // Coverage pads the glyph rect far enough that the field still measures real
+        // distances across the whole influence radius; beyond it the shader adds the
+        // rect-exit distance analytically, so any config stays safe.
+        function secretBuildField(worldH) {
+            const aspect = SECRET_SVG.width / SECRET_SVG.height;
+            const worldW = worldH * aspect;
+            const pad = (SECRET_CLEARANCE + SECRET_SOFTNESS) * 1.15 + 4.0;
+            const halfW = worldW * 0.5 + pad;
+            const halfH = worldH * 0.5 + pad;
+            const resX = SECRET_SDF_RES;
+            const resY = Math.min(512, Math.round(resX * halfH / halfW));
+            const pxPerWorld = resX / (2 * halfW);
+            const sdfCanvas = document.createElement('canvas');
+            sdfCanvas.width = resX; sdfCanvas.height = resY;
+            const sdfCtx = sdfCanvas.getContext('2d', { willReadFrequently: true });
+            sdfCtx.fillStyle = '#fff';
+            sdfCtx.strokeStyle = '#fff';
+            secretDrawPaths(sdfCtx, resX, resY, pxPerWorld, worldH, 1.6 / pxPerWorld);
+            const img = sdfCtx.getImageData(0, 0, resX, resY).data;
+
+            const ink = new Uint8Array(resX * resY);
+            const open = new Uint8Array(resX * resY);
+            for (let i = 0; i < resX * resY; i++) {
+                const isInk = img[i * 4 + 3] > 127 ? 1 : 0;
+                ink[i] = isInk;
+                open[i] = 1 - isInk;
+            }
+            const dOut = secretEdt2d(ink, resX, resY);  // squared px distance to ink
+            const dIn = secretEdt2d(open, resX, resY);  // squared px distance to open air
+
+            const distMin = SECRET_SDF_DIST_MIN;
+            const distSpan = (pad - distMin);
+            const texData = new Uint8Array(resX * resY * 4);
+            for (let y = 0; y < resY; y++) {
+                for (let x = 0; x < resX; x++) {
+                    const i = y * resX + x;
+                    // Signed world-space distance: positive in open air, negative inside ink.
+                    const d = (ink[i] ? -Math.sqrt(dIn[i]) : Math.sqrt(dOut[i])) / pxPerWorld;
+                    const v = Math.max(0, Math.min(255, Math.round((d - distMin) / distSpan * 255)));
+                    // Canvas rows run top-down, texture V runs bottom-up: flip on write.
+                    const o = ((resY - 1 - y) * resX + x) * 4;
+                    texData[o] = texData[o + 1] = texData[o + 2] = v;
+                    texData[o + 3] = 255;
+                }
+            }
+            const old = secretSdfTexture;
+            secretSdfTexture = new THREE.DataTexture(texData, resX, resY, THREE.RGBAFormat, THREE.UnsignedByteType);
+            secretSdfTexture.minFilter = THREE.LinearFilter;
+            secretSdfTexture.magFilter = THREE.LinearFilter;
+            secretSdfTexture.generateMipmaps = false;
+            secretSdfTexture.wrapS = secretSdfTexture.wrapT = THREE.ClampToEdgeWrapping;
+            secretSdfTexture.needsUpdate = true;
+            if (old) old.dispose();
+
+            secretCoverageHalf.set(halfW, halfH);
+            secretSdfTexel.set(1 / resX, 1 / resY);
+            secretDistRange.set(distMin, distSpan);
+            secretBuiltWorldH = worldH;
         }
 
         // Build the ink texture, the distance field, and the scene mesh. Idempotent; returns
@@ -3416,16 +3511,16 @@
             if (!scene) return false;
             try {
                 const aspect = SECRET_SVG.width / SECRET_SVG.height;
-                const worldH = SECRET_HEIGHT;
-                const worldW = worldH * aspect;
 
                 // --- Ink texture (what the viewer sees) ---
+                // Drawn at a fixed resolution onto a unit-sized plane; the responsive size is
+                // applied as a mesh scale, so the ink never needs a rebuild.
                 const inkW = 1536, inkH = Math.round(inkW / aspect);
                 const inkCanvas = document.createElement('canvas');
                 inkCanvas.width = inkW; inkCanvas.height = inkH;
                 const inkCtx = inkCanvas.getContext('2d');
                 inkCtx.fillStyle = SECRET_INK;
-                secretDrawPaths(inkCtx, inkW, inkH, inkW / worldW, worldH);
+                secretDrawPaths(inkCtx, inkW, inkH, inkW / aspect, 1.0);
                 secretInkTexture = new THREE.CanvasTexture(inkCanvas);
                 secretInkTexture.minFilter = THREE.LinearFilter;
                 secretInkTexture.magFilter = THREE.LinearFilter;
@@ -3433,57 +3528,7 @@
                 secretInkTexture.wrapS = secretInkTexture.wrapT = THREE.ClampToEdgeWrapping;
 
                 // --- Distance field (what the birds feel) ---
-                // Coverage pads the glyph rect far enough that the field still measures real
-                // distances across the whole influence radius; beyond it the shader adds the
-                // rect-exit distance analytically, so any config stays safe.
-                const pad = (SECRET_CLEARANCE + SECRET_SOFTNESS) * 1.15 + 4.0;
-                const halfW = worldW * 0.5 + pad;
-                const halfH = worldH * 0.5 + pad;
-                const resX = SECRET_SDF_RES;
-                const resY = Math.min(512, Math.round(resX * halfH / halfW));
-                const pxPerWorld = resX / (2 * halfW);
-                const sdfCanvas = document.createElement('canvas');
-                sdfCanvas.width = resX; sdfCanvas.height = resY;
-                const sdfCtx = sdfCanvas.getContext('2d', { willReadFrequently: true });
-                sdfCtx.fillStyle = '#fff';
-                secretDrawPaths(sdfCtx, resX, resY, pxPerWorld, worldH);
-                const img = sdfCtx.getImageData(0, 0, resX, resY).data;
-
-                const ink = new Uint8Array(resX * resY);
-                const open = new Uint8Array(resX * resY);
-                for (let i = 0; i < resX * resY; i++) {
-                    const isInk = img[i * 4 + 3] > 127 ? 1 : 0;
-                    ink[i] = isInk;
-                    open[i] = 1 - isInk;
-                }
-                const dOut = secretEdt2d(ink, resX, resY);  // squared px distance to ink
-                const dIn = secretEdt2d(open, resX, resY);  // squared px distance to open air
-
-                const distMin = SECRET_SDF_DIST_MIN;
-                const distSpan = (pad - distMin);
-                const texData = new Uint8Array(resX * resY * 4);
-                for (let y = 0; y < resY; y++) {
-                    for (let x = 0; x < resX; x++) {
-                        const i = y * resX + x;
-                        // Signed world-space distance: positive in open air, negative inside ink.
-                        const d = (ink[i] ? -Math.sqrt(dIn[i]) : Math.sqrt(dOut[i])) / pxPerWorld;
-                        const v = Math.max(0, Math.min(255, Math.round((d - distMin) / distSpan * 255)));
-                        // Canvas rows run top-down, texture V runs bottom-up: flip on write.
-                        const o = ((resY - 1 - y) * resX + x) * 4;
-                        texData[o] = texData[o + 1] = texData[o + 2] = v;
-                        texData[o + 3] = 255;
-                    }
-                }
-                secretSdfTexture = new THREE.DataTexture(texData, resX, resY, THREE.RGBAFormat, THREE.UnsignedByteType);
-                secretSdfTexture.minFilter = THREE.LinearFilter;
-                secretSdfTexture.magFilter = THREE.LinearFilter;
-                secretSdfTexture.generateMipmaps = false;
-                secretSdfTexture.wrapS = secretSdfTexture.wrapT = THREE.ClampToEdgeWrapping;
-                secretSdfTexture.needsUpdate = true;
-
-                secretCoverageHalf.set(halfW, halfH);
-                secretSdfTexel.set(1 / resX, 1 / resY);
-                secretDistRange.set(distMin, distSpan);
+                secretBuildField(secretWorldH);
 
                 // --- The floating artwork ---
                 // Lives on the bird layer (1) so the bird pass depth-sorts it against the flock:
@@ -3491,7 +3536,9 @@
                 // it fail the depth test, birds in front paint over it. It is hidden during the
                 // sun shadow passes (see animate) so it cannot pollute the swarm-shadow maps,
                 // and it is never lent to layer 0, so the water reflection stays birds-only.
-                const geo = new THREE.PlaneGeometry(worldW, worldH);
+                // Unit-sized: the responsive world size is applied as a scale in
+                // updateSecretPlacement, so resizes never rebuild the mesh.
+                const geo = new THREE.PlaneGeometry(aspect, 1.0);
                 const mat = new THREE.ShaderMaterial({
                     uniforms: {
                         uMap: { value: secretInkTexture },
@@ -3521,6 +3568,9 @@
                     side: THREE.DoubleSide
                 });
                 secretMesh = new THREE.Mesh(geo, mat);
+                // Billboarded to the camera's fixed pitch: screen-parallel, so the design
+                // shows no keystone distortion and matches the corridor's plane exactly.
+                secretMesh.rotation.x = -CAMERA_ANGLE * Math.PI / 180;
                 secretMesh.renderOrder = -1; // before the flock within the transparent pass
                 secretMesh.layers.set(1);
                 secretMesh.frustumCulled = false;
@@ -3539,24 +3589,89 @@
 
         // Anchor the monogram in the flight box: centered horizontally, at the configured
         // fractions of the box's height and depth, following the box tilt the same way
-        // placeTargetOnOrbit does. Re-run on every updateBoundaries() so it tracks resizes.
+        // placeTargetOnOrbit does. The box tracks the photo's horizon across aspects, which
+        // is what keeps the artwork in the peach band of the sunset on any screen. Re-run on
+        // every updateBoundaries() so it tracks resizes.
+        //
+        // The SIZE is set from the screen, not the world: the artwork takes up
+        // SECRET_SCREEN_FRACTION of the narrowest screen dimension - width on portrait,
+        // height on landscape. The world height that achieves it comes from projecting two
+        // points one world unit apart at the artwork's depth through the live camera, giving
+        // pixels-per-world-unit exactly (FOV, aspect and camera pitch included). When the
+        // size moves materially the distance field is rebuilt, so the clearance stays in
+        // true plane units at any size.
+        // The camera's central view axis and the artwork plane's in-plane "up" (screen-up).
+        // The camera never moves, so these are constants; the artwork is billboarded onto
+        // the plane through its anchor perpendicular to this axis, which is what makes it
+        // "a ray straight out of the screen": screen-parallel, no keystone distortion, and
+        // uniform pixels-per-world-unit across the whole design.
+        const SECRET_VIEW_DIR = (() => {
+            const rx = -CAMERA_ANGLE * Math.PI / 180; // camera.rotation.x at init
+            return { y: Math.sin(rx), z: -Math.cos(rx) };
+        })();
+
         function updateSecretPlacement() {
             const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
-            const centerY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5;
             const tiltAngle = BOUNDARY_TILT_ANGLE * Math.PI / 180;
-            const cT = Math.cos(tiltAngle), sT = Math.sin(tiltAngle);
-            const ly = (SECRET_Y_FRACTION - 0.5) * BOUNDARY_HEIGHT;
+            const cT = Math.cos(tiltAngle);
             const zFromMin = SECRET_Z_FRACTION * depth;
-            secretCenter.set(
-                0,
-                centerY + ly * cT - zFromMin * sT,
-                ly * sT + zFromMin * cT + BOUNDARY_Z_MIN
-            );
-            if (secretMesh) secretMesh.position.copy(secretCenter);
+            // Depth from the box (tilt applied at its vertical middle); the Y anchor is
+            // bottom-anchored: the artwork's lowest edge floats SECRET_BOTTOM_LIFT above
+            // the box bottom (which tracks the photo's horizon), so the design grows
+            // upward into the sunset glow and never sinks into the trees. The plane is
+            // tilted screen-parallel, so its bottom edge drop in world Y is worldH/2
+            // scaled by the in-plane up's Y component.
+            const centerZ = zFromMin * cT + BOUNDARY_Z_MIN;
+            const upY = -SECRET_VIEW_DIR.z; // in-plane screen-up = (0, -dz, dy)
+            const anchorY = () => BOUNDARY_Y_OFFSET + SECRET_BOTTOM_LIFT + secretWorldH * 0.5 * upY;
+            secretCenter.set(0, anchorY(), centerZ);
+
+            const container = document.getElementById('webgl-container');
+            const cw = container && container.clientWidth > 0 ? container.clientWidth : window.innerWidth;
+            const ch = container && container.clientHeight > 0 ? container.clientHeight : window.innerHeight;
+            if (camera && cw > 0 && ch > 0) {
+                camera.updateMatrixWorld();
+                const artAspect = SECRET_SVG.width / SECRET_SVG.height;
+                // Size and position are mildly coupled (the bottom anchor moves the center
+                // as the art grows, which changes its distance a little), so run the solve
+                // twice; on a screen-parallel plane it converges immediately.
+                for (let round = 0; round < 2; round++) {
+                    _secretProj0.copy(secretCenter).project(camera);
+                    if (ch <= cw) {
+                        // Landscape: the artwork's HEIGHT is the fraction of the screen height.
+                        // One unit along the plane's screen-up:
+                        _secretProj1.set(0, secretCenter.y + upY, secretCenter.z + SECRET_VIEW_DIR.y).project(camera);
+                        const pxPerUnit = Math.abs(_secretProj1.y - _secretProj0.y) * 0.5 * ch;
+                        if (pxPerUnit > 0.0001) secretWorldH = (SECRET_SCREEN_FRACTION * ch) / pxPerUnit;
+                    } else {
+                        // Portrait: the artwork's WIDTH is the fraction of the screen width.
+                        _secretProj1.copy(secretCenter).setX(secretCenter.x + 1).project(camera);
+                        const pxPerUnit = Math.abs(_secretProj1.x - _secretProj0.x) * 0.5 * cw;
+                        if (pxPerUnit > 0.0001) secretWorldH = (SECRET_SCREEN_FRACTION * cw) / pxPerUnit / artAspect;
+                    }
+                    secretWorldH = Math.min(600, Math.max(30, secretWorldH));
+                    secretCenter.y = anchorY();
+                }
+            }
+
+            if (secretMesh) {
+                secretMesh.position.copy(secretCenter);
+                secretMesh.scale.set(secretWorldH, secretWorldH, 1);
+            }
+            // Rebuild the distance field when the rendered size has moved materially - the
+            // field stores absolute plane-unit distances, so it is size-dependent. The 4%
+            // deadband stops resize dribble from rebuilding every frame of a window drag.
+            if (secretAssetsReady && secretBuiltWorldH > 0 &&
+                Math.abs(secretWorldH - secretBuiltWorldH) / secretBuiltWorldH > 0.04) {
+                secretBuildField(secretWorldH);
+                secretRefreshUniforms();
+            }
             [typeof velocityUniforms !== 'undefined' ? velocityUniforms : null,
              typeof positionUniforms !== 'undefined' ? positionUniforms : null].forEach((u) => {
                 if (u && u["uSecretCenter"]) u["uSecretCenter"].value.copy(secretCenter);
             });
+            // Observable mirror for tests and tinkering, like window.secretModeActive.
+            window.secretPlacement = { x: secretCenter.x, y: secretCenter.y, z: secretCenter.z, worldH: secretWorldH };
         }
 
         // Push the built assets into the compute uniforms - the velocity shader's steering
@@ -3830,6 +3945,8 @@
             #define SECRET_EVICT_STEP ${SECRET_EVICT_STEP.toFixed(2)}
             #define SECRET_CAM_Y ${CAMERA_Y.toFixed(2)}
             #define SECRET_CAM_Z ${CAMERA_Z.toFixed(2)}
+            #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
+            #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
             uniform float uSecretActive;
             uniform vec3 uSecretCenter;
             uniform vec2 uSecretHalf;
@@ -3912,9 +4029,22 @@
                 // a few frames instead of teleporting. The radius also scales with the fade
                 // factor, so the corridor inflates gently.
                 if (uSecretActive > 0.001) {
-                    float sT0 = (uSecretCenter.z - SECRET_CAM_Z) / min(pos.z - SECRET_CAM_Z, -20.0);
-                    vec2 sHit = vec2(0.0, SECRET_CAM_Y) + (pos.xy - vec2(0.0, SECRET_CAM_Y)) * sT0;
-                    vec2 sp = sHit - uSecretCenter.xy;
+                    // Same two-half corridor as the velocity shader: orthogonal prism in
+                    // front of the artwork's billboarded plane, widening eye-cone behind it.
+                    vec3 sD = vec3(0.0, SECRET_VIEW_DY, SECRET_VIEW_DZ);   // central view axis
+                    vec3 sU = vec3(0.0, -SECRET_VIEW_DZ, SECRET_VIEW_DY);  // in-plane screen-up
+                    vec3 sRel = pos - uSecretCenter;
+                    float sT0 = 1.0;
+                    vec2 sp;
+                    if (dot(sRel, sD) <= 0.0) {
+                        sp = vec2(sRel.x, dot(sRel, sU));
+                    } else {
+                        vec3 sRc = pos - vec3(0.0, SECRET_CAM_Y, SECRET_CAM_Z);
+                        vec3 sCc = uSecretCenter - vec3(0.0, SECRET_CAM_Y, SECRET_CAM_Z);
+                        sT0 = dot(sCc, sD) / max(dot(sRc, sD), 20.0);
+                        vec3 sHit = sRc * sT0 - sCc;
+                        sp = vec2(sHit.x, dot(sHit, sU));
+                    }
                     vec2 uvRaw = sp / (2.0 * uSecretHalf) + 0.5;
                     vec2 uvC = clamp(uvRaw, 0.0, 1.0);
                     vec2 beyond = (uvRaw - uvC) * 2.0 * uSecretHalf;
@@ -3927,10 +4057,12 @@
                         ) + beyond;
                         float gLen = length(gPlan);
                         gPlan = (gLen > 0.0001) ? gPlan / gLen : vec2(0.0, 1.0);
-                        // Footprint correction in plane units, capped (see above); the bird's
-                        // own lateral move is the footprint move un-projected to its depth.
+                        // Footprint correction in plane units, capped (see above); the move
+                        // is the plane-basis direction mapped back to world, un-projected
+                        // to the bird's own depth.
                         float sMove = min(keep - sPlan, SECRET_EVICT_STEP * uDelta);
-                        pos.xy += gPlan * (sMove / max(sT0, 0.2));
+                        pos += vec3(gPlan.x, -SECRET_VIEW_DZ * gPlan.y, SECRET_VIEW_DY * gPlan.y)
+                             * (sMove / max(sT0, 0.2));
                     }
                 }
 
@@ -4057,6 +4189,8 @@
             #define SECRET_HARD_WEIGHT ${SECRET_HARD_WEIGHT.toFixed(2)}
             #define SECRET_CAM_Y ${CAMERA_Y.toFixed(2)}
             #define SECRET_CAM_Z ${CAMERA_Z.toFixed(2)}
+            #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
+            #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
 
             uniform float time;
             uniform vec2 mousePos;
@@ -4812,26 +4946,46 @@ ${updateNearestCode}
                 }
 
                 // Secret mode: steer around the floating monogram (see the SECRET_* config).
-                // The keep-out is a VIEW-ALIGNED CORRIDOR, like the predator's ray: each bird
-                // is projected along the camera's sight line onto the artwork's plane, the 2D
-                // field is sampled at that footprint, and the steer is purely lateral (world
-                // XY) - along the ray the occlusion never changes, so no force acts there.
-                // A bird at ANY depth whose footprint nears the silhouette is bent around it;
-                // an extruded 3D bubble was tried first and let birds cross in front of and
-                // behind the artwork, obscuring it. Distances are measured in the plane, so
-                // the cleared margin is the same SCREEN margin at every depth. Two rings do
-                // the steering: a soft approach band SECRET_SOFTNESS wide that bends paths
-                // early, and the hard SECRET_CLEARANCE ring the flock must never enter, whose
-                // shove rises quadratically to a predator-beating weight.
+                // The keep-out is a VIEW-ALIGNED CORRIDOR through the silhouette, in two
+                // halves that meet at the artwork's plane. In front: an ORTHOGONAL tube
+                // along the camera's central view axis (no perspective), so its world
+                // cross-section never narrows toward the camera and a close bird - huge on
+                // screen - still clears the ink with its whole wingspan. Behind: the eye's
+                // perspective cone, which widens with distance (negative perspective), so a
+                // far bird never enters the screen silhouette and vanishes behind the ink.
+                // The 2D field is sampled at the bird's corridor footprint and the steer is
+                // purely lateral (world XY) - along the corridor the occlusion never
+                // changes, so no force acts that way. An extruded 3D bubble was tried first
+                // and let birds cross in front of and behind the artwork, obscuring it.
+                // Two rings do the steering: a soft approach band SECRET_SOFTNESS wide that
+                // bends paths early, and the hard SECRET_CLEARANCE ring the flock must
+                // never enter, whose shove rises quadratically to a predator-beating weight.
                 // uSecretActive is uniform, so the texture taps stay in uniform control flow.
                 if (uSecretActive > 0.001) {
-                    // Camera ray footprint on the artwork plane. The camera never moves, so
-                    // its position is baked. The denominator is clamped away from zero so a
-                    // (transient, out-of-bounds) bird near the camera plane cannot blow up
-                    // the projection.
-                    float sT0 = (uSecretCenter.z - SECRET_CAM_Z) / min(pos.z - SECRET_CAM_Z, -20.0);
-                    vec2 sHit = vec2(0.0, SECRET_CAM_Y) + (pos.xy - vec2(0.0, SECRET_CAM_Y)) * sT0;
-                    vec2 sp = sHit - uSecretCenter.xy;
+                    // Corridor footprint on the artwork plane, in the plane's own basis
+                    // (world X across, screen-up along). The artwork is billboarded
+                    // perpendicular to the camera's central view axis; the camera never
+                    // moves, so axis and basis are baked constants.
+                    vec3 sD = vec3(0.0, SECRET_VIEW_DY, SECRET_VIEW_DZ);   // central view axis
+                    vec3 sU = vec3(0.0, -SECRET_VIEW_DZ, SECRET_VIEW_DY);  // in-plane screen-up
+                    vec3 sRel = pos - uSecretCenter;
+                    float sT0 = 1.0;
+                    vec2 sp;
+                    if (dot(sRel, sD) <= 0.0) {
+                        // In front of the plane: orthogonal projection along the view axis -
+                        // the corridor is the silhouette's own prism, straight out of the
+                        // screen, so even a bird right at the lens clears the whole design.
+                        sp = vec2(sRel.x, dot(sRel, sU));
+                    } else {
+                        // Behind: project through the camera eye - the cone that widens with
+                        // distance (denominator clamped so a transient outlier near the
+                        // camera cannot blow the projection up).
+                        vec3 sRc = pos - vec3(0.0, SECRET_CAM_Y, SECRET_CAM_Z);
+                        vec3 sCc = uSecretCenter - vec3(0.0, SECRET_CAM_Y, SECRET_CAM_Z);
+                        sT0 = dot(sCc, sD) / max(dot(sRc, sD), 20.0);
+                        vec3 sHit = sRc * sT0 - sCc;
+                        sp = vec2(sHit.x, dot(sHit, sU));
+                    }
                     vec2 uvRaw = sp / (2.0 * uSecretHalf) + 0.5;
                     vec2 uvC = clamp(uvRaw, 0.0, 1.0);
                     // Plane offset back to the coverage rect, so distances keep growing (and
@@ -4852,9 +5006,10 @@ ${updateNearestCode}
                         ) + beyond;
                         float gLen = length(gPlan);
                         gPlan = (gLen > 0.0001) ? gPlan / gLen : vec2(0.0, 1.0);
-                        // Lateral escape: the same direction in the bird's own (parallel) plane
-                        // moves the footprint along the gradient, scaled by the projection.
-                        vec3 away = vec3(gPlan, 0.0);
+                        // Lateral escape: the plane-basis gradient mapped back to world -
+                        // perpendicular to the view axis, so it moves the footprint along
+                        // the gradient without changing what the bird occludes en route.
+                        vec3 away = vec3(gPlan.x, -SECRET_VIEW_DZ * gPlan.y, SECRET_VIEW_DY * gPlan.y);
                         float sT = clamp((sOuter - sPlan) / max(SECRET_SOFTNESS, 0.001), 0.0, 1.0);
                         float sPush = sT * sT * (3.0 - 2.0 * sT); // soft approach band
                         float sHard = clamp((SECRET_CLEARANCE - sPlan) / max(SECRET_CLEARANCE, 0.001), 0.0, 1.0);
