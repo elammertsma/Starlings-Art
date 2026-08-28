@@ -1998,16 +1998,18 @@
         // along the view axis) and what fraction of that run is the dome. Behind the
         // plane the cross-section shrinks along the camera's perspective curve, then
         // domes shut - so birds wrap around the design's back at a comfortable reach.
+        // In FRONT of the plane the keep-out is not a knob at all: it is the exact
+        // SIGHT CONE - the union of every camera-to-ellipse ray, with sections that
+        // shrink linearly to a point at the camera while their centers slide onto the
+        // camera's own footprint. Its on-screen silhouette is therefore the monogram's
+        // ellipse at every depth: birds cross freely anywhere outside the visible
+        // design (over, under, beside, near or far), and none can ever appear in
+        // front of it. Fatter fronts (a rod; a flare about a fixed axis) were tried
+        // and read as invisible diagonal walls on wide screens, where the flight box
+        // is a thin slab and any excess cross-section cuts long tilted barriers
+        // through it.
         const SECRET_TIP_BEHIND = 200.0;
         const SECRET_TIP_ROUND = 0.5;
-        // Cap on the cross-section scale in FRONT of the artwork. At 1.0 the keep-out
-        // is a straight ROD of the fitted ellipse from the artwork's plane back past the
-        // camera: birds can come as close beside the design as the ellipse itself at any
-        // depth, yet none can cross between the camera and the artwork - the camera's
-        // footprint sits inside the ellipse, and a convex section contains every sight
-        // line whose two ends it contains. (>1 would let the front flare with
-        // perspective; that read as huge diagonal walls in the near field.)
-        const SECRET_BASE_MAX = 1.0;
         // In the soft band the outward push is traded for a TANGENTIAL slide as a bird
         // approaches head-on (0 = pure repulsion, 1 = pure slide at full approach). This is
         // what turns a flock pressing toward the far side into streams that arc around the
@@ -3674,11 +3676,16 @@
             const e = secretEllipseNorm;
             const camDist = (secretCenter.y - CAMERA_Y) * SECRET_VIEW_DIR.y
                           + (secretCenter.z - CAMERA_Z) * SECRET_VIEW_DIR.z;
+            // The camera's own footprint in the plane frame (x lateral, y in-plane up):
+            // the sight cone's apex, where the front sections converge.
+            const camOffY = (CAMERA_Y - secretCenter.y) * -SECRET_VIEW_DIR.z
+                          + (CAMERA_Z - secretCenter.z) * SECRET_VIEW_DIR.y;
             [typeof velocityUniforms !== 'undefined' ? velocityUniforms : null,
              typeof positionUniforms !== 'undefined' ? positionUniforms : null].forEach((u) => {
                 if (!u || !u["uSecretCenter"]) return;
                 u["uSecretCenter"].value.copy(secretCenter);
                 u["uSecretCamDist"].value = Math.max(camDist, 50.0);
+                u["uSecretCamOff"].value.set(0 - secretCenter.x, camOffY);
                 if (e) {
                     u["uSecretEllC"].value.set(e.cx * secretWorldH, e.cy * secretWorldH);
                     u["uSecretEllAxes"].value.set(e.a * secretWorldH, e.b * secretWorldH);
@@ -3943,7 +3950,6 @@
             #define SECRET_EVICT_STEP ${SECRET_EVICT_STEP.toFixed(2)}
             #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
-            #define SECRET_BASE_MAX ${SECRET_BASE_MAX.toFixed(2)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
             #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
             uniform float uSecretActive;
@@ -3952,6 +3958,7 @@
             uniform vec2 uSecretEllAxes;  // fitted ellipse semi-axes, plane units
             uniform vec2 uSecretEllRot;   // (cos, sin) of the ellipse orientation
             uniform float uSecretCamDist; // camera-to-artwork distance along the view axis
+            uniform vec2 uSecretCamOff;   // camera's lateral footprint in the plane frame
 
             // Approximate signed distance to an ellipse with semi-axes ab (exact on the
             // axes, close everywhere at these aspect ratios).
@@ -3960,23 +3967,31 @@
                 float k2 = length(p / (ab * ab));
                 return k1 * (k1 - 1.0) / max(k2, 1e-6);
             }
-            // Cross-section scale of the keep-out at signed depth w behind the artwork's
-            // plane. In front (w <= 0) it clamps at SECRET_BASE_MAX = 1: a straight rod
-            // of the fitted ellipse running from the artwork past the camera, which the
-            // convexity of the section turns into the no-crossing guarantee (see the
-            // config block). Behind, the section shrinks along the perspective curve and
-            // closes over a quarter-ellipse dome into the rounded tip.
+            // Cross-section scale of the keep-out BEHIND the artwork's plane (w >= 0):
+            // the section shrinks along the perspective curve, then closes over a
+            // quarter-ellipse dome into the rounded tip. The front side never comes
+            // here - see the sight-cone branch in secretDist.
             float secretConeScale(float w) {
                 float wL = SECRET_TIP_BEHIND * (1.0 - SECRET_TIP_ROUND);
-                if (w <= wL) return min(uSecretCamDist / max(uSecretCamDist + w, 1.0), SECRET_BASE_MAX);
+                if (w <= wL) return uSecretCamDist / (uSecretCamDist + w);
                 float sJoin = uSecretCamDist / (uSecretCamDist + wL);
                 float f = clamp((w - wL) / max(SECRET_TIP_BEHIND - wL, 0.001), 0.0, 1.0);
                 return max(sJoin * sqrt(max(1.0 - f * f, 0.0)), 0.02);
             }
-            // The rounded cone's field, in the artwork plane's basis (x lateral,
-            // y in-plane up, z depth behind the plane). Analytic and convex-ish:
-            // there is nothing for a bird to get stuck in.
+            // The keep-out's field, in the artwork plane's basis (x lateral, y in-plane
+            // up, z depth behind the plane). Analytic and convex-ish: there is nothing
+            // for a bird to get stuck in.
             float secretDist(vec3 lp) {
+                if (lp.z < 0.0) {
+                    // In front: the exact sight cone. t runs 1 at the artwork to 0 at
+                    // the camera; each section is the fitted ellipse scaled by t with
+                    // its center sliding onto the camera's footprint, so the boundary's
+                    // screen silhouette IS the monogram's ellipse at every depth.
+                    float t = max((uSecretCamDist + lp.z) / uSecretCamDist, 0.03);
+                    vec2 rel = lp.xy - mix(uSecretCamOff, uSecretEllC, t);
+                    vec2 e = vec2(dot(rel, uSecretEllRot), dot(rel, vec2(-uSecretEllRot.y, uSecretEllRot.x)));
+                    return secretEllDist(e, uSecretEllAxes * t);
+                }
                 vec2 sRel2 = lp.xy - uSecretEllC;
                 vec2 e = vec2(dot(sRel2, uSecretEllRot), dot(sRel2, vec2(-uSecretEllRot.y, uSecretEllRot.x)));
                 float s = secretConeScale(min(lp.z, SECRET_TIP_BEHIND));
@@ -4028,6 +4043,19 @@
                                         rand(vec2(spawnId, 3.1)),
                                         rand(vec2(spawnId, 5.9))) * 2.0 - 1.0;
                         pos = donor.xyz + off * PARK_SPREAD;
+                        // The spread must not carry a parked copy across the secret keep-out's
+                        // wall: donors legitimately ride AT the clearance, so a copy landing
+                        // just inside would THAW inside - in front of the artwork - with only
+                        // the slow escape steer to free it. Collapse exactly those copies onto
+                        // their donor (outside by construction); parked birds are not drawn,
+                        // and on thaw the separation force spreads the stack within a beat.
+                        if (uSecretActive > 0.001) {
+                            vec3 sD = vec3(0.0, SECRET_VIEW_DY, SECRET_VIEW_DZ);
+                            vec3 sU = vec3(0.0, -SECRET_VIEW_DZ, SECRET_VIEW_DY);
+                            vec3 sRel = pos - uSecretCenter;
+                            vec3 lp = vec3(sRel.x, dot(sRel, sU), dot(sRel, sD));
+                            if (secretDist(lp) < SECRET_CLEARANCE * uSecretActive) pos = donor.xyz;
+                        }
                     }
                     gl_FragColor = vec4(pos, spawnId);
                     return;
@@ -4159,6 +4187,7 @@
             uniform vec2 uSecretEllAxes;      // fitted ellipse semi-axes, plane units
             uniform vec2 uSecretEllRot;       // (cos, sin) of the ellipse orientation
             uniform float uSecretCamDist;     // camera-to-artwork distance along the view axis
+            uniform vec2 uSecretCamOff;       // camera's lateral footprint in the plane frame
 
             #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
             #define MAX_CHECKS ${MAX_CHECKS}
@@ -4210,7 +4239,6 @@
             #define SECRET_DEFLECT ${SECRET_DEFLECT.toFixed(2)}
             #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
-            #define SECRET_BASE_MAX ${SECRET_BASE_MAX.toFixed(2)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
             #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
 
@@ -4246,23 +4274,31 @@
                 float k2 = length(p / (ab * ab));
                 return k1 * (k1 - 1.0) / max(k2, 1e-6);
             }
-            // Cross-section scale of the keep-out at signed depth w behind the artwork's
-            // plane. In front (w <= 0) it clamps at SECRET_BASE_MAX = 1: a straight rod
-            // of the fitted ellipse running from the artwork past the camera, which the
-            // convexity of the section turns into the no-crossing guarantee (see the
-            // config block). Behind, the section shrinks along the perspective curve and
-            // closes over a quarter-ellipse dome into the rounded tip.
+            // Cross-section scale of the keep-out BEHIND the artwork's plane (w >= 0):
+            // the section shrinks along the perspective curve, then closes over a
+            // quarter-ellipse dome into the rounded tip. The front side never comes
+            // here - see the sight-cone branch in secretDist.
             float secretConeScale(float w) {
                 float wL = SECRET_TIP_BEHIND * (1.0 - SECRET_TIP_ROUND);
-                if (w <= wL) return min(uSecretCamDist / max(uSecretCamDist + w, 1.0), SECRET_BASE_MAX);
+                if (w <= wL) return uSecretCamDist / (uSecretCamDist + w);
                 float sJoin = uSecretCamDist / (uSecretCamDist + wL);
                 float f = clamp((w - wL) / max(SECRET_TIP_BEHIND - wL, 0.001), 0.0, 1.0);
                 return max(sJoin * sqrt(max(1.0 - f * f, 0.0)), 0.02);
             }
-            // The rounded cone's field, in the artwork plane's basis (x lateral,
-            // y in-plane up, z depth behind the plane). Analytic and convex-ish:
-            // there is nothing for a bird to get stuck in.
+            // The keep-out's field, in the artwork plane's basis (x lateral, y in-plane
+            // up, z depth behind the plane). Analytic and convex-ish: there is nothing
+            // for a bird to get stuck in.
             float secretDist(vec3 lp) {
+                if (lp.z < 0.0) {
+                    // In front: the exact sight cone. t runs 1 at the artwork to 0 at
+                    // the camera; each section is the fitted ellipse scaled by t with
+                    // its center sliding onto the camera's footprint, so the boundary's
+                    // screen silhouette IS the monogram's ellipse at every depth.
+                    float t = max((uSecretCamDist + lp.z) / uSecretCamDist, 0.03);
+                    vec2 rel = lp.xy - mix(uSecretCamOff, uSecretEllC, t);
+                    vec2 e = vec2(dot(rel, uSecretEllRot), dot(rel, vec2(-uSecretEllRot.y, uSecretEllRot.x)));
+                    return secretEllDist(e, uSecretEllAxes * t);
+                }
                 vec2 sRel2 = lp.xy - uSecretEllC;
                 vec2 e = vec2(dot(sRel2, uSecretEllRot), dot(sRel2, vec2(-uSecretEllRot.y, uSecretEllRot.x)));
                 float s = secretConeScale(min(lp.z, SECRET_TIP_BEHIND));
@@ -6498,6 +6534,7 @@ ${updateNearestCode}
             velocityUniforms["uSecretEllAxes"] = { value: new THREE.Vector2(1, 1) };
             velocityUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
             velocityUniforms["uSecretCamDist"] = { value: 500.0 };
+            velocityUniforms["uSecretCamOff"] = { value: new THREE.Vector2(0, 0) };
 
             positionUniforms = positionVariable.material.uniforms;
             positionUniforms["time"] = { value: 0.0 };
@@ -6514,6 +6551,7 @@ ${updateNearestCode}
             positionUniforms["uSecretEllAxes"] = { value: new THREE.Vector2(1, 1) };
             positionUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
             positionUniforms["uSecretCamDist"] = { value: 500.0 };
+            positionUniforms["uSecretCamOff"] = { value: new THREE.Vector2(0, 0) };
             secretRefreshUniforms();
 
             const error = gpuCompute.init();
