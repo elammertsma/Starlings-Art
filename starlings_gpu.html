@@ -1990,10 +1990,17 @@
         // because all forces share the global acceleration cap, and a bird shoved by its
         // own flock can out-carve the push.
         const SECRET_LONGPRESS_MS = 700;   // press-and-hold time on the info icon to toggle
-        const SECRET_CLEARANCE = 12.0;     // hard keep-out margin around the hull, plane units (a guarantee, not a tendency)
-        const SECRET_SOFTNESS = 23.4;      // width of the soft approach band beyond the clearance, plane units
-        const SECRET_AVOID_WEIGHT = 2.5;   // steering weight in the soft band (gentle - the wall guarantees the gap)
-        const SECRET_HARD_WEIGHT = 10.0;   // extra shove inside the hard clearance (rises quadratically)
+        // The barrier feels like the OUTER BOUNDARIES, not a wall: birds may overfly the
+        // nominal surface into the overshoot zone, where a spring force (not a position
+        // clamp) decelerates them and arcs them back out - so an approaching bird dips
+        // in slightly and turns around instead of pinning against a hard shell and
+        // sliding. Only the hard floor is position-enforced; it is what keeps every
+        // bird's screen footprint outside the visible design, so dips never cross it.
+        const SECRET_CLEARANCE = 12.0;     // nominal surface the steering aims for, plane units
+        const SECRET_HARD_FLOOR = 4.0;     // the GUARANTEE: no bird ever nearer than this (position-enforced)
+        const SECRET_SOFTNESS = 36.0;      // width of the soft approach band beyond the nominal surface
+        const SECRET_AVOID_WEIGHT = 2.5;   // steering weight in the soft band (gentle - it only bends paths)
+        const SECRET_HARD_WEIGHT = 6.0;    // overshoot spring, rising quadratically to full at the hard floor
         // How far behind the artwork the keep-out's rounded tip closes (world units
         // along the view axis) and what fraction of that run is the dome. Behind the
         // plane the cross-section shrinks along the camera's perspective curve, then
@@ -2011,10 +2018,11 @@
         const SECRET_TIP_BEHIND = 200.0;
         const SECRET_TIP_ROUND = 0.5;
         // In the soft band the outward push is traded for a TANGENTIAL slide as a bird
-        // approaches head-on (0 = pure repulsion, 1 = pure slide at full approach). This is
-        // what turns a flock pressing toward the far side into streams that arc around the
-        // design, instead of a tight ball piling against it.
-        const SECRET_DEFLECT = 0.8;
+        // approaches head-on (0 = pure repulsion, 1 = pure slide at full approach). Kept
+        // moderate: enough that a flock pressing toward the far side streams around the
+        // design instead of piling, low enough that head-on birds visibly TURN AROUND
+        // rather than riding the surface like a rail.
+        const SECRET_DEFLECT = 0.5;
 
         // Birds caught INSIDE the letterforms when the mode toggles on (the design's pockets:
         // the P's bowl, the M's arches, the swirl loops) must not be caged there by the
@@ -3947,6 +3955,7 @@
             // flock: ~0.8% of birds inside the clearance at any instant, closest at 0.2
             // units. The projection below makes the gap a guarantee instead of a tendency.
             #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
+            #define SECRET_HARD_FLOOR ${SECRET_HARD_FLOOR.toFixed(2)}
             #define SECRET_EVICT_STEP ${SECRET_EVICT_STEP.toFixed(2)}
             #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
@@ -4054,7 +4063,7 @@
                             vec3 sU = vec3(0.0, -SECRET_VIEW_DZ, SECRET_VIEW_DY);
                             vec3 sRel = pos - uSecretCenter;
                             vec3 lp = vec3(sRel.x, dot(sRel, sU), dot(sRel, sD));
-                            if (secretDist(lp) < SECRET_CLEARANCE * uSecretActive) pos = donor.xyz;
+                            if (secretDist(lp) < SECRET_HARD_FLOOR * uSecretActive) pos = donor.xyz;
                         }
                     }
                     gl_FragColor = vec4(pos, spawnId);
@@ -4086,16 +4095,17 @@
                 // a few frames instead of teleporting. The radius also scales with the fade
                 // factor, so the corridor inflates gently.
                 if (uSecretActive > 0.001) {
-                    // Same rounded cone as the velocity shader. Only birds OUTSIDE the
-                    // volume are held off its wall; one caught inside at toggle-on is
-                    // walked out by the velocity shader's escape steer and must be free
-                    // to cross the surface on its way.
+                    // Same field as the velocity shader, but only the HARD FLOOR is
+                    // enforced here - the springy overshoot zone above it is force-only,
+                    // so birds dip in and turn around instead of pinning on a shell.
+                    // A bird caught inside at toggle-on is walked out by the escape steer
+                    // and must be free to cross the surface on its way.
                     vec3 sD = vec3(0.0, SECRET_VIEW_DY, SECRET_VIEW_DZ);   // central view axis
                     vec3 sU = vec3(0.0, -SECRET_VIEW_DZ, SECRET_VIEW_DY);  // in-plane screen-up
                     vec3 sRel = pos - uSecretCenter;
                     vec3 lp = vec3(sRel.x, dot(sRel, sU), dot(sRel, sD));
                     float d3 = secretDist(lp);
-                    float keep = SECRET_CLEARANCE * uSecretActive;
+                    float keep = SECRET_HARD_FLOOR * uSecretActive;
                     if (d3 >= 0.0 && d3 < keep) {
                         // Outward direction by central differences - the field is analytic
                         // and smooth, so a numeric gradient is exact enough everywhere.
@@ -4232,6 +4242,7 @@
             #define PREDATOR_WEIGHT ${PREDATOR_WEIGHT.toFixed(2)}
             #define SUN_BRIGHTNESS ${SUN_BRIGHTNESS.toFixed(2)}
             #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
+            #define SECRET_HARD_FLOOR ${SECRET_HARD_FLOOR.toFixed(2)}
             #define SECRET_SOFTNESS ${SECRET_SOFTNESS.toFixed(2)}
             #define SECRET_AVOID_WEIGHT ${SECRET_AVOID_WEIGHT.toFixed(2)}
             #define SECRET_HARD_WEIGHT ${SECRET_HARD_WEIGHT.toFixed(2)}
@@ -5055,9 +5066,11 @@ ${updateNearestCode}
                 // purely lateral (world XY) - along the corridor the occlusion never
                 // changes, so no force acts that way. An extruded 3D bubble was tried first
                 // and let birds cross in front of and behind the artwork, obscuring it.
-                // Two rings do the steering: a soft approach band SECRET_SOFTNESS wide that
-                // bends paths early, and the hard SECRET_CLEARANCE ring the flock must
-                // never enter, whose shove rises quadratically to a predator-beating weight.
+                // Three zones do the steering: a soft approach band SECRET_SOFTNESS wide
+                // that bends paths early; the overshoot zone between the nominal surface
+                // and the hard floor, where a quadratic SPRING (no position clamp) turns
+                // an overflying bird around like the outer boundaries do; and the hard
+                // floor itself, the only line the position shader enforces.
                 // uSecretActive is uniform, so the texture taps stay in uniform control flow.
                 if (uSecretActive > 0.001) {
                     // Local frame: x lateral, y in-plane up (screen-up), z depth along the
@@ -5111,7 +5124,7 @@ ${updateNearestCode}
                             vec3 slide = normalize(mix(outDir, tang, SECRET_DEFLECT * approach));
                             float sT = clamp((sOuter - d3) / max(SECRET_SOFTNESS, 0.001), 0.0, 1.0);
                             float sPush = sT * sT * (3.0 - 2.0 * sT); // soft approach band
-                            float sHard = clamp((SECRET_CLEARANCE - d3) / max(SECRET_CLEARANCE, 0.001), 0.0, 1.0);
+                            float sHard = clamp((SECRET_CLEARANCE - d3) / max(SECRET_CLEARANCE - SECRET_HARD_FLOOR, 0.001), 0.0, 1.0);
                             vec3 sSteer = slide * uMaxSpeed - vel;
                             float sLen2 = length(sSteer);
                             if (sLen2 > MAX_FORCE) sSteer = (sSteer / sLen2) * MAX_FORCE;
