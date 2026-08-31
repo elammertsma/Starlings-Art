@@ -1201,6 +1201,17 @@
         const FLAP_GLIDE_TURN_FRACTION = 0.10; // effective ~0.08 after the ease-in/out envelope
         const FLAP_GLIDE_TURN_BANK     = 0.35; // rad (~20 deg) where the glide-turn fades in
         const FLAP_GLIDE_TURN_PERIOD   = 6.0;  // seconds per lottery draw
+        // -- The wrist flap-hinge --
+        // A vertical joint at the wrist, hinge line running straight back along the chord, so
+        // the wing stops flapping as one rigid board. The hand LAGS the arm through the beat:
+        // it droops below the arm while the arm rises (deepest at mid-upstroke), whips briefly
+        // above it as the arm turns over the top, and locks straight for the rest of the
+        // downstroke - the force stroke is the extended one, which is also why the deepest
+        // droop sits on the upstroke (same reasoning as MORPH_FLEX, which handles the chordwise
+        // half of the same flexion; this is the vertical half). Zero both angles to disable.
+        const FLAP_HINGE_DOWN   = 0.55; // rad (~32 deg) hand droop below the arm at mid-upstroke
+        const FLAP_HINGE_UP     = 0.28; // rad (~16 deg) tip whip above the arm after the top reversal
+        const FLAP_HINGE_WINDOW = 1.05; // rad of stroke phase the whip occupies (~1/3 of the downstroke)
         const FLAP_RATE_VARIANCE = 0.3;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
 
         // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
@@ -2645,7 +2656,7 @@
         // the banked X axis plus the wingbeat in one, the four morph weights in the other.
         // See birdPoseFS for why this is not simply done in the vertex shader.
         let poseMaterial = null;
-        let poseRenderTarget1 = null, poseRenderTarget2 = null;
+        let poseRenderTarget1 = null, poseRenderTarget2 = null, poseRenderTarget3 = null;
 
         function initBirdPose() {
             if (!gpuCompute) return;
@@ -2653,9 +2664,11 @@
             // targets bound to the dead context rather than leaking them.
             if (poseRenderTarget1) poseRenderTarget1.dispose();
             if (poseRenderTarget2) poseRenderTarget2.dispose();
+            if (poseRenderTarget3) poseRenderTarget3.dispose();
             if (poseMaterial) poseMaterial.dispose();
             poseRenderTarget1 = gpuCompute.createRenderTarget();
             poseRenderTarget2 = gpuCompute.createRenderTarget();
+            poseRenderTarget3 = gpuCompute.createRenderTarget();
             const u = { texturePosition: { value: null },
                         textureVelocity: { value: null },
                         time:            { value: 0.0 },
@@ -2698,6 +2711,8 @@
             gpuCompute.doRenderTarget(poseMaterial, poseRenderTarget1);
             u.uPoseOut.value = 1.0;
             gpuCompute.doRenderTarget(poseMaterial, poseRenderTarget2);
+            u.uPoseOut.value = 2.0;
+            gpuCompute.doRenderTarget(poseMaterial, poseRenderTarget3);
             u.texturePosition.value = null;
             u.textureVelocity.value = null;
         }
@@ -5543,6 +5558,9 @@ ${updateNearestCode}
             #define FLAP_GLIDE_TURN_FRACTION ${FLAP_GLIDE_TURN_FRACTION.toFixed(3)}
             #define FLAP_GLIDE_TURN_BANK ${FLAP_GLIDE_TURN_BANK.toFixed(3)}
             #define FLAP_GLIDE_TURN_PERIOD ${FLAP_GLIDE_TURN_PERIOD.toFixed(2)}
+            #define FLAP_HINGE_DOWN ${FLAP_HINGE_DOWN.toFixed(3)}
+            #define FLAP_HINGE_UP ${FLAP_HINGE_UP.toFixed(3)}
+            #define FLAP_HINGE_WINDOW ${FLAP_HINGE_WINDOW.toFixed(3)}
             #define MORPH_ENABLE ${MORPH_ENABLE.toFixed(2)}
             #define MORPH_WRIST_X ${MORPH_WRIST_X.toFixed(3)}
             #define MORPH_WRIST_Z ${MORPH_WRIST_Z.toFixed(3)}
@@ -5811,14 +5829,32 @@ ${updateNearestCode}
                     // left one (mesh -x); it sweeps forward while the inner tracks back.
                     float asym   = clamp(banking / MORPH_BANK_REF, -1.0, 1.0);
 
+                // The wrist hinge through the beat cycle (see FLAP_HINGE_*). theta is the same
+                // warped phase the wave uses, so the hinge stays in step with the sharpened
+                // downstroke. Three regimes, all meeting at zero so the motion is seamless:
+                //   upstroke (cos theta > 0): the hand lags and DROOPS below the rising arm,
+                //     deepest at mid-upstroke, easing to straight at both reversals;
+                //   top reversal into early downstroke: the tip WHIPS briefly above the arm as
+                //     the arm turns down - one sine bump over FLAP_HINGE_WINDOW of phase;
+                //   the rest of the downstroke: locked straight. The force stroke is the
+                //     extended one - do not add droop here to fake power.
+                // Scaled by flapAmp so a gliding or shallow-beating wing holds straight.
+                float theta = wavePhase + uFlapSnap * demand * (1.0 - FLAP_FLARE_SOFT * brake) * sin(wavePhase);
+                float hinge = -FLAP_HINGE_DOWN * max(cos(theta), 0.0);
+                float dsPhase = mod(theta - 1.5707963, 6.2831853);
+                hinge += FLAP_HINGE_UP * sin(clamp(dsPhase / FLAP_HINGE_WINDOW, 0.0, 1.0) * 3.14159265);
+                hinge *= flapAmp;
+
                 if (uPoseOut < 0.5) {
                     // The banked frame is orthonormal, so the vertex shader can rebuild the Y
                     // axis as cross(zAxis, xAxisBanked) and zAxis from the velocity it already
                     // reads. Only the X axis has to travel. The fourth channel is the beat -
                     // wave * flapAmp - which is the only combination of the two the mesh uses.
                     gl_FragColor = vec4(xAxisBanked, wave * flapAmp);
-                } else {
+                } else if (uPoseOut < 1.5) {
                     gl_FragColor = vec4(wFold, wFlex, wFlare, asym);
+                } else {
+                    gl_FragColor = vec4(hinge, 0.0, 0.0, 0.0);
                 }
             }
         `;
@@ -5882,6 +5918,7 @@ ${updateNearestCode}
             // Per-bird pose, computed once per bird per frame by birdPoseFS.
             uniform sampler2D texturePose1;   // xyz = banked X axis, w = beat (wave * flapAmp)
             uniform sampler2D texturePose2;   // morph weights: fold, flex, flare, turn asymmetry
+            uniform sampler2D texturePose3;   // x = wrist flap-hinge angle (rad), rest unused
 
             void main() {
                 // Identity comes from the stable spawn ID in position.w, never from the texel
@@ -5915,6 +5952,7 @@ ${updateNearestCode}
                 vec3 rawVel = velData.xyz;
                 vec4 pose1 = texture2D(texturePose1, reference);
                 vec4 pose2 = texture2D(texturePose2, reference);
+                float hingeAng = texture2D(texturePose3, reference).x;
                 vFeather = clamp(aRig.y + aRig.z, 0.0, 1.0);
 
                 // Heading. Derived exactly as birdPoseFS derives it, because the X axis it
@@ -6004,8 +6042,28 @@ ${updateNearestCode}
                 // The AMPLITUDE keys off the morphed x, so a folded or flexed wing sweeps through a
                 // correspondingly smaller arc instead of hinging as if it were still fully spread.
                 float wingMask = smoothstep(0.35, 0.6, abs(position.x));
-                float flap = beat * wingMask * abs(mPos.x) * 0.5;
+                // The arm's board rotation uses the distance ALONG the wing (pre-hinge |x|):
+                // the hinge bends the wing at the wrist but does not change its length.
+                float xw = abs(mPos.x);
+                float flap = beat * wingMask * xw * 0.5;
                 float bounce = beat * 0.05;
+                // Wrist flap-hinge: everything outboard of the wrist rotates out of the arm's
+                // plane by hingeAng (from the pose pass; negative = hand drooping). The lever
+                // is measured on the MORPHED wing, so a flex-folded upstroke hand both sweeps
+                // back and droops - the two halves of the same wrist flexion. The bend
+                // foreshortens the hand's reach; the crease at the wrist is real anatomy.
+                float lever = max(xw - MORPH_WRIST_X, 0.0);
+                flap += sin(hingeAng) * lever * wingMask;
+                mPos.x -= sign(mPos.x) * (1.0 - cos(hingeAng)) * lever;
+                // Tilt the hand's normal with it, eased in across the crease so lighting does
+                // not pop at the hinge line.
+                if (lever > 0.0001 && aRig.y > 0.5) {
+                    float nw = smoothstep(0.0, 0.5, lever) * hingeAng;
+                    float sxn = (mPos.x >= 0.0) ? 1.0 : -1.0;
+                    vec2 nr = vec2(sxn * mNrm.x, mNrm.y);
+                    nr = vec2(nr.x * cos(nw) - nr.y * sin(nw), nr.x * sin(nw) + nr.y * cos(nw));
+                    mNrm = normalize(vec3(sxn * nr.x, nr.y, mNrm.z));
+                }
 
                 // Bouncing and wing effect for flapping
                 // Per-bird size: global size scaled by this bird's random size variance.
@@ -6223,7 +6281,7 @@ ${updateNearestCode}
                 vec3 finalColor = emissive + finalBase * (ambient + lightColor * diff * sunOcclusion) + specular * sunOcclusion + iridescence * sunOcclusion;
 
                 float alignment = pow(max(0.0, dot(-viewDir, lightDir)), 13.0); 
-                vec3 bloom = vec3(1.000, 0.639, 0.302) * alignment * (1.0 + vFresnel * 4.0) * 0.15; 
+                vec3 bloom = vec3(1.000, 0.639, 0.302) * alignment * (1.0 + vFresnel * 4.0) * 0.45; 
                 finalColor += bloom * faceMask;
 
                 float fogDist = 1.0; 
@@ -7057,6 +7115,7 @@ ${updateNearestCode}
                     // Per-bird pose, written each frame by birdPoseFS.
                     texturePose1: { value: null },
                     texturePose2: { value: null },
+                    texturePose3: { value: null },
                     // Start the visibility edge at 0 so the very first frames render nothing
                     // and the initial flock fades in via the animate loop (which drives these
                     // from smoothActiveBoids), instead of popping in as a full batch.
@@ -7976,6 +8035,7 @@ ${updateNearestCode}
                             m.uniforms.textureVelocity.value = velRT.texture;
                             m.uniforms.texturePose1.value = poseRenderTarget1 ? poseRenderTarget1.texture : null;
                             m.uniforms.texturePose2.value = poseRenderTarget2 ? poseRenderTarget2.texture : null;
+                            m.uniforms.texturePose3.value = poseRenderTarget3 ? poseRenderTarget3.texture : null;
                             m.uniforms.time.value = birdTime;
                             m.uniforms.uUserLimit.value = userBirdCount;
                             m.uniforms.uActiveBoids.value = smoothActiveBoids;
