@@ -1507,10 +1507,19 @@
                                          // a discrete signal. The rest ride already-smooth inputs.
         // The rig. The wrist sits on the leading edge; MORPH_HAND_LO/HI is the blend band over
         // which a vertex stops belonging to the arm and starts belonging to the hand.
-        const MORPH_WRIST_X     = 1.75;  // along the span, unit geometry (tips are at 4.0)
-        const MORPH_WRIST_Z     = 0.60;
-        const MORPH_HAND_LO     = 1.20;
-        const MORPH_HAND_HI     = 2.40;
+        // The wrist sits at ~28% along the wing from the body, not 39% as first modelled.
+        // Anatomy: the standard ringing "wing length" is measured FROM THE CARPAL JOINT to the
+        // longest primary tip - 11.8-13.8 cm in a starling - against a body-to-tip wing of
+        // ~17.5 cm, which puts the joint at 27-31%. Flight photos read the same: the leading
+        // edge kinks (and the alula sits) about a quarter of the way out. Both wrist hinges -
+        // the chordwise fold and the vertical flap-lag - share this joint.
+        // Re-verified at this position: the pose-composition self-intersection sweep is clean
+        // up to a 60 deg hand cap (MORPH_HAND_MAX 50 keeps its margin), and the span
+        // multipliers below were re-solved so every pose still hits its literature target.
+        const MORPH_WRIST_X     = 1.35;  // along the span, unit geometry (tips are at 4.0)
+        const MORPH_WRIST_Z     = 0.72;  // on the leading-edge line at that x
+        const MORPH_HAND_LO     = 0.95;
+        const MORPH_HAND_HI     = 1.75;
         // FOLD - fast glide through dive tuck. Driven by AIRSPEED, not dive angle: a gliding
         // jackdaw's span tracks speed with no significant dependence on glide angle (p = 0.53).
         // Targets: span 1.0 -> 0.72 b, hand sweep to ~45 deg, tail furled to a spike.
@@ -1520,7 +1529,8 @@
                                          // against the LIVE percentiles in the FLAP_UCURVE note.
         const MORPH_FOLD_HAND   = 45.0;
         const MORPH_FOLD_ARM    = 12.0;
-        const MORPH_FOLD_SPAN   = 1.02;  // extra span scale ON TOP of what the sweep already costs
+        const MORPH_FOLD_SPAN   = 1.14;  // extra span scale ON TOP of what the sweep already costs
+                                         // (re-solved for the 28% wrist: hits span ratio 0.72 exactly)
                                          // (~1.0: at 45 deg the sweep alone already pays the span)
         const MORPH_FOLD_TAIL   = 0.15;  // tail width multiplier at full fold
         // FLEX - the upstroke. This is the big one and it is easy to get backwards: the DOWNSTROKE
@@ -1528,7 +1538,7 @@
         // make negative lift. Passerine span ratio (mid-upstroke / mid-downstroke) is 0.35-0.45.
         const MORPH_FLEX_HAND   = 50.0;
         const MORPH_FLEX_ARM    = 18.0;
-        const MORPH_FLEX_SPAN   = 0.62;
+        const MORPH_FLEX_SPAN   = 0.73; // re-solved for the 28% wrist: hits span ratio 0.41 exactly
         // FLARE - braking. Wrists thrown forward, shoulders protracted, tail fanned wide.
         const MORPH_FLARE_HAND  = 22.0;  // applied NEGATIVE: forward sweep
         const MORPH_FLARE_ARM   = 8.0;

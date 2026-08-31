@@ -18,7 +18,16 @@ handwing sweeping and arm flexion"):
 |---|---|---|
 | **Wrist (chordwise)** | `MORPH_WRIST_X/Z`, on the leading edge | sweeps the hand fore/aft in the wing plane, weighted by the per-vertex rig tag |
 | **Wrist (flap)** | the same wrist, hinge line running straight back along the chord | bends the hand OUT of the arm's plane during the beat — see *The flap-hinge* below |
-| **Shoulder** | the wing root | the whole wing, carrying the already-rotated hand |
+| **Shoulder** | the wing root | the whole wing — the main flap stroke pivots here (the humerus drives the beat), carrying the already-rotated hand |
+
+**The wrist sits at ~28% along the wing from the body** (`MORPH_WRIST_X` = 1.35 of the 0.3→4.0
+wing). Anchor: the standard ringing "wing length" is measured *from the carpal joint* to the
+longest primary tip — 11.8–13.8 cm in a starling — against a body-to-tip wing of ~17.5 cm,
+placing the joint at 27–31%; flight photos read the same (the leading-edge kink and the alula sit
+about a quarter of the way out). It was first modelled at 39%, which read as a hand-heavy wing.
+Moving it required re-solving `MORPH_FOLD_SPAN`/`MORPH_FLEX_SPAN` (the longer hand folds more
+per degree) so every pose still hits its literature target, and re-running the self-intersection
+sweep at the new joint: clean up to a 60° hand cap, so `MORPH_HAND_MAX` = 50 keeps extra margin.
 
 Each vertex carries an `aRig` attribute: `.x` is its hand weight (0 on the arm, 1 out past the
 wrist, smooth across `MORPH_HAND_LO..HI`), `.y` marks a wing vertex and `.z` a tail vertex. It is a
