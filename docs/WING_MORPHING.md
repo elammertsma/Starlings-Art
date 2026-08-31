@@ -44,7 +44,7 @@ the turn asymmetry, with no combinatorial blending.
 | Weight | Driven by | Needs state? |
 |---|---|---|
 | `wFold` | airspeed, normalised into the flock's min/max band | no |
-| `wFlex` | the flap `wave` — its raised half | no |
+| `wFlex` | the warped stroke phase — peaked just past mid-upstroke (see guardrail 4) | no |
 | `wFlare` | `brake`, decoded from `velocity.w` | **yes**, eased over `MORPH_BLEND_TIME` |
 | `asym` | `banking`, signed | no (already eased at `BANK_ROLL_TIME`) |
 
@@ -109,6 +109,17 @@ Guardrail notes. These were all modelled the other way round at first; do not re
    posture — force scales with span and area, so the force stroke is the spread stroke. The wing
    folds on the way up so it does not make negative lift. Modelling a "slight bend for more force"
    on the downstroke inflates the wing exactly when it should be widest.
+1b. **...and the fold follows STROKE PHASE, not wing height.** The first implementation drove
+   `wFlex` off the wave's *value*, which made the wing equally folded in late upstroke and early
+   downstroke — no bird does that. The digitised span-vs-phase trace (Rosén et al. 2004, thrush
+   nightingale at 10 m/s) reads, as fraction of full extension: **0.83 at the top reversal**,
+   0.96–1.00 through the whole downstroke, 0.97 at the bottom, **minimum 0.34 just past
+   mid-upstroke**. So the early downstroke is a fully extended wing angled upward, the top
+   reversal is the classic raised V (~4/5 spread, still opening), and the tuck lives on the
+   upstroke, lagging slightly. `wFlex = pow(max(cos(θ − FLAP_FLEX_LAG), 0), FLAP_FLEX_SHARP)`
+   fits that trace to within its own per-beat scatter (max error 0.05). Corroborated by the
+   house martin's mid-upstroke "pause", the zebra finch's extension-velocity peak at the
+   upstroke→downstroke transition, and bird-mimicking robot schedules (Johansson 2024).
 2. **Turning birds show no span asymmetry.** Measured pigeon turns found no contralateral
    difference in wing length, area, angle of attack or amplitude. The real signature is the *outer*
    wing sweeping forward and the inner tracking more laterally. The familiar murmuration "flash" is
@@ -188,8 +199,8 @@ zero both angles to disable):
 |---|---|---|
 | Bottom reversal | straight (0°) | about to lift |
 | Mid-upstroke | **droops −32°** below the rising arm | the hand trails; this is the vertical half of the same wrist flexion whose chordwise half is `MORPH_FLEX` (sweep + span 0.41) — the two share the phase and compose into the folded upstroke silhouette |
-| Top reversal | passing through, whip beginning | the arm turns down while the tip is still finishing its rise |
-| Early downstroke | **whips +16°** above the arm, one sine bump over `FLAP_HINGE_WINDOW` (~⅓ of the downstroke) | tip inertia carries it past the arm |
+| Top reversal | passing through, whip beginning; chordwise flex still ~26% (the raised, still-opening V) | the arm turns down while the tip is still finishing its rise |
+| Early downstroke | fully extended and angled up; tip **whips +16°** above the arm, one sine bump over `FLAP_HINGE_WINDOW` (~⅓ of the downstroke) | tip inertia carries it past the arm; the last of the re-extension completes here |
 | Rest of the downstroke | locked straight | the force stroke is the extended one — never add droop here to fake power |
 
 The hinge angle is computed per bird in the pose pass (third pose target, `texturePose3`) from

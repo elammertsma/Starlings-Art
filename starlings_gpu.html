@@ -1212,6 +1212,18 @@
         const FLAP_HINGE_DOWN   = 0.55; // rad (~32 deg) hand droop below the arm at mid-upstroke
         const FLAP_HINGE_UP     = 0.28; // rad (~16 deg) tip whip above the arm after the top reversal
         const FLAP_HINGE_WINDOW = 1.05; // rad of stroke phase the whip occupies (~1/3 of the downstroke)
+        // -- Flex timing --
+        // The chordwise upstroke fold follows STROKE PHASE, not wing height. The digitised
+        // span-vs-phase trace for a cruising passerine (Rosen et al. 2004, thrush nightingale
+        // at 10 m/s, their Fig. 4) reads, as fraction of full extension: 0.83 at the TOP
+        // reversal, 0.96-1.00 through the downstroke, 0.97 at the bottom, minimum 0.34 just
+        // past MID-UPSTROKE. So the wing leaves the top nearly spread, flies the whole
+        // downstroke extended, and the fold lives on the upstroke - lagging slightly, with the
+        // last of the re-extension spilling just past the top. cos(theta - LAG) placed the
+        // minimum and shoulders; the SHARP exponent broadens the curve to match the trace's
+        // plateau ("the wings pause during mid-upstroke" - Rosen et al. 2007).
+        const FLAP_FLEX_LAG   = 0.35; // rad the fold lags mid-upstroke
+        const FLAP_FLEX_SHARP = 0.6;  // curve broadening; 1.0 = pure cosine lobe
         const FLAP_RATE_VARIANCE = 0.3;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
 
         // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
@@ -5571,6 +5583,8 @@ ${updateNearestCode}
             #define FLAP_HINGE_DOWN ${FLAP_HINGE_DOWN.toFixed(3)}
             #define FLAP_HINGE_UP ${FLAP_HINGE_UP.toFixed(3)}
             #define FLAP_HINGE_WINDOW ${FLAP_HINGE_WINDOW.toFixed(3)}
+            #define FLAP_FLEX_LAG ${FLAP_FLEX_LAG.toFixed(3)}
+            #define FLAP_FLEX_SHARP ${FLAP_FLEX_SHARP.toFixed(3)}
             #define MORPH_ENABLE ${MORPH_ENABLE.toFixed(2)}
             #define MORPH_WRIST_X ${MORPH_WRIST_X.toFixed(3)}
             #define MORPH_WRIST_Z ${MORPH_WRIST_Z.toFixed(3)}
@@ -5828,12 +5842,19 @@ ${updateNearestCode}
                 // shows through amplitude, duty cycle, and a phase warp that sharpens the
                 // downstroke under load - all of which leave the beat rate itself untouched.
                 float wavePhase = time * flapSpeed + hash * 6.28;
-                float wave = sin(wavePhase + uFlapSnap * demand * (1.0 - FLAP_FLARE_SOFT * brake) * sin(wavePhase));
+                // theta is the warped stroke phase; wave = sin(theta) is what the mesh's beat
+                // follows, and the flex and the wrist hinge read the SAME phase so all three
+                // stay in step through the sharpened downstroke.
+                float theta = wavePhase + uFlapSnap * demand * (1.0 - FLAP_FLARE_SOFT * brake) * sin(wavePhase);
+                float wave = sin(theta);
                     float wFold  = smoothstep(MORPH_FOLD_START, MORPH_FOLD_FULL, speedNorm);
-                    // Flexion is on the UPSTROKE. 'wave' drives the wing's vertical offset, so
-                    // wave > 0 is the wing raised - that is the folded half of the beat, not the
-                    // extended one. Getting this backwards inflates the wing on the power stroke.
-                    float wFlex  = smoothstep(-0.15, 0.85, wave) * flapAmp;
+                    // Flexion follows STROKE PHASE (see FLAP_FLEX_*): peaked just past
+                    // mid-upstroke, ~26% still present at the top reversal, gone through the
+                    // whole downstroke. It must NOT follow the wave's height - folded-when-
+                    // raised makes late upstroke and early downstroke identical, and no bird
+                    // does that: the measured wing is 0.34 extended at mid-upstroke yet 0.96+
+                    // through the downstroke at the same heights.
+                    float wFlex  = pow(max(cos(theta - FLAP_FLEX_LAG), 0.0), FLAP_FLEX_SHARP) * flapAmp;
                     float wFlare = brake;
                     // Signed turn asymmetry. banking > 0 is a right bank, so the OUTER wing is the
                     // left one (mesh -x); it sweeps forward while the inner tracks back.
@@ -5849,7 +5870,6 @@ ${updateNearestCode}
                 //   the rest of the downstroke: locked straight. The force stroke is the
                 //     extended one - do not add droop here to fake power.
                 // Scaled by flapAmp so a gliding or shallow-beating wing holds straight.
-                float theta = wavePhase + uFlapSnap * demand * (1.0 - FLAP_FLARE_SOFT * brake) * sin(wavePhase);
                 float hinge = -FLAP_HINGE_DOWN * max(cos(theta), 0.0);
                 float dsPhase = mod(theta - 1.5707963, 6.2831853);
                 hinge += FLAP_HINGE_UP * sin(clamp(dsPhase / FLAP_HINGE_WINDOW, 0.0, 1.0) * 3.14159265);
