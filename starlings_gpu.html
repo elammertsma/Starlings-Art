@@ -608,7 +608,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.12.2 build 111<br />
+                    Version 0.23.0 build 187<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1098,8 +1098,8 @@
         // You can adjust this to adjust the overall speed of the flock. It does cause behavior
         // changes since the forces are tuned for a certain speed range. Maybe something to fix.
         const SPEED_MULT = 1.0; // 1.0
-        let MIN_SPEED = 0.7; // 0.7
-        let MAX_SPEED = 1.4; // 1.4
+        let MIN_SPEED = 1.2; // 0.7
+        let MAX_SPEED = 1.5; // 1.4
         const MAX_FORCE = 0.05; // 0.05
         const MAX_TURN_ANGLE_BASE = 0.07; // 0.06
         let MAX_TURN_ANGLE = 0.04; // 0.06
@@ -1996,32 +1996,13 @@
         // in slightly and turns around instead of pinning against a hard shell and
         // sliding. Only the hard floor is position-enforced; it is what keeps every
         // bird's screen footprint outside the visible design, so dips never cross it.
-        //
-        // Every distance below is a FRACTION OF THE ARTWORK'S HEIGHT, not a world
-        // distance, so the barrier is the same shape relative to the monogram on every
-        // screen. It has to be: the responsive sizing makes the artwork ~3.5x larger in
-        // world units on a landscape screen than on a portrait one (it is 40% of the
-        // NARROWEST dimension, and a landscape screen measures that against its height),
-        // so fixed world distances made the barrier a fat, gradual halo in portrait and
-        // a thin, crisp shell in landscape - and that crisp shell read as a hard
-        // diagonal wall cutting across open sky. Calibrated at the portrait feel.
-        const SECRET_CLEARANCE_FRAC = 0.107;   // nominal surface the steering aims for
-        const SECRET_HARD_FLOOR_FRAC = 0.036;  // the GUARANTEE: no bird ever nearer (position-enforced)
-        // Softness is the one distance that stays in WORLD units, because it is the only
-        // one that is invisible: it sets how far into the BIRDS' airspace the steering
-        // reaches, so it belongs to their world, not to the artwork. Scaled with the
-        // artwork it became 127 units on a 135-unit-tall flight box in landscape and
-        // swallowed the whole sky - 98% of the flock inside the band, pressed into a
-        // corner. The visible part of the barrier (floor and clearance above) stays
-        // artwork-relative, so what the eye sees is identical at every aspect.
-        const SECRET_SOFTNESS = 36.0;          // width of the soft approach band, world units
+        const SECRET_CLEARANCE = 12.0;     // nominal surface the steering aims for, plane units
+        const SECRET_HARD_FLOOR = 4.0;     // the GUARANTEE: no bird ever nearer than this (position-enforced)
+        const SECRET_SOFTNESS = 36.0;      // width of the soft approach band beyond the nominal surface
         const SECRET_AVOID_WEIGHT = 2.5;   // steering weight in the soft band (gentle - it only bends paths)
         const SECRET_HARD_WEIGHT = 6.0;    // overshoot spring, rising quadratically to full at the hard floor
-        // Where the keep-out ENDS, as a fraction from the back of the flight box (the same
-        // scale SECRET_Z_FRACTION uses). The barrier therefore spans from here forward
-        // past the artwork to the camera, and the rear slice of the box behind it is open
-        // sky the flock crosses freely behind the design. SECRET_TIP_ROUND is what
-        // fraction of the run behind the artwork closes as the rounded dome. Behind the
+        // How far behind the artwork the keep-out's rounded tip closes (world units
+        // along the view axis) and what fraction of that run is the dome. Behind the
         // plane the cross-section shrinks along the camera's perspective curve, then
         // domes shut - so birds wrap around the design's back at a comfortable reach.
         // In FRONT of the plane the keep-out is not a knob at all: it is the exact
@@ -2034,7 +2015,7 @@
         // and read as invisible diagonal walls on wide screens, where the flight box
         // is a thin slab and any excess cross-section cuts long tilted barriers
         // through it.
-        const SECRET_TIP_BACK_FRACTION = 0.30;
+        const SECRET_TIP_BEHIND = 200.0;
         const SECRET_TIP_ROUND = 0.5;
         // In the soft band the outward push is traded for a TANGENTIAL slide as a bird
         // approaches head-on (0 = pure repulsion, 1 = pure slide at full approach). Kept
@@ -2051,12 +2032,11 @@
         // to the nearest exit, crossing strokes if needed; once outside, the walls are hard
         // again - and from outside, birds can never enter a pocket in the first place.
         const SECRET_ESCAPE_WEIGHT = 2.5;  // gentle - the fade is still running while they leave
-        // Cap on the constraint's correction per second, as a fraction of the artwork's
-        // height. Must exceed the fastest footprint travel per step so no bird can
-        // out-run the wall; kept small so birds caught deep inside when the mode toggles
-        // on sweep out over a few frames, never teleport. Scaling it with the artwork
-        // keeps that sweep the same duration at every size.
-        const SECRET_EVICT_STEP_FRAC = 0.071;
+        // Cap on the constraint's footprint correction per physics step, plane units. Must
+        // exceed the fastest footprint travel per step (bird speed x projection ratio, < 8)
+        // so no bird can out-run the wall; kept small so birds caught deep inside the
+        // corridor when the mode toggles on sweep out over a few frames, never teleport.
+        const SECRET_EVICT_STEP = 8.0;
         // The monogram is sized from the SCREEN, not the world: it always takes up
         // SECRET_SCREEN_FRACTION of the narrowest screen dimension - its width on portrait
         // screens, its height on landscape ones - so it reads the same on a phone, a laptop
@@ -2071,20 +2051,7 @@
         // large the responsive sizing makes the artwork, it grows UPWARD from just above
         // the windmill line into the sunset glow, and never sinks into the trees.
         const SECRET_BOTTOM_LIFT = 18.0;
-        // Depth. The artwork's FRAMING - how big it is on screen and where it sits in the
-        // frame - is solved at SECRET_FRAME_Z_FRACTION and then held fixed while
-        // SECRET_Z_FRACTION slides the design along the camera's sight ray. Sliding along
-        // that ray is invisible: the artwork keeps exactly the same screen size, shape and
-        // position, because its world size is re-derived from its new distance. What it
-        // changes is the world FOOTPRINT - the artwork, and with it the whole keep-out
-        // (every barrier distance is a fraction of the artwork's height), shrinks in
-        // proportion to the distance. Bringing it forward is what gives the flock room:
-        // in landscape the artwork used to stand ~1.9x taller than the birds' entire
-        // airspace and blocked ~96% of it, leaving nowhere to go but below. Forward, it
-        // occupies a small near slab and most of the box lies behind it, where birds pass
-        // freely (and are hidden by the strokes, so the design still reads clean).
-        const SECRET_FRAME_Z_FRACTION = 0.5;  // depth the framing is solved at; leave alone
-        const SECRET_Z_FRACTION = 0.70;       // where it actually sits: higher = closer to the camera
+        const SECRET_Z_FRACTION = 0.5;     // depth anchor in the flight box: 0 = far wall, 1 = near wall (0.5 lands it at screen center)
         const SECRET_FADE_SECONDS = 1.6;   // fade in/out of both the artwork and its keep-out force
         const SECRET_INK = '#221c17';      // near-black warm ink, matching the birds against the sunset
 
@@ -3452,8 +3419,8 @@
         //    for correct compositing, though the corridor keeps birds out of its sight lines);
         //  - a signed distance field both COMPUTE SHADERS sample at each bird's camera-ray
         //    footprint on the artwork's plane, keeping every sight line through the silhouette
-        //    clear at any depth - a soft approach band (SECRET_SOFTNESS) steers, and the
-        //    hard floor (SECRET_HARD_FLOOR) is enforced as a position constraint.
+        //    clear at any depth - a soft approach band (SECRET_SOFTNESS) steers, and the hard
+        //    clearance (SECRET_CLEARANCE) is enforced as a position constraint.
         //
         // The monogram (an "M & P" calligraphy piece) was vectorized from the original artwork;
         // subpaths use the even-odd rule so the counters (letter holes) stay open in the INK.
@@ -3472,7 +3439,6 @@
         let secretInkTexture = null;
         const secretCenter = new THREE.Vector3();          // world anchor (x = 0: centered horizontally)
         let secretWorldH = SECRET_HEIGHT_FALLBACK;      // current world height, derived from the screen
-        let secretTipBehind = 100.0;    // axial run from the artwork's plane back to the keep-out's tip
         // The keep-out ellipse fitted to the ink, in art-normalized units (art height = 1,
         // origin at the art center, y up): center, semi-axes, orientation cos/sin. Scaled
         // by the live responsive size into the shader uniforms - the cone is fully
@@ -3662,7 +3628,7 @@
             const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
             const tiltAngle = BOUNDARY_TILT_ANGLE * Math.PI / 180;
             const cT = Math.cos(tiltAngle);
-            const zFromMin = SECRET_FRAME_Z_FRACTION * depth;
+            const zFromMin = SECRET_Z_FRACTION * depth;
             // Depth from the box (tilt applied at its vertical middle); the Y anchor is
             // bottom-anchored: the artwork's lowest edge floats SECRET_BOTTOM_LIFT above
             // the box bottom (which tracks the photo's horizon), so the design grows
@@ -3702,25 +3668,6 @@
                 }
             }
 
-            // Slide along the camera's sight ray to the working depth. Scaling the whole
-            // configuration about the camera by r leaves every projected point where it
-            // was, so the framing solved above survives untouched; only the world size
-            // (and with it the keep-out) changes. r < 1 moves the design toward the
-            // camera. Guarded so a degenerate box can never divide by ~0.
-            const zWork = (SECRET_Z_FRACTION * depth) * cT + BOUNDARY_Z_MIN;
-            const refDz = secretCenter.z - CAMERA_Z;
-            if (Math.abs(refDz) > 1.0) {
-                const r = Math.max(0.05, (zWork - CAMERA_Z) / refDz);
-                secretCenter.set(0, CAMERA_Y + r * (secretCenter.y - CAMERA_Y), zWork);
-                secretWorldH *= r;
-            }
-
-            // The keep-out ends at SECRET_TIP_BACK_FRACTION of the box, measured along the
-            // view axis from the artwork's plane, so the barrier spans a fixed slice of the
-            // birds' airspace no matter how the artwork is sized or placed.
-            const zTip = (SECRET_TIP_BACK_FRACTION * depth) * cT + BOUNDARY_Z_MIN;
-            secretTipBehind = Math.max((secretCenter.z - zTip) / Math.max(-SECRET_VIEW_DIR.z, 0.001), 1.0);
-
             if (secretMesh) {
                 secretMesh.position.copy(secretCenter);
                 secretMesh.scale.set(secretWorldH, secretWorldH, 1);
@@ -3747,8 +3694,6 @@
                 u["uSecretCenter"].value.copy(secretCenter);
                 u["uSecretCamDist"].value = Math.max(camDist, 50.0);
                 u["uSecretCamOff"].value.set(0 - secretCenter.x, camOffY);
-                u["uSecretArtH"].value = secretWorldH;
-                u["uSecretTipBehind"].value = secretTipBehind;
                 if (e) {
                     u["uSecretEllC"].value.set(e.cx * secretWorldH, e.cy * secretWorldH);
                     u["uSecretEllAxes"].value.set(e.a * secretWorldH, e.b * secretWorldH);
@@ -4009,10 +3954,10 @@
             // carve into the corridor faster than the push can answer. Measured on a settled
             // flock: ~0.8% of birds inside the clearance at any instant, closest at 0.2
             // units. The projection below makes the gap a guarantee instead of a tendency.
-            #define SECRET_CLEARANCE (${SECRET_CLEARANCE_FRAC.toFixed(4)} * uSecretArtH)
-            #define SECRET_HARD_FLOOR (${SECRET_HARD_FLOOR_FRAC.toFixed(4)} * uSecretArtH)
-            #define SECRET_EVICT_STEP (${SECRET_EVICT_STEP_FRAC.toFixed(4)} * uSecretArtH)
-            #define SECRET_TIP_BEHIND uSecretTipBehind
+            #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
+            #define SECRET_HARD_FLOOR ${SECRET_HARD_FLOOR.toFixed(2)}
+            #define SECRET_EVICT_STEP ${SECRET_EVICT_STEP.toFixed(2)}
+            #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
             #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
@@ -4023,8 +3968,6 @@
             uniform vec2 uSecretEllRot;   // (cos, sin) of the ellipse orientation
             uniform float uSecretCamDist; // camera-to-artwork distance along the view axis
             uniform vec2 uSecretCamOff;   // camera's lateral footprint in the plane frame
-            uniform float uSecretArtH;    // live artwork height: the halo distances scale with it
-            uniform float uSecretTipBehind;  // rear extent, measured against the box behind the artwork
 
             // Approximate signed distance to an ellipse with semi-axes ab (exact on the
             // axes, close everywhere at these aspect ratios).
@@ -4037,34 +3980,31 @@
             // the section shrinks along the perspective curve, then closes over a
             // quarter-ellipse dome into the rounded tip. The front side never comes
             // here - see the sight-cone branch in secretDist.
-            // Position along the camera's sight lines: 0 at the camera, 1 at the artwork's
-            // plane, and greater than 1 behind it. The keep-out's boundary IS those lines -
-            // straight from the camera through the fitted ellipse and onward to the rear
-            // tip - so its silhouette on screen is the design's ellipse at every depth,
-            // behind the artwork exactly as in front. (The rear used to run the reciprocal
-            // of this and pinched shut into a needle right behind the design, which let
-            // birds crowd its back face and left portrait with almost no interaction.)
-            float secretConeT(float w) {
-                return max((uSecretCamDist + w) / max(uSecretCamDist, 1.0), 0.03);
-            }
             float secretConeScale(float w) {
                 float wL = SECRET_TIP_BEHIND * (1.0 - SECRET_TIP_ROUND);
-                if (w <= wL) return secretConeT(w);
+                if (w <= wL) return uSecretCamDist / (uSecretCamDist + w);
+                float sJoin = uSecretCamDist / (uSecretCamDist + wL);
                 float f = clamp((w - wL) / max(SECRET_TIP_BEHIND - wL, 0.001), 0.0, 1.0);
-                return max(secretConeT(wL) * sqrt(max(1.0 - f * f, 0.0)), 0.02);
+                return max(sJoin * sqrt(max(1.0 - f * f, 0.0)), 0.02);
             }
             // The keep-out's field, in the artwork plane's basis (x lateral, y in-plane
             // up, z depth behind the plane). Analytic and convex-ish: there is nothing
             // for a bird to get stuck in.
             float secretDist(vec3 lp) {
-                // One sight cone, front and back alike: each section is the fitted ellipse
-                // scaled along the sight lines, its center sliding on the line from the
-                // camera's footprint through the ellipse's own center. Past the rear tip
-                // the field rounds off the cap.
-                float zc = min(lp.z, SECRET_TIP_BEHIND);
-                vec2 rel = lp.xy - mix(uSecretCamOff, uSecretEllC, secretConeT(zc));
-                vec2 e = vec2(dot(rel, uSecretEllRot), dot(rel, vec2(-uSecretEllRot.y, uSecretEllRot.x)));
-                float dP = secretEllDist(e, uSecretEllAxes * secretConeScale(zc));
+                if (lp.z < 0.0) {
+                    // In front: the exact sight cone. t runs 1 at the artwork to 0 at
+                    // the camera; each section is the fitted ellipse scaled by t with
+                    // its center sliding onto the camera's footprint, so the boundary's
+                    // screen silhouette IS the monogram's ellipse at every depth.
+                    float t = max((uSecretCamDist + lp.z) / uSecretCamDist, 0.03);
+                    vec2 rel = lp.xy - mix(uSecretCamOff, uSecretEllC, t);
+                    vec2 e = vec2(dot(rel, uSecretEllRot), dot(rel, vec2(-uSecretEllRot.y, uSecretEllRot.x)));
+                    return secretEllDist(e, uSecretEllAxes * t);
+                }
+                vec2 sRel2 = lp.xy - uSecretEllC;
+                vec2 e = vec2(dot(sRel2, uSecretEllRot), dot(sRel2, vec2(-uSecretEllRot.y, uSecretEllRot.x)));
+                float s = secretConeScale(min(lp.z, SECRET_TIP_BEHIND));
+                float dP = secretEllDist(e, uSecretEllAxes * s);
                 if (lp.z > SECRET_TIP_BEHIND) {
                     return length(vec2(max(dP, 0.0), lp.z - SECRET_TIP_BEHIND));
                 }
@@ -4258,8 +4198,6 @@
             uniform vec2 uSecretEllRot;       // (cos, sin) of the ellipse orientation
             uniform float uSecretCamDist;     // camera-to-artwork distance along the view axis
             uniform vec2 uSecretCamOff;       // camera's lateral footprint in the plane frame
-            uniform float uSecretArtH;        // live artwork height: the halo distances scale with it
-            uniform float uSecretTipBehind;   // rear extent, measured against the box behind the artwork
 
             #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
             #define MAX_CHECKS ${MAX_CHECKS}
@@ -4303,14 +4241,14 @@
             #define TURBULENCE_FREQUENCY ${TURBULENCE_FREQUENCY.toFixed(4)}
             #define PREDATOR_WEIGHT ${PREDATOR_WEIGHT.toFixed(2)}
             #define SUN_BRIGHTNESS ${SUN_BRIGHTNESS.toFixed(2)}
-            #define SECRET_CLEARANCE (${SECRET_CLEARANCE_FRAC.toFixed(4)} * uSecretArtH)
-            #define SECRET_HARD_FLOOR (${SECRET_HARD_FLOOR_FRAC.toFixed(4)} * uSecretArtH)
+            #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
+            #define SECRET_HARD_FLOOR ${SECRET_HARD_FLOOR.toFixed(2)}
             #define SECRET_SOFTNESS ${SECRET_SOFTNESS.toFixed(2)}
             #define SECRET_AVOID_WEIGHT ${SECRET_AVOID_WEIGHT.toFixed(2)}
             #define SECRET_HARD_WEIGHT ${SECRET_HARD_WEIGHT.toFixed(2)}
             #define SECRET_ESCAPE_WEIGHT ${SECRET_ESCAPE_WEIGHT.toFixed(2)}
             #define SECRET_DEFLECT ${SECRET_DEFLECT.toFixed(2)}
-            #define SECRET_TIP_BEHIND uSecretTipBehind
+            #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
             #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
             #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
@@ -4351,34 +4289,31 @@
             // the section shrinks along the perspective curve, then closes over a
             // quarter-ellipse dome into the rounded tip. The front side never comes
             // here - see the sight-cone branch in secretDist.
-            // Position along the camera's sight lines: 0 at the camera, 1 at the artwork's
-            // plane, and greater than 1 behind it. The keep-out's boundary IS those lines -
-            // straight from the camera through the fitted ellipse and onward to the rear
-            // tip - so its silhouette on screen is the design's ellipse at every depth,
-            // behind the artwork exactly as in front. (The rear used to run the reciprocal
-            // of this and pinched shut into a needle right behind the design, which let
-            // birds crowd its back face and left portrait with almost no interaction.)
-            float secretConeT(float w) {
-                return max((uSecretCamDist + w) / max(uSecretCamDist, 1.0), 0.03);
-            }
             float secretConeScale(float w) {
                 float wL = SECRET_TIP_BEHIND * (1.0 - SECRET_TIP_ROUND);
-                if (w <= wL) return secretConeT(w);
+                if (w <= wL) return uSecretCamDist / (uSecretCamDist + w);
+                float sJoin = uSecretCamDist / (uSecretCamDist + wL);
                 float f = clamp((w - wL) / max(SECRET_TIP_BEHIND - wL, 0.001), 0.0, 1.0);
-                return max(secretConeT(wL) * sqrt(max(1.0 - f * f, 0.0)), 0.02);
+                return max(sJoin * sqrt(max(1.0 - f * f, 0.0)), 0.02);
             }
             // The keep-out's field, in the artwork plane's basis (x lateral, y in-plane
             // up, z depth behind the plane). Analytic and convex-ish: there is nothing
             // for a bird to get stuck in.
             float secretDist(vec3 lp) {
-                // One sight cone, front and back alike: each section is the fitted ellipse
-                // scaled along the sight lines, its center sliding on the line from the
-                // camera's footprint through the ellipse's own center. Past the rear tip
-                // the field rounds off the cap.
-                float zc = min(lp.z, SECRET_TIP_BEHIND);
-                vec2 rel = lp.xy - mix(uSecretCamOff, uSecretEllC, secretConeT(zc));
-                vec2 e = vec2(dot(rel, uSecretEllRot), dot(rel, vec2(-uSecretEllRot.y, uSecretEllRot.x)));
-                float dP = secretEllDist(e, uSecretEllAxes * secretConeScale(zc));
+                if (lp.z < 0.0) {
+                    // In front: the exact sight cone. t runs 1 at the artwork to 0 at
+                    // the camera; each section is the fitted ellipse scaled by t with
+                    // its center sliding onto the camera's footprint, so the boundary's
+                    // screen silhouette IS the monogram's ellipse at every depth.
+                    float t = max((uSecretCamDist + lp.z) / uSecretCamDist, 0.03);
+                    vec2 rel = lp.xy - mix(uSecretCamOff, uSecretEllC, t);
+                    vec2 e = vec2(dot(rel, uSecretEllRot), dot(rel, vec2(-uSecretEllRot.y, uSecretEllRot.x)));
+                    return secretEllDist(e, uSecretEllAxes * t);
+                }
+                vec2 sRel2 = lp.xy - uSecretEllC;
+                vec2 e = vec2(dot(sRel2, uSecretEllRot), dot(sRel2, vec2(-uSecretEllRot.y, uSecretEllRot.x)));
+                float s = secretConeScale(min(lp.z, SECRET_TIP_BEHIND));
+                float dP = secretEllDist(e, uSecretEllAxes * s);
                 if (lp.z > SECRET_TIP_BEHIND) {
                     return length(vec2(max(dP, 0.0), lp.z - SECRET_TIP_BEHIND));
                 }
@@ -6613,8 +6548,6 @@ ${updateNearestCode}
             velocityUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
             velocityUniforms["uSecretCamDist"] = { value: 500.0 };
             velocityUniforms["uSecretCamOff"] = { value: new THREE.Vector2(0, 0) };
-            velocityUniforms["uSecretArtH"] = { value: SECRET_HEIGHT_FALLBACK };
-            velocityUniforms["uSecretTipBehind"] = { value: 100.0 };
 
             positionUniforms = positionVariable.material.uniforms;
             positionUniforms["time"] = { value: 0.0 };
@@ -6632,8 +6565,6 @@ ${updateNearestCode}
             positionUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
             positionUniforms["uSecretCamDist"] = { value: 500.0 };
             positionUniforms["uSecretCamOff"] = { value: new THREE.Vector2(0, 0) };
-            positionUniforms["uSecretArtH"] = { value: SECRET_HEIGHT_FALLBACK };
-            positionUniforms["uSecretTipBehind"] = { value: 100.0 };
             secretRefreshUniforms();
 
             const error = gpuCompute.init();
