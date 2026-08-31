@@ -905,7 +905,12 @@
         //                  next to the served HTML under images/ on web, Android, and iOS — just add
         //                  a file there and reference its name here; no other code changes needed.
         //   battery      : Lucide icon name shown next to "Battery" for relative power use (editable).
-        //   renderScale  : offscreen render-target scale (bird MSAA + blur + main-scene buffers).
+        //   renderScale  : offscreen render-target scale for the BIRD passes (MSAA + blur buffers).
+        //   bgBlur       : how soft the background photo and the water look. 0 = sharp (their
+        //                  buffer matches the canvas pixel for pixel); higher = softer. This
+        //                  used to ride on renderScale, so the background was blurred by
+        //                  exactly the bird dial and could never be sharper than the birds -
+        //                  see the BG_BLUR block for the mechanism and how to tune it.
         //   dprCap       : device-pixel-ratio cap for those buffers (fragments per pass).
         //   aaSamples    : hardware MSAA samples for the bird render (1 ≈ off, cheapest/shimmery).
         //   maxChecks : flocking neighbour sampling — the dominant GPGPU compute cost. This is a
@@ -920,10 +925,10 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.45, waterReflection: false },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45,  sortPasses: 6,  prettyScale: 0.7,  waterReflection: true  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120, sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.6,  bgBlur: 0.4,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.45, waterReflection: false },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.75, bgBlur: 0.25, dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45,  sortPasses: 6,  prettyScale: 0.7,  waterReflection: true  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.1,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.9,  bgBlur: 0,    dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120, sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -987,6 +992,8 @@
         // Rendering the birds at lower res blurs them to match the background while AA prevents shimmering from jagged edges.
         // This reduces the need for an expensive blur shader on the birds themselves.
         // Without these two settings, the birds look very sharp and out of place compared to the background.
+        // NOTE: this is the BIRD dial only. The background has its own (BG_BLUR, below) - it used
+        // to share this one, which is why it could never be sharper than the birds.
         const RENDER_SCALE = Q.renderScale; // Per quality mode. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
         const ANTI_ALIASING_SAMPLES = Q.aaSamples; // Per quality mode. Samples used for hardware-level anti-aliasing for initial bird render
         // Cap the device pixel ratio used to size the offscreen render targets (bird MSAA buffer,
@@ -1001,6 +1008,22 @@
         // Despite the above, a small amount of gaussian blur on the birds themselves still helps them blend in with the background, especially at higher resolutions where the render scale reduction is less effective.
         const BIRD_BLUR = 0.2; // 0.1 - 0.2 seems to match the background image's unsharpness.
         const MOTION_BLUR_SIZE = 0; // 0. It was ugly and doesn't seem to work at all at the moment. Failed experiment worth revisiting later to add "cinematic" motion blur.
+
+        // -- Background blur settings -- //
+        // The background photo and the water render into their own offscreen buffer and are
+        // stretched back to the canvas in the final composite, so shrinking that buffer softens
+        // them. It is a free blur: a smaller buffer is also fewer fragments for the (expensive)
+        // water shader, so more blur costs less, not more.
+        // That buffer used to be sized by RENDER_SCALE - the BIRDS' dial - so the background was
+        // always softened by whatever the birds were softened by, and BIRD_BLUR was then tuned
+        // UPWARDS to chase a background that moved with it. The background stayed the blurrier of
+        // the two at every tier by construction. BG_BLUR splits them: set the background where you
+        // want it, then match BIRD_BLUR to that, per quality mode.
+        const BG_BLUR = Q.bgBlur; // Per quality mode. 0 = sharp, higher = softer. Try 0 - 0.5.
+        // 0 gives the buffer the canvas's exact pixel size, so the composite samples it 1:1 and the
+        // photo comes through as sharp as it was shot. The floor keeps a very high BG_BLUR from
+        // reading as blocks rather than blur (and keeps the buffer off zero pixels).
+        const BG_RENDER_SCALE = Math.max(0.25, Math.min(1, 1 - BG_BLUR));
         
         // --- Performance & Sampling --- //
         // The MAX_BIRDS is technically 262,144 (a 512x512 texture) but in practice the performance degrades
@@ -6920,6 +6943,10 @@ ${updateNearestCode}
 
             const rtWidth = width * EFFECTIVE_DPR * RENDER_SCALE;
             const rtHeight = height * EFFECTIVE_DPR * RENDER_SCALE;
+            // The background + water buffer is sized by BG_BLUR instead, so its softness is set
+            // independently of the birds' render scale (see the BG_BLUR block).
+            const bgWidth = Math.max(1, Math.round(width * EFFECTIVE_DPR * BG_RENDER_SCALE));
+            const bgHeight = Math.max(1, Math.round(height * EFFECTIVE_DPR * BG_RENDER_SCALE));
 
             scene = new THREE.Scene();
             
@@ -7176,7 +7203,7 @@ ${updateNearestCode}
             quadScene.add(fullScreenQuad);
             quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-            mainSceneRenderTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
+            mainSceneRenderTarget = new THREE.WebGLRenderTarget(bgWidth, bgHeight);
             darkenMaterial = new THREE.ShaderMaterial(darkenShader);
 
             // Move water reflector creation to the end of init to ensure birds are created first
@@ -8237,7 +8264,13 @@ ${updateNearestCode}
             const rtWidth = width * EFFECTIVE_DPR * RENDER_SCALE;
             const rtHeight = height * EFFECTIVE_DPR * RENDER_SCALE;
             if (birdRenderTarget) birdRenderTarget.setSize(rtWidth, rtHeight);
-            if (mainSceneRenderTarget) mainSceneRenderTarget.setSize(rtWidth, rtHeight);
+            // Background + water keep their own BG_BLUR-derived size.
+            if (mainSceneRenderTarget) {
+                mainSceneRenderTarget.setSize(
+                    Math.max(1, Math.round(width * EFFECTIVE_DPR * BG_RENDER_SCALE)),
+                    Math.max(1, Math.round(height * EFFECTIVE_DPR * BG_RENDER_SCALE))
+                );
+            }
             if (blurRenderTarget1) blurRenderTarget1.setSize(rtWidth, rtHeight);
             if (blurRenderTarget2) blurRenderTarget2.setSize(rtWidth, rtHeight);
             if (blurMaterial) blurMaterial.uniforms.uResolution.value.set(rtWidth, rtHeight);
