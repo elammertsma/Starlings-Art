@@ -1807,15 +1807,21 @@
         // its neighbours around it.
         const INSPECT_DIST_WINGSPANS = 3.4;
         const INSPECT_MIN_DIST = 3.0;  // never closer than this (world units)
-        // Birds crossing the panel camera's sight line to the selected bird fade out rather
-        // than blacking out the view: full fade inside the inner radius, untouched outside
-        // the outer one (radii in selected-bird wingspans, measured from the sight line).
-        // The band is what makes the fade QUICK but not instant - a bird crossing at cruise
-        // speed sweeps through it in roughly 50-200ms.
-        const INSPECT_OCCLUDE_INNER_WINGSPANS = 1.2;
-        const INSPECT_OCCLUDE_OUTER_WINGSPANS = 2.2;
+        // Birds IN FRONT of the selected bird fade out of the panel rather than blacking out
+        // the close-up. The keep-clear zone is the panel camera's own view cone (its frustum
+        // diagonal, padded by this factor), and each blocker is widened by its own
+        // half-wingspan, so a bird looming huge in the lens fades even when its centre sits
+        // well off the sight line. The smoothstep feather across the cone's edge is what
+        // makes a crossing bird fade QUICKLY but not pop - it sweeps through the band in
+        // roughly 50-200ms at cruise speed. Birds beside or behind the selected bird are
+        // untouched: they are the "other nearby birds" the panel is meant to show.
+        const INSPECT_OCCLUDE_CONE_PAD = 1.05; // keep-clear cone width vs the panel's frustum
         const INSPECT_BG_BLUR_FRAC = 0.022;   // backdrop defocus radius, fraction of panel width
-        const INSPECT_SMOOTH_TAU = 0.05;      // s; eases the panel camera onto the tracked bird
+        // Smoothing for the panel camera's PATH only. The bird itself is pinned to the panel
+        // centre by a same-frame GPU re-aim (see uSelTrack in birdVS), so this can be generous
+        // without the bird drifting or jittering - it only steadies the camera's orbit.
+        const INSPECT_SMOOTH_TAU = 0.12;
+        const INSPECT_ZOOM_TAU = 0.25;        // s; eases zoom changes (per-bird size refinement)
         const INSPECT_TRACK_GRACE_FRAMES = 30; // frames of lost GPU tracking before deselecting
 
         // -- Targets -- //
@@ -5986,10 +5992,14 @@ ${updateNearestCode}
             // the main, sun and reflection passes are untouched by all of this.
             uniform float uSelectedId;
             uniform float uSelectedOnly;  // 1 = draw ONLY the selected bird (white overlay pass)
-            uniform float uOccludeFade;   // 1 = fade birds blocking the zoom panel's sight line
+            uniform float uOccludeFade;   // 1 = zoom panel pass: re-aim on the bird, fade blockers
             uniform vec3 uOccludeA;       // panel camera position
-            uniform vec3 uOccludeB;       // selected bird position
-            uniform vec2 uOccludeR;       // corridor radius: x = fully faded, y = untouched
+            uniform vec3 uOccludeB;       // the panel camera's aim point (eased selected position)
+            uniform vec2 uOccludeC;       // x: tan of the padded keep-clear cone, y: selected wingspan
+            // The 2x1 tracking target (see inspectPreparePointPass): pixel 0 carries the
+            // selected bird's position as of THIS frame's compute step, so the panel pass can
+            // re-aim on the bird with zero latency while the CPU camera runs a frame behind.
+            uniform sampler2D uSelTrack;
 
             #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
 
@@ -6050,21 +6060,43 @@ ${updateNearestCode}
                     // White overlay pass draws nothing but the selected bird.
                     vAlpha = 0.0;
                 }
-                if (uOccludeFade > 0.5 && isSelected < 0.5) {
-                    // Zoom panel pass: fade birds that sit between the panel camera (A) and
-                    // the selected bird (B), inside a corridor around that sight line - they
-                    // would otherwise black out the close-up. The smoothstep band is what
-                    // makes a crossing bird fade quickly rather than pop.
-                    vec3 ab = uOccludeB - uOccludeA;
-                    float abSq = max(dot(ab, ab), 1e-4);
-                    float t = dot(posData.xyz - uOccludeA, ab) / abSq;
-                    vec3 axisPoint = uOccludeA + ab * clamp(t, 0.0, 1.0);
-                    float dAxis = length(posData.xyz - axisPoint);
-                    float corridor = 1.0 - smoothstep(uOccludeR.x, uOccludeR.y, dAxis);
-                    // Only birds IN FRONT of the selected bird block the view; birds at its
-                    // depth or behind it stay (they are the "other nearby birds").
-                    float inFront = 1.0 - smoothstep(0.9, 1.02, t);
-                    vAlpha *= 1.0 - corridor * inFront;
+                vec3 panelShift = vec3(0.0);
+                if (uOccludeFade > 0.5) {
+                    // Zoom panel pass. The CPU aimed the camera at uOccludeB using LAST
+                    // frame's readback, but the bird has stepped on since. Shifting the whole
+                    // pass by (aim - current position) renders the scene in the selected
+                    // bird's own reference frame: the bird sits exactly on the aim point
+                    // every frame - zero latency, zero jitter however uneven the physics
+                    // cadence - and neighbours move only by their small, smooth motion
+                    // relative to it.
+                    vec4 selNow = texture2D(uSelTrack, vec2(0.25, 0.5));
+                    if (abs(selNow.w - (uSelectedId + 1.0)) < 0.5) {
+                        panelShift = uOccludeB - selNow.xyz;
+                    }
+                    if (isSelected < 0.5) {
+                        // Fade birds that would block the view: anything IN FRONT of the
+                        // selected bird inside the panel camera's own (padded) view cone,
+                        // each blocker widened by its own half-wingspan so a bird looming
+                        // huge in the lens fades even with its centre off the sight line.
+                        // The smoothstep feathers make a crossing bird fade quickly rather
+                        // than pop; birds beside or behind the bird stay visible.
+                        vec3 p = posData.xyz + panelShift;
+                        vec3 ab = uOccludeB - uOccludeA;
+                        float len = max(length(ab), 1e-3);
+                        vec3 dir = ab / len;
+                        vec3 rel = p - uOccludeA;
+                        float proj = dot(rel, dir);
+                        float axisDist = length(rel - dir * proj);
+                        float ownR = MORPH_SPAN_MAX * uBirdSize * birdSizeMul(spawnId);
+                        float coneR = uOccludeC.x * max(proj, 0.0) + 0.001;
+                        float inCone = 1.0 - smoothstep(coneR * 0.7, coneR * 1.15,
+                                                        max(axisDist - ownR, 0.0));
+                        // Fully faded until just short of the bird's own depth, untouched
+                        // at and beyond it.
+                        float W = uOccludeC.y;
+                        float inFront = 1.0 - smoothstep(len - 0.8 * W, len - 0.1 * W, proj);
+                        vAlpha *= 1.0 - inCone * inFront;
+                    }
                 }
 
                 // Clipped instances cost one fetch and nothing else. Most of the draw range is
@@ -6074,7 +6106,7 @@ ${updateNearestCode}
                     return;
                 }
 
-                vec3 pos = posData.xyz;
+                vec3 pos = posData.xyz + panelShift;
                 vec4 velData = texture2D(textureVelocity, reference);
                 vec3 rawVel = velData.xyz;
                 vec4 pose1 = texture2D(texturePose1, reference);
@@ -7320,7 +7352,8 @@ ${updateNearestCode}
                     uOccludeFade: { value: 0.0 },
                     uOccludeA: { value: new THREE.Vector3() },
                     uOccludeB: { value: new THREE.Vector3() },
-                    uOccludeR: { value: new THREE.Vector2(6.0, 12.0) }
+                    uOccludeC: { value: new THREE.Vector2(0.5, 6.0) },
+                    uSelTrack: { value: null }
                 },
                 vertexShader: birdVS,
                 fragmentShader: birdFS,
@@ -7707,6 +7740,7 @@ ${updateNearestCode}
             get inspectTapDebug()    { return { candidate: tapCandidate, pending: inspectPendingPick }; },
             get msSinceLastFrame()   { return Math.round(performance.now() - lastFrameTime); },
             get inspectPanelTarget() { return inspectPanelTarget; },
+            get inspectPickTarget()  { return inspectPickTarget; },
             // What the bird-count controller is actually acting on.
             get fpsTargets()      { return { min: Math.round(MIN_FPS), max: Math.round(MAX_FPS),
                                              measuredPeak: MEASURED_FPS,
@@ -7828,8 +7862,11 @@ ${updateNearestCode}
         //    exactly one pixel to learn the winner's spawn ID and position.
         //  - TRACK (each frame while selected): the same point pass in a second mode finds
         //    the texel currently holding the selected spawn ID - the spatial sort moves
-        //    birds between texels constantly - and writes its position, velocity and size
-        //    into two pixels the CPU reads back next frame to aim the panel camera.
+        //    birds between texels constantly - and writes its position and size into two
+        //    pixels. It runs BEFORE the scene passes, so the panel pass re-aims on the
+        //    bird's same-frame position in the vertex shader (uSelTrack) - that is what
+        //    pins the bird to the panel centre without jitter - while the CPU reads the
+        //    same target back a frame later to steer the camera's (eased) path.
         //  - WHITE OVERLAY: one extra draw of the instanced flock, clipped to the selected
         //    bird, painted solid white straight onto the finished composite. It has to be a
         //    separate pass: the main composite darkens (min(base, birds)), so a white bird
@@ -7854,10 +7891,10 @@ ${updateNearestCode}
         let inspectPanelTarget = null, inspectPanelCamera = null;
         let inspectCompositeMaterial = null, inspectQuadScene = null;
         let inspectPanelEl = null;
+        let inspectSmoothDist = 0;         // eased camera distance (zoom follows size smoothly)
         const inspectPickBuf = new Float32Array(4);
         const inspectTrackBuf = new Float32Array(8);
         const inspectTrackedPos = new THREE.Vector3();
-        const inspectTrackedVel = new THREE.Vector3();
         const inspectSmoothPos = new THREE.Vector3();
         const inspectCamUp = new THREE.Vector3(0, 1, 0);
         const _inspectVec1 = new THREE.Vector3();
@@ -8064,6 +8101,9 @@ ${updateNearestCode}
                 inspectPanelMaterial = material.clone();
                 inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
                 inspectPanelMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
+                // The panel pass reads the selected bird's same-frame position from the
+                // tracking target to pin it to the panel centre (the jitter fix).
+                inspectPanelMaterial.uniforms.uSelTrack.value = inspectPickTarget.texture;
 
                 inspectPanelCamera = new THREE.PerspectiveCamera(INSPECT_FOV, INSPECT_ASPECT, 0.5, 1500);
                 inspectPanelCamera.layers.set(1);
@@ -8120,7 +8160,6 @@ ${updateNearestCode}
             inspectSelectedId = id;
             inspectTrackMisses = 0;
             inspectTrackedPos.set(px, py, pz);
-            inspectTrackedVel.set(0, 0, 0);
             if (changed) {
                 inspectSizeMul = 1.0; // refined by the first track readback
                 inspectHasSmooth = false;
@@ -8193,13 +8232,14 @@ ${updateNearestCode}
             // The selection fades out with the flock edge when the count drops below it.
             if (inspectSelectedId >= 0 && inspectSelectedId >= smoothActiveBoids) inspectDeselect();
 
-            // 1. Absorb last frame's GPU tracking result (position, velocity, size).
+            // 1. Absorb last frame's GPU tracking result (position + per-bird size). This
+            //    only steers the camera's eased path and the liveness check - the panel
+            //    pass re-aims on the bird's same-frame position in the shader.
             if (inspectSelectedId >= 0 && inspectTrackPending) {
                 inspectTrackPending = false;
                 renderer.readRenderTargetPixels(inspectPickTarget, 0, 0, 2, 1, inspectTrackBuf);
                 if (Math.abs(inspectTrackBuf[3] - (inspectSelectedId + 1)) < 0.5) {
                     inspectTrackedPos.set(inspectTrackBuf[0], inspectTrackBuf[1], inspectTrackBuf[2]);
-                    inspectTrackedVel.set(inspectTrackBuf[4], inspectTrackBuf[5], inspectTrackBuf[6]);
                     if (inspectTrackBuf[7] > 0.0) inspectSizeMul = inspectTrackBuf[7];
                     inspectTrackMisses = 0;
                 } else if (++inspectTrackMisses > INSPECT_TRACK_GRACE_FRAMES) {
@@ -8220,16 +8260,16 @@ ${updateNearestCode}
 
             if (inspectSelectedId < 0 || !inspectAssetsReady) return;
 
-            // 3. Aim the panel camera. The tracked position is one frame old, so lead it by
-            //    one frame of velocity (velocity is stored per 60Hz-normalised step, i.e.
-            //    60x per second), then ease onto it so readback jitter never shows.
+            // 3. Ease the panel camera's aim onto the tracked position. The readback is a
+            //    frame old, but that only affects the camera's PATH: the panel pass re-aims
+            //    on the bird's same-frame GPU position (uSelTrack in birdVS), which pins the
+            //    bird to the aim point exactly. So the easing here can be generous - it
+            //    steadies the camera's orbit without the bird ever drifting off centre.
             const dtSec = Math.min(0.1, Math.max(0.001, frameDelta / 1000));
-            _inspectVec1.copy(inspectTrackedPos).addScaledVector(inspectTrackedVel, 60.0 * dtSec);
             if (!inspectHasSmooth) {
-                inspectSmoothPos.copy(_inspectVec1);
-                inspectHasSmooth = true;
+                inspectSmoothPos.copy(inspectTrackedPos);
             } else {
-                inspectSmoothPos.lerp(_inspectVec1, 1.0 - Math.exp(-dtSec / INSPECT_SMOOTH_TAU));
+                inspectSmoothPos.lerp(inspectTrackedPos, 1.0 - Math.exp(-dtSec / INSPECT_SMOOTH_TAU));
             }
 
             const wingspan = 2.0 * BIRD_WINGSPAN_HALF * material.uniforms.uBirdSize.value * inspectSizeMul;
@@ -8237,11 +8277,18 @@ ${updateNearestCode}
             const distMain = Math.max(_inspectVec2.length(), 0.001);
             _inspectVec2.divideScalar(distMain);
             // On the main camera's sight line, close enough for a portrait, never past the
-            // main camera itself.
-            const followDist = Math.min(
+            // main camera itself. Eased too, so the zoom's size refinement from the first
+            // tracking readback lands as a gentle push-in rather than a cut.
+            const rawDist = Math.min(
                 Math.max(INSPECT_MIN_DIST, wingspan * INSPECT_DIST_WINGSPANS),
                 Math.max(distMain - 1.0, 1.0));
-            inspectPanelCamera.position.copy(inspectSmoothPos).addScaledVector(_inspectVec2, -followDist);
+            if (!inspectHasSmooth) {
+                inspectSmoothDist = rawDist;
+                inspectHasSmooth = true;
+            } else {
+                inspectSmoothDist += (rawDist - inspectSmoothDist) * (1.0 - Math.exp(-dtSec / INSPECT_ZOOM_TAU));
+            }
+            inspectPanelCamera.position.copy(inspectSmoothPos).addScaledVector(_inspectVec2, -inspectSmoothDist);
             inspectPanelCamera.up.copy(inspectCamUp);
             inspectPanelCamera.lookAt(inspectSmoothPos);
 
@@ -8255,9 +8302,6 @@ ${updateNearestCode}
             inspectWhiteMaterial.uniforms.uMaxSpeed.value = material.uniforms.uMaxSpeed.value;
             inspectPanelMaterial.uniforms.uOccludeA.value.copy(inspectPanelCamera.position);
             inspectPanelMaterial.uniforms.uOccludeB.value.copy(inspectSmoothPos);
-            inspectPanelMaterial.uniforms.uOccludeR.value.set(
-                wingspan * INSPECT_OCCLUDE_INNER_WINGSPANS,
-                wingspan * INSPECT_OCCLUDE_OUTER_WINGSPANS);
 
             // 5. Size the panel's render target and composite rect from the DOM frame, and
             //    aim the backdrop crop at the bird's spot on the main screen.
@@ -8302,6 +8346,19 @@ ${updateNearestCode}
                 cu.uBgRepeat.value.copy(bg.repeat);
                 cu.uBgOffset.value.copy(bg.offset);
             }
+
+            // The keep-clear cone for blockers: the panel frustum's own diagonal half-angle
+            // (tanV * sqrt(1 + aspect^2)), padded so birds fade just before they edge in.
+            inspectPanelMaterial.uniforms.uOccludeC.value.set(
+                tanPanelV * Math.sqrt(1.0 + inspectPanelCamera.aspect * inspectPanelCamera.aspect)
+                          * INSPECT_OCCLUDE_CONE_PAD,
+                wingspan);
+
+            // 6. Refresh the tracking target with THIS frame's position: the panel pass
+            //    re-aims from it in the vertex shader (that is the jitter fix), and the
+            //    next frame's readback steers the camera path.
+            inspectPreparePointPass(1.0);
+            inspectTrackPending = true;
         }
 
         // Runs after the main composite has reached the screen: the white marker over the
@@ -8344,10 +8401,6 @@ ${updateNearestCode}
 
             scene.background = oldBackground;
             if (secretWasVisible) secretMesh.visible = true;
-
-            // 4. Find the selected bird's texel again for next frame's camera.
-            inspectPreparePointPass(1.0);
-            inspectTrackPending = true;
         }
 
         let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below
