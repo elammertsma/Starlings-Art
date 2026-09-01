@@ -49,6 +49,21 @@ Output: `android/app/build/outputs/bundle/release/app-release.aab`
 > Requires the signing credentials in your **global** `~/.gradle/gradle.properties` — see [Signing setup](#signing-setup-one-time) below.
 > The release build prints the version name + `versionCode` (see [Versioning](#versioning)) so you can confirm it won't clash with a build already in the Play Console, and **drops the `INTERNET` permission** (the app is fully offline via vendored scripts).
 
+### Target API level
+
+Play refuses uploads below its current minimum target API level, and raises that
+minimum every year. The level lives in **`app.json`**, in the `expo-build-properties`
+plugin block (`compileSdkVersion` / `targetSdkVersion` / `buildToolsVersion`) — that is
+the only place to edit it. `expo prebuild` copies the values into
+`android/gradle.properties`, which is generated and must not be hand-edited.
+
+Currently **API 36**. Raising it needs the matching platform and build-tools installed in
+the Android SDK, and Gradle will warn that the React Native-pinned Android Gradle plugin
+(8.6.0) was only tested up to `compileSdk 35` — that warning is expected and harmless.
+
+Run `npm run verify:android` after a release build to read the level back out of the
+merged manifest, which is what Play actually inspects.
+
 ### App size
 
 Play delivers an AAB **per device ABI**, so the number that matters is the per-device
