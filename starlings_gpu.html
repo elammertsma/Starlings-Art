@@ -6520,18 +6520,44 @@ ${updateNearestCode}
             }
         `;
 
-        // Background occlusion mask, shared by the water reflection and the final bird
-        // composite so both read the photo the same way. Birds (and their reflections)
-        // show only over the bright, yellow parts of the background - the sunset sky,
-        // clouds and sunlit water. Dark or low-yellow pixels (reeds, trees, windmill
-        // silhouettes) zero the mask, so the flock appears to pass behind them.
-        const BG_MASK_GLSL = `
-            float getBackgroundMask(vec3 bgColor) {
+        // Two separate occlusion masks decide where birds may draw over the photo.
+        // Both sample the clean background image, but they are tuned independently:
+        // the water wants a gradual ramp over the sunlit surface, while the sky only
+        // wants to hide birds behind genuinely dark foreground silhouettes - never
+        // behind the clouds.
+        //
+        // getReflectionMask - keeps the mirrored birds to the bright, sunlit water:
+        // a yellow term (r/g mix) times a wide luminosity ramp, so reflections build
+        // up with brightness and the dark reeds stand in front of them.
+        const REFLECTION_MASK_GLSL = `
+            float getReflectionMask(vec3 bgColor) {
                 float bgYellow = mix(bgColor.r, bgColor.g, 0.5);
                 float bgLum = dot(bgColor, vec3(0.3, 0.59, 0.11));
                 // Inverse linear relationship: low yellow = low alpha (grass, shadows), high yellow = high alpha (sky)
                 // Also mask out dark areas (low luminosity). Higher smoothstep tops = more orange/brown and darker areas allowed.
                 return smoothstep(0.0, 0.8, bgYellow) * smoothstep(0.0, 0.8, bgLum);
+            }
+        `;
+        // getSkyMask - hides the flock behind the dark silhouettes (windmills, trees,
+        // reeds) but NOT behind the clouds, however dark. Two ingredients, measured
+        // on Kinderdijk.webp (0-1 luminosity):
+        // - Silhouette cores run 0.03-0.15 (hazy distant ones up to ~0.15) and the
+        //   darkest purple clouds 0.12-0.32, so luminosity alone cannot separate the
+        //   corner clouds from the windmills.
+        // - But every silhouette is a warm earth tone (blue BELOW green by 0.01-0.08)
+        //   while the dusk clouds are cool (blue above green by 0.06-0.12), so the
+        //   blue excess is counted as extra brightness. With the 1.5 boost every
+        //   cloud pixel in the frame lands above the window (mask 1) and no
+        //   silhouette moves at all.
+        // The smoothstep window sits in the resulting gap: below the low edge a
+        // pixel is fully foreground (birds hidden), above the high edge fully open
+        // sky. Raise the high edge and dark clouds start swallowing birds again;
+        // lower the window and only the blackest shapes keep occluding.
+        const SKY_MASK_GLSL = `
+            float getSkyMask(vec3 bgColor) {
+                float bgLum = dot(bgColor, vec3(0.3, 0.59, 0.11));
+                float coolness = max(bgColor.b - bgColor.g, 0.0);
+                return smoothstep(0.12, 0.20, bgLum + coolness * 1.5);
             }
         `;
 
@@ -6559,7 +6585,7 @@ ${updateNearestCode}
                 uniform float uBirdShadows;
                 varying vec2 vUv;
 
-                ${BG_MASK_GLSL}
+                ${SKY_MASK_GLSL}
 
                 void main() {
                     vec4 base = texture2D(tDiffuse, vUv);
@@ -6572,19 +6598,19 @@ ${updateNearestCode}
                         blend.rgb = mix(blend.rgb, blend.rgb * 0.4, shadow.a * 0.8);
                     }
 
-                    // Occlude the birds with the same background mask the water
-                    // reflection uses: the photo's dark reeds, trees and windmill
-                    // silhouettes read as foreground, so the flock disappears
-                    // "behind" them even where a bird is darker than they are.
+                    // Occlude the birds with the sky mask: the photo's dark reeds,
+                    // trees and windmill silhouettes read as foreground, so the
+                    // flock disappears "behind" them even where a bird is darker
+                    // than they are - while the clouds, however dark, never hide it.
                     vec4 bgColor = texture2D(tBackground, vUv * uBackgroundRepeat + uBackgroundOffset);
-                    float bgMask = getBackgroundMask(bgColor.rgb);
+                    float skyMask = getSkyMask(bgColor.rgb);
 
                     // Plain source-over instead of the old darken (min) blend, so a
                     // bird's highlights can sit lighter than the sunset behind it.
                     // tBirds is premultiplied (birds were alpha-blended onto
                     // transparent black), so the bird term is scaled by the mask
                     // only - scaling by blend.a again would double-count it.
-                    gl_FragColor = vec4(base.rgb * (1.0 - blend.a * bgMask) + blend.rgb * bgMask, base.a);
+                    gl_FragColor = vec4(base.rgb * (1.0 - blend.a * skyMask) + blend.rgb * skyMask, base.a);
                 }
             `
         };
@@ -6924,7 +6950,7 @@ ${updateNearestCode}
                                 return dot(c, vec3(0.3, 0.59, 0.11));
                             }
 
-                            ${BG_MASK_GLSL}
+                            ${REFLECTION_MASK_GLSL}
 
                             void main() {
                                 vec2 uv = vUv.xy / vUv.w;
@@ -6981,9 +7007,10 @@ ${updateNearestCode}
                                 vec2 bgReflectedUv = screenUv * tBackgroundRepeat + tBackgroundOffset;
                                 
                                 // Sample the background and keep the reflection to the bright
-                                // sunlit water (shared mask - see BG_MASK_GLSL)
+                                // sunlit water (see REFLECTION_MASK_GLSL; the sky/bird
+                                // occlusion has its own separate mask)
                                 vec4 bgColor = texture2D(tBackground, bgReflectedUv);
-                                float bgAlpha = getBackgroundMask(bgColor.rgb);
+                                float bgAlpha = getReflectionMask(bgColor.rgb);
                                 
                                 // Ensure it's perfectly transparent if intensity is zero
                                 float finalAlpha = birdIntensity * opacity * bgAlpha;
