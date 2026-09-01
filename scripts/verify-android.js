@@ -11,16 +11,21 @@ const path = require('path');
 const { getVersionName, getVersionCode } = require('./version');
 
 const ROOT = path.join(__dirname, '..');
-const MANIFEST = path.join(
-  ROOT,
-  'android/app/build/intermediates/merged_manifests/release/AndroidManifest.xml'
-);
-const GRADLE_PROPS = path.join(ROOT, 'android/gradle.properties');
+
+// AGP 8.3+ nests the merged manifest under the task that produced it; older AGP wrote it
+// straight into the variant folder. Check both so this keeps working across AGP upgrades.
+const MANIFEST_CANDIDATES = [
+  'android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml',
+  'android/app/build/intermediates/merged_manifests/release/AndroidManifest.xml',
+].map((rel) => path.join(ROOT, rel));
+
+const MANIFEST = MANIFEST_CANDIDATES.find((f) => fs.existsSync(f));
 
 console.log(`Expected from sources: version ${getVersionName()}, versionCode ${getVersionCode()}`);
 
-if (!fs.existsSync(MANIFEST)) {
-  console.log(`\nNo merged release manifest yet at:\n  ${MANIFEST}`);
+if (!MANIFEST) {
+  console.log('\nNo merged release manifest yet. Looked in:');
+  MANIFEST_CANDIDATES.forEach((f) => console.log(`  ${f}`));
   console.log('Run "npm run build:android" first.');
   process.exit(0);
 }
@@ -30,15 +35,16 @@ const versionCode = (xml.match(/android:versionCode="(\d+)"/) || [])[1];
 const versionName = (xml.match(/android:versionName="([^"]*)"/) || [])[1];
 const perms = [...xml.matchAll(/uses-permission[^>]*android:name="([^"]+)"/g)].map((m) => m[1]);
 
-let targetSdk = '(unknown)';
-if (fs.existsSync(GRADLE_PROPS)) {
-  targetSdk = (fs.readFileSync(GRADLE_PROPS, 'utf8').match(/android\.targetSdkVersion=(\d+)/) || [])[1] || targetSdk;
-}
+// targetSdk comes from the merged manifest rather than gradle.properties: this is the value
+// AGP actually baked into the bundle, and it is what the Play Console checks on upload.
+const minSdk = (xml.match(/android:minSdkVersion="(\d+)"/) || [])[1] || '(unknown)';
+const targetSdk = (xml.match(/android:targetSdkVersion="(\d+)"/) || [])[1] || '(unknown)';
 
 console.log('\nMerged release manifest:');
 console.log(`  versionName = ${versionName}`);
 console.log(`  versionCode = ${versionCode}`);
-console.log(`  targetSdk   = ${targetSdk}  (from gradle.properties)`);
+console.log(`  minSdk      = ${minSdk}`);
+console.log(`  targetSdk   = ${targetSdk}`);
 console.log(`  permissions (${perms.length}):`);
 perms.forEach((p) => console.log(`    - ${p}`));
 
