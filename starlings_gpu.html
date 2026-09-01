@@ -488,6 +488,28 @@
         .quality-row.active { background: rgba(255, 216, 184, 0.3); font-weight: bold; }
         /* Custom quality icons: drop-in SVG/PNG art from assets/images/, shown as-is. */
         .q-icon { width: 18px; height: 18px; object-fit: contain; flex: none; }
+        /* Bird inspection zoom panel: top-center, right below the quality selector. This DOM
+           element is only the FRAME - the same thin golden border and rounded corners as the
+           rest of the UI. The panel's content (the close-up of the selected bird over the
+           defocused backdrop) is rendered by WebGL into the canvas underneath, masked to the
+           same rounded rectangle, so the border sits flush on the picture. It deliberately
+           does NOT live inside #ui-top-center: that container auto-fades with the overlay,
+           and the panel must stay up as long as a bird is selected. JS refines `top` to sit
+           just under the live quality pill (this static value is the no-JS fallback). */
+        #zoom-panel {
+            position: absolute;
+            top: calc(env(safe-area-inset-top, 0px) + 62px);
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 15; /* over the canvas; under the quality menu (z 20) if it drops open */
+            display: none;
+            width: clamp(150px, 40vw, 300px);
+            aspect-ratio: 4 / 3;
+            border: 1px solid rgba(255, 216, 184, 0.3);
+            border-radius: 8px;
+            box-sizing: border-box;
+            pointer-events: auto; /* swallow taps so the panel can't deselect through itself */
+        }
     </style>
 </head>
 <body>
@@ -538,6 +560,10 @@
             </div>
             <div id="quality-menu" class="hidden"></div>
         </div>
+
+        <!-- Bird inspection zoom panel frame (content is drawn by WebGL beneath it; see the
+             #zoom-panel CSS note). Shown only while a bird is selected. -->
+        <div id="zoom-panel" title="Tap anywhere in the sky to deselect"></div>
 
         <div id="ui-bottom-left" class="relative z-20 pointer-events-auto flex flex-col items-start justify-start text-left group">
             <div class="flex flex-col gap-2 justify-start text-left items-left w-fit">
@@ -608,7 +634,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.12.2 build 111<br />
+                    Version 0.28.0 build 207<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -905,7 +931,12 @@
         //                  next to the served HTML under images/ on web, Android, and iOS — just add
         //                  a file there and reference its name here; no other code changes needed.
         //   battery      : Lucide icon name shown next to "Battery" for relative power use (editable).
-        //   renderScale  : offscreen render-target scale (bird MSAA + blur + main-scene buffers).
+        //   renderScale  : offscreen render-target scale for the BIRD passes (MSAA + blur buffers).
+        //   bgBlur       : how soft the background photo and the water look. 0 = sharp (their
+        //                  buffer matches the canvas pixel for pixel); higher = softer. This
+        //                  used to ride on renderScale, so the background was blurred by
+        //                  exactly the bird dial and could never be sharper than the birds -
+        //                  see the BG_BLUR block for the mechanism and how to tune it.
         //   dprCap       : device-pixel-ratio cap for those buffers (fragments per pass).
         //   aaSamples    : hardware MSAA samples for the bird render (1 ≈ off, cheapest/shimmery).
         //   maxChecks : flocking neighbour sampling — the dominant GPGPU compute cost. This is a
@@ -920,10 +951,10 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.6,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.45, waterReflection: false },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.75, dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45,  sortPasses: 6,  prettyScale: 0.7,  waterReflection: true  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.9,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120, sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.6,  bgBlur: 0.4,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.45, waterReflection: false },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.75, bgBlur: 0.25, dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 45,  sortPasses: 6,  prettyScale: 0.7,  waterReflection: true  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.1,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.95, bgBlur: 0,    dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120, sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -987,6 +1018,8 @@
         // Rendering the birds at lower res blurs them to match the background while AA prevents shimmering from jagged edges.
         // This reduces the need for an expensive blur shader on the birds themselves.
         // Without these two settings, the birds look very sharp and out of place compared to the background.
+        // NOTE: this is the BIRD dial only. The background has its own (BG_BLUR, below) - it used
+        // to share this one, which is why it could never be sharper than the birds.
         const RENDER_SCALE = Q.renderScale; // Per quality mode. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
         const ANTI_ALIASING_SAMPLES = Q.aaSamples; // Per quality mode. Samples used for hardware-level anti-aliasing for initial bird render
         // Cap the device pixel ratio used to size the offscreen render targets (bird MSAA buffer,
@@ -999,8 +1032,24 @@
 
         // -- Bird blur settings -- //
         // Despite the above, a small amount of gaussian blur on the birds themselves still helps them blend in with the background, especially at higher resolutions where the render scale reduction is less effective.
-        const BIRD_BLUR = 0.2; // 0.1 - 0.2 seems to match the background image's unsharpness.
+        const BIRD_BLUR = 0.15; // 0.1 - 0.2 seems to match the background image's unsharpness.
         const MOTION_BLUR_SIZE = 0; // 0. It was ugly and doesn't seem to work at all at the moment. Failed experiment worth revisiting later to add "cinematic" motion blur.
+
+        // -- Background blur settings -- //
+        // The background photo and the water render into their own offscreen buffer and are
+        // stretched back to the canvas in the final composite, so shrinking that buffer softens
+        // them. It is a free blur: a smaller buffer is also fewer fragments for the (expensive)
+        // water shader, so more blur costs less, not more.
+        // That buffer used to be sized by RENDER_SCALE - the BIRDS' dial - so the background was
+        // always softened by whatever the birds were softened by, and BIRD_BLUR was then tuned
+        // UPWARDS to chase a background that moved with it. The background stayed the blurrier of
+        // the two at every tier by construction. BG_BLUR splits them: set the background where you
+        // want it, then match BIRD_BLUR to that, per quality mode.
+        const BG_BLUR = Q.bgBlur; // Per quality mode. 0 = sharp, higher = softer. Try 0 - 0.5.
+        // 0 gives the buffer the canvas's exact pixel size, so the composite samples it 1:1 and the
+        // photo comes through as sharp as it was shot. The floor keeps a very high BG_BLUR from
+        // reading as blocks rather than blur (and keeps the buffer off zero pixels).
+        const BG_RENDER_SCALE = Math.max(0.25, Math.min(1, 1 - BG_BLUR));
         
         // --- Performance & Sampling --- //
         // The MAX_BIRDS is technically 262,144 (a 512x512 texture) but in practice the performance degrades
@@ -1098,8 +1147,8 @@
         // You can adjust this to adjust the overall speed of the flock. It does cause behavior
         // changes since the forces are tuned for a certain speed range. Maybe something to fix.
         const SPEED_MULT = 1.0; // 1.0
-        let MIN_SPEED = 0.7; // 0.7
-        let MAX_SPEED = 1.4; // 1.4
+        let MIN_SPEED = 1.2; // 0.7
+        let MAX_SPEED = 1.5; // 1.4
         const MAX_FORCE = 0.05; // 0.05
         const MAX_TURN_ANGLE_BASE = 0.07; // 0.06
         let MAX_TURN_ANGLE = 0.04; // 0.06
@@ -1178,6 +1227,29 @@
         const FLAP_GLIDE_TURN_FRACTION = 0.10; // effective ~0.08 after the ease-in/out envelope
         const FLAP_GLIDE_TURN_BANK     = 0.35; // rad (~20 deg) where the glide-turn fades in
         const FLAP_GLIDE_TURN_PERIOD   = 6.0;  // seconds per lottery draw
+        // -- The wrist flap-hinge --
+        // A vertical joint at the wrist, hinge line running straight back along the chord, so
+        // the wing stops flapping as one rigid board. The hand LAGS the arm through the beat:
+        // it droops below the arm while the arm rises (deepest at mid-upstroke), whips briefly
+        // above it as the arm turns over the top, and locks straight for the rest of the
+        // downstroke - the force stroke is the extended one, which is also why the deepest
+        // droop sits on the upstroke (same reasoning as MORPH_FLEX, which handles the chordwise
+        // half of the same flexion; this is the vertical half). Zero both angles to disable.
+        const FLAP_HINGE_DOWN   = 0.55; // rad (~32 deg) hand droop below the arm at mid-upstroke
+        const FLAP_HINGE_UP     = 0.28; // rad (~16 deg) tip whip above the arm after the top reversal
+        const FLAP_HINGE_WINDOW = 1.05; // rad of stroke phase the whip occupies (~1/3 of the downstroke)
+        // -- Flex timing --
+        // The chordwise upstroke fold follows STROKE PHASE, not wing height. The digitised
+        // span-vs-phase trace for a cruising passerine (Rosen et al. 2004, thrush nightingale
+        // at 10 m/s, their Fig. 4) reads, as fraction of full extension: 0.83 at the TOP
+        // reversal, 0.96-1.00 through the downstroke, 0.97 at the bottom, minimum 0.34 just
+        // past MID-UPSTROKE. So the wing leaves the top nearly spread, flies the whole
+        // downstroke extended, and the fold lives on the upstroke - lagging slightly, with the
+        // last of the re-extension spilling just past the top. cos(theta - LAG) placed the
+        // minimum and shoulders; the SHARP exponent broadens the curve to match the trace's
+        // plateau ("the wings pause during mid-upstroke" - Rosen et al. 2007).
+        const FLAP_FLEX_LAG   = 0.35; // rad the fold lags mid-upstroke
+        const FLAP_FLEX_SHARP = 0.6;  // curve broadening; 1.0 = pure cosine lobe
         const FLAP_RATE_VARIANCE = 0.3;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
 
         // Change 3: softer, more bird-like banking (was an instant near-inverted 135deg roll).
@@ -1473,10 +1545,19 @@
                                          // a discrete signal. The rest ride already-smooth inputs.
         // The rig. The wrist sits on the leading edge; MORPH_HAND_LO/HI is the blend band over
         // which a vertex stops belonging to the arm and starts belonging to the hand.
-        const MORPH_WRIST_X     = 1.75;  // along the span, unit geometry (tips are at 4.0)
-        const MORPH_WRIST_Z     = 0.60;
-        const MORPH_HAND_LO     = 1.20;
-        const MORPH_HAND_HI     = 2.40;
+        // The wrist sits at ~28% along the wing from the body, not 39% as first modelled.
+        // Anatomy: the standard ringing "wing length" is measured FROM THE CARPAL JOINT to the
+        // longest primary tip - 11.8-13.8 cm in a starling - against a body-to-tip wing of
+        // ~17.5 cm, which puts the joint at 27-31%. Flight photos read the same: the leading
+        // edge kinks (and the alula sits) about a quarter of the way out. Both wrist hinges -
+        // the chordwise fold and the vertical flap-lag - share this joint.
+        // Re-verified at this position: the pose-composition self-intersection sweep is clean
+        // up to a 60 deg hand cap (MORPH_HAND_MAX 50 keeps its margin), and the span
+        // multipliers below were re-solved so every pose still hits its literature target.
+        const MORPH_WRIST_X     = 1.35;  // along the span, unit geometry (tips are at 4.0)
+        const MORPH_WRIST_Z     = 0.72;  // on the leading-edge line at that x
+        const MORPH_HAND_LO     = 0.95;
+        const MORPH_HAND_HI     = 1.75;
         // FOLD - fast glide through dive tuck. Driven by AIRSPEED, not dive angle: a gliding
         // jackdaw's span tracks speed with no significant dependence on glide angle (p = 0.53).
         // Targets: span 1.0 -> 0.72 b, hand sweep to ~45 deg, tail furled to a spike.
@@ -1486,7 +1567,8 @@
                                          // against the LIVE percentiles in the FLAP_UCURVE note.
         const MORPH_FOLD_HAND   = 45.0;
         const MORPH_FOLD_ARM    = 12.0;
-        const MORPH_FOLD_SPAN   = 1.02;  // extra span scale ON TOP of what the sweep already costs
+        const MORPH_FOLD_SPAN   = 1.14;  // extra span scale ON TOP of what the sweep already costs
+                                         // (re-solved for the 28% wrist: hits span ratio 0.72 exactly)
                                          // (~1.0: at 45 deg the sweep alone already pays the span)
         const MORPH_FOLD_TAIL   = 0.15;  // tail width multiplier at full fold
         // FLEX - the upstroke. This is the big one and it is easy to get backwards: the DOWNSTROKE
@@ -1494,7 +1576,7 @@
         // make negative lift. Passerine span ratio (mid-upstroke / mid-downstroke) is 0.35-0.45.
         const MORPH_FLEX_HAND   = 50.0;
         const MORPH_FLEX_ARM    = 18.0;
-        const MORPH_FLEX_SPAN   = 0.62;
+        const MORPH_FLEX_SPAN   = 0.73; // re-solved for the 28% wrist: hits span ratio 0.41 exactly
         // FLARE - braking. Wrists thrown forward, shoulders protracted, tail fanned wide.
         const MORPH_FLARE_HAND  = 22.0;  // applied NEGATIVE: forward sweep
         const MORPH_FLARE_ARM   = 8.0;
@@ -1611,14 +1693,14 @@
         // near field where the response is effectively instantaneous. Diffusive spreading would go
         // as d^2 and does not fit. Short-range pair correlation also ROSE, 0.268 -> 0.452, so this
         // buys coherence rather than spending it.
-        const BEHAVIORAL_INERTIA = 0.0;  // 0.0 = first-order (exactly as before). Test 0.0-1.0.
+        const BEHAVIORAL_INERTIA = 1.0;  // 0.0 = first-order (exactly as before). Test 0.0-1.0.
         // How fast a turn bleeds away with nothing sustaining it. 1.0 = no carry-over at all, which
         // collapses back to first-order; low values make turns persist and propagate further, but
         // too low and the flock circles rather than steering.
-        const TURN_DAMPING = 0.1;       // Test 0.1-0.6.
+        const TURN_DAMPING = 0.5;       // Test 0.1-0.6.
         // Torque gain: how hard the neighbour demand pushes the turn rate. 1.0 keeps the old
         // response magnitude, so raising INERTIA alone adds persistence without adding steering.
-        const TURN_STIFFNESS = 0.1;      // Test 0.5-2.0.
+        const TURN_STIFFNESS = 0.5;      // Test 0.5-2.0.
 
         // --- Unified neighbour blend ---------------------------------------------------------
         // The three neighbour behaviours resolved as ONE weighted average of desired directions
@@ -1704,6 +1786,53 @@
         // == Forces == //
         // -- Predator -- //
         const PREDATOR_WEIGHT = 15.0; // 5.0 to force any clouds apart
+
+        // -- Bird inspection (tap a bird to view it up close) -- //
+        // A quick TAP selects the bird nearest the tap point (and nearest the camera when
+        // several overlap); holding or dragging stays the predator, exactly as before. The
+        // selected bird is painted solid white in the main view and a small zoom panel at the
+        // top-center shows it up close, drawn normally, from the same angle as the main
+        // camera, over a defocused crop of the backdrop. Selection identity is the stable
+        // spawn ID, and the bird is located on the GPU each frame (the spatial sort moves
+        // birds between texels), so the CPU only ever reads back a couple of pixels.
+        const INSPECT_ENABLED = !WALLPAPER_MODE && !IS_TV; // needs a pointer and the overlay UI
+        const TAP_MAX_MS = 350;        // press longer than this = hold (predator), not a tap
+        const TAP_SLOP_PX = 12;        // finger wobble allowed before a press becomes a drag
+        const TAP_MIN_RADIUS_PX = 14;  // tappability floor for tiny distant birds (CSS px)
+        const INSPECT_PICK_MIN_ALPHA = 0.25; // only mostly-visible birds are selectable
+        const INSPECT_FOV = 33;        // panel camera vertical FOV (long lens = close-up)
+        const INSPECT_ASPECT = 4 / 3;  // panel width : height
+        // Camera distance from the bird, in that bird's own wingspans: at 3.4 wingspans with
+        // the FOV above the bird spans roughly half the panel's height, leaving room to see
+        // its neighbours around it.
+        const INSPECT_DIST_WINGSPANS = 3.4;
+        const INSPECT_MIN_DIST = 3.0;  // never closer than this (world units)
+        // Birds IN FRONT of the selected bird fade out of the panel rather than blacking out
+        // the close-up. The keep-clear zone is the panel camera's own view cone (its frustum
+        // diagonal, padded by this factor), and each blocker is widened by its own
+        // half-wingspan, so a bird looming huge in the lens fades even when its centre sits
+        // well off the sight line. The smoothstep feather across the cone's edge is what
+        // makes a crossing bird fade QUICKLY but not pop - it sweeps through the band in
+        // roughly 50-200ms at cruise speed. Birds beside or behind the selected bird are
+        // untouched: they are the "other nearby birds" the panel is meant to show.
+        const INSPECT_OCCLUDE_CONE_PAD = 1.05; // keep-clear cone width vs the panel's frustum
+        // How much larger the backdrop appears inside the panel than the same spot on the
+        // screen around it. The optically "correct" crop - matching the panel camera's FOV
+        // against the main camera's - reads as no zoom at all: the panel is small, so a wide
+        // crop shown small lands near 1:1 against the surrounding screen (below 1:1 on
+        // phones). A fixed on-screen magnification is what actually reads as a close-up,
+        // and it is the same on every device by construction.
+        const INSPECT_BG_ZOOM = 3.0;
+        // Backdrop defocus radius, as a fraction of the panel's width. Each of the blur's 8
+        // disc taps reads a coarse mip of the photo (see uBlurLod), so the disc fuses into
+        // one smooth defocus at any radius for 8 taps' cost - no extra passes or targets.
+        const INSPECT_BG_BLUR_FRAC = 0.03;
+        // Smoothing for the panel camera's PATH only. The bird itself is pinned to the panel
+        // centre by a same-frame GPU re-aim (see uSelTrack in birdVS), so this can be generous
+        // without the bird drifting or jittering - it only steadies the camera's orbit.
+        const INSPECT_SMOOTH_TAU = 0.12;
+        const INSPECT_ZOOM_TAU = 0.25;        // s; eases zoom changes (per-bird size refinement)
+        const INSPECT_TRACK_GRACE_FRAMES = 30; // frames of lost GPU tracking before deselecting
 
         // -- Targets -- //
         // Width of the per-bird aim spread around each target, in world units. This was hardcoded
@@ -1800,8 +1929,8 @@
         // -- Turbulence -- //
         const BASE_TURBULENCE_WEIGHT = 0.08; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
-        const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
-        const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
+        const TURBULENCE_SPEED = 0.5; // 0.4. Speed of the turbulence undulation
+        const TURBULENCE_FREQUENCY = 0.009; // 0.007. Frequency of the turbulence field (spatial scale)
 
 
         // == Lighting & Environment == //
@@ -1812,22 +1941,22 @@
         // LIGHTER warm brown with buff fringes; the UNDERWING is paler still, near-translucent
         // when backlit. The old shader painted every top surface one mid-brown and every
         // down-facing surface (belly included) beige - a starling's belly is dark.
-        const BODY_COLOR = [0.058, 0.054, 0.062];        // near-black, hint of cool gloss base
-        const FEATHER_TOP_COLOR = [0.228, 0.160, 0.099]; // warm mid-brown flight feathers
-        const FEATHER_UNDER_COLOR = [0.285, 0.209, 0.176]; // pale buff underwing/undertail
+        const BODY_COLOR = [0.158, 0.154, 0.162]; // [0.058, 0.054, 0.062] / near-black, hint of cool gloss base
+        const FEATHER_TOP_COLOR = [0.328, 0.260, 0.199]; // [0.228, 0.160, 0.099] / warm mid-brown flight feathers
+        const FEATHER_UNDER_COLOR = [0.385, 0.309, 0.276]; // [0.285, 0.209, 0.176] / pale buff underwing/undertail
         // Structural color on the body: bottle-green rolling to purple off-angle, as in the
         // ref photos' mantle/neck. Applied as a view-angle-mixed sheen on the BODY only, and
         // faded out with distance so the far flock stays a dark mass instead of glittering.
-        const BODY_IRIDESCENCE = 0.85;                   // 0 disables
-        const IRID_GREEN  = [0.10, 0.40, 0.24];
-        const IRID_PURPLE = [0.32, 0.16, 0.40];
+        const BODY_IRIDESCENCE = 1.00;   // 0.85 / 0 disables
+        const IRID_GREEN  = [0.12, 0.50, 0.28]; // [0.10, 0.40, 0.24]
+        const IRID_PURPLE = [0.42, 0.20, 0.53]; // [0.32, 0.16, 0.40]
 
-        const BODY_SHININESS = 0.0; // 0.0
+        const BODY_SHININESS = 0.90; // 0.0
         const BODY_SPEC_STRENGTH = 0.05; // 0.05
         const BODY_REFLECT_STRENGTH = 0.05; // 0.05
         const WING_BOTTOM_SHININESS = 0.0; // 0.0
         const WING_BOTTOM_SPEC_STRENGTH = 0.05; // 0.05
-        const WING_BOTTOM_REFLECT_STRENGTH = 0.2; // 0.2
+        const WING_BOTTOM_REFLECT_STRENGTH = 0.25; // 0.2
         const FOG_DENSITY = 0.0012; // 0.0012
 
         // -- Shadows -- //
@@ -2622,7 +2751,7 @@
         // the banked X axis plus the wingbeat in one, the four morph weights in the other.
         // See birdPoseFS for why this is not simply done in the vertex shader.
         let poseMaterial = null;
-        let poseRenderTarget1 = null, poseRenderTarget2 = null;
+        let poseRenderTarget1 = null, poseRenderTarget2 = null, poseRenderTarget3 = null;
 
         function initBirdPose() {
             if (!gpuCompute) return;
@@ -2630,9 +2759,11 @@
             // targets bound to the dead context rather than leaking them.
             if (poseRenderTarget1) poseRenderTarget1.dispose();
             if (poseRenderTarget2) poseRenderTarget2.dispose();
+            if (poseRenderTarget3) poseRenderTarget3.dispose();
             if (poseMaterial) poseMaterial.dispose();
             poseRenderTarget1 = gpuCompute.createRenderTarget();
             poseRenderTarget2 = gpuCompute.createRenderTarget();
+            poseRenderTarget3 = gpuCompute.createRenderTarget();
             const u = { texturePosition: { value: null },
                         textureVelocity: { value: null },
                         time:            { value: 0.0 },
@@ -2675,6 +2806,8 @@
             gpuCompute.doRenderTarget(poseMaterial, poseRenderTarget1);
             u.uPoseOut.value = 1.0;
             gpuCompute.doRenderTarget(poseMaterial, poseRenderTarget2);
+            u.uPoseOut.value = 2.0;
+            gpuCompute.doRenderTarget(poseMaterial, poseRenderTarget3);
             u.texturePosition.value = null;
             u.textureVelocity.value = null;
         }
@@ -3788,7 +3921,7 @@
         
         const fpsCounterEl = document.getElementById('fps-counter');
 
-        let mainSceneRenderTarget, darkenMaterial;
+        let mainSceneRenderTarget, birdCompositeMaterial;
 
         // --- Spatial sort shaders ---
         // GLSL3 is required here and only here. Bitonic compare-exchange needs integer ^ and &, and
@@ -5520,6 +5653,11 @@ ${updateNearestCode}
             #define FLAP_GLIDE_TURN_FRACTION ${FLAP_GLIDE_TURN_FRACTION.toFixed(3)}
             #define FLAP_GLIDE_TURN_BANK ${FLAP_GLIDE_TURN_BANK.toFixed(3)}
             #define FLAP_GLIDE_TURN_PERIOD ${FLAP_GLIDE_TURN_PERIOD.toFixed(2)}
+            #define FLAP_HINGE_DOWN ${FLAP_HINGE_DOWN.toFixed(3)}
+            #define FLAP_HINGE_UP ${FLAP_HINGE_UP.toFixed(3)}
+            #define FLAP_HINGE_WINDOW ${FLAP_HINGE_WINDOW.toFixed(3)}
+            #define FLAP_FLEX_LAG ${FLAP_FLEX_LAG.toFixed(3)}
+            #define FLAP_FLEX_SHARP ${FLAP_FLEX_SHARP.toFixed(3)}
             #define MORPH_ENABLE ${MORPH_ENABLE.toFixed(2)}
             #define MORPH_WRIST_X ${MORPH_WRIST_X.toFixed(3)}
             #define MORPH_WRIST_Z ${MORPH_WRIST_Z.toFixed(3)}
@@ -5777,16 +5915,38 @@ ${updateNearestCode}
                 // shows through amplitude, duty cycle, and a phase warp that sharpens the
                 // downstroke under load - all of which leave the beat rate itself untouched.
                 float wavePhase = time * flapSpeed + hash * 6.28;
-                float wave = sin(wavePhase + uFlapSnap * demand * (1.0 - FLAP_FLARE_SOFT * brake) * sin(wavePhase));
+                // theta is the warped stroke phase; wave = sin(theta) is what the mesh's beat
+                // follows, and the flex and the wrist hinge read the SAME phase so all three
+                // stay in step through the sharpened downstroke.
+                float theta = wavePhase + uFlapSnap * demand * (1.0 - FLAP_FLARE_SOFT * brake) * sin(wavePhase);
+                float wave = sin(theta);
                     float wFold  = smoothstep(MORPH_FOLD_START, MORPH_FOLD_FULL, speedNorm);
-                    // Flexion is on the UPSTROKE. 'wave' drives the wing's vertical offset, so
-                    // wave > 0 is the wing raised - that is the folded half of the beat, not the
-                    // extended one. Getting this backwards inflates the wing on the power stroke.
-                    float wFlex  = smoothstep(-0.15, 0.85, wave) * flapAmp;
+                    // Flexion follows STROKE PHASE (see FLAP_FLEX_*): peaked just past
+                    // mid-upstroke, ~26% still present at the top reversal, gone through the
+                    // whole downstroke. It must NOT follow the wave's height - folded-when-
+                    // raised makes late upstroke and early downstroke identical, and no bird
+                    // does that: the measured wing is 0.34 extended at mid-upstroke yet 0.96+
+                    // through the downstroke at the same heights.
+                    float wFlex  = pow(max(cos(theta - FLAP_FLEX_LAG), 0.0), FLAP_FLEX_SHARP) * flapAmp;
                     float wFlare = brake;
                     // Signed turn asymmetry. banking > 0 is a right bank, so the OUTER wing is the
                     // left one (mesh -x); it sweeps forward while the inner tracks back.
                     float asym   = clamp(banking / MORPH_BANK_REF, -1.0, 1.0);
+
+                // The wrist hinge through the beat cycle (see FLAP_HINGE_*). theta is the same
+                // warped phase the wave uses, so the hinge stays in step with the sharpened
+                // downstroke. Three regimes, all meeting at zero so the motion is seamless:
+                //   upstroke (cos theta > 0): the hand lags and DROOPS below the rising arm,
+                //     deepest at mid-upstroke, easing to straight at both reversals;
+                //   top reversal into early downstroke: the tip WHIPS briefly above the arm as
+                //     the arm turns down - one sine bump over FLAP_HINGE_WINDOW of phase;
+                //   the rest of the downstroke: locked straight. The force stroke is the
+                //     extended one - do not add droop here to fake power.
+                // Scaled by flapAmp so a gliding or shallow-beating wing holds straight.
+                float hinge = -FLAP_HINGE_DOWN * max(cos(theta), 0.0);
+                float dsPhase = mod(theta - 1.5707963, 6.2831853);
+                hinge += FLAP_HINGE_UP * sin(clamp(dsPhase / FLAP_HINGE_WINDOW, 0.0, 1.0) * 3.14159265);
+                hinge *= flapAmp;
 
                 if (uPoseOut < 0.5) {
                     // The banked frame is orthonormal, so the vertex shader can rebuild the Y
@@ -5794,8 +5954,10 @@ ${updateNearestCode}
                     // reads. Only the X axis has to travel. The fourth channel is the beat -
                     // wave * flapAmp - which is the only combination of the two the mesh uses.
                     gl_FragColor = vec4(xAxisBanked, wave * flapAmp);
-                } else {
+                } else if (uPoseOut < 1.5) {
                     gl_FragColor = vec4(wFold, wFlex, wFlare, asym);
+                } else {
+                    gl_FragColor = vec4(hinge, 0.0, 0.0, 0.0);
                 }
             }
         `;
@@ -5834,6 +5996,21 @@ ${updateNearestCode}
             uniform float uFlapRate;
             uniform float uFlapRateVar;
 
+            // -- Bird inspection (see the INSPECT_* config) --
+            // uSelectedId is the selected bird's stable spawn ID, or -1. The two mode flags
+            // are only ever raised on the materials of the two extra inspection passes, so
+            // the main, sun and reflection passes are untouched by all of this.
+            uniform float uSelectedId;
+            uniform float uSelectedOnly;  // 1 = draw ONLY the selected bird (white overlay pass)
+            uniform float uOccludeFade;   // 1 = zoom panel pass: re-aim on the bird, fade blockers
+            uniform vec3 uOccludeA;       // panel camera position
+            uniform vec3 uOccludeB;       // the panel camera's aim point (eased selected position)
+            uniform vec2 uOccludeC;       // x: tan of the padded keep-clear cone, y: selected wingspan
+            // The 2x1 tracking target (see inspectPreparePointPass): pixel 0 carries the
+            // selected bird's position as of THIS frame's compute step, so the panel pass can
+            // re-aim on the bird with zero latency while the CPU camera runs a frame behind.
+            uniform sampler2D uSelTrack;
+
             #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
 
             varying vec3 vNormal;
@@ -5846,6 +6023,9 @@ ${updateNearestCode}
             // 1 on wing and tail (flight feathers), 0 on the body - the fragment shader
             // colors the two very differently (see the plumage block in the config).
             varying float vFeather;
+            // 1 only in the inspection overlay pass: the fragment shader then paints the
+            // selected bird solid white instead of shading it.
+            varying float vWhite;
 
             uniform vec3 uLightPos;
 
@@ -5859,6 +6039,7 @@ ${updateNearestCode}
             // Per-bird pose, computed once per bird per frame by birdPoseFS.
             uniform sampler2D texturePose1;   // xyz = banked X axis, w = beat (wave * flapAmp)
             uniform sampler2D texturePose2;   // morph weights: fold, flex, flare, turn asymmetry
+            uniform sampler2D texturePose3;   // x = wrist flap-hinge angle (rad), rest unused
 
             void main() {
                 // Identity comes from the stable spawn ID in position.w, never from the texel
@@ -5880,6 +6061,54 @@ ${updateNearestCode}
                 // opaque trailing edge and can't fade via the rolling band - ease in over time.
                 vAlpha *= uGlobalFade;
 
+                // -- Bird inspection --
+                // Identity check against the selection; spawn IDs are exact integers in a
+                // float texture, so a half-unit tolerance is safe.
+                float isSelected = abs(spawnId - uSelectedId) < 0.5 ? 1.0 : 0.0;
+                vWhite = uSelectedOnly;
+                if (uSelectedOnly > 0.5 && isSelected < 0.5) {
+                    // White overlay pass draws nothing but the selected bird.
+                    vAlpha = 0.0;
+                }
+                vec3 panelShift = vec3(0.0);
+                if (uOccludeFade > 0.5) {
+                    // Zoom panel pass. The CPU aimed the camera at uOccludeB using LAST
+                    // frame's readback, but the bird has stepped on since. Shifting the whole
+                    // pass by (aim - current position) renders the scene in the selected
+                    // bird's own reference frame: the bird sits exactly on the aim point
+                    // every frame - zero latency, zero jitter however uneven the physics
+                    // cadence - and neighbours move only by their small, smooth motion
+                    // relative to it.
+                    vec4 selNow = texture2D(uSelTrack, vec2(0.25, 0.5));
+                    if (abs(selNow.w - (uSelectedId + 1.0)) < 0.5) {
+                        panelShift = uOccludeB - selNow.xyz;
+                    }
+                    if (isSelected < 0.5) {
+                        // Fade birds that would block the view: anything IN FRONT of the
+                        // selected bird inside the panel camera's own (padded) view cone,
+                        // each blocker widened by its own half-wingspan so a bird looming
+                        // huge in the lens fades even with its centre off the sight line.
+                        // The smoothstep feathers make a crossing bird fade quickly rather
+                        // than pop; birds beside or behind the bird stay visible.
+                        vec3 p = posData.xyz + panelShift;
+                        vec3 ab = uOccludeB - uOccludeA;
+                        float len = max(length(ab), 1e-3);
+                        vec3 dir = ab / len;
+                        vec3 rel = p - uOccludeA;
+                        float proj = dot(rel, dir);
+                        float axisDist = length(rel - dir * proj);
+                        float ownR = MORPH_SPAN_MAX * uBirdSize * birdSizeMul(spawnId);
+                        float coneR = uOccludeC.x * max(proj, 0.0) + 0.001;
+                        float inCone = 1.0 - smoothstep(coneR * 0.7, coneR * 1.15,
+                                                        max(axisDist - ownR, 0.0));
+                        // Fully faded until just short of the bird's own depth, untouched
+                        // at and beyond it.
+                        float W = uOccludeC.y;
+                        float inFront = 1.0 - smoothstep(len - 0.8 * W, len - 0.1 * W, proj);
+                        vAlpha *= 1.0 - inCone * inFront;
+                    }
+                }
+
                 // Clipped instances cost one fetch and nothing else. Most of the draw range is
                 // usually clipped instances, so this stays the very first thing the shader does.
                 if (vAlpha <= 0.0) {
@@ -5887,11 +6116,12 @@ ${updateNearestCode}
                     return;
                 }
 
-                vec3 pos = posData.xyz;
+                vec3 pos = posData.xyz + panelShift;
                 vec4 velData = texture2D(textureVelocity, reference);
                 vec3 rawVel = velData.xyz;
                 vec4 pose1 = texture2D(texturePose1, reference);
                 vec4 pose2 = texture2D(texturePose2, reference);
+                float hingeAng = texture2D(texturePose3, reference).x;
                 vFeather = clamp(aRig.y + aRig.z, 0.0, 1.0);
 
                 // Heading. Derived exactly as birdPoseFS derives it, because the X axis it
@@ -5981,8 +6211,28 @@ ${updateNearestCode}
                 // The AMPLITUDE keys off the morphed x, so a folded or flexed wing sweeps through a
                 // correspondingly smaller arc instead of hinging as if it were still fully spread.
                 float wingMask = smoothstep(0.35, 0.6, abs(position.x));
-                float flap = beat * wingMask * abs(mPos.x) * 0.5;
+                // The arm's board rotation uses the distance ALONG the wing (pre-hinge |x|):
+                // the hinge bends the wing at the wrist but does not change its length.
+                float xw = abs(mPos.x);
+                float flap = beat * wingMask * xw * 0.5;
                 float bounce = beat * 0.05;
+                // Wrist flap-hinge: everything outboard of the wrist rotates out of the arm's
+                // plane by hingeAng (from the pose pass; negative = hand drooping). The lever
+                // is measured on the MORPHED wing, so a flex-folded upstroke hand both sweeps
+                // back and droops - the two halves of the same wrist flexion. The bend
+                // foreshortens the hand's reach; the crease at the wrist is real anatomy.
+                float lever = max(xw - MORPH_WRIST_X, 0.0);
+                flap += sin(hingeAng) * lever * wingMask;
+                mPos.x -= sign(mPos.x) * (1.0 - cos(hingeAng)) * lever;
+                // Tilt the hand's normal with it, eased in across the crease so lighting does
+                // not pop at the hinge line.
+                if (lever > 0.0001 && aRig.y > 0.5) {
+                    float nw = smoothstep(0.0, 0.5, lever) * hingeAng;
+                    float sxn = (mPos.x >= 0.0) ? 1.0 : -1.0;
+                    vec2 nr = vec2(sxn * mNrm.x, mNrm.y);
+                    nr = vec2(nr.x * cos(nw) - nr.y * sin(nw), nr.x * sin(nw) + nr.y * cos(nw));
+                    mNrm = normalize(vec3(sxn * nr.x, nr.y, mNrm.z));
+                }
 
                 // Bouncing and wing effect for flapping
                 // Per-bird size: global size scaled by this bird's random size variance.
@@ -6076,7 +6326,8 @@ ${updateNearestCode}
             varying float vFresnel;
             varying vec4 vSunPos;
             varying float vFeather;
-            
+            varying float vWhite;
+
             // Glossiness Uniforms
             uniform float uBodyShininess;
             uniform float uBodySpecStrength;
@@ -6097,6 +6348,15 @@ ${updateNearestCode}
 
             void main() {
                 if (vAlpha <= 0.001) discard;
+
+                // Inspection overlay: the selected bird is painted solid white in the main
+                // view - no lighting, no fog - keeping only the fresnel edge soften so its
+                // silhouette blends as smoothly as everything else on screen.
+                if (vWhite > 0.5) {
+                    float whiteAlpha = vAlpha * mix(1.0, vFresnel, uBlockReflections > 0.5 ? 0.05 : 0.2);
+                    gl_FragColor = vec4(1.0, 1.0, 1.0, whiteAlpha);
+                    return;
+                }
 
                 // Lighting parameters (View Space)
                 vec3 lightColor = vec3(0.922, 0.478, 0.357) * SUN_BRIGHTNESS; // 1.0 / Directional sunlight
@@ -6200,7 +6460,7 @@ ${updateNearestCode}
                 vec3 finalColor = emissive + finalBase * (ambient + lightColor * diff * sunOcclusion) + specular * sunOcclusion + iridescence * sunOcclusion;
 
                 float alignment = pow(max(0.0, dot(-viewDir, lightDir)), 13.0); 
-                vec3 bloom = vec3(1.000, 0.639, 0.302) * alignment * (1.0 + vFresnel * 4.0) * 0.15; 
+                vec3 bloom = vec3(1.000, 0.639, 0.302) * alignment * (1.0 + vFresnel * 4.0) * 0.45; 
                 finalColor += bloom * faceMask;
 
                 float fogDist = 1.0; 
@@ -6260,10 +6520,54 @@ ${updateNearestCode}
             }
         `;
 
-        const darkenShader = {
+        // Two separate occlusion masks decide where birds may draw over the photo.
+        // Both sample the clean background image, but they are tuned independently:
+        // the water wants a gradual ramp over the sunlit surface, while the sky only
+        // wants to hide birds behind genuinely dark foreground silhouettes - never
+        // behind the clouds.
+        //
+        // getReflectionMask - keeps the mirrored birds to the bright, sunlit water:
+        // a yellow term (r/g mix) times a wide luminosity ramp, so reflections build
+        // up with brightness and the dark reeds stand in front of them.
+        const REFLECTION_MASK_GLSL = `
+            float getReflectionMask(vec3 bgColor) {
+                float bgYellow = mix(bgColor.r, bgColor.g, 0.5);
+                float bgLum = dot(bgColor, vec3(0.3, 0.59, 0.11));
+                // Inverse linear relationship: low yellow = low alpha (grass, shadows), high yellow = high alpha (sky)
+                // Also mask out dark areas (low luminosity). Higher smoothstep tops = more orange/brown and darker areas allowed.
+                return smoothstep(0.0, 0.8, bgYellow) * smoothstep(0.0, 0.8, bgLum);
+            }
+        `;
+        // getSkyMask - hides the flock behind the dark silhouettes (windmills, trees,
+        // reeds) but NOT behind the clouds, however dark. Two ingredients, measured
+        // on Kinderdijk.webp (0-1 luminosity):
+        // - Silhouette cores run 0.03-0.15 (hazy distant ones up to ~0.15) and the
+        //   darkest purple clouds 0.12-0.32, so luminosity alone cannot separate the
+        //   corner clouds from the windmills.
+        // - But every silhouette is a warm earth tone (blue BELOW green by 0.01-0.08)
+        //   while the dusk clouds are cool (blue above green by 0.06-0.12), so the
+        //   blue excess is counted as extra brightness. With the 1.5 boost every
+        //   cloud pixel in the frame lands above the window (mask 1) and no
+        //   silhouette moves at all.
+        // The smoothstep window sits in the resulting gap: below the low edge a
+        // pixel is fully foreground (birds hidden), above the high edge fully open
+        // sky. Raise the high edge and dark clouds start swallowing birds again;
+        // lower the window and only the blackest shapes keep occluding.
+        const SKY_MASK_GLSL = `
+            float getSkyMask(vec3 bgColor) {
+                float bgLum = dot(bgColor, vec3(0.3, 0.59, 0.11));
+                float coolness = max(bgColor.b - bgColor.g, 0.0);
+                return smoothstep(0.12, 0.20, bgLum + coolness * 1.5);
+            }
+        `;
+
+        const birdCompositeShader = {
             uniforms: {
                 'tDiffuse': { value: null }, // Background scene
                 'tBirds': { value: null },   // Blurred birds texture
+                'tBackground': { value: null }, // Clean background photo, for the occlusion mask
+                'uBackgroundRepeat': { value: new THREE.Vector2(1, 1) }, // Photo cover-fit, synced in updateBackgroundCover
+                'uBackgroundOffset': { value: new THREE.Vector2(0, 0) },
                 'uShadowOffset': { value: new THREE.Vector2(0, 0) },
                 'uBirdShadows': { value: BIRD_SHADOWS ? 1.0 : 0.0 }
             },
@@ -6274,14 +6578,19 @@ ${updateNearestCode}
             fragmentShader: `
                 uniform sampler2D tDiffuse;
                 uniform sampler2D tBirds;
+                uniform sampler2D tBackground;
+                uniform vec2 uBackgroundRepeat;
+                uniform vec2 uBackgroundOffset;
                 uniform vec2 uShadowOffset;
                 uniform float uBirdShadows;
                 varying vec2 vUv;
 
+                ${SKY_MASK_GLSL}
+
                 void main() {
                     vec4 base = texture2D(tDiffuse, vUv);
                     vec4 blend = texture2D(tBirds, vUv);
-                    
+
                     // Apply shadow ONLY to the bird part (blend)
                     if (uBirdShadows > 0.5) {
                         vec4 shadow = texture2D(tBirds, vUv + uShadowOffset);
@@ -6289,11 +6598,19 @@ ${updateNearestCode}
                         blend.rgb = mix(blend.rgb, blend.rgb * 0.4, shadow.a * 0.8);
                     }
 
-                    // Only apply darken where the bird exists (alpha > 0)
-                    vec3 darken = min(base.rgb, blend.rgb);
-                    
-                    // Use the bird's alpha to transition between background and darken
-                    gl_FragColor = vec4(mix(base.rgb, darken, blend.a), base.a);
+                    // Occlude the birds with the sky mask: the photo's dark reeds,
+                    // trees and windmill silhouettes read as foreground, so the
+                    // flock disappears "behind" them even where a bird is darker
+                    // than they are - while the clouds, however dark, never hide it.
+                    vec4 bgColor = texture2D(tBackground, vUv * uBackgroundRepeat + uBackgroundOffset);
+                    float skyMask = getSkyMask(bgColor.rgb);
+
+                    // Plain source-over instead of the old darken (min) blend, so a
+                    // bird's highlights can sit lighter than the sunset behind it.
+                    // tBirds is premultiplied (birds were alpha-blended onto
+                    // transparent black), so the bird term is scaled by the mask
+                    // only - scaling by blend.a again would double-count it.
+                    gl_FragColor = vec4(base.rgb * (1.0 - blend.a * skyMask) + blend.rgb * skyMask, base.a);
                 }
             `
         };
@@ -6633,6 +6950,8 @@ ${updateNearestCode}
                                 return dot(c, vec3(0.3, 0.59, 0.11));
                             }
 
+                            ${REFLECTION_MASK_GLSL}
+
                             void main() {
                                 vec2 uv = vUv.xy / vUv.w;
                                 vec2 texelSize = 1.0 / resolution;
@@ -6687,14 +7006,11 @@ ${updateNearestCode}
                                 vec2 screenUv = (uv - ${(REFLECTION_EDGE_MARGIN).toFixed(6)}) * ${(1 + REFLECTION_OVERSCAN).toFixed(4)};
                                 vec2 bgReflectedUv = screenUv * tBackgroundRepeat + tBackgroundOffset;
                                 
-                                // Sample background to get the yellow channel for alpha masking
+                                // Sample the background and keep the reflection to the bright
+                                // sunlit water (see REFLECTION_MASK_GLSL; the sky/bird
+                                // occlusion has its own separate mask)
                                 vec4 bgColor = texture2D(tBackground, bgReflectedUv);
-                                float bgYellow = mix(bgColor.r, bgColor.g, 0.5);
-                                float bgLum = getLuminosity(bgColor.rgb);
-
-                                // Inverse linear relationship: low yellow = low alpha (grass, shadows), high yellow = high alpha (sky reflection)
-                                // Also mask out dark areas (low luminosity) as reflections shouldn't appear there
-                                float bgAlpha = smoothstep(0.0, 0.8, bgYellow) * smoothstep(0.0, 0.8, bgLum); // 0.4 bgYellow: higher = more orange/brown allowed / 0.7 bgLum: higher = darker areas allowed
+                                float bgAlpha = getReflectionMask(bgColor.rgb);
                                 
                                 // Ensure it's perfectly transparent if intensity is zero
                                 float finalAlpha = birdIntensity * opacity * bgAlpha;
@@ -6920,6 +7236,10 @@ ${updateNearestCode}
 
             const rtWidth = width * EFFECTIVE_DPR * RENDER_SCALE;
             const rtHeight = height * EFFECTIVE_DPR * RENDER_SCALE;
+            // The background + water buffer is sized by BG_BLUR instead, so its softness is set
+            // independently of the birds' render scale (see the BG_BLUR block).
+            const bgWidth = Math.max(1, Math.round(width * EFFECTIVE_DPR * BG_RENDER_SCALE));
+            const bgHeight = Math.max(1, Math.round(height * EFFECTIVE_DPR * BG_RENDER_SCALE));
 
             scene = new THREE.Scene();
             
@@ -7030,6 +7350,7 @@ ${updateNearestCode}
                     // Per-bird pose, written each frame by birdPoseFS.
                     texturePose1: { value: null },
                     texturePose2: { value: null },
+                    texturePose3: { value: null },
                     // Start the visibility edge at 0 so the very first frames render nothing
                     // and the initial flock fades in via the animate loop (which drives these
                     // from smoothActiveBoids), instead of popping in as a full batch.
@@ -7088,7 +7409,17 @@ ${updateNearestCode}
                     uBirdShadows: { value: BIRD_SHADOWS ? 1.0 : 0.0 },
                     uSunMatrix: { value: new THREE.Matrix4() },
                     uSunDepthMap: { value: null },
-                    uSunDensityMap: { value: null }
+                    uSunDensityMap: { value: null },
+                    // Bird inspection (see the INSPECT_* config). These defaults keep the
+                    // feature dormant on this material and on every clone of it; only the two
+                    // dedicated inspection materials ever raise the mode flags.
+                    uSelectedId: { value: -1.0 },
+                    uSelectedOnly: { value: 0.0 },
+                    uOccludeFade: { value: 0.0 },
+                    uOccludeA: { value: new THREE.Vector3() },
+                    uOccludeB: { value: new THREE.Vector3() },
+                    uOccludeC: { value: new THREE.Vector2(0.5, 6.0) },
+                    uSelTrack: { value: null }
                 },
                 vertexShader: birdVS,
                 fragmentShader: birdFS,
@@ -7176,8 +7507,13 @@ ${updateNearestCode}
             quadScene.add(fullScreenQuad);
             quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-            mainSceneRenderTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
-            darkenMaterial = new THREE.ShaderMaterial(darkenShader);
+            mainSceneRenderTarget = new THREE.WebGLRenderTarget(bgWidth, bgHeight);
+            birdCompositeMaterial = new THREE.ShaderMaterial(birdCompositeShader);
+            // The occlusion mask samples the background photo directly. The texture
+            // object already exists here (its image may still be loading);
+            // updateBackgroundCover syncs the cover-fit repeat/offset once it
+            // arrives, and again on every resize.
+            birdCompositeMaterial.uniforms.tBackground.value = scene.background;
 
             // Move water reflector creation to the end of init to ensure birds are created first
             // The reflection re-renders every bird into its own target; the Low tier skips the
@@ -7280,8 +7616,12 @@ ${updateNearestCode}
         }
 
         function resetSimulationState() {
+            // A reset re-seeds every bird's position, so any inspected bird teleports -
+            // let the selection go rather than snap the zoom panel across the sky.
+            inspectDeselect();
+
             // Reset fading state to trigger a fresh fade-in
-            // We do this BEFORE the potentially slow GPU operations to ensure 
+            // We do this BEFORE the potentially slow GPU operations to ensure
             // that if a frame DOES leak out, it has alpha=0.
             smoothActiveBoids = 0;
             smoothFadeWindow = 0;
@@ -7463,6 +7803,15 @@ ${updateNearestCode}
                 return out;
             },
             get msSinceReseed()   { return Math.round(performance.now() - sortSeedTime); },
+            // Bird inspection (tap to select + zoom panel).
+            get inspectSelectedId()  { return inspectSelectedId; },
+            get inspectAssetsReady() { return inspectAssetsReady; },
+            get inspectTrackedPos()  { return inspectSelectedId >= 0 ? inspectTrackedPos.toArray() : null; },
+            get inspectLastPick()    { return inspectLastPick; },
+            get inspectTapDebug()    { return { candidate: tapCandidate, pending: inspectPendingPick }; },
+            get msSinceLastFrame()   { return Math.round(performance.now() - lastFrameTime); },
+            get inspectPanelTarget() { return inspectPanelTarget; },
+            get inspectPickTarget()  { return inspectPickTarget; },
             // What the bird-count controller is actually acting on.
             get fpsTargets()      { return { min: Math.round(MIN_FPS), max: Math.round(MAX_FPS),
                                              measuredPeak: MEASURED_FPS,
@@ -7574,6 +7923,572 @@ ${updateNearestCode}
                 });
             };
         };
+        // === Bird inspection: tap a bird to view it up close =============================
+        // See the INSPECT_* config block for the behaviour contract. The moving parts:
+        //
+        //  - PICK (on tap): every bird is drawn as one point into a 1-pixel float target.
+        //    Birds whose projected centre is within one of their own wingspans of the tap
+        //    survive; the depth test then keeps the one nearest the camera (tap proximity
+        //    breaks ties), so the argmin runs entirely on the GPU and the CPU reads back
+        //    exactly one pixel to learn the winner's spawn ID and position.
+        //  - TRACK (each frame while selected): the same point pass in a second mode finds
+        //    the texel currently holding the selected spawn ID - the spatial sort moves
+        //    birds between texels constantly - and writes its position and size into two
+        //    pixels. It runs BEFORE the scene passes, so the panel pass re-aims on the
+        //    bird's same-frame position in the vertex shader (uSelTrack) - that is what
+        //    pins the bird to the panel centre without jitter - while the CPU reads the
+        //    same target back a frame later to steer the camera's (eased) path.
+        //  - WHITE OVERLAY: one extra draw of the instanced flock, clipped to the selected
+        //    bird, painted solid white straight onto the finished composite. It has to be a
+        //    separate pass: the main composite darkens (min(base, birds)), so a white bird
+        //    routed through it would vanish against the bright sky.
+        //  - ZOOM PANEL: the flock rendered again from a camera sitting on the main
+        //    camera's own sight line to the bird (same viewing angle, much closer), with
+        //    birds blocking that sight line faded out (see uOccludeFade in birdVS), then
+        //    composited over a magnified, defocused crop of the backdrop and masked to the
+        //    rounded rectangle of the #zoom-panel DOM frame.
+        //
+        // Everything is built lazily on the first tap, so the normal path pays nothing.
+        let inspectSelectedId = -1;        // stable spawn ID, -1 = nothing selected
+        let inspectPendingPick = null;     // {x, y} tap in NDC awaiting the next frame
+        let inspectAssetsReady = false;
+        let inspectTrackPending = false;   // a track pass was rendered; read it back next frame
+        let inspectTrackMisses = 0;
+        let inspectHasSmooth = false;      // has the eased camera anchor been initialised?
+        let inspectSizeMul = 1.0;          // selected bird's own size variance multiplier
+        let inspectPickMaterial = null, inspectPickPoints = null, inspectPickScene = null;
+        let inspectPickTarget = null;      // 2x1 float target shared by pick (px 0) and track (px 0+1)
+        let inspectPanelMaterial = null, inspectWhiteMaterial = null;
+        let inspectPanelTarget = null, inspectPanelCamera = null;
+        let inspectCompositeMaterial = null, inspectQuadScene = null;
+        let inspectPanelEl = null;
+        let inspectSmoothDist = 0;         // eased camera distance (zoom follows size smoothly)
+        const inspectPickBuf = new Float32Array(4);
+        const inspectTrackBuf = new Float32Array(8);
+        const inspectTrackedPos = new THREE.Vector3();
+        const inspectSmoothPos = new THREE.Vector3();
+        const inspectCamUp = new THREE.Vector3(0, 1, 0);
+        const _inspectVec1 = new THREE.Vector3();
+        const _inspectVec2 = new THREE.Vector3();
+
+        // The pick/track point pass. Rendered with the MAIN camera so three.js supplies its
+        // view/projection matrices; gl_Position is then overridden to route each surviving
+        // bird's data to the wanted output pixel of the 2x1 target.
+        const inspectPickVS = `
+            #define WINGSPAN_HALF ${BIRD_WINGSPAN_HALF.toFixed(2)}
+            #define BIRD_SIZE_VARIANCE ${BIRD_SIZE_VARIANCE.toFixed(3)}
+            attribute vec2 reference;
+            attribute float aSlot;     // 0 = position pixel, 1 = velocity pixel (track mode)
+            uniform sampler2D texturePosition;
+            uniform sampler2D textureVelocity;
+            uniform float uMode;       // 0 = pick, 1 = track
+            uniform float uSelectedId;
+            uniform float uActiveBoids;
+            uniform float uMaxBoids;
+            uniform float uFadeWindow;
+            uniform float uGlobalFade;
+            uniform float uBirdSize;
+            uniform vec2 uTapNdc;
+            uniform vec2 uScreenPx;
+            uniform float uTanFovHalf;
+            uniform float uMinTapPx;
+            uniform float uMinAlpha;
+            varying vec4 vOut;
+
+            // Deterministic per-bird size multiplier - must stay in sync with the same
+            // function in the render/compute shaders.
+            float birdSizeMul(float index){
+                float h = fract(sin(index * 91.7351 + 13.137) * 24634.6345);
+                return 1.0 + (h * 2.0 - 1.0) * BIRD_SIZE_VARIANCE;
+            }
+
+            void main() {
+                gl_PointSize = 1.0;
+                gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // parked off-target unless proven wanted
+                vOut = vec4(0.0);
+                vec4 posData = texture2D(texturePosition, reference);
+                float spawnId = posData.w;
+                vec3 pos = posData.xyz;
+
+                if (uMode < 0.5) {
+                    // -- PICK: visible birds within one wingspan of the tap; the depth test
+                    //    keeps the candidate nearest the camera. --
+                    if (aSlot > 0.5) return;
+                    float alpha = clamp((uActiveBoids - spawnId) / max(1.0, uFadeWindow), 0.0, 1.0) * uGlobalFade;
+                    if (spawnId >= uMaxBoids || alpha < uMinAlpha) return;
+                    vec4 viewPos = viewMatrix * vec4(pos, 1.0);
+                    vec4 clipPos = projectionMatrix * viewPos;
+                    if (clipPos.w <= 0.0) return;
+                    vec2 ndc = clipPos.xy / clipPos.w;
+                    float viewDist = -viewPos.z;
+                    if (viewDist <= 0.0) return;
+                    // "Within 1 wingspan": the tap must land inside this bird's own projected
+                    // wingspan around its centre, floored so tiny distant birds stay tappable.
+                    float wingspan = 2.0 * WINGSPAN_HALF * uBirdSize * birdSizeMul(spawnId);
+                    float radiusPx = wingspan / (viewDist * uTanFovHalf) * uScreenPx.y * 0.5;
+                    float distPx = length((ndc - uTapNdc) * 0.5 * uScreenPx);
+                    float hitPx = max(radiusPx, uMinTapPx);
+                    if (distPx > hitPx) return;
+                    // Depth carries the ranking: nearest to the camera wins outright, and
+                    // among equals the one nearest the tap.
+                    float score = clamp(viewDist / 1000.0, 0.0, 1.0) * 0.998
+                                + clamp(distPx / max(hitPx, 1.0), 0.0, 1.0) * 0.002;
+                    gl_Position = vec4(-0.5, 0.0, score * 2.0 - 1.0, 1.0);
+                    vOut = vec4(pos, spawnId + 1.0); // +1 so the cleared target reads as "no hit"
+                } else {
+                    // -- TRACK: report the selected bird from whichever texel the spatial
+                    //    sort has moved it to. Exactly one instance matches. --
+                    if (abs(spawnId - uSelectedId) > 0.5 || spawnId >= uMaxBoids) return;
+                    if (aSlot < 0.5) {
+                        gl_Position = vec4(-0.5, 0.0, 0.0, 1.0);
+                        vOut = vec4(pos, spawnId + 1.0);
+                    } else {
+                        vec4 velData = texture2D(textureVelocity, reference);
+                        gl_Position = vec4(0.5, 0.0, 0.0, 1.0);
+                        vOut = vec4(velData.xyz, birdSizeMul(spawnId));
+                    }
+                }
+            }
+        `;
+        const inspectPickFS = `
+            varying vec4 vOut;
+            void main() { gl_FragColor = vOut; }
+        `;
+
+        // Places the zoom panel's content on screen and composites it: a magnified crop of
+        // the backdrop around the bird's position on the MAIN screen (defocused, as through
+        // a lens focused on the bird), the panel's bird render on top, all masked to the
+        // same rounded rectangle as the DOM frame that draws the golden border above it.
+        const inspectPanelVS = `
+            uniform vec4 uRect; // panel rect in NDC: center xy, half-size zw
+            varying vec2 vUv;
+            void main() {
+                vUv = uv;
+                gl_Position = vec4(uRect.xy + position.xy * uRect.zw, 0.0, 1.0);
+            }
+        `;
+        const inspectPanelFS = `
+            varying vec2 vUv;
+            uniform sampler2D tBackground;
+            uniform sampler2D tBirds;
+            uniform vec2 uBgRepeat;
+            uniform vec2 uBgOffset;
+            uniform vec2 uBgCenter;    // bird's position on the main screen, in screen UV
+            uniform vec2 uBgHalfSpan;  // half-extent of the crop, in screen UV
+            uniform vec2 uPanelPx;     // panel size in CSS px (for the corner mask)
+            uniform float uCornerPx;
+            uniform vec2 uBlurUv;      // defocus radius, in screen UV
+            uniform float uBlurLod;    // mip level each tap reads (see the note below)
+
+            void main() {
+                // Rounded-rect mask matching the DOM frame's 8px border radius.
+                vec2 p = (vUv - 0.5) * uPanelPx;
+                vec2 q = abs(p) - (uPanelPx * 0.5 - vec2(uCornerPx));
+                float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uCornerPx;
+                float mask = 1.0 - smoothstep(-1.0, 0.0, sdf);
+                if (mask <= 0.003) discard;
+
+                // Defocused backdrop: an 8-tap golden-angle disc over the magnified crop,
+                // with every tap biased down the photo's own mip chain (uBlurLod) so each
+                // one is already a wide smooth average. The taps shape the defocus disc,
+                // the mips fill it in - smooth at any radius, with no second pass and no
+                // intermediate target.
+                vec2 screenUv = uBgCenter + (vUv - 0.5) * 2.0 * uBgHalfSpan;
+                vec3 bg = vec3(0.0);
+                for (int i = 0; i < 8; i++) {
+                    float a = float(i) * 2.39996;
+                    float r = sqrt((float(i) + 0.5) / 8.0);
+                    vec2 su = clamp(screenUv + vec2(cos(a), sin(a)) * r * uBlurUv, 0.001, 0.999);
+                    bg += texture2D(tBackground, su * uBgRepeat + uBgOffset, uBlurLod).rgb;
+                }
+                bg /= 8.0;
+
+                // The bird pass accumulated over transparent black, so its colour is
+                // premultiplied - composite it accordingly.
+                vec4 birds = texture2D(tBirds, vUv);
+                gl_FragColor = vec4(birds.rgb + bg * (1.0 - birds.a), mask);
+            }
+        `;
+
+        // Build everything the feature needs, once, on the first tap. Any failure (no
+        // WebGL2, float readback refused) leaves the sim exactly as it was.
+        function inspectEnsureAssets() {
+            if (inspectAssetsReady) return true;
+            if (!renderer || !renderer.capabilities.isWebGL2 || !material || !camera) return false;
+            try {
+                markFrameAsOutlier(); // three shader compiles in one frame - not a flock problem
+
+                // Pick/track: one point per bird, two point slots per instance so track mode
+                // can write position and velocity to separate pixels in a single draw.
+                const geo = new THREE.InstancedBufferGeometry();
+                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+                geo.setAttribute('aSlot', new THREE.BufferAttribute(new Float32Array([0, 1]), 1));
+                const refs = new Float32Array(MAX_BIRDS * 2);
+                for (let i = 0; i < MAX_BIRDS; i++) {
+                    refs[i * 2] = ((i % WIDTH) + 0.5) / WIDTH;
+                    refs[i * 2 + 1] = (Math.floor(i / WIDTH) + 0.5) / WIDTH;
+                }
+                geo.setAttribute('reference', new THREE.InstancedBufferAttribute(refs, 2));
+                geo.instanceCount = MAX_BIRDS;
+
+                inspectPickMaterial = new THREE.ShaderMaterial({
+                    uniforms: {
+                        texturePosition: { value: null },
+                        textureVelocity: { value: null },
+                        uMode: { value: 0.0 },
+                        uSelectedId: { value: -1.0 },
+                        uActiveBoids: { value: 0.0 },
+                        uMaxBoids: { value: 0.0 },
+                        uFadeWindow: { value: 1.0 },
+                        uGlobalFade: { value: 1.0 },
+                        uBirdSize: { value: 1.0 },
+                        uTapNdc: { value: new THREE.Vector2() },
+                        uScreenPx: { value: new THREE.Vector2(1, 1) },
+                        uTanFovHalf: { value: 1.0 },
+                        uMinTapPx: { value: TAP_MIN_RADIUS_PX },
+                        uMinAlpha: { value: INSPECT_PICK_MIN_ALPHA }
+                    },
+                    vertexShader: inspectPickVS,
+                    fragmentShader: inspectPickFS,
+                    depthTest: true,
+                    depthWrite: true,
+                    blending: THREE.NoBlending
+                });
+                inspectPickPoints = new THREE.Points(geo, inspectPickMaterial);
+                inspectPickPoints.frustumCulled = false;
+                inspectPickPoints.layers.enableAll(); // visible whatever the main camera's layer mask
+                inspectPickScene = new THREE.Scene();
+                inspectPickScene.add(inspectPickPoints);
+                inspectPickTarget = new THREE.WebGLRenderTarget(2, 1, {
+                    format: THREE.RGBAFormat,
+                    type: THREE.FloatType,
+                    minFilter: THREE.NearestFilter,
+                    magFilter: THREE.NearestFilter,
+                    depthBuffer: true,
+                    stencilBuffer: false
+                });
+
+                // The two inspection bird materials: same shaders, same uniforms, one mode
+                // flag each. Heavy shared textures are re-pointed at the originals (clone()
+                // deep-copies them) and kept in sync by the animate loop.
+                inspectWhiteMaterial = material.clone();
+                inspectWhiteMaterial.uniforms.uSelectedOnly.value = 1.0;
+                inspectWhiteMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
+                inspectPanelMaterial = material.clone();
+                inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
+                inspectPanelMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
+                // The panel pass reads the selected bird's same-frame position from the
+                // tracking target to pin it to the panel centre (the jitter fix).
+                inspectPanelMaterial.uniforms.uSelTrack.value = inspectPickTarget.texture;
+
+                inspectPanelCamera = new THREE.PerspectiveCamera(INSPECT_FOV, INSPECT_ASPECT, 0.5, 1500);
+                inspectPanelCamera.layers.set(1);
+                inspectCamUp.set(0, 1, 0).applyQuaternion(camera.quaternion); // main camera's world up
+
+                inspectPanelTarget = new THREE.WebGLMultisampleRenderTarget(4, 3, { format: THREE.RGBAFormat });
+                inspectPanelTarget.samples = Math.max(2, ANTI_ALIASING_SAMPLES);
+
+                inspectCompositeMaterial = new THREE.ShaderMaterial({
+                    uniforms: {
+                        tBackground: { value: null },
+                        tBirds: { value: null },
+                        uBgRepeat: { value: new THREE.Vector2(1, 1) },
+                        uBgOffset: { value: new THREE.Vector2(0, 0) },
+                        uBgCenter: { value: new THREE.Vector2(0.5, 0.5) },
+                        uBgHalfSpan: { value: new THREE.Vector2(0.1, 0.1) },
+                        uPanelPx: { value: new THREE.Vector2(200, 150) },
+                        uCornerPx: { value: 8.0 },
+                        uBlurUv: { value: new THREE.Vector2(0.002, 0.002) },
+                        uBlurLod: { value: 2.0 },
+                        uRect: { value: new THREE.Vector4(0, 0, 0.2, 0.2) }
+                    },
+                    vertexShader: inspectPanelVS,
+                    fragmentShader: inspectPanelFS,
+                    transparent: true,
+                    depthTest: false,
+                    depthWrite: false
+                });
+                const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), inspectCompositeMaterial);
+                quad.frustumCulled = false;
+                inspectQuadScene = new THREE.Scene();
+                inspectQuadScene.add(quad);
+
+                inspectPanelEl = document.getElementById('zoom-panel');
+                inspectAssetsReady = true;
+                return true;
+            } catch (e) {
+                console.warn('Bird inspection assets failed to build:', e);
+                return false;
+            }
+        }
+
+        // Tuck the panel frame just under the live quality pill (the CSS top is only a
+        // no-JS fallback). Re-run on show and on resize; cheap either way.
+        function inspectPositionPanel() {
+            if (!inspectPanelEl) return;
+            const qbtn = document.getElementById('quality-button');
+            if (qbtn && qbtn.offsetParent) {
+                inspectPanelEl.style.top = Math.round(qbtn.getBoundingClientRect().bottom + 10) + 'px';
+            }
+        }
+
+        function inspectSelect(id, px, py, pz) {
+            const changed = id !== inspectSelectedId;
+            inspectSelectedId = id;
+            inspectTrackMisses = 0;
+            inspectTrackedPos.set(px, py, pz);
+            if (changed) {
+                inspectSizeMul = 1.0; // refined by the first track readback
+                inspectHasSmooth = false;
+                inspectWhiteMaterial.uniforms.uSelectedId.value = id;
+                inspectPanelMaterial.uniforms.uSelectedId.value = id;
+                if (inspectPanelEl) {
+                    inspectPanelEl.style.display = 'block';
+                    inspectPositionPanel();
+                }
+            }
+        }
+
+        function inspectDeselect() {
+            if (inspectSelectedId < 0) return;
+            inspectSelectedId = -1;
+            inspectTrackPending = false;
+            inspectTrackMisses = 0;
+            if (inspectWhiteMaterial) inspectWhiteMaterial.uniforms.uSelectedId.value = -1.0;
+            if (inspectPanelMaterial) inspectPanelMaterial.uniforms.uSelectedId.value = -1.0;
+            if (inspectPanelEl) inspectPanelEl.style.display = 'none';
+        }
+
+        // Shared uniform setup for both point-pass modes.
+        function inspectPreparePointPass(mode) {
+            const u = inspectPickMaterial.uniforms;
+            u.uMode.value = mode;
+            u.texturePosition.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
+            u.textureVelocity.value = gpuCompute.getCurrentRenderTarget(velocityVariable).texture;
+            u.uActiveBoids.value = material.uniforms.uActiveBoids.value;
+            u.uMaxBoids.value = material.uniforms.uMaxBoids.value;
+            u.uFadeWindow.value = material.uniforms.uFadeWindow.value;
+            u.uGlobalFade.value = material.uniforms.uGlobalFade.value;
+            u.uBirdSize.value = material.uniforms.uBirdSize.value;
+            u.uSelectedId.value = inspectSelectedId;
+            inspectPickPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
+            renderer.setRenderTarget(inspectPickTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            renderer.render(inspectPickScene, camera);
+            renderer.setRenderTarget(null);
+        }
+
+        let inspectLastPick = null; // debug surface: what the most recent tap resolved to
+
+        // Resolve a tap: GPU argmin over the candidates, then one 1-pixel readback.
+        // Returns the winning spawn ID, or -1 for open sky.
+        function inspectRunPick(ndcX, ndcY) {
+            markFrameAsOutlier(); // the readback syncs the pipeline; don't let it read as low FPS
+            const container = document.getElementById('webgl-container');
+            const u = inspectPickMaterial.uniforms;
+            u.uTapNdc.value.set(ndcX, ndcY);
+            u.uScreenPx.value.set(container.clientWidth || 1, container.clientHeight || 1);
+            u.uTanFovHalf.value = Math.tan((camera.fov / 2) * Math.PI / 180);
+            inspectPreparePointPass(0.0);
+            renderer.readRenderTargetPixels(inspectPickTarget, 0, 0, 1, 1, inspectPickBuf);
+            if (inspectPickBuf[3] > 0.5) {
+                inspectSelect(Math.round(inspectPickBuf[3] - 1.0),
+                              inspectPickBuf[0], inspectPickBuf[1], inspectPickBuf[2]);
+                inspectLastPick = { id: inspectSelectedId, ndcX: ndcX, ndcY: ndcY, t: performance.now() };
+                return inspectSelectedId;
+            }
+            inspectLastPick = { id: -1, ndcX: ndcX, ndcY: ndcY, t: performance.now() };
+            return -1;
+        }
+
+        // Runs inside the render section of animate(), before the scene passes draw.
+        function inspectBeforeRender(frameDelta) {
+            if (!INSPECT_ENABLED) return;
+
+            // The selection fades out with the flock edge when the count drops below it.
+            if (inspectSelectedId >= 0 && inspectSelectedId >= smoothActiveBoids) inspectDeselect();
+
+            // 1. Absorb last frame's GPU tracking result (position + per-bird size). This
+            //    only steers the camera's eased path and the liveness check - the panel
+            //    pass re-aims on the bird's same-frame position in the shader.
+            if (inspectSelectedId >= 0 && inspectTrackPending) {
+                inspectTrackPending = false;
+                renderer.readRenderTargetPixels(inspectPickTarget, 0, 0, 2, 1, inspectTrackBuf);
+                if (Math.abs(inspectTrackBuf[3] - (inspectSelectedId + 1)) < 0.5) {
+                    inspectTrackedPos.set(inspectTrackBuf[0], inspectTrackBuf[1], inspectTrackBuf[2]);
+                    if (inspectTrackBuf[7] > 0.0) inspectSizeMul = inspectTrackBuf[7];
+                    inspectTrackMisses = 0;
+                } else if (++inspectTrackMisses > INSPECT_TRACK_GRACE_FRAMES) {
+                    // The bird is genuinely gone (despawned, or stranded outside the draw
+                    // range for a long stretch) - let the selection go.
+                    inspectDeselect();
+                }
+            }
+
+            // 2. Resolve a pending tap into a selection change.
+            if (inspectPendingPick) {
+                const tap = inspectPendingPick;
+                inspectPendingPick = null;
+                if (inspectEnsureAssets()) {
+                    if (inspectRunPick(tap.x, tap.y) < 0) inspectDeselect(); // open sky deselects
+                }
+            }
+
+            if (inspectSelectedId < 0 || !inspectAssetsReady) return;
+
+            // 3. Ease the panel camera's aim onto the tracked position. The readback is a
+            //    frame old, but that only affects the camera's PATH: the panel pass re-aims
+            //    on the bird's same-frame GPU position (uSelTrack in birdVS), which pins the
+            //    bird to the aim point exactly. So the easing here can be generous - it
+            //    steadies the camera's orbit without the bird ever drifting off centre.
+            const dtSec = Math.min(0.1, Math.max(0.001, frameDelta / 1000));
+            if (!inspectHasSmooth) {
+                inspectSmoothPos.copy(inspectTrackedPos);
+            } else {
+                inspectSmoothPos.lerp(inspectTrackedPos, 1.0 - Math.exp(-dtSec / INSPECT_SMOOTH_TAU));
+            }
+
+            const wingspan = 2.0 * BIRD_WINGSPAN_HALF * material.uniforms.uBirdSize.value * inspectSizeMul;
+            _inspectVec2.copy(inspectSmoothPos).sub(camera.position);
+            const distMain = Math.max(_inspectVec2.length(), 0.001);
+            _inspectVec2.divideScalar(distMain);
+            // On the main camera's sight line, close enough for a portrait, never past the
+            // main camera itself. Eased too, so the zoom's size refinement from the first
+            // tracking readback lands as a gentle push-in rather than a cut.
+            const rawDist = Math.min(
+                Math.max(INSPECT_MIN_DIST, wingspan * INSPECT_DIST_WINGSPANS),
+                Math.max(distMain - 1.0, 1.0));
+            if (!inspectHasSmooth) {
+                inspectSmoothDist = rawDist;
+                inspectHasSmooth = true;
+            } else {
+                inspectSmoothDist += (rawDist - inspectSmoothDist) * (1.0 - Math.exp(-dtSec / INSPECT_ZOOM_TAU));
+            }
+            inspectPanelCamera.position.copy(inspectSmoothPos).addScaledVector(_inspectVec2, -inspectSmoothDist);
+            inspectPanelCamera.up.copy(inspectCamUp);
+            inspectPanelCamera.lookAt(inspectSmoothPos);
+
+            // 4. Keep the two inspection materials in step with the live tunables (the
+            //    animate loop already syncs the per-frame textures and counts).
+            inspectPanelMaterial.uniforms.uBirdSize.value = material.uniforms.uBirdSize.value;
+            inspectPanelMaterial.uniforms.uMinSpeed.value = material.uniforms.uMinSpeed.value;
+            inspectPanelMaterial.uniforms.uMaxSpeed.value = material.uniforms.uMaxSpeed.value;
+            inspectWhiteMaterial.uniforms.uBirdSize.value = material.uniforms.uBirdSize.value;
+            inspectWhiteMaterial.uniforms.uMinSpeed.value = material.uniforms.uMinSpeed.value;
+            inspectWhiteMaterial.uniforms.uMaxSpeed.value = material.uniforms.uMaxSpeed.value;
+            inspectPanelMaterial.uniforms.uOccludeA.value.copy(inspectPanelCamera.position);
+            inspectPanelMaterial.uniforms.uOccludeB.value.copy(inspectSmoothPos);
+
+            // 5. Size the panel's render target and composite rect from the DOM frame, and
+            //    aim the backdrop crop at the bird's spot on the main screen.
+            const container = document.getElementById('webgl-container');
+            const vw = container.clientWidth || 1;
+            const vh = container.clientHeight || 1;
+            const rect = inspectPanelEl.getBoundingClientRect();
+            const cssW = Math.max(rect.width, 8);
+            const cssH = Math.max(rect.height, 6);
+            const tw = Math.max(8, Math.round(cssW * EFFECTIVE_DPR));
+            const th = Math.max(6, Math.round(cssH * EFFECTIVE_DPR));
+            if (Math.abs(inspectPanelTarget.width - tw) > 1 || Math.abs(inspectPanelTarget.height - th) > 1) {
+                inspectPanelTarget.setSize(tw, th);
+            }
+            if (Math.abs(inspectPanelCamera.aspect - cssW / cssH) > 0.001) {
+                inspectPanelCamera.aspect = cssW / cssH;
+                inspectPanelCamera.updateProjectionMatrix();
+            }
+            inspectPanelMaterial.uniforms.uScreenResolution.value.set(tw, th);
+
+            const cu = inspectCompositeMaterial.uniforms;
+            cu.uRect.value.set(
+                (rect.left + cssW / 2) / vw * 2 - 1,
+                -((rect.top + cssH / 2) / vh * 2 - 1),
+                cssW / vw, cssH / vh);
+            cu.uPanelPx.value.set(cssW, cssH);
+            cu.tBirds.value = inspectPanelTarget.texture;
+            _inspectVec1.copy(inspectSmoothPos).project(camera);
+            cu.uBgCenter.value.set(_inspectVec1.x * 0.5 + 0.5, _inspectVec1.y * 0.5 + 0.5);
+            // Crop extent: a fixed on-screen magnification (INSPECT_BG_ZOOM - see the note
+            // there for why the FOV-matched crop was abandoned). The crop is panel-shaped in
+            // screen pixels, so the backdrop is never stretched.
+            const halfSpanX = cssW / (2 * INSPECT_BG_ZOOM * vw);
+            const halfSpanY = cssH / (2 * INSPECT_BG_ZOOM * vh);
+            cu.uBgHalfSpan.value.set(halfSpanX, halfSpanY);
+            // Defocus radius: INSPECT_BG_BLUR_FRAC of the panel's width, expressed in the
+            // crop's screen-UV space (so the apparent softness is zoom-independent).
+            cu.uBlurUv.value.set(INSPECT_BG_BLUR_FRAC * 2 * halfSpanX,
+                                 INSPECT_BG_BLUR_FRAC * 2 * halfSpanY * (cssW / cssH));
+            const bg = scene.background;
+            if (bg && bg.isTexture) {
+                cu.tBackground.value = bg;
+                cu.uBgRepeat.value.copy(bg.repeat);
+                cu.uBgOffset.value.copy(bg.offset);
+                // The blur radius measured in the photo's own texels decides how far down
+                // the mip chain each tap reads: coarse enough that 8 taps fuse into one
+                // smooth disc, never so coarse that the disc's shape washes out.
+                const imgW = bg.image && bg.image.width ? bg.image.width : 2048;
+                const blurSrcPx = INSPECT_BG_BLUR_FRAC * 2 * halfSpanX * bg.repeat.x * imgW;
+                cu.uBlurLod.value = Math.max(0, Math.min(5, Math.log2(Math.max(blurSrcPx, 1)) - 0.5));
+            }
+
+            // The keep-clear cone for blockers: the panel frustum's own diagonal half-angle
+            // (tanV * sqrt(1 + aspect^2)), padded so birds fade just before they edge in.
+            const tanPanelV = Math.tan((INSPECT_FOV / 2) * Math.PI / 180);
+            inspectPanelMaterial.uniforms.uOccludeC.value.set(
+                tanPanelV * Math.sqrt(1.0 + inspectPanelCamera.aspect * inspectPanelCamera.aspect)
+                          * INSPECT_OCCLUDE_CONE_PAD,
+                wingspan);
+
+            // 6. Refresh the tracking target with THIS frame's position: the panel pass
+            //    re-aims from it in the vertex shader (that is the jitter fix), and the
+            //    next frame's readback steers the camera path.
+            inspectPreparePointPass(1.0);
+            inspectTrackPending = true;
+        }
+
+        // Runs after the main composite has reached the screen: the white marker over the
+        // regular view, then the zoom panel, then the track pass that finds the bird again
+        // for the next frame.
+        function inspectRenderOverlays() {
+            if (!INSPECT_ENABLED || inspectSelectedId < 0 || !inspectAssetsReady || !gpuInitialized) return;
+
+            const secretWasVisible = secretMesh && secretMesh.visible;
+            if (secretWasVisible) secretMesh.visible = false;
+            // Renders of `scene` paint scene.background first whatever autoClear says, so
+            // it is set aside for both inspection passes (the bird pass does the same).
+            const oldBackground = scene.background;
+            scene.background = null;
+
+            // 1. The selected bird, solid white, straight onto the finished frame. It cannot
+            //    ride the normal pipeline: the composite hides birds over the dark parts of
+            //    the photo (the background occlusion mask), and a selection marker has to
+            //    stay visible everywhere - windmills, reeds and all.
+            renderer.autoClear = false;
+            renderer.setRenderTarget(null);
+            renderer.clearDepth();
+            birdMesh.material = inspectWhiteMaterial;
+            camera.layers.set(1);
+            renderer.render(scene, camera);
+
+            // 2. The zoom panel's bird pass: the flock from the panel camera, sight-line
+            //    blockers faded (uOccludeFade), the selected bird drawn exactly as the main
+            //    view draws it - pose, flapping, plumage, iridescence and all.
+            renderer.setRenderTarget(inspectPanelTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            birdMesh.material = inspectPanelMaterial;
+            renderer.render(scene, inspectPanelCamera);
+            birdMesh.material = material;
+
+            // 3. Composite the panel onto the screen inside the DOM frame's rounded rect.
+            renderer.setRenderTarget(null);
+            renderer.render(inspectQuadScene, quadCamera);
+            renderer.autoClear = true;
+
+            scene.background = oldBackground;
+            if (secretWasVisible) secretMesh.visible = true;
+        }
+
         let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below
         let predatorFactor = 0.0; // Faded version of predatorActive
         function animate() {
@@ -7942,13 +8857,16 @@ ${updateNearestCode}
                     const birdTime = performance.now() * 0.001;
                     runBirdPosePass(posRT.texture, velRT.texture, birdTime);
 
-                    // Update all materials
-                    [material, sunDepthMaterial, sunDensityMaterial].forEach(m => {
+                    // Update all materials (the two inspection materials are null until the
+                    // first tap builds them)
+                    [material, sunDepthMaterial, sunDensityMaterial,
+                     inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
                         if (m && m.uniforms.texturePosition) {
                             m.uniforms.texturePosition.value = posRT.texture;
                             m.uniforms.textureVelocity.value = velRT.texture;
                             m.uniforms.texturePose1.value = poseRenderTarget1 ? poseRenderTarget1.texture : null;
                             m.uniforms.texturePose2.value = poseRenderTarget2 ? poseRenderTarget2.texture : null;
+                            m.uniforms.texturePose3.value = poseRenderTarget3 ? poseRenderTarget3.texture : null;
                             m.uniforms.time.value = birdTime;
                             m.uniforms.uUserLimit.value = userBirdCount;
                             m.uniforms.uActiveBoids.value = smoothActiveBoids;
@@ -7983,6 +8901,10 @@ ${updateNearestCode}
                                                    material.uniforms.uMaxBoids.value);
                     const targetInstanceCount = Math.ceil(drawableBoids / 1000) * 1000 + 2000;
                     birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
+
+                    // Bird inspection: absorb last frame's tracking readback, resolve any
+                    // pending tap into a selection, and aim the zoom panel's camera.
+                    inspectBeforeRender(frameDelta);
                 }
 
                 // Secret mode artwork: opacity follows the eased factor (smoothstepped so the
@@ -8002,14 +8924,20 @@ ${updateNearestCode}
                         .multiplyMatrices(sunCamera.projectionMatrix, sunCamera.matrixWorldInverse);
                     
                     // Update uSunMatrix for ALL materials that use it
-                    [material, sunDepthMaterial, sunDensityMaterial].forEach(m => {
+                    [material, sunDepthMaterial, sunDensityMaterial,
+                     inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
                         if (m && m.uniforms.uSunMatrix) {
                             m.uniforms.uSunMatrix.value.copy(sunMatrix);
                         }
                     });
-                    
+
                     material.uniforms.uSunDepthMap.value = sunDepthRenderTarget.texture;
                     material.uniforms.uSunDensityMap.value = sunDensityRenderTarget.texture;
+                    if (inspectPanelMaterial) {
+                        // The zoom panel keeps the in-swarm shadows in its close-up.
+                        inspectPanelMaterial.uniforms.uSunDepthMap.value = sunDepthRenderTarget.texture;
+                        inspectPanelMaterial.uniforms.uSunDensityMap.value = sunDensityRenderTarget.texture;
+                    }
 
                     // The sun camera sees layer 1, where the secret-mode artwork also lives; it
                     // must not smear its own colors into the depth/density maps, so it sits the
@@ -8072,17 +9000,21 @@ ${updateNearestCode}
                     // Shadow moves away from sun. Offset is in UV space (0 to 1)
                     // sunPos is in NDC (-1 to 1)
                     const shadowOffset = _scratchShadowOffset.set(sunPos.x * 0.0015, sunPos.y * 0.0015); // (sunPos.x * 0.015, sunPos.y * 0.015)
-                    darkenMaterial.uniforms.uShadowOffset.value.copy(shadowOffset);
+                    birdCompositeMaterial.uniforms.uShadowOffset.value.copy(shadowOffset);
                 }
 
                 renderer.setRenderTarget(null); // Now we target the screen
                 renderer.autoClear = true;      // We can clear the screen because the shader draws everything
 
-                fullScreenQuad.material = darkenMaterial;
-                darkenMaterial.uniforms.tDiffuse.value = mainSceneRenderTarget.texture;
-                darkenMaterial.uniforms.tBirds.value = blurRenderTarget2.texture;
+                fullScreenQuad.material = birdCompositeMaterial;
+                birdCompositeMaterial.uniforms.tDiffuse.value = mainSceneRenderTarget.texture;
+                birdCompositeMaterial.uniforms.tBirds.value = blurRenderTarget2.texture;
 
                 renderer.render(quadScene, quadCamera);
+
+                // 6. Bird inspection overlays: the white selection marker, the zoom panel,
+                // and the tracking pass that re-finds the selected bird for the next frame.
+                inspectRenderOverlays();
 
                 // FPS Tracking
                 frames++;
@@ -8204,6 +9136,12 @@ ${updateNearestCode}
                 waterReflector.material.uniforms.tBackgroundRepeat.value.copy(texture.repeat);
                 waterReflector.material.uniforms.tBackgroundOffset.value.copy(texture.offset);
             }
+
+            if (birdCompositeMaterial && birdCompositeMaterial.uniforms.uBackgroundRepeat) {
+                birdCompositeMaterial.uniforms.tBackground.value = texture;
+                birdCompositeMaterial.uniforms.uBackgroundRepeat.value.copy(texture.repeat);
+                birdCompositeMaterial.uniforms.uBackgroundOffset.value.copy(texture.offset);
+            }
         }
 
         function onWindowResize() {
@@ -8237,13 +9175,23 @@ ${updateNearestCode}
             const rtWidth = width * EFFECTIVE_DPR * RENDER_SCALE;
             const rtHeight = height * EFFECTIVE_DPR * RENDER_SCALE;
             if (birdRenderTarget) birdRenderTarget.setSize(rtWidth, rtHeight);
-            if (mainSceneRenderTarget) mainSceneRenderTarget.setSize(rtWidth, rtHeight);
+            // Background + water keep their own BG_BLUR-derived size.
+            if (mainSceneRenderTarget) {
+                mainSceneRenderTarget.setSize(
+                    Math.max(1, Math.round(width * EFFECTIVE_DPR * BG_RENDER_SCALE)),
+                    Math.max(1, Math.round(height * EFFECTIVE_DPR * BG_RENDER_SCALE))
+                );
+            }
             if (blurRenderTarget1) blurRenderTarget1.setSize(rtWidth, rtHeight);
             if (blurRenderTarget2) blurRenderTarget2.setSize(rtWidth, rtHeight);
             if (blurMaterial) blurMaterial.uniforms.uResolution.value.set(rtWidth, rtHeight);
             if (birdMesh && birdMesh.material.uniforms.uScreenResolution) {
                 birdMesh.material.uniforms.uScreenResolution.value.set(rtWidth, rtHeight);
             }
+
+            // Keep the zoom panel frame tucked under the quality pill; its render target
+            // re-sizes itself from the DOM rect on the next frame.
+            inspectPositionPanel();
 
             updateBoundaries();
         }
@@ -8266,6 +9214,15 @@ ${updateNearestCode}
             mouse.y = -((clientY - rect.top) / container.clientHeight) * 2 + 1;
         }
 
+        // --- Tap vs. hold/drag (bird inspection) ---
+        // A press is a tap candidate until it lives longer than TAP_MAX_MS or wanders more
+        // than TAP_SLOP_PX; holding or dragging therefore stays the predator, exactly as
+        // before, and only a genuine quick tap reaches the bird picker.
+        let tapCandidate = false;
+        let tapStartX = 0, tapStartY = 0, tapStartStamp = 0;
+        let tapStartNdcX = 0, tapStartNdcY = 0;
+        let lastTouchTapTime = 0; // swallow the synthetic mouse tap that follows a touch tap
+
         function onPointerMove(e) {
             if (predatorTimeout) {
                 clearTimeout(predatorTimeout);
@@ -8273,6 +9230,10 @@ ${updateNearestCode}
             }
             const clientX = e.touches ? e.touches[0].clientX : e.clientX;
             const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            if (tapCandidate) {
+                const dx = clientX - tapStartX, dy = clientY - tapStartY;
+                if (dx * dx + dy * dy > TAP_SLOP_PX * TAP_SLOP_PX) tapCandidate = false; // it's a drag
+            }
             updatePredatorPosition(clientX, clientY);
             predatorActive = true;
         }
@@ -8286,15 +9247,57 @@ ${updateNearestCode}
             const clientY = e.touches ? e.touches[0].clientY : e.clientY;
             updatePredatorPosition(clientX, clientY);
             predatorActive = true;
+
+            if (INSPECT_ENABLED) {
+                const isTouch = !!e.touches;
+                if (isTouch && e.touches.length > 1) {
+                    tapCandidate = false; // multi-touch is never a tap
+                } else if (!isTouch && performance.now() - lastTouchTapTime < 700) {
+                    tapCandidate = false; // the ghost mouse events some browsers fire after a touch
+                } else {
+                    tapCandidate = true;
+                    tapStartX = clientX;
+                    tapStartY = clientY;
+                    // The event's own timestamp, not performance.now(): on a slow frame the
+                    // handler can run long after the press, and a quick tap must not read
+                    // as a hold just because the main thread was busy.
+                    tapStartStamp = e.timeStamp || performance.now();
+                    tapStartNdcX = mouse.x; // updatePredatorPosition just derived these
+                    tapStartNdcY = mouse.y;
+                }
+            }
         }
 
         function onPointerUp(e) {
-            if (e && (e.type === 'touchend' || e.type === 'touchcancel')) {
-                if (predatorTimeout) clearTimeout(predatorTimeout);
-                predatorTimeout = setTimeout(() => {
+            const isTouchEnd = e && (e.type === 'touchend' || e.type === 'touchcancel');
+            // A quick, steady press that ends in a real release is a tap: hand it to the
+            // bird picker (resolved on the next frame) instead of leaving a predator behind.
+            let tapped = false;
+            if (tapCandidate) {
+                tapCandidate = false;
+                if (e && e.type !== 'touchcancel' && e.type !== 'mouseleave' &&
+                    (e.timeStamp || performance.now()) - tapStartStamp <= TAP_MAX_MS) {
+                    tapped = true;
+                    if (isTouchEnd) lastTouchTapTime = performance.now();
+                    inspectPendingPick = { x: tapStartNdcX, y: tapStartNdcY };
+                }
+            }
+            if (isTouchEnd) {
+                if (tapped) {
+                    // An inspection tap must not leave the 5s touch predator lingering at
+                    // the tap point - it would scatter the very birds being inspected.
+                    if (predatorTimeout) {
+                        clearTimeout(predatorTimeout);
+                        predatorTimeout = null;
+                    }
                     predatorActive = false;
-                    predatorTimeout = null;
-                }, 5000);
+                } else {
+                    if (predatorTimeout) clearTimeout(predatorTimeout);
+                    predatorTimeout = setTimeout(() => {
+                        predatorActive = false;
+                        predatorTimeout = null;
+                    }, 5000);
+                }
             } else {
                 if (predatorTimeout) {
                     clearTimeout(predatorTimeout);

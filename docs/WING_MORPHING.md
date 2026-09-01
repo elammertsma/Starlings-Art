@@ -16,8 +16,18 @@ handwing sweeping and arm flexion"):
 
 | Hinge | Pivot | Affects |
 |---|---|---|
-| **Wrist** | `MORPH_WRIST_X/Z`, on the leading edge | the hand only, weighted by the per-vertex rig tag |
-| **Shoulder** | the wing root | the whole wing, carrying the already-rotated hand |
+| **Wrist (chordwise)** | `MORPH_WRIST_X/Z`, on the leading edge | sweeps the hand fore/aft in the wing plane, weighted by the per-vertex rig tag |
+| **Wrist (flap)** | the same wrist, hinge line running straight back along the chord | bends the hand OUT of the arm's plane during the beat — see *The flap-hinge* below |
+| **Shoulder** | the wing root | the whole wing — the main flap stroke pivots here (the humerus drives the beat), carrying the already-rotated hand |
+
+**The wrist sits at ~28% along the wing from the body** (`MORPH_WRIST_X` = 1.35 of the 0.3→4.0
+wing). Anchor: the standard ringing "wing length" is measured *from the carpal joint* to the
+longest primary tip — 11.8–13.8 cm in a starling — against a body-to-tip wing of ~17.5 cm,
+placing the joint at 27–31%; flight photos read the same (the leading-edge kink and the alula sit
+about a quarter of the way out). It was first modelled at 39%, which read as a hand-heavy wing.
+Moving it required re-solving `MORPH_FOLD_SPAN`/`MORPH_FLEX_SPAN` (the longer hand folds more
+per degree) so every pose still hits its literature target, and re-running the self-intersection
+sweep at the new joint: clean up to a 60° hand cap, so `MORPH_HAND_MAX` = 50 keeps extra margin.
 
 Each vertex carries an `aRig` attribute: `.x` is its hand weight (0 on the arm, 1 out past the
 wrist, smooth across `MORPH_HAND_LO..HI`), `.y` marks a wing vertex and `.z` a tail vertex. It is a
@@ -34,7 +44,7 @@ the turn asymmetry, with no combinatorial blending.
 | Weight | Driven by | Needs state? |
 |---|---|---|
 | `wFold` | airspeed, normalised into the flock's min/max band | no |
-| `wFlex` | the flap `wave` — its raised half | no |
+| `wFlex` | the warped stroke phase — peaked just past mid-upstroke (see guardrail 4) | no |
 | `wFlare` | `brake`, decoded from `velocity.w` | **yes**, eased over `MORPH_BLEND_TIME` |
 | `asym` | `banking`, signed | no (already eased at `BANK_ROLL_TIME`) |
 
@@ -48,9 +58,14 @@ it back into `velocity.w` — the only per-bird state that persists between step
 Banking lives in the sub-5 residue; flags are multiples of 5. The field is now:
 
 ```
-k = effort(bit 0) + 2*forceLow(bit 1) + 4*brake(bits 2+, 32 levels)
+k = effort(bit 0, legacy/unused) + 2*forceLow(bit 1)
+  + 4*round((longSm*0.5 + 0.5) * 31)      // signed longitudinal command, 32 levels over [-1, 1]
 packed = banking + sign(banking) * 5 * k
 ```
+
+`longSm` is +1 at full deliberate braking (drives the flare) and −1 at full deliberate thrust
+(keeps a speed-gaining dive powered); it is eased in the velocity shader with an LSB-floored
+exponential so it can neither chatter nor stall on the quantisation.
 
 Worst case `|w| ≈ 637`. The compute textures are **32-bit float** (`GPUComputationRenderer` line
 106), so the banking residue still resolves to ~8e-5 rad. **This packing would not survive a
@@ -94,6 +109,17 @@ Guardrail notes. These were all modelled the other way round at first; do not re
    posture — force scales with span and area, so the force stroke is the spread stroke. The wing
    folds on the way up so it does not make negative lift. Modelling a "slight bend for more force"
    on the downstroke inflates the wing exactly when it should be widest.
+1b. **...and the fold follows STROKE PHASE, not wing height.** The first implementation drove
+   `wFlex` off the wave's *value*, which made the wing equally folded in late upstroke and early
+   downstroke — no bird does that. The digitised span-vs-phase trace (Rosén et al. 2004, thrush
+   nightingale at 10 m/s) reads, as fraction of full extension: **0.83 at the top reversal**,
+   0.96–1.00 through the whole downstroke, 0.97 at the bottom, **minimum 0.34 just past
+   mid-upstroke**. So the early downstroke is a fully extended wing angled upward, the top
+   reversal is the classic raised V (~4/5 spread, still opening), and the tuck lives on the
+   upstroke, lagging slightly. `wFlex = pow(max(cos(θ − FLAP_FLEX_LAG), 0), FLAP_FLEX_SHARP)`
+   fits that trace to within its own per-beat scatter (max error 0.05). Corroborated by the
+   house martin's mid-upstroke "pause", the zebra finch's extension-velocity peak at the
+   upstroke→downstroke transition, and bird-mimicking robot schedules (Johansson 2024).
 2. **Turning birds show no span asymmetry.** Measured pigeon turns found no contralateral
    difference in wing length, area, angle of attack or amplitude. The real signature is the *outer*
    wing sweeping forward and the inner tracking more laterally. The familiar murmuration "flash" is
@@ -162,6 +188,27 @@ was the flock's jitter: separation forces saturate so often the bypass was effec
 active, and a bird reversed turn direction in ~29% of consecutive 20 ms samples — with it off,
 ~6–8%, banking retained, boundaries unaffected. Real starling tracks are smooth equal-radius
 arcs. If wing-overlap ever worsens, this is the first knob to revisit.
+
+## The flap-hinge
+
+The wing does not flap as a rigid board. A vertical joint at the wrist — hinge line running
+straight back along the chord — lets the hand lag the arm through the beat (`FLAP_HINGE_*`,
+zero both angles to disable):
+
+| Stroke phase | Hand relative to arm | Why |
+|---|---|---|
+| Bottom reversal | straight (0°) | about to lift |
+| Mid-upstroke | **droops −32°** below the rising arm | the hand trails; this is the vertical half of the same wrist flexion whose chordwise half is `MORPH_FLEX` (sweep + span 0.41) — the two share the phase and compose into the folded upstroke silhouette |
+| Top reversal | passing through, whip beginning; chordwise flex still ~26% (the raised, still-opening V) | the arm turns down while the tip is still finishing its rise |
+| Early downstroke | fully extended and angled up; tip **whips +16°** above the arm, one sine bump over `FLAP_HINGE_WINDOW` (~⅓ of the downstroke) | tip inertia carries it past the arm; the last of the re-extension completes here |
+| Rest of the downstroke | locked straight | the force stroke is the extended one — never add droop here to fake power |
+
+The hinge angle is computed per bird in the pose pass (third pose target, `texturePose3`) from
+the same warped stroke phase as the wave, scaled by `flapAmp` so gliding and shallow-beating
+wings hold straight. The vertex shader bends everything outboard of `MORPH_WRIST_X` out of the
+arm's plane, preserving length along the wing (the bend foreshortens the tip's reach), and tilts
+the hand's normals with it, eased across the crease. Measured live: no frame-rate cost at 2,000
+birds (the pose pass is per-bird, not per-vertex).
 
 ## Deliberately not implemented
 
