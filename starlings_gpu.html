@@ -3843,7 +3843,7 @@
         
         const fpsCounterEl = document.getElementById('fps-counter');
 
-        let mainSceneRenderTarget, darkenMaterial;
+        let mainSceneRenderTarget, birdCompositeMaterial;
 
         // --- Spatial sort shaders ---
         // GLSL3 is required here and only here. Bitonic compare-exchange needs integer ^ and &, and
@@ -6325,10 +6325,28 @@ ${updateNearestCode}
             }
         `;
 
-        const darkenShader = {
+        // Background occlusion mask, shared by the water reflection and the final bird
+        // composite so both read the photo the same way. Birds (and their reflections)
+        // show only over the bright, yellow parts of the background - the sunset sky,
+        // clouds and sunlit water. Dark or low-yellow pixels (reeds, trees, windmill
+        // silhouettes) zero the mask, so the flock appears to pass behind them.
+        const BG_MASK_GLSL = `
+            float getBackgroundMask(vec3 bgColor) {
+                float bgYellow = mix(bgColor.r, bgColor.g, 0.5);
+                float bgLum = dot(bgColor, vec3(0.3, 0.59, 0.11));
+                // Inverse linear relationship: low yellow = low alpha (grass, shadows), high yellow = high alpha (sky)
+                // Also mask out dark areas (low luminosity). Higher smoothstep tops = more orange/brown and darker areas allowed.
+                return smoothstep(0.0, 0.8, bgYellow) * smoothstep(0.0, 0.8, bgLum);
+            }
+        `;
+
+        const birdCompositeShader = {
             uniforms: {
                 'tDiffuse': { value: null }, // Background scene
                 'tBirds': { value: null },   // Blurred birds texture
+                'tBackground': { value: null }, // Clean background photo, for the occlusion mask
+                'uBackgroundRepeat': { value: new THREE.Vector2(1, 1) }, // Photo cover-fit, synced in updateBackgroundCover
+                'uBackgroundOffset': { value: new THREE.Vector2(0, 0) },
                 'uShadowOffset': { value: new THREE.Vector2(0, 0) },
                 'uBirdShadows': { value: BIRD_SHADOWS ? 1.0 : 0.0 }
             },
@@ -6339,14 +6357,19 @@ ${updateNearestCode}
             fragmentShader: `
                 uniform sampler2D tDiffuse;
                 uniform sampler2D tBirds;
+                uniform sampler2D tBackground;
+                uniform vec2 uBackgroundRepeat;
+                uniform vec2 uBackgroundOffset;
                 uniform vec2 uShadowOffset;
                 uniform float uBirdShadows;
                 varying vec2 vUv;
 
+                ${BG_MASK_GLSL}
+
                 void main() {
                     vec4 base = texture2D(tDiffuse, vUv);
                     vec4 blend = texture2D(tBirds, vUv);
-                    
+
                     // Apply shadow ONLY to the bird part (blend)
                     if (uBirdShadows > 0.5) {
                         vec4 shadow = texture2D(tBirds, vUv + uShadowOffset);
@@ -6354,11 +6377,19 @@ ${updateNearestCode}
                         blend.rgb = mix(blend.rgb, blend.rgb * 0.4, shadow.a * 0.8);
                     }
 
-                    // Only apply darken where the bird exists (alpha > 0)
-                    vec3 darken = min(base.rgb, blend.rgb);
-                    
-                    // Use the bird's alpha to transition between background and darken
-                    gl_FragColor = vec4(mix(base.rgb, darken, blend.a), base.a);
+                    // Occlude the birds with the same background mask the water
+                    // reflection uses: the photo's dark reeds, trees and windmill
+                    // silhouettes read as foreground, so the flock disappears
+                    // "behind" them even where a bird is darker than they are.
+                    vec4 bgColor = texture2D(tBackground, vUv * uBackgroundRepeat + uBackgroundOffset);
+                    float bgMask = getBackgroundMask(bgColor.rgb);
+
+                    // Plain source-over instead of the old darken (min) blend, so a
+                    // bird's highlights can sit lighter than the sunset behind it.
+                    // tBirds is premultiplied (birds were alpha-blended onto
+                    // transparent black), so the bird term is scaled by the mask
+                    // only - scaling by blend.a again would double-count it.
+                    gl_FragColor = vec4(base.rgb * (1.0 - blend.a * bgMask) + blend.rgb * bgMask, base.a);
                 }
             `
         };
@@ -6702,6 +6733,8 @@ ${updateNearestCode}
                                 return dot(c, vec3(0.3, 0.59, 0.11));
                             }
 
+                            ${BG_MASK_GLSL}
+
                             void main() {
                                 vec2 uv = vUv.xy / vUv.w;
                                 vec2 texelSize = 1.0 / resolution;
@@ -6756,14 +6789,10 @@ ${updateNearestCode}
                                 vec2 screenUv = (uv - ${(REFLECTION_EDGE_MARGIN).toFixed(6)}) * ${(1 + REFLECTION_OVERSCAN).toFixed(4)};
                                 vec2 bgReflectedUv = screenUv * tBackgroundRepeat + tBackgroundOffset;
                                 
-                                // Sample background to get the yellow channel for alpha masking
+                                // Sample the background and keep the reflection to the bright
+                                // sunlit water (shared mask - see BG_MASK_GLSL)
                                 vec4 bgColor = texture2D(tBackground, bgReflectedUv);
-                                float bgYellow = mix(bgColor.r, bgColor.g, 0.5);
-                                float bgLum = getLuminosity(bgColor.rgb);
-
-                                // Inverse linear relationship: low yellow = low alpha (grass, shadows), high yellow = high alpha (sky reflection)
-                                // Also mask out dark areas (low luminosity) as reflections shouldn't appear there
-                                float bgAlpha = smoothstep(0.0, 0.8, bgYellow) * smoothstep(0.0, 0.8, bgLum); // 0.4 bgYellow: higher = more orange/brown allowed / 0.7 bgLum: higher = darker areas allowed
+                                float bgAlpha = getBackgroundMask(bgColor.rgb);
                                 
                                 // Ensure it's perfectly transparent if intensity is zero
                                 float finalAlpha = birdIntensity * opacity * bgAlpha;
@@ -7246,7 +7275,12 @@ ${updateNearestCode}
             quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
             mainSceneRenderTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
-            darkenMaterial = new THREE.ShaderMaterial(darkenShader);
+            birdCompositeMaterial = new THREE.ShaderMaterial(birdCompositeShader);
+            // The occlusion mask samples the background photo directly. The texture
+            // object already exists here (its image may still be loading);
+            // updateBackgroundCover syncs the cover-fit repeat/offset once it
+            // arrives, and again on every resize.
+            birdCompositeMaterial.uniforms.tBackground.value = scene.background;
 
             // Move water reflector creation to the end of init to ensure birds are created first
             // The reflection re-renders every bird into its own target; the Low tier skips the
@@ -8141,15 +8175,15 @@ ${updateNearestCode}
                     // Shadow moves away from sun. Offset is in UV space (0 to 1)
                     // sunPos is in NDC (-1 to 1)
                     const shadowOffset = _scratchShadowOffset.set(sunPos.x * 0.0015, sunPos.y * 0.0015); // (sunPos.x * 0.015, sunPos.y * 0.015)
-                    darkenMaterial.uniforms.uShadowOffset.value.copy(shadowOffset);
+                    birdCompositeMaterial.uniforms.uShadowOffset.value.copy(shadowOffset);
                 }
 
                 renderer.setRenderTarget(null); // Now we target the screen
                 renderer.autoClear = true;      // We can clear the screen because the shader draws everything
 
-                fullScreenQuad.material = darkenMaterial;
-                darkenMaterial.uniforms.tDiffuse.value = mainSceneRenderTarget.texture;
-                darkenMaterial.uniforms.tBirds.value = blurRenderTarget2.texture;
+                fullScreenQuad.material = birdCompositeMaterial;
+                birdCompositeMaterial.uniforms.tDiffuse.value = mainSceneRenderTarget.texture;
+                birdCompositeMaterial.uniforms.tBirds.value = blurRenderTarget2.texture;
 
                 renderer.render(quadScene, quadCamera);
 
@@ -8272,6 +8306,12 @@ ${updateNearestCode}
                 waterReflector.material.uniforms.tBackground.value = texture;
                 waterReflector.material.uniforms.tBackgroundRepeat.value.copy(texture.repeat);
                 waterReflector.material.uniforms.tBackgroundOffset.value.copy(texture.offset);
+            }
+
+            if (birdCompositeMaterial && birdCompositeMaterial.uniforms.uBackgroundRepeat) {
+                birdCompositeMaterial.uniforms.tBackground.value = texture;
+                birdCompositeMaterial.uniforms.uBackgroundRepeat.value.copy(texture.repeat);
+                birdCompositeMaterial.uniforms.uBackgroundOffset.value.copy(texture.offset);
             }
         }
 
