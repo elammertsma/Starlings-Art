@@ -634,7 +634,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.25.1 build 192<br />
+                    Version 0.28.0 build 207<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1693,14 +1693,14 @@
         // near field where the response is effectively instantaneous. Diffusive spreading would go
         // as d^2 and does not fit. Short-range pair correlation also ROSE, 0.268 -> 0.452, so this
         // buys coherence rather than spending it.
-        const BEHAVIORAL_INERTIA = 0.0;  // 0.0 = first-order (exactly as before). Test 0.0-1.0.
+        const BEHAVIORAL_INERTIA = 1.0;  // 0.0 = first-order (exactly as before). Test 0.0-1.0.
         // How fast a turn bleeds away with nothing sustaining it. 1.0 = no carry-over at all, which
         // collapses back to first-order; low values make turns persist and propagate further, but
         // too low and the flock circles rather than steering.
-        const TURN_DAMPING = 0.1;       // Test 0.1-0.6.
+        const TURN_DAMPING = 0.5;       // Test 0.1-0.6.
         // Torque gain: how hard the neighbour demand pushes the turn rate. 1.0 keeps the old
         // response magnitude, so raising INERTIA alone adds persistence without adding steering.
-        const TURN_STIFFNESS = 0.1;      // Test 0.5-2.0.
+        const TURN_STIFFNESS = 0.5;      // Test 0.5-2.0.
 
         // --- Unified neighbour blend ---------------------------------------------------------
         // The three neighbour behaviours resolved as ONE weighted average of desired directions
@@ -1929,8 +1929,8 @@
         // -- Turbulence -- //
         const BASE_TURBULENCE_WEIGHT = 0.08; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
-        const TURBULENCE_SPEED = 0.4; // 0.4. Speed of the turbulence undulation
-        const TURBULENCE_FREQUENCY = 0.007; // 0.007. Frequency of the turbulence field (spatial scale)
+        const TURBULENCE_SPEED = 0.5; // 0.4. Speed of the turbulence undulation
+        const TURBULENCE_FREQUENCY = 0.009; // 0.007. Frequency of the turbulence field (spatial scale)
 
 
         // == Lighting & Environment == //
@@ -1941,22 +1941,22 @@
         // LIGHTER warm brown with buff fringes; the UNDERWING is paler still, near-translucent
         // when backlit. The old shader painted every top surface one mid-brown and every
         // down-facing surface (belly included) beige - a starling's belly is dark.
-        const BODY_COLOR = [0.058, 0.054, 0.062];        // near-black, hint of cool gloss base
-        const FEATHER_TOP_COLOR = [0.228, 0.160, 0.099]; // warm mid-brown flight feathers
-        const FEATHER_UNDER_COLOR = [0.285, 0.209, 0.176]; // pale buff underwing/undertail
+        const BODY_COLOR = [0.158, 0.154, 0.162]; // [0.058, 0.054, 0.062] / near-black, hint of cool gloss base
+        const FEATHER_TOP_COLOR = [0.328, 0.260, 0.199]; // [0.228, 0.160, 0.099] / warm mid-brown flight feathers
+        const FEATHER_UNDER_COLOR = [0.385, 0.309, 0.276]; // [0.285, 0.209, 0.176] / pale buff underwing/undertail
         // Structural color on the body: bottle-green rolling to purple off-angle, as in the
         // ref photos' mantle/neck. Applied as a view-angle-mixed sheen on the BODY only, and
         // faded out with distance so the far flock stays a dark mass instead of glittering.
-        const BODY_IRIDESCENCE = 0.85;                   // 0 disables
-        const IRID_GREEN  = [0.10, 0.40, 0.24];
-        const IRID_PURPLE = [0.32, 0.16, 0.40];
+        const BODY_IRIDESCENCE = 1.00;   // 0.85 / 0 disables
+        const IRID_GREEN  = [0.12, 0.50, 0.28]; // [0.10, 0.40, 0.24]
+        const IRID_PURPLE = [0.42, 0.20, 0.53]; // [0.32, 0.16, 0.40]
 
-        const BODY_SHININESS = 0.0; // 0.0
+        const BODY_SHININESS = 0.90; // 0.0
         const BODY_SPEC_STRENGTH = 0.05; // 0.05
         const BODY_REFLECT_STRENGTH = 0.05; // 0.05
         const WING_BOTTOM_SHININESS = 0.0; // 0.0
         const WING_BOTTOM_SPEC_STRENGTH = 0.05; // 0.05
-        const WING_BOTTOM_REFLECT_STRENGTH = 0.2; // 0.2
+        const WING_BOTTOM_REFLECT_STRENGTH = 0.25; // 0.2
         const FOG_DENSITY = 0.0012; // 0.0012
 
         // -- Shadows -- //
