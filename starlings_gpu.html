@@ -1235,9 +1235,18 @@
         // downstroke - the force stroke is the extended one, which is also why the deepest
         // droop sits on the upstroke (same reasoning as MORPH_FLEX, which handles the chordwise
         // half of the same flexion; this is the vertical half). Zero both angles to disable.
-        const FLAP_HINGE_DOWN   = 0.55; // rad (~32 deg) hand droop below the arm at mid-upstroke
+        const FLAP_HINGE_DOWN   = 0.70; // rad (~40 deg) hand droop below the arm at mid-upstroke
         const FLAP_HINGE_UP     = 0.28; // rad (~16 deg) tip whip above the arm after the top reversal
         const FLAP_HINGE_WINDOW = 1.05; // rad of stroke phase the whip occupies (~1/3 of the downstroke)
+        // -- Stroke amplitude --
+        // The stroke is DEEP and biased downward. Measured on a starling cruising at 12 m/s
+        // (Kirchhefer/Kopp/Gurka wind-tunnel, PLOS ONE 2015): wing angular range -55 deg to
+        // +19 deg - 74 deg peak-to-peak with the midpoint 18 deg BELOW level, 28 cm of tip
+        // travel on a 38 cm span. The old slope-based flap swung a symmetric +-27 deg board.
+        // The arm now rotates through flapAmp * (wave * HALF + CENTER), so a full-effort beat
+        // spans exactly the measured range and a shallow cruise beat is a scaled copy of it.
+        const FLAP_ARM_UP_DEG   = 19.0; // wing elevation at the top of a full beat
+        const FLAP_ARM_DOWN_DEG = 55.0; // wing depression at the bottom of a full beat
         // -- Flex timing --
         // The chordwise upstroke fold follows STROKE PHASE, not wing height. The digitised
         // span-vs-phase trace for a cruising passerine (Rosen et al. 2004, thrush nightingale
@@ -1248,7 +1257,9 @@
         // last of the re-extension spilling just past the top. cos(theta - LAG) placed the
         // minimum and shoulders; the SHARP exponent broadens the curve to match the trace's
         // plateau ("the wings pause during mid-upstroke" - Rosen et al. 2007).
-        const FLAP_FLEX_LAG   = 0.35; // rad the fold lags mid-upstroke
+        const FLAP_FLEX_LAG   = 0.30; // rad the fold lags mid-upstroke (0.35 measured-centre;
+                                      // 0.30 sits at the extended edge of the trace's 0.74-0.90
+                                      // top-reversal range - less backward collapse at the top)
         const FLAP_FLEX_SHARP = 0.6;  // curve broadening; 1.0 = pure cosine lobe
         const FLAP_RATE_VARIANCE = 0.3;  // 0.2. Per-bird spread, +/- this fraction of the rate. 0.0 = every bird identical (neutral).
 
@@ -1567,7 +1578,7 @@
                                          // against the LIVE percentiles in the FLAP_UCURVE note.
         const MORPH_FOLD_HAND   = 45.0;
         const MORPH_FOLD_ARM    = 12.0;
-        const MORPH_FOLD_SPAN   = 1.14;  // extra span scale ON TOP of what the sweep already costs
+        const MORPH_FOLD_SPAN   = 1.08;  // re-solved (pinned shoulder + 42 deg cap): span ratio 0.72
                                          // (re-solved for the 28% wrist: hits span ratio 0.72 exactly)
                                          // (~1.0: at 45 deg the sweep alone already pays the span)
         const MORPH_FOLD_TAIL   = 0.15;  // tail width multiplier at full fold
@@ -1576,7 +1587,7 @@
         // make negative lift. Passerine span ratio (mid-upstroke / mid-downstroke) is 0.35-0.45.
         const MORPH_FLEX_HAND   = 50.0;
         const MORPH_FLEX_ARM    = 18.0;
-        const MORPH_FLEX_SPAN   = 0.73; // re-solved for the 28% wrist: hits span ratio 0.41 exactly
+        const MORPH_FLEX_SPAN   = 0.61; // re-solved (28% wrist + pinned shoulder + 42 deg cap): span ratio 0.41
         // FLARE - braking. Wrists thrown forward, shoulders protracted, tail fanned wide.
         const MORPH_FLARE_HAND  = 22.0;  // applied NEGATIVE: forward sweep
         const MORPH_FLARE_ARM   = 8.0;
@@ -1602,7 +1613,9 @@
         // or below. 50 is the deepest angle any SINGLE pose asks for, so capping here leaves every
         // pose unchanged on its own and only saturates compositions. Depth of a composed fold is
         // carried by MORPH_*_SPAN instead, which multiplies and cannot invert.
-        const MORPH_HAND_MAX    = 50.0;
+        const MORPH_HAND_MAX    = 42.0; // re-swept after pinning the shoulder (armW): the root
+                                        // no longer rotates with the arm, so compositions invert
+                                        // from 45 deg; 42 keeps margin under the measured 44.
         const MORPH_TURN_HAND   = 8.0;
         const MORPH_TURN_PROT   = 0.22;
         const MORPH_BANK_REF    = 0.5;   // radians of bank giving the full asymmetry
@@ -5658,6 +5671,8 @@ ${updateNearestCode}
             #define FLAP_HINGE_WINDOW ${FLAP_HINGE_WINDOW.toFixed(3)}
             #define FLAP_FLEX_LAG ${FLAP_FLEX_LAG.toFixed(3)}
             #define FLAP_FLEX_SHARP ${FLAP_FLEX_SHARP.toFixed(3)}
+            #define FLAP_ARM_HALF ${((FLAP_ARM_UP_DEG + FLAP_ARM_DOWN_DEG) / 2 * Math.PI / 180).toFixed(4)}
+            #define FLAP_ARM_CENTER ${((FLAP_ARM_UP_DEG - FLAP_ARM_DOWN_DEG) / 2 * Math.PI / 180).toFixed(4)}
             #define MORPH_ENABLE ${MORPH_ENABLE.toFixed(2)}
             #define MORPH_WRIST_X ${MORPH_WRIST_X.toFixed(3)}
             #define MORPH_WRIST_Z ${MORPH_WRIST_Z.toFixed(3)}
@@ -5827,7 +5842,9 @@ ${updateNearestCode}
                 float climbSin = clamp(rawVel.y / max(speed, 0.0001), -1.0, 1.0);
 
                 // Climbing is the most expensive thing a bird does - full effort by ~35 degrees up.
-                float climbDemand = smoothstep(0.0, 0.57, climbSin);
+                // Full effort by ~20 deg of climb (was 35): a climbing bird beats at full
+                // amplitude - amplitude is what birds modulate for demanding flight.
+                float climbDemand = smoothstep(0.0, 0.34, climbSin);
                 // Cruising fast costs more than cruising slow, but only while roughly level:
                 // speed picked up in a dive is free, so it must not read as effort.
                 float levelness = 1.0 - smoothstep(0.2, 0.6, abs(climbSin));
@@ -5843,7 +5860,7 @@ ${updateNearestCode}
                 // field. The old binary effort flag tested the raw per-step speed delta, which is
                 // mostly the symmetry-breaking noise: measured, it flipped for ~a third of the
                 // flock every frame. Do not gate anything on that flag.
-                float effortDemand = smoothstep(0.03, 0.4, thrust) * uEffortFlapGain;
+                float effortDemand = smoothstep(0.02, 0.2, thrust) * uEffortFlapGain;
                 // A flare is powered: braking birds beat bigger, not less (see FLAP_FLARE_*).
                 float flareDemand = brake * FLAP_FLARE_DEMAND;
 
@@ -5957,7 +5974,9 @@ ${updateNearestCode}
                 } else if (uPoseOut < 1.5) {
                     gl_FragColor = vec4(wFold, wFlex, wFlare, asym);
                 } else {
-                    gl_FragColor = vec4(hinge, 0.0, 0.0, 0.0);
+                    // .y carries flapAmp: the vertex shader needs it separately from the
+                    // beat to place the stroke's downward-biased CENTER (see FLAP_ARM_*).
+                    gl_FragColor = vec4(hinge, flapAmp, 0.0, 0.0);
                 }
             }
         `;
@@ -6039,7 +6058,7 @@ ${updateNearestCode}
             // Per-bird pose, computed once per bird per frame by birdPoseFS.
             uniform sampler2D texturePose1;   // xyz = banked X axis, w = beat (wave * flapAmp)
             uniform sampler2D texturePose2;   // morph weights: fold, flex, flare, turn asymmetry
-            uniform sampler2D texturePose3;   // x = wrist flap-hinge angle (rad), rest unused
+            uniform sampler2D texturePose3;   // x = wrist flap-hinge angle (rad), y = flapAmp
 
             void main() {
                 // Identity comes from the stable spawn ID in position.w, never from the texel
@@ -6121,7 +6140,9 @@ ${updateNearestCode}
                 vec3 rawVel = velData.xyz;
                 vec4 pose1 = texture2D(texturePose1, reference);
                 vec4 pose2 = texture2D(texturePose2, reference);
-                float hingeAng = texture2D(texturePose3, reference).x;
+                vec4 pose3 = texture2D(texturePose3, reference);
+                float hingeAng = pose3.x;
+                float flapAmpV = pose3.y;
                 vFeather = clamp(aRig.y + aRig.z, 0.0, 1.0);
 
                 // Heading. Derived exactly as birdPoseFS derives it, because the X axis it
@@ -6172,6 +6193,10 @@ ${updateNearestCode}
                         // Work in the mirrored right-hand frame (|x|, z) so one set of maths
                         // serves both wings and the two stay exact mirrors.
                         vec2 q = vec2(abs(mPos.x), mPos.z);
+                        // Shoulder stays ATTACHED: the arm rotation, span scale and protraction
+                        // fade in from the body side, so the wing root cannot slide off the
+                        // flank in a folded pose (it visibly detached in the dive fold before).
+                        float armW = smoothstep(0.30, 1.00, q.x);
                         // Hand hinge at the wrist, weighted so the arm stays put. Positive sweeps
                         // the hand aft, which also foreshortens the span - the sweep pays for most
                         // of the span loss, and MORPH_*_SPAN only trims the remainder.
@@ -6182,14 +6207,15 @@ ${updateNearestCode}
                         // Shoulder hinge, carrying the already-rotated hand with it.
                         vec2 sh = vec2(0.30, 0.0);
                         d = q - sh;
-                        q = sh + vec2(d.x * cos(armAng) + d.y * sin(armAng),
-                                     -d.x * sin(armAng) + d.y * cos(armAng));
+                        float aw = armAng * armW;
+                        q = sh + vec2(d.x * cos(aw) + d.y * sin(aw),
+                                     -d.x * sin(aw) + d.y * cos(aw));
                         // Never wider than a fully spread wing. Swinging the hand FORWARD about a
                         // wrist that sits ahead of the tip can push a vertex a hair past x = 4.0,
                         // and 4.0 is not cosmetic: BIRD_WINGSPAN_HALF and every flocking radius are
                         // measured against it, so a bird must never draw wider than it collides.
-                        q.x = min(sh.x + (q.x - sh.x) * spanS, MORPH_SPAN_MAX);
-                        q.y += protr;
+                        q.x = min(sh.x + (q.x - sh.x) * mix(1.0, spanS, armW), MORPH_SPAN_MAX);
+                        q.y += protr * mix(0.3, 1.0, armW);
                         mPos.x = sx * q.x;
                         mPos.z = q.y;
 
@@ -6211,27 +6237,37 @@ ${updateNearestCode}
                 // The AMPLITUDE keys off the morphed x, so a folded or flexed wing sweeps through a
                 // correspondingly smaller arc instead of hinging as if it were still fully spread.
                 float wingMask = smoothstep(0.35, 0.6, abs(position.x));
-                // The arm's board rotation uses the distance ALONG the wing (pre-hinge |x|):
-                // the hinge bends the wing at the wrist but does not change its length.
                 float xw = abs(mPos.x);
-                float flap = beat * wingMask * xw * 0.5;
                 float bounce = beat * 0.05;
-                // Wrist flap-hinge: everything outboard of the wrist rotates out of the arm's
-                // plane by hingeAng (from the pose pass; negative = hand drooping). The lever
-                // is measured on the MORPHED wing, so a flex-folded upstroke hand both sweeps
-                // back and droops - the two halves of the same wrist flexion. The bend
-                // foreshortens the hand's reach; the crease at the wrist is real anatomy.
-                float lever = max(xw - MORPH_WRIST_X, 0.0);
-                flap += sin(hingeAng) * lever * wingMask;
-                mPos.x -= sign(mPos.x) * (1.0 - cos(hingeAng)) * lever;
-                // Tilt the hand's normal with it, eased in across the crease so lighting does
-                // not pop at the hinge line.
-                if (lever > 0.0001 && aRig.y > 0.5) {
-                    float nw = smoothstep(0.0, 0.5, lever) * hingeAng;
+                float flap = 0.0;
+                if (aRig.y > 0.5) {
+                    // The arm rotates about the shoulder through the measured, DOWNWARD-BIASED
+                    // stroke (see FLAP_ARM_*): a full beat spans -55..+19 deg, and the centre
+                    // term scales with flapAmp so a gliding wing rests level, not drooped.
+                    // Distances are measured ALONG the wing (pre-bend |x|) and both segments
+                    // foreshorten with the cosine of their own angle - a wing deep in the
+                    // downstroke genuinely projects narrower from above, which is also what
+                    // pulses the murmuration's apparent density in time with the beat.
+                    float armAng = beat * FLAP_ARM_HALF + flapAmpV * FLAP_ARM_CENTER;
+                    float inner = min(xw, MORPH_WRIST_X);
+                    float lever = max(xw - MORPH_WRIST_X, 0.0);
+                    float handAngV = armAng + hingeAng;
+                    flap = (sin(armAng) * inner + sin(handAngV) * lever) * wingMask;
+                    float reach = inner * cos(armAng) + lever * cos(handAngV);
+                    mPos.x = sign(mPos.x) * mix(xw, reach, wingMask);
+                    // The whole wing's normal tilts with its segment: arm angle inboard, plus
+                    // the wrist hinge outboard, eased across the crease so lighting does not
+                    // pop at the hinge line.
+                    float nw = armAng * wingMask + smoothstep(0.0, 0.5, lever) * hingeAng;
                     float sxn = (mPos.x >= 0.0) ? 1.0 : -1.0;
                     vec2 nr = vec2(sxn * mNrm.x, mNrm.y);
                     nr = vec2(nr.x * cos(nw) - nr.y * sin(nw), nr.x * sin(nw) + nr.y * cos(nw));
                     mNrm = normalize(vec3(sxn * nr.x, nr.y, mNrm.z));
+                } else {
+                    // Body and tail keep the legacy shallow ride (the tail's corners catch a
+                    // fraction of the beat through the mask; the asymmetric stroke centre must
+                    // not tilt them).
+                    flap = beat * wingMask * xw * 0.5;
                 }
 
                 // Bouncing and wing effect for flapping
