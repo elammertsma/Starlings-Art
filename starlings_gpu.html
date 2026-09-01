@@ -1816,7 +1816,17 @@
         // roughly 50-200ms at cruise speed. Birds beside or behind the selected bird are
         // untouched: they are the "other nearby birds" the panel is meant to show.
         const INSPECT_OCCLUDE_CONE_PAD = 1.05; // keep-clear cone width vs the panel's frustum
-        const INSPECT_BG_BLUR_FRAC = 0.022;   // backdrop defocus radius, fraction of panel width
+        // How much larger the backdrop appears inside the panel than the same spot on the
+        // screen around it. The optically "correct" crop - matching the panel camera's FOV
+        // against the main camera's - reads as no zoom at all: the panel is small, so a wide
+        // crop shown small lands near 1:1 against the surrounding screen (below 1:1 on
+        // phones). A fixed on-screen magnification is what actually reads as a close-up,
+        // and it is the same on every device by construction.
+        const INSPECT_BG_ZOOM = 3.0;
+        // Backdrop defocus radius, as a fraction of the panel's width. Each of the blur's 8
+        // disc taps reads a coarse mip of the photo (see uBlurLod), so the disc fuses into
+        // one smooth defocus at any radius for 8 taps' cost - no extra passes or targets.
+        const INSPECT_BG_BLUR_FRAC = 0.03;
         // Smoothing for the panel camera's PATH only. The bird itself is pinned to the panel
         // centre by a same-frame GPU re-aim (see uSelTrack in birdVS), so this can be generous
         // without the bird drifting or jittering - it only steadies the camera's orbit.
@@ -8041,6 +8051,7 @@ ${updateNearestCode}
             uniform vec2 uPanelPx;     // panel size in CSS px (for the corner mask)
             uniform float uCornerPx;
             uniform vec2 uBlurUv;      // defocus radius, in screen UV
+            uniform float uBlurLod;    // mip level each tap reads (see the note below)
 
             void main() {
                 // Rounded-rect mask matching the DOM frame's 8px border radius.
@@ -8050,16 +8061,20 @@ ${updateNearestCode}
                 float mask = 1.0 - smoothstep(-1.0, 0.0, sdf);
                 if (mask <= 0.003) discard;
 
-                // Defocused backdrop: a 12-tap golden-angle disc over the magnified crop.
+                // Defocused backdrop: an 8-tap golden-angle disc over the magnified crop,
+                // with every tap biased down the photo's own mip chain (uBlurLod) so each
+                // one is already a wide smooth average. The taps shape the defocus disc,
+                // the mips fill it in - smooth at any radius, with no second pass and no
+                // intermediate target.
                 vec2 screenUv = uBgCenter + (vUv - 0.5) * 2.0 * uBgHalfSpan;
                 vec3 bg = vec3(0.0);
-                for (int i = 0; i < 12; i++) {
+                for (int i = 0; i < 8; i++) {
                     float a = float(i) * 2.39996;
-                    float r = sqrt((float(i) + 0.5) / 12.0);
+                    float r = sqrt((float(i) + 0.5) / 8.0);
                     vec2 su = clamp(screenUv + vec2(cos(a), sin(a)) * r * uBlurUv, 0.001, 0.999);
-                    bg += texture2D(tBackground, su * uBgRepeat + uBgOffset).rgb;
+                    bg += texture2D(tBackground, su * uBgRepeat + uBgOffset, uBlurLod).rgb;
                 }
-                bg /= 12.0;
+                bg /= 8.0;
 
                 // The bird pass accumulated over transparent black, so its colour is
                 // premultiplied - composite it accordingly.
@@ -8157,6 +8172,7 @@ ${updateNearestCode}
                         uPanelPx: { value: new THREE.Vector2(200, 150) },
                         uCornerPx: { value: 8.0 },
                         uBlurUv: { value: new THREE.Vector2(0.002, 0.002) },
+                        uBlurLod: { value: 2.0 },
                         uRect: { value: new THREE.Vector4(0, 0, 0.2, 0.2) }
                     },
                     vertexShader: inspectPanelVS,
@@ -8365,24 +8381,32 @@ ${updateNearestCode}
             cu.tBirds.value = inspectPanelTarget.texture;
             _inspectVec1.copy(inspectSmoothPos).project(camera);
             cu.uBgCenter.value.set(_inspectVec1.x * 0.5 + 0.5, _inspectVec1.y * 0.5 + 0.5);
-            // Crop extent: the panel's field of view as a fraction of the main camera's,
-            // so the backdrop magnifies exactly as much as the bird does.
-            const tanMainV = Math.tan((camera.fov / 2) * Math.PI / 180);
-            const tanPanelV = Math.tan((INSPECT_FOV / 2) * Math.PI / 180);
-            const halfSpanX = (tanPanelV * inspectPanelCamera.aspect) / (tanMainV * camera.aspect) * 0.5;
-            const halfSpanY = tanPanelV / tanMainV * 0.5;
+            // Crop extent: a fixed on-screen magnification (INSPECT_BG_ZOOM - see the note
+            // there for why the FOV-matched crop was abandoned). The crop is panel-shaped in
+            // screen pixels, so the backdrop is never stretched.
+            const halfSpanX = cssW / (2 * INSPECT_BG_ZOOM * vw);
+            const halfSpanY = cssH / (2 * INSPECT_BG_ZOOM * vh);
             cu.uBgHalfSpan.value.set(halfSpanX, halfSpanY);
-            const blurCss = INSPECT_BG_BLUR_FRAC * cssW;
-            cu.uBlurUv.value.set(blurCss / cssW * 2 * halfSpanX, blurCss / cssH * 2 * halfSpanY);
+            // Defocus radius: INSPECT_BG_BLUR_FRAC of the panel's width, expressed in the
+            // crop's screen-UV space (so the apparent softness is zoom-independent).
+            cu.uBlurUv.value.set(INSPECT_BG_BLUR_FRAC * 2 * halfSpanX,
+                                 INSPECT_BG_BLUR_FRAC * 2 * halfSpanY * (cssW / cssH));
             const bg = scene.background;
             if (bg && bg.isTexture) {
                 cu.tBackground.value = bg;
                 cu.uBgRepeat.value.copy(bg.repeat);
                 cu.uBgOffset.value.copy(bg.offset);
+                // The blur radius measured in the photo's own texels decides how far down
+                // the mip chain each tap reads: coarse enough that 8 taps fuse into one
+                // smooth disc, never so coarse that the disc's shape washes out.
+                const imgW = bg.image && bg.image.width ? bg.image.width : 2048;
+                const blurSrcPx = INSPECT_BG_BLUR_FRAC * 2 * halfSpanX * bg.repeat.x * imgW;
+                cu.uBlurLod.value = Math.max(0, Math.min(5, Math.log2(Math.max(blurSrcPx, 1)) - 0.5));
             }
 
             // The keep-clear cone for blockers: the panel frustum's own diagonal half-angle
             // (tanV * sqrt(1 + aspect^2)), padded so birds fade just before they edge in.
+            const tanPanelV = Math.tan((INSPECT_FOV / 2) * Math.PI / 180);
             inspectPanelMaterial.uniforms.uOccludeC.value.set(
                 tanPanelV * Math.sqrt(1.0 + inspectPanelCamera.aspect * inspectPanelCamera.aspect)
                           * INSPECT_OCCLUDE_CONE_PAD,
