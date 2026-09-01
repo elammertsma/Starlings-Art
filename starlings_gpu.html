@@ -488,6 +488,28 @@
         .quality-row.active { background: rgba(255, 216, 184, 0.3); font-weight: bold; }
         /* Custom quality icons: drop-in SVG/PNG art from assets/images/, shown as-is. */
         .q-icon { width: 18px; height: 18px; object-fit: contain; flex: none; }
+        /* Bird inspection zoom panel: top-center, right below the quality selector. This DOM
+           element is only the FRAME - the same thin golden border and rounded corners as the
+           rest of the UI. The panel's content (the close-up of the selected bird over the
+           defocused backdrop) is rendered by WebGL into the canvas underneath, masked to the
+           same rounded rectangle, so the border sits flush on the picture. It deliberately
+           does NOT live inside #ui-top-center: that container auto-fades with the overlay,
+           and the panel must stay up as long as a bird is selected. JS refines `top` to sit
+           just under the live quality pill (this static value is the no-JS fallback). */
+        #zoom-panel {
+            position: absolute;
+            top: calc(env(safe-area-inset-top, 0px) + 62px);
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 15; /* over the canvas; under the quality menu (z 20) if it drops open */
+            display: none;
+            width: clamp(150px, 40vw, 300px);
+            aspect-ratio: 4 / 3;
+            border: 1px solid rgba(255, 216, 184, 0.3);
+            border-radius: 8px;
+            box-sizing: border-box;
+            pointer-events: auto; /* swallow taps so the panel can't deselect through itself */
+        }
     </style>
 </head>
 <body>
@@ -538,6 +560,10 @@
             </div>
             <div id="quality-menu" class="hidden"></div>
         </div>
+
+        <!-- Bird inspection zoom panel frame (content is drawn by WebGL beneath it; see the
+             #zoom-panel CSS note). Shown only while a bird is selected. -->
+        <div id="zoom-panel" title="Tap anywhere in the sky to deselect"></div>
 
         <div id="ui-bottom-left" class="relative z-20 pointer-events-auto flex flex-col items-start justify-start text-left group">
             <div class="flex flex-col gap-2 justify-start text-left items-left w-fit">
@@ -1760,6 +1786,37 @@
         // == Forces == //
         // -- Predator -- //
         const PREDATOR_WEIGHT = 15.0; // 5.0 to force any clouds apart
+
+        // -- Bird inspection (tap a bird to view it up close) -- //
+        // A quick TAP selects the bird nearest the tap point (and nearest the camera when
+        // several overlap); holding or dragging stays the predator, exactly as before. The
+        // selected bird is painted solid white in the main view and a small zoom panel at the
+        // top-center shows it up close, drawn normally, from the same angle as the main
+        // camera, over a defocused crop of the backdrop. Selection identity is the stable
+        // spawn ID, and the bird is located on the GPU each frame (the spatial sort moves
+        // birds between texels), so the CPU only ever reads back a couple of pixels.
+        const INSPECT_ENABLED = !WALLPAPER_MODE && !IS_TV; // needs a pointer and the overlay UI
+        const TAP_MAX_MS = 350;        // press longer than this = hold (predator), not a tap
+        const TAP_SLOP_PX = 12;        // finger wobble allowed before a press becomes a drag
+        const TAP_MIN_RADIUS_PX = 14;  // tappability floor for tiny distant birds (CSS px)
+        const INSPECT_PICK_MIN_ALPHA = 0.25; // only mostly-visible birds are selectable
+        const INSPECT_FOV = 33;        // panel camera vertical FOV (long lens = close-up)
+        const INSPECT_ASPECT = 4 / 3;  // panel width : height
+        // Camera distance from the bird, in that bird's own wingspans: at 3.4 wingspans with
+        // the FOV above the bird spans roughly half the panel's height, leaving room to see
+        // its neighbours around it.
+        const INSPECT_DIST_WINGSPANS = 3.4;
+        const INSPECT_MIN_DIST = 3.0;  // never closer than this (world units)
+        // Birds crossing the panel camera's sight line to the selected bird fade out rather
+        // than blacking out the view: full fade inside the inner radius, untouched outside
+        // the outer one (radii in selected-bird wingspans, measured from the sight line).
+        // The band is what makes the fade QUICK but not instant - a bird crossing at cruise
+        // speed sweeps through it in roughly 50-200ms.
+        const INSPECT_OCCLUDE_INNER_WINGSPANS = 1.2;
+        const INSPECT_OCCLUDE_OUTER_WINGSPANS = 2.2;
+        const INSPECT_BG_BLUR_FRAC = 0.022;   // backdrop defocus radius, fraction of panel width
+        const INSPECT_SMOOTH_TAU = 0.05;      // s; eases the panel camera onto the tracked bird
+        const INSPECT_TRACK_GRACE_FRAMES = 30; // frames of lost GPU tracking before deselecting
 
         // -- Targets -- //
         // Width of the per-bird aim spread around each target, in world units. This was hardcoded
@@ -5923,6 +5980,17 @@ ${updateNearestCode}
             uniform float uFlapRate;
             uniform float uFlapRateVar;
 
+            // -- Bird inspection (see the INSPECT_* config) --
+            // uSelectedId is the selected bird's stable spawn ID, or -1. The two mode flags
+            // are only ever raised on the materials of the two extra inspection passes, so
+            // the main, sun and reflection passes are untouched by all of this.
+            uniform float uSelectedId;
+            uniform float uSelectedOnly;  // 1 = draw ONLY the selected bird (white overlay pass)
+            uniform float uOccludeFade;   // 1 = fade birds blocking the zoom panel's sight line
+            uniform vec3 uOccludeA;       // panel camera position
+            uniform vec3 uOccludeB;       // selected bird position
+            uniform vec2 uOccludeR;       // corridor radius: x = fully faded, y = untouched
+
             #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
 
             varying vec3 vNormal;
@@ -5935,6 +6003,9 @@ ${updateNearestCode}
             // 1 on wing and tail (flight feathers), 0 on the body - the fragment shader
             // colors the two very differently (see the plumage block in the config).
             varying float vFeather;
+            // 1 only in the inspection overlay pass: the fragment shader then paints the
+            // selected bird solid white instead of shading it.
+            varying float vWhite;
 
             uniform vec3 uLightPos;
 
@@ -5969,6 +6040,32 @@ ${updateNearestCode}
                 // start (and despawn/reset), so even the lowest-index birds - which sit at the
                 // opaque trailing edge and can't fade via the rolling band - ease in over time.
                 vAlpha *= uGlobalFade;
+
+                // -- Bird inspection --
+                // Identity check against the selection; spawn IDs are exact integers in a
+                // float texture, so a half-unit tolerance is safe.
+                float isSelected = abs(spawnId - uSelectedId) < 0.5 ? 1.0 : 0.0;
+                vWhite = uSelectedOnly;
+                if (uSelectedOnly > 0.5 && isSelected < 0.5) {
+                    // White overlay pass draws nothing but the selected bird.
+                    vAlpha = 0.0;
+                }
+                if (uOccludeFade > 0.5 && isSelected < 0.5) {
+                    // Zoom panel pass: fade birds that sit between the panel camera (A) and
+                    // the selected bird (B), inside a corridor around that sight line - they
+                    // would otherwise black out the close-up. The smoothstep band is what
+                    // makes a crossing bird fade quickly rather than pop.
+                    vec3 ab = uOccludeB - uOccludeA;
+                    float abSq = max(dot(ab, ab), 1e-4);
+                    float t = dot(posData.xyz - uOccludeA, ab) / abSq;
+                    vec3 axisPoint = uOccludeA + ab * clamp(t, 0.0, 1.0);
+                    float dAxis = length(posData.xyz - axisPoint);
+                    float corridor = 1.0 - smoothstep(uOccludeR.x, uOccludeR.y, dAxis);
+                    // Only birds IN FRONT of the selected bird block the view; birds at its
+                    // depth or behind it stay (they are the "other nearby birds").
+                    float inFront = 1.0 - smoothstep(0.9, 1.02, t);
+                    vAlpha *= 1.0 - corridor * inFront;
+                }
 
                 // Clipped instances cost one fetch and nothing else. Most of the draw range is
                 // usually clipped instances, so this stays the very first thing the shader does.
@@ -6187,7 +6284,8 @@ ${updateNearestCode}
             varying float vFresnel;
             varying vec4 vSunPos;
             varying float vFeather;
-            
+            varying float vWhite;
+
             // Glossiness Uniforms
             uniform float uBodyShininess;
             uniform float uBodySpecStrength;
@@ -6208,6 +6306,15 @@ ${updateNearestCode}
 
             void main() {
                 if (vAlpha <= 0.001) discard;
+
+                // Inspection overlay: the selected bird is painted solid white in the main
+                // view - no lighting, no fog - keeping only the fresnel edge soften so its
+                // silhouette blends as smoothly as everything else on screen.
+                if (vWhite > 0.5) {
+                    float whiteAlpha = vAlpha * mix(1.0, vFresnel, uBlockReflections > 0.5 ? 0.05 : 0.2);
+                    gl_FragColor = vec4(1.0, 1.0, 1.0, whiteAlpha);
+                    return;
+                }
 
                 // Lighting parameters (View Space)
                 vec3 lightColor = vec3(0.922, 0.478, 0.357) * SUN_BRIGHTNESS; // 1.0 / Directional sunlight
@@ -7204,7 +7311,16 @@ ${updateNearestCode}
                     uBirdShadows: { value: BIRD_SHADOWS ? 1.0 : 0.0 },
                     uSunMatrix: { value: new THREE.Matrix4() },
                     uSunDepthMap: { value: null },
-                    uSunDensityMap: { value: null }
+                    uSunDensityMap: { value: null },
+                    // Bird inspection (see the INSPECT_* config). These defaults keep the
+                    // feature dormant on this material and on every clone of it; only the two
+                    // dedicated inspection materials ever raise the mode flags.
+                    uSelectedId: { value: -1.0 },
+                    uSelectedOnly: { value: 0.0 },
+                    uOccludeFade: { value: 0.0 },
+                    uOccludeA: { value: new THREE.Vector3() },
+                    uOccludeB: { value: new THREE.Vector3() },
+                    uOccludeR: { value: new THREE.Vector2(6.0, 12.0) }
                 },
                 vertexShader: birdVS,
                 fragmentShader: birdFS,
@@ -7396,8 +7512,12 @@ ${updateNearestCode}
         }
 
         function resetSimulationState() {
+            // A reset re-seeds every bird's position, so any inspected bird teleports -
+            // let the selection go rather than snap the zoom panel across the sky.
+            inspectDeselect();
+
             // Reset fading state to trigger a fresh fade-in
-            // We do this BEFORE the potentially slow GPU operations to ensure 
+            // We do this BEFORE the potentially slow GPU operations to ensure
             // that if a frame DOES leak out, it has alpha=0.
             smoothActiveBoids = 0;
             smoothFadeWindow = 0;
@@ -7579,6 +7699,14 @@ ${updateNearestCode}
                 return out;
             },
             get msSinceReseed()   { return Math.round(performance.now() - sortSeedTime); },
+            // Bird inspection (tap to select + zoom panel).
+            get inspectSelectedId()  { return inspectSelectedId; },
+            get inspectAssetsReady() { return inspectAssetsReady; },
+            get inspectTrackedPos()  { return inspectSelectedId >= 0 ? inspectTrackedPos.toArray() : null; },
+            get inspectLastPick()    { return inspectLastPick; },
+            get inspectTapDebug()    { return { candidate: tapCandidate, pending: inspectPendingPick }; },
+            get msSinceLastFrame()   { return Math.round(performance.now() - lastFrameTime); },
+            get inspectPanelTarget() { return inspectPanelTarget; },
             // What the bird-count controller is actually acting on.
             get fpsTargets()      { return { min: Math.round(MIN_FPS), max: Math.round(MAX_FPS),
                                              measuredPeak: MEASURED_FPS,
@@ -7690,6 +7818,538 @@ ${updateNearestCode}
                 });
             };
         };
+        // === Bird inspection: tap a bird to view it up close =============================
+        // See the INSPECT_* config block for the behaviour contract. The moving parts:
+        //
+        //  - PICK (on tap): every bird is drawn as one point into a 1-pixel float target.
+        //    Birds whose projected centre is within one of their own wingspans of the tap
+        //    survive; the depth test then keeps the one nearest the camera (tap proximity
+        //    breaks ties), so the argmin runs entirely on the GPU and the CPU reads back
+        //    exactly one pixel to learn the winner's spawn ID and position.
+        //  - TRACK (each frame while selected): the same point pass in a second mode finds
+        //    the texel currently holding the selected spawn ID - the spatial sort moves
+        //    birds between texels constantly - and writes its position, velocity and size
+        //    into two pixels the CPU reads back next frame to aim the panel camera.
+        //  - WHITE OVERLAY: one extra draw of the instanced flock, clipped to the selected
+        //    bird, painted solid white straight onto the finished composite. It has to be a
+        //    separate pass: the main composite darkens (min(base, birds)), so a white bird
+        //    routed through it would vanish against the bright sky.
+        //  - ZOOM PANEL: the flock rendered again from a camera sitting on the main
+        //    camera's own sight line to the bird (same viewing angle, much closer), with
+        //    birds blocking that sight line faded out (see uOccludeFade in birdVS), then
+        //    composited over a magnified, defocused crop of the backdrop and masked to the
+        //    rounded rectangle of the #zoom-panel DOM frame.
+        //
+        // Everything is built lazily on the first tap, so the normal path pays nothing.
+        let inspectSelectedId = -1;        // stable spawn ID, -1 = nothing selected
+        let inspectPendingPick = null;     // {x, y} tap in NDC awaiting the next frame
+        let inspectAssetsReady = false;
+        let inspectTrackPending = false;   // a track pass was rendered; read it back next frame
+        let inspectTrackMisses = 0;
+        let inspectHasSmooth = false;      // has the eased camera anchor been initialised?
+        let inspectSizeMul = 1.0;          // selected bird's own size variance multiplier
+        let inspectPickMaterial = null, inspectPickPoints = null, inspectPickScene = null;
+        let inspectPickTarget = null;      // 2x1 float target shared by pick (px 0) and track (px 0+1)
+        let inspectPanelMaterial = null, inspectWhiteMaterial = null;
+        let inspectPanelTarget = null, inspectPanelCamera = null;
+        let inspectCompositeMaterial = null, inspectQuadScene = null;
+        let inspectPanelEl = null;
+        const inspectPickBuf = new Float32Array(4);
+        const inspectTrackBuf = new Float32Array(8);
+        const inspectTrackedPos = new THREE.Vector3();
+        const inspectTrackedVel = new THREE.Vector3();
+        const inspectSmoothPos = new THREE.Vector3();
+        const inspectCamUp = new THREE.Vector3(0, 1, 0);
+        const _inspectVec1 = new THREE.Vector3();
+        const _inspectVec2 = new THREE.Vector3();
+
+        // The pick/track point pass. Rendered with the MAIN camera so three.js supplies its
+        // view/projection matrices; gl_Position is then overridden to route each surviving
+        // bird's data to the wanted output pixel of the 2x1 target.
+        const inspectPickVS = `
+            #define WINGSPAN_HALF ${BIRD_WINGSPAN_HALF.toFixed(2)}
+            #define BIRD_SIZE_VARIANCE ${BIRD_SIZE_VARIANCE.toFixed(3)}
+            attribute vec2 reference;
+            attribute float aSlot;     // 0 = position pixel, 1 = velocity pixel (track mode)
+            uniform sampler2D texturePosition;
+            uniform sampler2D textureVelocity;
+            uniform float uMode;       // 0 = pick, 1 = track
+            uniform float uSelectedId;
+            uniform float uActiveBoids;
+            uniform float uMaxBoids;
+            uniform float uFadeWindow;
+            uniform float uGlobalFade;
+            uniform float uBirdSize;
+            uniform vec2 uTapNdc;
+            uniform vec2 uScreenPx;
+            uniform float uTanFovHalf;
+            uniform float uMinTapPx;
+            uniform float uMinAlpha;
+            varying vec4 vOut;
+
+            // Deterministic per-bird size multiplier - must stay in sync with the same
+            // function in the render/compute shaders.
+            float birdSizeMul(float index){
+                float h = fract(sin(index * 91.7351 + 13.137) * 24634.6345);
+                return 1.0 + (h * 2.0 - 1.0) * BIRD_SIZE_VARIANCE;
+            }
+
+            void main() {
+                gl_PointSize = 1.0;
+                gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // parked off-target unless proven wanted
+                vOut = vec4(0.0);
+                vec4 posData = texture2D(texturePosition, reference);
+                float spawnId = posData.w;
+                vec3 pos = posData.xyz;
+
+                if (uMode < 0.5) {
+                    // -- PICK: visible birds within one wingspan of the tap; the depth test
+                    //    keeps the candidate nearest the camera. --
+                    if (aSlot > 0.5) return;
+                    float alpha = clamp((uActiveBoids - spawnId) / max(1.0, uFadeWindow), 0.0, 1.0) * uGlobalFade;
+                    if (spawnId >= uMaxBoids || alpha < uMinAlpha) return;
+                    vec4 viewPos = viewMatrix * vec4(pos, 1.0);
+                    vec4 clipPos = projectionMatrix * viewPos;
+                    if (clipPos.w <= 0.0) return;
+                    vec2 ndc = clipPos.xy / clipPos.w;
+                    float viewDist = -viewPos.z;
+                    if (viewDist <= 0.0) return;
+                    // "Within 1 wingspan": the tap must land inside this bird's own projected
+                    // wingspan around its centre, floored so tiny distant birds stay tappable.
+                    float wingspan = 2.0 * WINGSPAN_HALF * uBirdSize * birdSizeMul(spawnId);
+                    float radiusPx = wingspan / (viewDist * uTanFovHalf) * uScreenPx.y * 0.5;
+                    float distPx = length((ndc - uTapNdc) * 0.5 * uScreenPx);
+                    float hitPx = max(radiusPx, uMinTapPx);
+                    if (distPx > hitPx) return;
+                    // Depth carries the ranking: nearest to the camera wins outright, and
+                    // among equals the one nearest the tap.
+                    float score = clamp(viewDist / 1000.0, 0.0, 1.0) * 0.998
+                                + clamp(distPx / max(hitPx, 1.0), 0.0, 1.0) * 0.002;
+                    gl_Position = vec4(-0.5, 0.0, score * 2.0 - 1.0, 1.0);
+                    vOut = vec4(pos, spawnId + 1.0); // +1 so the cleared target reads as "no hit"
+                } else {
+                    // -- TRACK: report the selected bird from whichever texel the spatial
+                    //    sort has moved it to. Exactly one instance matches. --
+                    if (abs(spawnId - uSelectedId) > 0.5 || spawnId >= uMaxBoids) return;
+                    if (aSlot < 0.5) {
+                        gl_Position = vec4(-0.5, 0.0, 0.0, 1.0);
+                        vOut = vec4(pos, spawnId + 1.0);
+                    } else {
+                        vec4 velData = texture2D(textureVelocity, reference);
+                        gl_Position = vec4(0.5, 0.0, 0.0, 1.0);
+                        vOut = vec4(velData.xyz, birdSizeMul(spawnId));
+                    }
+                }
+            }
+        `;
+        const inspectPickFS = `
+            varying vec4 vOut;
+            void main() { gl_FragColor = vOut; }
+        `;
+
+        // Places the zoom panel's content on screen and composites it: a magnified crop of
+        // the backdrop around the bird's position on the MAIN screen (defocused, as through
+        // a lens focused on the bird), the panel's bird render on top, all masked to the
+        // same rounded rectangle as the DOM frame that draws the golden border above it.
+        const inspectPanelVS = `
+            uniform vec4 uRect; // panel rect in NDC: center xy, half-size zw
+            varying vec2 vUv;
+            void main() {
+                vUv = uv;
+                gl_Position = vec4(uRect.xy + position.xy * uRect.zw, 0.0, 1.0);
+            }
+        `;
+        const inspectPanelFS = `
+            varying vec2 vUv;
+            uniform sampler2D tBackground;
+            uniform sampler2D tBirds;
+            uniform vec2 uBgRepeat;
+            uniform vec2 uBgOffset;
+            uniform vec2 uBgCenter;    // bird's position on the main screen, in screen UV
+            uniform vec2 uBgHalfSpan;  // half-extent of the crop, in screen UV
+            uniform vec2 uPanelPx;     // panel size in CSS px (for the corner mask)
+            uniform float uCornerPx;
+            uniform vec2 uBlurUv;      // defocus radius, in screen UV
+
+            void main() {
+                // Rounded-rect mask matching the DOM frame's 8px border radius.
+                vec2 p = (vUv - 0.5) * uPanelPx;
+                vec2 q = abs(p) - (uPanelPx * 0.5 - vec2(uCornerPx));
+                float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uCornerPx;
+                float mask = 1.0 - smoothstep(-1.0, 0.0, sdf);
+                if (mask <= 0.003) discard;
+
+                // Defocused backdrop: a 12-tap golden-angle disc over the magnified crop.
+                vec2 screenUv = uBgCenter + (vUv - 0.5) * 2.0 * uBgHalfSpan;
+                vec3 bg = vec3(0.0);
+                for (int i = 0; i < 12; i++) {
+                    float a = float(i) * 2.39996;
+                    float r = sqrt((float(i) + 0.5) / 12.0);
+                    vec2 su = clamp(screenUv + vec2(cos(a), sin(a)) * r * uBlurUv, 0.001, 0.999);
+                    bg += texture2D(tBackground, su * uBgRepeat + uBgOffset).rgb;
+                }
+                bg /= 12.0;
+
+                // The bird pass accumulated over transparent black, so its colour is
+                // premultiplied - composite it accordingly.
+                vec4 birds = texture2D(tBirds, vUv);
+                gl_FragColor = vec4(birds.rgb + bg * (1.0 - birds.a), mask);
+            }
+        `;
+
+        // Build everything the feature needs, once, on the first tap. Any failure (no
+        // WebGL2, float readback refused) leaves the sim exactly as it was.
+        function inspectEnsureAssets() {
+            if (inspectAssetsReady) return true;
+            if (!renderer || !renderer.capabilities.isWebGL2 || !material || !camera) return false;
+            try {
+                markFrameAsOutlier(); // three shader compiles in one frame - not a flock problem
+
+                // Pick/track: one point per bird, two point slots per instance so track mode
+                // can write position and velocity to separate pixels in a single draw.
+                const geo = new THREE.InstancedBufferGeometry();
+                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+                geo.setAttribute('aSlot', new THREE.BufferAttribute(new Float32Array([0, 1]), 1));
+                const refs = new Float32Array(MAX_BIRDS * 2);
+                for (let i = 0; i < MAX_BIRDS; i++) {
+                    refs[i * 2] = ((i % WIDTH) + 0.5) / WIDTH;
+                    refs[i * 2 + 1] = (Math.floor(i / WIDTH) + 0.5) / WIDTH;
+                }
+                geo.setAttribute('reference', new THREE.InstancedBufferAttribute(refs, 2));
+                geo.instanceCount = MAX_BIRDS;
+
+                inspectPickMaterial = new THREE.ShaderMaterial({
+                    uniforms: {
+                        texturePosition: { value: null },
+                        textureVelocity: { value: null },
+                        uMode: { value: 0.0 },
+                        uSelectedId: { value: -1.0 },
+                        uActiveBoids: { value: 0.0 },
+                        uMaxBoids: { value: 0.0 },
+                        uFadeWindow: { value: 1.0 },
+                        uGlobalFade: { value: 1.0 },
+                        uBirdSize: { value: 1.0 },
+                        uTapNdc: { value: new THREE.Vector2() },
+                        uScreenPx: { value: new THREE.Vector2(1, 1) },
+                        uTanFovHalf: { value: 1.0 },
+                        uMinTapPx: { value: TAP_MIN_RADIUS_PX },
+                        uMinAlpha: { value: INSPECT_PICK_MIN_ALPHA }
+                    },
+                    vertexShader: inspectPickVS,
+                    fragmentShader: inspectPickFS,
+                    depthTest: true,
+                    depthWrite: true,
+                    blending: THREE.NoBlending
+                });
+                inspectPickPoints = new THREE.Points(geo, inspectPickMaterial);
+                inspectPickPoints.frustumCulled = false;
+                inspectPickPoints.layers.enableAll(); // visible whatever the main camera's layer mask
+                inspectPickScene = new THREE.Scene();
+                inspectPickScene.add(inspectPickPoints);
+                inspectPickTarget = new THREE.WebGLRenderTarget(2, 1, {
+                    format: THREE.RGBAFormat,
+                    type: THREE.FloatType,
+                    minFilter: THREE.NearestFilter,
+                    magFilter: THREE.NearestFilter,
+                    depthBuffer: true,
+                    stencilBuffer: false
+                });
+
+                // The two inspection bird materials: same shaders, same uniforms, one mode
+                // flag each. Heavy shared textures are re-pointed at the originals (clone()
+                // deep-copies them) and kept in sync by the animate loop.
+                inspectWhiteMaterial = material.clone();
+                inspectWhiteMaterial.uniforms.uSelectedOnly.value = 1.0;
+                inspectWhiteMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
+                inspectPanelMaterial = material.clone();
+                inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
+                inspectPanelMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
+
+                inspectPanelCamera = new THREE.PerspectiveCamera(INSPECT_FOV, INSPECT_ASPECT, 0.5, 1500);
+                inspectPanelCamera.layers.set(1);
+                inspectCamUp.set(0, 1, 0).applyQuaternion(camera.quaternion); // main camera's world up
+
+                inspectPanelTarget = new THREE.WebGLMultisampleRenderTarget(4, 3, { format: THREE.RGBAFormat });
+                inspectPanelTarget.samples = Math.max(2, ANTI_ALIASING_SAMPLES);
+
+                inspectCompositeMaterial = new THREE.ShaderMaterial({
+                    uniforms: {
+                        tBackground: { value: null },
+                        tBirds: { value: null },
+                        uBgRepeat: { value: new THREE.Vector2(1, 1) },
+                        uBgOffset: { value: new THREE.Vector2(0, 0) },
+                        uBgCenter: { value: new THREE.Vector2(0.5, 0.5) },
+                        uBgHalfSpan: { value: new THREE.Vector2(0.1, 0.1) },
+                        uPanelPx: { value: new THREE.Vector2(200, 150) },
+                        uCornerPx: { value: 8.0 },
+                        uBlurUv: { value: new THREE.Vector2(0.002, 0.002) },
+                        uRect: { value: new THREE.Vector4(0, 0, 0.2, 0.2) }
+                    },
+                    vertexShader: inspectPanelVS,
+                    fragmentShader: inspectPanelFS,
+                    transparent: true,
+                    depthTest: false,
+                    depthWrite: false
+                });
+                const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), inspectCompositeMaterial);
+                quad.frustumCulled = false;
+                inspectQuadScene = new THREE.Scene();
+                inspectQuadScene.add(quad);
+
+                inspectPanelEl = document.getElementById('zoom-panel');
+                inspectAssetsReady = true;
+                return true;
+            } catch (e) {
+                console.warn('Bird inspection assets failed to build:', e);
+                return false;
+            }
+        }
+
+        // Tuck the panel frame just under the live quality pill (the CSS top is only a
+        // no-JS fallback). Re-run on show and on resize; cheap either way.
+        function inspectPositionPanel() {
+            if (!inspectPanelEl) return;
+            const qbtn = document.getElementById('quality-button');
+            if (qbtn && qbtn.offsetParent) {
+                inspectPanelEl.style.top = Math.round(qbtn.getBoundingClientRect().bottom + 10) + 'px';
+            }
+        }
+
+        function inspectSelect(id, px, py, pz) {
+            const changed = id !== inspectSelectedId;
+            inspectSelectedId = id;
+            inspectTrackMisses = 0;
+            inspectTrackedPos.set(px, py, pz);
+            inspectTrackedVel.set(0, 0, 0);
+            if (changed) {
+                inspectSizeMul = 1.0; // refined by the first track readback
+                inspectHasSmooth = false;
+                inspectWhiteMaterial.uniforms.uSelectedId.value = id;
+                inspectPanelMaterial.uniforms.uSelectedId.value = id;
+                if (inspectPanelEl) {
+                    inspectPanelEl.style.display = 'block';
+                    inspectPositionPanel();
+                }
+            }
+        }
+
+        function inspectDeselect() {
+            if (inspectSelectedId < 0) return;
+            inspectSelectedId = -1;
+            inspectTrackPending = false;
+            inspectTrackMisses = 0;
+            if (inspectWhiteMaterial) inspectWhiteMaterial.uniforms.uSelectedId.value = -1.0;
+            if (inspectPanelMaterial) inspectPanelMaterial.uniforms.uSelectedId.value = -1.0;
+            if (inspectPanelEl) inspectPanelEl.style.display = 'none';
+        }
+
+        // Shared uniform setup for both point-pass modes.
+        function inspectPreparePointPass(mode) {
+            const u = inspectPickMaterial.uniforms;
+            u.uMode.value = mode;
+            u.texturePosition.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
+            u.textureVelocity.value = gpuCompute.getCurrentRenderTarget(velocityVariable).texture;
+            u.uActiveBoids.value = material.uniforms.uActiveBoids.value;
+            u.uMaxBoids.value = material.uniforms.uMaxBoids.value;
+            u.uFadeWindow.value = material.uniforms.uFadeWindow.value;
+            u.uGlobalFade.value = material.uniforms.uGlobalFade.value;
+            u.uBirdSize.value = material.uniforms.uBirdSize.value;
+            u.uSelectedId.value = inspectSelectedId;
+            inspectPickPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
+            renderer.setRenderTarget(inspectPickTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            renderer.render(inspectPickScene, camera);
+            renderer.setRenderTarget(null);
+        }
+
+        let inspectLastPick = null; // debug surface: what the most recent tap resolved to
+
+        // Resolve a tap: GPU argmin over the candidates, then one 1-pixel readback.
+        // Returns the winning spawn ID, or -1 for open sky.
+        function inspectRunPick(ndcX, ndcY) {
+            markFrameAsOutlier(); // the readback syncs the pipeline; don't let it read as low FPS
+            const container = document.getElementById('webgl-container');
+            const u = inspectPickMaterial.uniforms;
+            u.uTapNdc.value.set(ndcX, ndcY);
+            u.uScreenPx.value.set(container.clientWidth || 1, container.clientHeight || 1);
+            u.uTanFovHalf.value = Math.tan((camera.fov / 2) * Math.PI / 180);
+            inspectPreparePointPass(0.0);
+            renderer.readRenderTargetPixels(inspectPickTarget, 0, 0, 1, 1, inspectPickBuf);
+            if (inspectPickBuf[3] > 0.5) {
+                inspectSelect(Math.round(inspectPickBuf[3] - 1.0),
+                              inspectPickBuf[0], inspectPickBuf[1], inspectPickBuf[2]);
+                inspectLastPick = { id: inspectSelectedId, ndcX: ndcX, ndcY: ndcY, t: performance.now() };
+                return inspectSelectedId;
+            }
+            inspectLastPick = { id: -1, ndcX: ndcX, ndcY: ndcY, t: performance.now() };
+            return -1;
+        }
+
+        // Runs inside the render section of animate(), before the scene passes draw.
+        function inspectBeforeRender(frameDelta) {
+            if (!INSPECT_ENABLED) return;
+
+            // The selection fades out with the flock edge when the count drops below it.
+            if (inspectSelectedId >= 0 && inspectSelectedId >= smoothActiveBoids) inspectDeselect();
+
+            // 1. Absorb last frame's GPU tracking result (position, velocity, size).
+            if (inspectSelectedId >= 0 && inspectTrackPending) {
+                inspectTrackPending = false;
+                renderer.readRenderTargetPixels(inspectPickTarget, 0, 0, 2, 1, inspectTrackBuf);
+                if (Math.abs(inspectTrackBuf[3] - (inspectSelectedId + 1)) < 0.5) {
+                    inspectTrackedPos.set(inspectTrackBuf[0], inspectTrackBuf[1], inspectTrackBuf[2]);
+                    inspectTrackedVel.set(inspectTrackBuf[4], inspectTrackBuf[5], inspectTrackBuf[6]);
+                    if (inspectTrackBuf[7] > 0.0) inspectSizeMul = inspectTrackBuf[7];
+                    inspectTrackMisses = 0;
+                } else if (++inspectTrackMisses > INSPECT_TRACK_GRACE_FRAMES) {
+                    // The bird is genuinely gone (despawned, or stranded outside the draw
+                    // range for a long stretch) - let the selection go.
+                    inspectDeselect();
+                }
+            }
+
+            // 2. Resolve a pending tap into a selection change.
+            if (inspectPendingPick) {
+                const tap = inspectPendingPick;
+                inspectPendingPick = null;
+                if (inspectEnsureAssets()) {
+                    if (inspectRunPick(tap.x, tap.y) < 0) inspectDeselect(); // open sky deselects
+                }
+            }
+
+            if (inspectSelectedId < 0 || !inspectAssetsReady) return;
+
+            // 3. Aim the panel camera. The tracked position is one frame old, so lead it by
+            //    one frame of velocity (velocity is stored per 60Hz-normalised step, i.e.
+            //    60x per second), then ease onto it so readback jitter never shows.
+            const dtSec = Math.min(0.1, Math.max(0.001, frameDelta / 1000));
+            _inspectVec1.copy(inspectTrackedPos).addScaledVector(inspectTrackedVel, 60.0 * dtSec);
+            if (!inspectHasSmooth) {
+                inspectSmoothPos.copy(_inspectVec1);
+                inspectHasSmooth = true;
+            } else {
+                inspectSmoothPos.lerp(_inspectVec1, 1.0 - Math.exp(-dtSec / INSPECT_SMOOTH_TAU));
+            }
+
+            const wingspan = 2.0 * BIRD_WINGSPAN_HALF * material.uniforms.uBirdSize.value * inspectSizeMul;
+            _inspectVec2.copy(inspectSmoothPos).sub(camera.position);
+            const distMain = Math.max(_inspectVec2.length(), 0.001);
+            _inspectVec2.divideScalar(distMain);
+            // On the main camera's sight line, close enough for a portrait, never past the
+            // main camera itself.
+            const followDist = Math.min(
+                Math.max(INSPECT_MIN_DIST, wingspan * INSPECT_DIST_WINGSPANS),
+                Math.max(distMain - 1.0, 1.0));
+            inspectPanelCamera.position.copy(inspectSmoothPos).addScaledVector(_inspectVec2, -followDist);
+            inspectPanelCamera.up.copy(inspectCamUp);
+            inspectPanelCamera.lookAt(inspectSmoothPos);
+
+            // 4. Keep the two inspection materials in step with the live tunables (the
+            //    animate loop already syncs the per-frame textures and counts).
+            inspectPanelMaterial.uniforms.uBirdSize.value = material.uniforms.uBirdSize.value;
+            inspectPanelMaterial.uniforms.uMinSpeed.value = material.uniforms.uMinSpeed.value;
+            inspectPanelMaterial.uniforms.uMaxSpeed.value = material.uniforms.uMaxSpeed.value;
+            inspectWhiteMaterial.uniforms.uBirdSize.value = material.uniforms.uBirdSize.value;
+            inspectWhiteMaterial.uniforms.uMinSpeed.value = material.uniforms.uMinSpeed.value;
+            inspectWhiteMaterial.uniforms.uMaxSpeed.value = material.uniforms.uMaxSpeed.value;
+            inspectPanelMaterial.uniforms.uOccludeA.value.copy(inspectPanelCamera.position);
+            inspectPanelMaterial.uniforms.uOccludeB.value.copy(inspectSmoothPos);
+            inspectPanelMaterial.uniforms.uOccludeR.value.set(
+                wingspan * INSPECT_OCCLUDE_INNER_WINGSPANS,
+                wingspan * INSPECT_OCCLUDE_OUTER_WINGSPANS);
+
+            // 5. Size the panel's render target and composite rect from the DOM frame, and
+            //    aim the backdrop crop at the bird's spot on the main screen.
+            const container = document.getElementById('webgl-container');
+            const vw = container.clientWidth || 1;
+            const vh = container.clientHeight || 1;
+            const rect = inspectPanelEl.getBoundingClientRect();
+            const cssW = Math.max(rect.width, 8);
+            const cssH = Math.max(rect.height, 6);
+            const tw = Math.max(8, Math.round(cssW * EFFECTIVE_DPR));
+            const th = Math.max(6, Math.round(cssH * EFFECTIVE_DPR));
+            if (Math.abs(inspectPanelTarget.width - tw) > 1 || Math.abs(inspectPanelTarget.height - th) > 1) {
+                inspectPanelTarget.setSize(tw, th);
+            }
+            if (Math.abs(inspectPanelCamera.aspect - cssW / cssH) > 0.001) {
+                inspectPanelCamera.aspect = cssW / cssH;
+                inspectPanelCamera.updateProjectionMatrix();
+            }
+            inspectPanelMaterial.uniforms.uScreenResolution.value.set(tw, th);
+
+            const cu = inspectCompositeMaterial.uniforms;
+            cu.uRect.value.set(
+                (rect.left + cssW / 2) / vw * 2 - 1,
+                -((rect.top + cssH / 2) / vh * 2 - 1),
+                cssW / vw, cssH / vh);
+            cu.uPanelPx.value.set(cssW, cssH);
+            cu.tBirds.value = inspectPanelTarget.texture;
+            _inspectVec1.copy(inspectSmoothPos).project(camera);
+            cu.uBgCenter.value.set(_inspectVec1.x * 0.5 + 0.5, _inspectVec1.y * 0.5 + 0.5);
+            // Crop extent: the panel's field of view as a fraction of the main camera's,
+            // so the backdrop magnifies exactly as much as the bird does.
+            const tanMainV = Math.tan((camera.fov / 2) * Math.PI / 180);
+            const tanPanelV = Math.tan((INSPECT_FOV / 2) * Math.PI / 180);
+            const halfSpanX = (tanPanelV * inspectPanelCamera.aspect) / (tanMainV * camera.aspect) * 0.5;
+            const halfSpanY = tanPanelV / tanMainV * 0.5;
+            cu.uBgHalfSpan.value.set(halfSpanX, halfSpanY);
+            const blurCss = INSPECT_BG_BLUR_FRAC * cssW;
+            cu.uBlurUv.value.set(blurCss / cssW * 2 * halfSpanX, blurCss / cssH * 2 * halfSpanY);
+            const bg = scene.background;
+            if (bg && bg.isTexture) {
+                cu.tBackground.value = bg;
+                cu.uBgRepeat.value.copy(bg.repeat);
+                cu.uBgOffset.value.copy(bg.offset);
+            }
+        }
+
+        // Runs after the main composite has reached the screen: the white marker over the
+        // regular view, then the zoom panel, then the track pass that finds the bird again
+        // for the next frame.
+        function inspectRenderOverlays() {
+            if (!INSPECT_ENABLED || inspectSelectedId < 0 || !inspectAssetsReady || !gpuInitialized) return;
+
+            const secretWasVisible = secretMesh && secretMesh.visible;
+            if (secretWasVisible) secretMesh.visible = false;
+            // Renders of `scene` paint scene.background first whatever autoClear says, so
+            // it is set aside for both inspection passes (the bird pass does the same).
+            const oldBackground = scene.background;
+            scene.background = null;
+
+            // 1. The selected bird, solid white, straight onto the finished frame. It cannot
+            //    ride the normal pipeline: the composite only darkens, so a white bird would
+            //    disappear against the bright sky.
+            renderer.autoClear = false;
+            renderer.setRenderTarget(null);
+            renderer.clearDepth();
+            birdMesh.material = inspectWhiteMaterial;
+            camera.layers.set(1);
+            renderer.render(scene, camera);
+
+            // 2. The zoom panel's bird pass: the flock from the panel camera, sight-line
+            //    blockers faded (uOccludeFade), the selected bird drawn exactly as the main
+            //    view draws it - pose, flapping, plumage, iridescence and all.
+            renderer.setRenderTarget(inspectPanelTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            birdMesh.material = inspectPanelMaterial;
+            renderer.render(scene, inspectPanelCamera);
+            birdMesh.material = material;
+
+            // 3. Composite the panel onto the screen inside the DOM frame's rounded rect.
+            renderer.setRenderTarget(null);
+            renderer.render(inspectQuadScene, quadCamera);
+            renderer.autoClear = true;
+
+            scene.background = oldBackground;
+            if (secretWasVisible) secretMesh.visible = true;
+
+            // 4. Find the selected bird's texel again for next frame's camera.
+            inspectPreparePointPass(1.0);
+            inspectTrackPending = true;
+        }
+
         let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below
         let predatorFactor = 0.0; // Faded version of predatorActive
         function animate() {
@@ -8058,8 +8718,10 @@ ${updateNearestCode}
                     const birdTime = performance.now() * 0.001;
                     runBirdPosePass(posRT.texture, velRT.texture, birdTime);
 
-                    // Update all materials
-                    [material, sunDepthMaterial, sunDensityMaterial].forEach(m => {
+                    // Update all materials (the two inspection materials are null until the
+                    // first tap builds them)
+                    [material, sunDepthMaterial, sunDensityMaterial,
+                     inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
                         if (m && m.uniforms.texturePosition) {
                             m.uniforms.texturePosition.value = posRT.texture;
                             m.uniforms.textureVelocity.value = velRT.texture;
@@ -8100,6 +8762,10 @@ ${updateNearestCode}
                                                    material.uniforms.uMaxBoids.value);
                     const targetInstanceCount = Math.ceil(drawableBoids / 1000) * 1000 + 2000;
                     birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
+
+                    // Bird inspection: absorb last frame's tracking readback, resolve any
+                    // pending tap into a selection, and aim the zoom panel's camera.
+                    inspectBeforeRender(frameDelta);
                 }
 
                 // Secret mode artwork: opacity follows the eased factor (smoothstepped so the
@@ -8119,14 +8785,20 @@ ${updateNearestCode}
                         .multiplyMatrices(sunCamera.projectionMatrix, sunCamera.matrixWorldInverse);
                     
                     // Update uSunMatrix for ALL materials that use it
-                    [material, sunDepthMaterial, sunDensityMaterial].forEach(m => {
+                    [material, sunDepthMaterial, sunDensityMaterial,
+                     inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
                         if (m && m.uniforms.uSunMatrix) {
                             m.uniforms.uSunMatrix.value.copy(sunMatrix);
                         }
                     });
-                    
+
                     material.uniforms.uSunDepthMap.value = sunDepthRenderTarget.texture;
                     material.uniforms.uSunDensityMap.value = sunDensityRenderTarget.texture;
+                    if (inspectPanelMaterial) {
+                        // The zoom panel keeps the in-swarm shadows in its close-up.
+                        inspectPanelMaterial.uniforms.uSunDepthMap.value = sunDepthRenderTarget.texture;
+                        inspectPanelMaterial.uniforms.uSunDensityMap.value = sunDensityRenderTarget.texture;
+                    }
 
                     // The sun camera sees layer 1, where the secret-mode artwork also lives; it
                     // must not smear its own colors into the depth/density maps, so it sits the
@@ -8200,6 +8872,10 @@ ${updateNearestCode}
                 darkenMaterial.uniforms.tBirds.value = blurRenderTarget2.texture;
 
                 renderer.render(quadScene, quadCamera);
+
+                // 6. Bird inspection overlays: the white selection marker, the zoom panel,
+                // and the tracking pass that re-finds the selected bird for the next frame.
+                inspectRenderOverlays();
 
                 // FPS Tracking
                 frames++;
@@ -8368,6 +9044,10 @@ ${updateNearestCode}
                 birdMesh.material.uniforms.uScreenResolution.value.set(rtWidth, rtHeight);
             }
 
+            // Keep the zoom panel frame tucked under the quality pill; its render target
+            // re-sizes itself from the DOM rect on the next frame.
+            inspectPositionPanel();
+
             updateBoundaries();
         }
 
@@ -8389,6 +9069,15 @@ ${updateNearestCode}
             mouse.y = -((clientY - rect.top) / container.clientHeight) * 2 + 1;
         }
 
+        // --- Tap vs. hold/drag (bird inspection) ---
+        // A press is a tap candidate until it lives longer than TAP_MAX_MS or wanders more
+        // than TAP_SLOP_PX; holding or dragging therefore stays the predator, exactly as
+        // before, and only a genuine quick tap reaches the bird picker.
+        let tapCandidate = false;
+        let tapStartX = 0, tapStartY = 0, tapStartStamp = 0;
+        let tapStartNdcX = 0, tapStartNdcY = 0;
+        let lastTouchTapTime = 0; // swallow the synthetic mouse tap that follows a touch tap
+
         function onPointerMove(e) {
             if (predatorTimeout) {
                 clearTimeout(predatorTimeout);
@@ -8396,6 +9085,10 @@ ${updateNearestCode}
             }
             const clientX = e.touches ? e.touches[0].clientX : e.clientX;
             const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            if (tapCandidate) {
+                const dx = clientX - tapStartX, dy = clientY - tapStartY;
+                if (dx * dx + dy * dy > TAP_SLOP_PX * TAP_SLOP_PX) tapCandidate = false; // it's a drag
+            }
             updatePredatorPosition(clientX, clientY);
             predatorActive = true;
         }
@@ -8409,15 +9102,57 @@ ${updateNearestCode}
             const clientY = e.touches ? e.touches[0].clientY : e.clientY;
             updatePredatorPosition(clientX, clientY);
             predatorActive = true;
+
+            if (INSPECT_ENABLED) {
+                const isTouch = !!e.touches;
+                if (isTouch && e.touches.length > 1) {
+                    tapCandidate = false; // multi-touch is never a tap
+                } else if (!isTouch && performance.now() - lastTouchTapTime < 700) {
+                    tapCandidate = false; // the ghost mouse events some browsers fire after a touch
+                } else {
+                    tapCandidate = true;
+                    tapStartX = clientX;
+                    tapStartY = clientY;
+                    // The event's own timestamp, not performance.now(): on a slow frame the
+                    // handler can run long after the press, and a quick tap must not read
+                    // as a hold just because the main thread was busy.
+                    tapStartStamp = e.timeStamp || performance.now();
+                    tapStartNdcX = mouse.x; // updatePredatorPosition just derived these
+                    tapStartNdcY = mouse.y;
+                }
+            }
         }
 
         function onPointerUp(e) {
-            if (e && (e.type === 'touchend' || e.type === 'touchcancel')) {
-                if (predatorTimeout) clearTimeout(predatorTimeout);
-                predatorTimeout = setTimeout(() => {
+            const isTouchEnd = e && (e.type === 'touchend' || e.type === 'touchcancel');
+            // A quick, steady press that ends in a real release is a tap: hand it to the
+            // bird picker (resolved on the next frame) instead of leaving a predator behind.
+            let tapped = false;
+            if (tapCandidate) {
+                tapCandidate = false;
+                if (e && e.type !== 'touchcancel' && e.type !== 'mouseleave' &&
+                    (e.timeStamp || performance.now()) - tapStartStamp <= TAP_MAX_MS) {
+                    tapped = true;
+                    if (isTouchEnd) lastTouchTapTime = performance.now();
+                    inspectPendingPick = { x: tapStartNdcX, y: tapStartNdcY };
+                }
+            }
+            if (isTouchEnd) {
+                if (tapped) {
+                    // An inspection tap must not leave the 5s touch predator lingering at
+                    // the tap point - it would scatter the very birds being inspected.
+                    if (predatorTimeout) {
+                        clearTimeout(predatorTimeout);
+                        predatorTimeout = null;
+                    }
                     predatorActive = false;
-                    predatorTimeout = null;
-                }, 5000);
+                } else {
+                    if (predatorTimeout) clearTimeout(predatorTimeout);
+                    predatorTimeout = setTimeout(() => {
+                        predatorActive = false;
+                        predatorTimeout = null;
+                    }, 5000);
+                }
             } else {
                 if (predatorTimeout) {
                     clearTimeout(predatorTimeout);
