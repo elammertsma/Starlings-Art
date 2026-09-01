@@ -26,8 +26,16 @@ longest primary tip — 11.8–13.8 cm in a starling — against a body-to-tip w
 placing the joint at 27–31%; flight photos read the same (the leading-edge kink and the alula sit
 about a quarter of the way out). It was first modelled at 39%, which read as a hand-heavy wing.
 Moving it required re-solving `MORPH_FOLD_SPAN`/`MORPH_FLEX_SPAN` (the longer hand folds more
-per degree) so every pose still hits its literature target, and re-running the self-intersection
-sweep at the new joint: clean up to a 60° hand cap, so `MORPH_HAND_MAX` = 50 keeps extra margin.
+per degree) so every pose still hits its literature target.
+
+**The shoulder stays attached.** The in-plane arm rotation, span scale and protraction fade in
+from the body side (`armW`, zero at the root, full by mid-arm), because rotating the whole wing
+about the mid-chord pivot slid the root off the flank — visibly detached in the dive fold.
+Pinning the root changed the safety envelope: the self-intersection sweep re-run with `armW`
+inverts from 45° of composed hand sweep, so **`MORPH_HAND_MAX` = 42** (was 50), and the span
+multipliers were re-solved at that cap (`MORPH_FLEX_SPAN` 0.61 → span ratio 0.41,
+`MORPH_FOLD_SPAN` 1.08 → 0.72). **Any change to the rig weights requires re-running both the
+sweep and the span solves** — every one of these numbers moved when `armW` landed.
 
 Each vertex carries an `aRig` attribute: `.x` is its hand weight (0 on the arm, 1 out past the
 wrist, smooth across `MORPH_HAND_LO..HI`), `.y` marks a wing vertex and `.z` a tail vertex. It is a
@@ -189,6 +197,22 @@ active, and a bird reversed turn direction in ~29% of consecutive 20 ms samples 
 ~6–8%, banking retained, boundaries unaffected. Real starling tracks are smooth equal-radius
 arcs. If wing-overlap ever worsens, this is the first knob to revisit.
 
+## The stroke
+
+The arm rotates about the shoulder through a **downward-biased** stroke: a full-effort beat
+spans **−55° to +19°** — 74° peak-to-peak with the midpoint 18° *below* level — measured on a
+starling cruising at 12 m/s (Kirchhefer/Kopp/Gurka: 28 cm of tip travel on a 38 cm span,
+13.3 Hz). `FLAP_ARM_UP_DEG`/`FLAP_ARM_DOWN_DEG` hold the two extremes; the centre term scales
+with `flapAmp` so a gliding wing rests level rather than drooped, and a shallow cruise beat is
+a scaled copy of the full stroke. Both wing segments foreshorten with the cosine of their own
+angle, so a wing deep in the downstroke genuinely projects narrower from above — which pulses
+the murmuration's apparent density in time with the beat, as in life. The body and tail keep
+the legacy shallow ride through the mask; the stroke's bias must not tilt them.
+
+Maneuver demand reaches full amplitude quickly: climbing is full-effort by ~20° (`climbDemand`),
+and deliberate acceleration saturates the effort term by thrust ≈ 0.2. Shallow cruise flutters
+between bursts remain — that is measured starling behaviour (intermittent flight), not a bug.
+
 ## The flap-hinge
 
 The wing does not flap as a rigid board. A vertical joint at the wrist — hinge line running
@@ -197,8 +221,8 @@ zero both angles to disable):
 
 | Stroke phase | Hand relative to arm | Why |
 |---|---|---|
-| Bottom reversal | straight (0°) | about to lift |
-| Mid-upstroke | **droops −32°** below the rising arm | the hand trails; this is the vertical half of the same wrist flexion whose chordwise half is `MORPH_FLEX` (sweep + span 0.41) — the two share the phase and compose into the folded upstroke silhouette |
+| Bottom reversal | straight (0°), arm plunged to −55° | about to lift |
+| Mid-upstroke | **droops −40°** below the rising arm (arm at −18°: the deep arc of upstroke photos) | the hand trails; this is the vertical half of the same wrist flexion whose chordwise half is `MORPH_FLEX` (sweep + span 0.41) — the two share the phase and compose into the folded upstroke silhouette |
 | Top reversal | passing through, whip beginning; chordwise flex still ~26% (the raised, still-opening V) | the arm turns down while the tip is still finishing its rise |
 | Early downstroke | fully extended and angled up; tip **whips +16°** above the arm, one sine bump over `FLAP_HINGE_WINDOW` (~⅓ of the downstroke) | tip inertia carries it past the arm; the last of the re-extension completes here |
 | Rest of the downstroke | locked straight | the force stroke is the extended one — never add droop here to fake power |
