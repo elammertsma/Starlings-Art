@@ -1754,6 +1754,49 @@
         // percentile spacing fell to 0.62 wingspans, i.e. overlapping wings, against 1.01 for the
         // old summed model. This is the "dictated by what is most necessary" part of the design.
         const SEPARATION_OVERRIDE = 1.0; // 0.0 = pure ratio blending, 1.0 = full override at contact.
+        // Separation weight at which the override starts handing the blend over (it is complete
+        // at 1.0, wing-tip contact). With the shipped quadratic kernel a neighbour at ~1.3 core
+        // already scores 0.55, and at the flock's actual spacing that is the MEDIAN bird - so
+        // alignment is switched off for most of the flock most of the time (measured
+        // polarisation 0.45-0.6 against 0.96+ in real flocks; see docs/FLOCK_EDGES.md). Raise it
+        // toward 0.85 to keep the override for genuine collisions only.
+        const SEPARATION_OVERRIDE_START = 0.55; // 0.55 = shipped. Test 0.55-0.9.
+
+        // --- Border structure (docs/FLOCK_EDGES.md) -------------------------------------------
+        // Every published model that reproduces the crisp border of a real murmuration uses the
+        // same pair structure: repulsion inside a preferred spacing, attraction from that spacing
+        // OUTWARD with no gap and no outer cutoff, so a bird on the border (neighbours on one side
+        // only) is pulled in while an interior bird's pulls cancel. That is surface tension, and
+        // it is what the shipped envelopes lack: cohesion is zero until the separation radius,
+        // which sits 6-9 core widths out while the birds actually fly at ~1 core.
+        //
+        // NEIGHBOR_KERNEL_GAPLESS = 1.0 makes separation and cohesion COMPLEMENTARY ramps over
+        // the one interval [wing-tip core, separation radius]: separation 1 -> 0, cohesion 0 -> 1,
+        // cohesion staying on beyond it (the topological weight is the only fade). The crossing
+        // at the midpoint is the preferred spacing, so SEPARATION_WINGSPANS becomes "twice the
+        // spacing you want" (Hemelrijk & Hildenbrandt 2015 use ~1.5x the nearest-neighbour
+        // distance; the shipped 5.0 is far too wide for it - test 1.5-3.0 with this on).
+        // 0.0 = the shipped gapped envelopes, bit-identical.
+        const NEIGHBOR_KERNEL_GAPLESS = 0.0; // Test 0.0 / 1.0.
+        // The blend's cohesion direction is the mean unit vector to the neighbours, whose LENGTH
+        // is the bird's "centrality" (~0 surrounded, 0.5-0.75 on the border). The blend already
+        // weights cohesion by it once; StarDisplay 2015 squares it and credits that with the sharp
+        // border. 1.0 = shipped (linear), 2.0 = squared.
+        const COHESION_CENTRALITY_POWER = 1.0; // Test 1.0-2.0.
+        // Summed pair force, on top of the blend. The blend averages DIRECTIONS, so a bird in a
+        // symmetric neighbourhood feels no force at ANY density: it has no bulk modulus, and a
+        // compressed flock cannot push back (measured: with cohesion engaged at flight spacing the
+        // blend collapses the flock to overlapping wings). A summed, unnormalised pair force is
+        // pressure: quadratic repulsion rising to PAIR_FORCE_CORE_GAIN at wing-tip contact, zero
+        // at PAIR_FORCE_EQ_WINGSPANS x core, attraction ramping to a constant pull over
+        // PAIR_FORCE_ATTRACT_RAMP more such spans (then faded only by the topological weight),
+        // summed over the tracked neighbours and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
+        // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
+        // alone (the contact override still fires from the separation weights). 0.0 = off.
+        const PAIR_FORCE_WEIGHT = 0.0;        // Test 0.4-1.2.
+        const PAIR_FORCE_EQ_WINGSPANS = 2.0;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_CORE_GAIN = 3.0;     // Repulsion at contact, relative to the far pull of 1.
+        const PAIR_FORCE_ATTRACT_RAMP = 1.0;  // How gradually the pull builds beyond the spacing.
 
         // Under random sampling the distance to the tracked nearest neighbours is roughly
         // COUNT-INDEPENDENT in absolute units (it depends on flock volume / MAX_CHECKS, not N),
@@ -4450,6 +4493,13 @@
             const float uBlendWeight = ${glslFloat(NEIGHBOR_BLEND_WEIGHT)};
             const float uUrgencyRef = ${glslFloat(NEIGHBOR_URGENCY_REFERENCE)};
             const float uSepOverride = ${glslFloat(SEPARATION_OVERRIDE)};
+            const float uSepOverrideStart = ${glslFloat(SEPARATION_OVERRIDE_START)};
+            const float uKernelGapless = ${glslFloat(NEIGHBOR_KERNEL_GAPLESS)};
+            const float uCohCentralityPow = ${glslFloat(COHESION_CENTRALITY_POWER)};
+            const float uPairForce = ${glslFloat(PAIR_FORCE_WEIGHT)};
+            const float uPairEq = ${glslFloat(PAIR_FORCE_EQ_WINGSPANS)};
+            const float uPairCoreGain = ${glslFloat(PAIR_FORCE_CORE_GAIN)};
+            const float uPairAttractRamp = ${glslFloat(PAIR_FORCE_ATTRACT_RAMP)};
             uniform float uCohesionWeight;
             uniform float uTurbulenceWeight;
 
@@ -5052,19 +5102,28 @@ ${updateNearestCode}
                         float cohMidD = 0.5 * (sepD + cohD);
                         float aliD = uAlignWingspans * core;
 
-                        // Separation: full inside the wing-tip radius, quadratic to zero at sepD.
                         float sepW = 0.0;
-                        if (dN <= core) {
-                            sepW = 1.0;
-                        } else if (dN < sepD) {
-                            float r = clamp(1.0 - (dN - core) / max(sepD - core, 0.0001), 0.0, 1.0);
-                            sepW = r * r;
+                        float cohW = 0.0;
+                        if (uKernelGapless > 0.5) {
+                            // Gapless kernel (see NEIGHBOR_KERNEL_GAPLESS): complementary ramps over
+                            // [core, sepD], attraction on from the crossing outward with no cutoff.
+                            float ramp = smoothstep(core, sepD, dN);
+                            sepW = 1.0 - ramp;
+                            cohW = ramp;
+                        } else {
+                            // Separation: full inside the wing-tip radius, quadratic to zero at sepD.
+                            if (dN <= core) {
+                                sepW = 1.0;
+                            } else if (dN < sepD) {
+                                float r = clamp(1.0 - (dN - core) / max(sepD - core, 0.0001), 0.0, 1.0);
+                                sepW = r * r;
+                            }
+                            // Cohesion: zero at sepD, full at the midpoint, zero again at cohD. Disjoint
+                            // from separation by construction - never both on the same neighbour.
+                            cohW = (dN <= sepD || dN >= cohD) ? 0.0
+                                 : (dN < cohMidD ? smoothstep(sepD, cohMidD, dN)
+                                                 : 1.0 - smoothstep(cohMidD, cohD, dN));
                         }
-                        // Cohesion: zero at sepD, full at the midpoint, zero again at cohD. Disjoint
-                        // from separation by construction - never both on the same neighbour.
-                        float cohW = (dN <= sepD || dN >= cohD) ? 0.0
-                                   : (dN < cohMidD ? smoothstep(sepD, cohMidD, dN)
-                                                   : 1.0 - smoothstep(cohMidD, cohD, dN));
                         // Alignment: no inner deadzone - match your closest neighbours most of all.
                         float aliW = 1.0 - smoothstep(aliD * 0.5, aliD, dN);
 
@@ -5098,6 +5157,11 @@ ${updateNearestCode}
                     // are consensus behaviours, so those take the mean.
                     vec3 sepDirAvg = (sepWSum > 0.0001) ? sepSum / sepWSum : vec3(0.0);
                     vec3 cohDirAvg = (cohWSum > 0.0001) ? cohSum / cohWSum : vec3(0.0);
+                    // |cohDirAvg| is the centrality; the blend already scales cohesion by it once.
+                    // COHESION_CENTRALITY_POWER raises that to a power (2.0 = StarDisplay 2015).
+                    if (uCohCentralityPow > 1.001) {
+                        cohDirAvg *= pow(max(length(cohDirAvg), 1e-4), uCohCentralityPow - 1.0);
+                    }
                     vec3 aliDirAvg = (aliWSum > 0.0001) ? aliSum / aliWSum : vec3(0.0);
                     float actSep = sepPeak;
                     float actCoh = cohWSum / float(NUM_NEIGHBORS);
@@ -5113,7 +5177,7 @@ ${updateNearestCode}
                         // Collision override: as the nearest neighbour closes on the wing-tip
                         // radius, hand the whole blend over to separation (see SEPARATION_OVERRIDE).
                         if (uSepOverride > 0.0001 && sepWSum > 0.0001) {
-                            float override = smoothstep(0.55, 1.0, sepPeak) * uSepOverride;
+                            float override = smoothstep(uSepOverrideStart, 1.0, sepPeak) * uSepOverride;
                             blended = mix(blended, sepDirAvg, override);
                         }
                         // |blended| is a CONSENSUS measure: when pull and push cancel, the bird is
@@ -5149,6 +5213,33 @@ ${updateNearestCode}
                             float urgency = clamp(hood / max(uUrgencyRef, 0.0001), 0.0, 1.0);
                             acc += steer * uBlendWeight * drive * urgency * uUnifiedBlend;
                         }
+                    }
+
+                    // Summed pair force (see PAIR_FORCE_WEIGHT): the pressure the blend lacks.
+                    if (uPairForce > 0.0001) {
+                        vec3 pairAcc = vec3(0.0);
+                        for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                            if (nearestDists[j] >= 999999.0) continue;
+                            float dP = sqrt(max(nearestDists[j], 1e-8));
+                            float coreP = selfWing + WINGSPAN_HALF * uBirdSize * birdSizeMul(nearestIds[j]);
+                            float rEq = uPairEq * coreP;
+                            float span = max(rEq - coreP, 0.001);
+                            float f;
+                            if (dP < rEq) {
+                                float u = (rEq - dP) / span;          // 0 at the spacing, 1 at contact
+                                f = min(uPairCoreGain, u * u * uPairCoreGain);
+                            } else {
+                                f = -min(1.0, (dP - rEq) / (span * uPairAttractRamp));
+                            }
+                            vec3 away = nearestDiffs[j] / dP;
+                            // The rear blind zone hides neighbours from ATTRACTION only; a bird
+                            // still avoids the collision it cannot see.
+                            if (f < 0.0 && dot(visHeading, -away) < -uVisionBlindCos) f = 0.0;
+                            float relP = dP / max(dbar, 0.0001);
+                            float topoP = mix(1.0, 1.0 / (1.0 + pow(relP, uFalloffPower)), uTopological);
+                            pairAcc += away * f * topoP;
+                        }
+                        acc += pairAcc * (MAX_FORCE * uPairForce) * uUnifiedBlend;
                     }
 
                     // Flock-scale vertical damping (see FLOCK_VERTICAL_DAMP): bleed vy against the
