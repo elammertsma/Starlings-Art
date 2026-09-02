@@ -177,6 +177,8 @@ attractor weight 0.8 -> 0.3, per-bird target jitter 250 -> 80 units, attract/rep
 | **calm drivers** | **0.76 (0.74-0.80)** | 60 | 0.13 | 0.87 | **1.02** | 4.1 | 97 | 0.61 +- 0.16 | 1 | 0.05 |
 | calm drivers + pair force | 0.89 (0.78-1.07) | 68 | 0.15 | 0.77 | 1.05 | 3.0 | 149 | 0.46 | 2 | 0.07 |
 | calm drivers + gapless kernel | 0.85 (0.80-0.88) | 85 | 0.11 | 0.83 | 0.96 | **1.9** | **44** | **0.85** | 1 | 0.08 |
+| calm drivers + gapless kernel + pair force (0.4) | 0.80 (0.77-0.85) | 78 | 0.10 | 0.89 | 0.92 | 1.7 | 40 | 0.86 | 1 | 0.08 |
+| calm drivers + gapless kernel, crossing at 1.5 core | 0.80 (0.76-0.89) | 68 | 0.18 | 0.78 | 0.95 | 2.7 | 85 | 0.66 | 2 | 0.08 |
 
 - **Baseline at 10,000 is a pulsing gas.** Across 45 s the median radius swings 71 -> 373 units
   and polarisation 0.09 -> 0.94; every attractor flip sprays the flock across the box and the
@@ -194,6 +196,13 @@ attractor weight 0.8 -> 0.3, per-bird target jitter 250 -> 80 units, attract/rep
   120, polarisation 0.85, one piece, 8% strays), which by eye is the most murmuration-like
   silhouette of the set, but the nearest neighbour is 1.9 units, a third of wing-tip contact.
   The blend cannot resist compression, so "self-bound" becomes "crushed" (section 2, point 3).
+- **Adding the pair force to the gapless kernel does not stop the collapse.** The hybrid
+  (kernel plus a 0.4 pair force) scores at the blur floor - the ball's edge is as hard as the
+  metric can see - but the ball is 40 units across with neighbours at 1.7 units. Every term is
+  at the acceleration cap, so magnitudes stop mattering and the repulsion cancels in the
+  interior while the border's full-strength pull does not: forces must come out of saturation
+  before pressure can act. Widening the kernel's crossing to 1.5 core (separation radius 3.0)
+  only halves the compression (2.7 units, radius 85) and splits the flock.
 - **The summed pair force at this density becomes a pressurised gas.** Ten thousand birds want
   a 12-unit spacing the box does not have room for; the repulsion saturates against the bowl
   and the flock spreads and de-polarises (0.46). It is the right structure at the wrong density.
