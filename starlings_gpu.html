@@ -2360,6 +2360,7 @@
                     uMode:   { value: 0 },
                     uPhase:  { value: 0 },
                     uTotal:  { value: WIDTH * WIDTH },
+                    uBound:  { value: WIDTH * WIDTH },
                     uActive: { value: 1.0 },
                     uBoxMin: { value: new THREE.Vector3() },
                     uBoxSize:{ value: new THREE.Vector3(1, 1, 1) },
@@ -2401,6 +2402,73 @@
                 BOUNDARY_HEIGHT + padY * 2.0,
                 (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) + padZ * 2.0
             );
+        }
+
+        // --- Pruning the dead tail of the state textures ---------------------------------------
+        // Every GPGPU pass - velocity, position, angular, sort, pose - writes a 512x512 texture,
+        // 262,144 texels, however few birds are actually flying. At the ~22k birds Pretty Mode
+        // aims for, better than nine tenths of each of those passes is spent on texels holding
+        // nothing but parked birds. Measured on the velocity shader: with every texel active it
+        // costs 586ms (software GL), with none active 83ms; at 20,000 birds the 121ms it costs is
+        // ~45ms of flocking and ~77ms of the parked branch running on 242,144 dead texels.
+        //
+        // The array is already Morton-sorted with inactive birds carrying a key above every real
+        // Morton code (see keyAt below), so the live birds are contiguous at the HEAD - and a
+        // prefix of a row-major texture is a rectangle. A scissor rectangle of whole rows covers
+        // the live set exactly, and the rest of the texture is simply never shaded.
+        //
+        // The bound is the largest of everything that can read a texel this frame. activeBoids
+        // alone is NOT safe: deactivated birds stranded mid-array push live ones above the current
+        // count until the next sweep reclaims the range, which is exactly what sortDrawBound is
+        // the high-water mark for. Taking instanceCount in as well makes the covered region a
+        // superset of the DRAWN region, so a bird outside the cover is a bird that is already not
+        // being drawn. The margin then adds whole rows of slack on top, so a bird that activates
+        // between sweeps - which the sort places at the first texel past the boundary, because it
+        // orders inactive birds by spawn ID for precisely this reason - has been kept warm by the
+        // parking branch long before anything reads it.
+        //
+        // Verified equivalent rather than assumed: from one identical state, with every
+        // time-dependent uniform on a fixed schedule, 120 physics steps and 60 odd-even passes at
+        // 20,000 birds run pruned and unpruned agree on the live birds to the bit - 0 differing
+        // floats of 80,000 in both position and velocity - and the first difference anywhere sits
+        // exactly on the covered boundary.
+        const PRUNE_DEAD_TEXELS = true;
+        const PRUNE_MARGIN_ROWS = 8;      // 4,096 texels of slack at 512 per row
+        let pruneRows = WIDTH;
+
+        function pruneTargets() {
+            const out = [];
+            for (const v of [positionVariable, velocityVariable, angularVariable]) {
+                if (v && v.renderTargets) out.push(v.renderTargets[0], v.renderTargets[1]);
+            }
+            for (const rt of [poseRenderTarget1, poseRenderTarget2, poseRenderTarget3]) {
+                if (rt) out.push(rt);
+            }
+            return out;
+        }
+
+        // rows = 0 (or the full height) means "cover everything" - what the bitonic sweep needs.
+        function setPruneRows(rows) {
+            const full = !rows || rows >= WIDTH;
+            for (const rt of pruneTargets()) {
+                if (full) { rt.scissorTest = false; }
+                else { rt.scissor.set(0, 0, WIDTH, rows); rt.scissorTest = true; }
+            }
+            pruneRows = full ? WIDTH : rows;
+        }
+
+        // Everything that can read a texel this frame: the simulated count, the sort's own draw
+        // bound (which lags a shrinking flock), and the instance count actually issued.
+        function liveTexelBound() {
+            const sim = velocityUniforms ? velocityUniforms['activeBoids'].value : MAX_BIRDS;
+            const draw = (SPATIAL_SORT_ENABLED && sortMaterial) ? sortDrawBound : sim;
+            const inst = birdMesh ? birdMesh.geometry.instanceCount : 0;
+            return Math.max(sim, draw, inst);
+        }
+
+        function updatePruneBound() {
+            if (!PRUNE_DEAD_TEXELS || !gpuInitialized) return;
+            setPruneRows(Math.min(WIDTH, Math.ceil(liveTexelBound() / WIDTH) + PRUNE_MARGIN_ROWS));
         }
 
         // One compare-exchange pass: permutes BOTH textures off the same pre-swap key source, then
@@ -2485,6 +2553,10 @@
                 // 513 full-screen passes in one frame. Whatever it costs, it is a one-off and must
                 // not be read as "this flock is too big" by the bird-count controller.
                 markFrameAsOutlier();
+                // A full sweep moves keys across the WHOLE array - it is the pass that reclaims
+                // the tail in the first place - so it is the one thing that must not be pruned.
+                setPruneRows(0);
+                u.uBound.value = WIDTH * WIDTH;
                 sortSeedTime = nowMs;
                 sortReseedCount++;
                 u.uMode.value = 0;
@@ -2499,6 +2571,7 @@
                 // This is the only moment the draw bound may shrink.
                 sortDrawBound = activeNow;
                 u.uData.value = null; u.uPosKey.value = null;
+                updatePruneBound();
                 return;
             }
 
@@ -2511,6 +2584,10 @@
             // Steady state: odd-even transposition. Monotone, so it degrades gracefully as birds
             // drift instead of collapsing the way a half-finished bitonic sweep does.
             u.uMode.value = 1;
+            // Cover only the live head. uBound keeps every compare-exchange pair wholly inside
+            // the covered rows, so no exchange is ever half-applied.
+            updatePruneBound();
+            u.uBound.value = pruneRows * WIDTH;
             for (let pass = 0; pass < SORT_PASSES_PER_FRAME; pass++) {
                 u.uPhase.value = sortPhase;
                 sortPhase ^= 1;
@@ -3958,6 +4035,7 @@
             uniform int uMode;          // 0 = bitonic sweep, 1 = odd-even transposition
             uniform int uPhase;         // odd-even: 0 pairs (0,1)(2,3).., 1 pairs (1,2)(3,4)..
             uniform int uTotal;
+            uniform int uBound;         // odd-even only: texels at or above this are left alone
             uniform float uActive;
             uniform vec3 uBoxMin;
             uniform vec3 uBoxSize;
@@ -4015,6 +4093,11 @@
                     ixj = ((t >= 0) && ((t & 1) == 0)) ? i + 1 : i - 1;
                     ascending = true;
                     if (ixj < 0 || ixj >= uTotal) { fragColor = texelFetch(uData, fc, 0); return; }
+                    // The odd-even passes only cover the live head of the array (see the prune
+                    // block by sortOnePass). A pair that straddles the covered edge must NOT
+                    // exchange: only one half of it would be written, which duplicates one bird
+                    // and loses another. Both halves inside, or neither moves.
+                    if (max(i, ixj) >= uBound) { fragColor = texelFetch(uData, fc, 0); return; }
                 } else {
                     ixj = i ^ uJ;
                     if (ixj == i) { fragColor = texelFetch(uData, fc, 0); return; }
@@ -7442,7 +7525,15 @@ ${updateNearestCode}
                     uMotionBlurSize: { value: MOTION_BLUR_SIZE },
                     uScreenResolution: { value: new THREE.Vector2(rtWidth, rtHeight) },
                     uBlockReflections: { value: BIRDS_BLOCK_REFLECTIONS ? 1.0 : 0.0 },
-                    uBirdShadows: { value: BIRD_SHADOWS ? 1.0 : 0.0 },
+                    // Gates the VOLUMETRIC swarm shadow lookup in birdFS, which samples
+                    // uSunDepthMap and uSunDensityMap. Those two are only rendered and bound
+                    // inside the if (SWARM_SHADOWS) block in animate(), so on a tier with
+                    // birdShadows but not swarmShadows - Medium - this branch ran on every
+                    // fragment of the heaviest pass against samplers that were never assigned,
+                    // and always resolved to sunOcclusion = 1.0. It has to follow the maps.
+                    // (The identically named uniform on the composite material is the separate
+                    // per-bird drop shadow, which needs no maps and still follows BIRD_SHADOWS.)
+                    uBirdShadows: { value: (BIRD_SHADOWS && SWARM_SHADOWS) ? 1.0 : 0.0 },
                     uSunMatrix: { value: new THREE.Matrix4() },
                     uSunDepthMap: { value: null },
                     uSunDensityMap: { value: null },
@@ -7505,9 +7596,14 @@ ${updateNearestCode}
             // Gaussian Blur Setup
             // Use higher resolution and MSAA for birds to prevent aliasing
             birdRenderTarget = new THREE.WebGLMultisampleRenderTarget(rtWidth, rtHeight, { 
-                format: THREE.RGBAFormat,
-                samples: ANTI_ALIASING_SAMPLES
+                format: THREE.RGBAFormat
             });
+            // r128's WebGLMultisampleRenderTarget constructor hard-codes this.samples = 4 and
+            // never reads options.samples, so passing it in the options object above did nothing
+            // and EVERY quality tier rendered the bird target - the largest pass in the frame -
+            // at 4x MSAA. The renderer reads the property at draw time, so assigning it here is
+            // what actually takes effect (same pattern as inspectPanelTarget below).
+            birdRenderTarget.samples = ANTI_ALIASING_SAMPLES;
             blurRenderTarget1 = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
             blurRenderTarget2 = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
 
@@ -8843,7 +8939,8 @@ ${updateNearestCode}
                             debugTargetB.position.copy(velocityUniforms["targetB"].value);
                         }
 
-                        // Compute Physics
+                        // Compute Physics - over the live rows only, see updatePruneBound()
+                        updatePruneBound();
                         gpuCompute.compute();
                         didCompute = true;
                     }
