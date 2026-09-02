@@ -1,0 +1,144 @@
+# Testing and inspection tools
+
+The simulation runs entirely on the GPU, so almost nothing about it can be checked by reading
+the code. These tools exist to make claims about it *checkable*: they replay the shipped maths
+on the shipped mesh, sweep the geometry for broken states, photograph the running sim, and read
+per-bird state back off the GPU while it flies.
+
+Everything lives in [`tools/`](../tools). **Extend them.** They are working instruments, not a
+frozen suite — when you change behaviour, add the pose, the statistic or the variant that shows
+whether the change did what you intended, and commit that alongside the change. Several numbers
+quoted in [WING_MORPHING.md](WING_MORPHING.md) exist only because a tool here was widened to
+measure them.
+
+Everything writes to `temp/` (gitignored). Scratch copies of the sim go to `public/_m_*.html`
+(also gitignored).
+
+---
+
+## The four tools
+
+| Tool | Answers | Needs a server? |
+|---|---|---|
+| `tools/verify-poses.js` | Is the wing geometry still valid, and do the poses hit their targets? | no |
+| `tools/render-poses.js` | What does the bird actually look like in pose X? | no |
+| `tools/shoot.js` | What does the running sim look like right now? | yes |
+| `tools/measure-live.js` | What is the flock *actually doing*, in numbers? | yes |
+
+The two that need a server need `npm run web` running in another terminal.
+
+### `verify-poses.js` — geometry invariants and pose targets
+
+```bash
+npm run tools:verify
+node tools/verify-poses.js --solve     # also solve the span multipliers for their targets
+```
+
+Sweeps all four pose weights *in combination* and checks two invariants — the wing outline never
+self-intersects, and no pose draws wider than a fully spread wing — then compares each pose's
+span ratio against its measured-bird target. Exits non-zero on failure, so it can gate a change.
+
+**Run it after any change to the rig**: the wrist position, the hand-weight band, the shoulder
+weighting, any `MORPH_*` angle. Those numbers all move together — pinning the shoulder once
+moved the safe hand cap from 60° to 45° and shifted both span multipliers. `--solve` prints the
+multipliers that would put each pose back on target, which is how they were last retuned.
+
+The failures live in the **compositions**, not the individual poses: the per-pose table was
+entirely correct at a point when 23% of composed poses were rendering inside-out.
+
+### `render-poses.js` — see the bird
+
+```bash
+npm run tools:poses                                  # one wingbeat, frontal + angled
+node tools/render-poses.js --set=flight              # glide / fast glide / dive / flare / bank
+node tools/render-poses.js --views=top,side,front
+node tools/render-poses.js --out=temp/w.svg --png=temp/w.png
+```
+
+Builds the mesh by calling the sim's own `buildBirdMeshData()`, poses it through
+`tools/lib/pose-model.js`, and draws orthographic panels (front / top / side / angled) as SVG,
+rasterized to PNG. Prints each pose's arm angle, hinge angle and flex weight next to the figure.
+
+Add a set to the file when you need to see something new — that is the intended way to use it.
+
+### `shoot.js` — photograph the running sim
+
+```bash
+npm run tools:shot                                   # the sim, 20s of virtual time
+node tools/shoot.js --big --seconds=25               # few, large birds, close to camera
+node tools/shoot.js --url=file:///C:/path/fig.svg --size=1400x900 --seconds=0
+```
+
+Headless Chrome with SwiftShader, so it works without a GPU. **`--big` is usually what you
+want**: individual birds are a few pixels across at normal settings, and `--big` writes a
+scratch copy with the birds enlarged and the flock pulled up to the camera so wing shape is
+actually visible.
+
+It rebuilds `dist/` first, because **the dev server serves `dist/`, not `public/`** — a stale
+build once cost an afternoon of screenshots of code that was no longer running.
+
+### `measure-live.js` — what the flock is doing
+
+```bash
+npm run tools:measure                                        # 60s of the current build
+node tools/measure-live.js --seconds=120 --birds=4000
+node tools/measure-live.js --variants=tools/variants.example.js   # A/B one knob at a time
+```
+
+Opens a **visible** browser, runs the sim for real, and reads the position and velocity compute
+textures back per frame. Reports, per 5-second bucket:
+
+| Column | Meaning |
+|---|---|
+| `flip%` | share of samples where a bird **reversed** its turn direction — smooth flight is a few percent; the jittery build measured 29% |
+| `bank°`, `p90°` | mean and 90th-percentile bank angle |
+| `brake`, `p95` | the deliberate-deceleration signal that drives the flare pose |
+| `sn p10/p50/p90` | where the flock sits within its own speed band |
+
+A variants file (see [`tools/variants.example.js`](../tools/variants.example.js)) turns this into
+an A/B rig: each entry is a patch applied to a scratch copy of the sim. **Change one knob per
+variant.** The jitter hunt compared five and found four made no difference while one accounted
+for nearly all of it — only visible because they were isolated.
+
+Give it enough time. Short runs are dominated by the flock's growth phase, when the bird count
+is still ramping and the numbers are worse than the settled state.
+
+---
+
+## Three rules that are easy to get wrong
+
+**1. `tools/lib/pose-model.js` is a hand-transcribed mirror of the shaders. Update it in the
+same commit as `birdPoseFS` or `birdVS`.** Constants flow through automatically — they are
+scraped from the source — but the *formulas* do not. A stale mirror does not error; it produces
+confident, wrong figures. The section comments in that file name the shader block each part
+mirrors so the two can be diffed by eye.
+
+**2. Measure only in real time.** Driving the sim with a pumped or faked clock — stepping
+`animate()` by hand, or a virtual-time budget — collapses the flock onto its speed floor and
+makes every speed-dependent number look mistuned. That artifact once shipped a miscalibrated
+wing fold: measured under a pumped clock the flock appeared to sit at 5% of its speed band; live,
+the median is ~0.29–0.47. `measure-live.js` deliberately opens a visible window for this reason.
+(`shoot.js` uses virtual time, which is fine — a still frame has no distribution to distort.)
+
+**3. The server serves `dist/`.** Editing `starlings_gpu.html` changes nothing you can see until
+`node scripts/build-web.js` runs. `shoot.js` and `measure-live.js` do it for you; if you point a
+browser at `localhost:8080` yourself, do it manually.
+
+---
+
+## How they are built
+
+`tools/lib/` holds the shared pieces, so the tools cannot disagree with each other:
+
+- **`sim-source.js`** — scrapes constants out of the config block and *calls* the sim's own
+  `buildBirdMeshData()`. Nothing here hard-codes a tunable. Ask for the constants you depend on
+  by name (`constants(['MORPH_WRIST_X', ...])`) and it throws if one was renamed, which is what
+  turns a silent drift into a loud failure.
+- **`pose-model.js`** — the shader mirror (see rule 1).
+- **`draw.js`** — orthographic projection, flat shading, SVG grid layout, Chrome rasterizing.
+  Finds Chrome automatically; override with `CHROME_PATH`.
+- **`live.js`** — the in-page recorder snippet, variant building, and a small DevTools-protocol
+  client. Add fields to the recorder when you need a new statistic.
+
+Adding a tool is usually thirty lines on top of these — the pose sweeps, the figures in
+WING_MORPHING.md and the jitter attribution were all built this way.
