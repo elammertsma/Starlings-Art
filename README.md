@@ -214,6 +214,22 @@ This is where the pride lives. Getting a quarter-million independent agents to t
 - That wing also **changes shape with what the bird is doing**. It is rigged as two hinges — the hand rotates about the wrist, the whole wing about the shoulder — so each flight mode is a set of angles on the same outline, and the modes compose. A bird folds its wings as it speeds up (span 1.0 &rarr; 0.72, sweep 9&deg; &rarr; 48&deg;, tail furled to a spike), flexes them on the **upstroke** (span ratio 0.41 — the downstroke is the spread, force-producing posture), throws its wrists **forward** with the tail fanned when it brakes, and in a banked turn sweeps the *outer* wing forward while the inner tracks back. See **[docs/WING_MORPHING.md](docs/WING_MORPHING.md)** for the measurements and for three things the flight literature corrected.
 - **Banking precedes the turn**, because that is the causal order: a bird rolls, and the tilted lift vector then bends its path. The roll answers the un-lagged steering command while the heading develops through a `BANK_LEAD_TIME` lag (0.35 s), so the bank leads the turn and the turn coasts out after the bird has levelled. The bank angle itself comes from the coordinated-turn relation `tan φ = v·ω/g`, calibrated so a real starling's 81°/s turn reads as a 60° bank, and the beat follows the flight state — slow flight and flares beat harder, shallow descents glide, banked turns stay powered. [docs/WING_MORPHING.md](docs/WING_MORPHING.md) has the measurements.
 
+### Checking any of this
+
+The flock lives on the GPU, so almost none of the above can be verified by reading code. The
+repo ships four tools for it — replay the wing maths on the shipped mesh, sweep the pose
+geometry for broken states, photograph the running sim, and read per-bird state back off the
+GPU while it flies:
+
+```bash
+npm run tools:verify     # pose invariants and literature targets
+npm run tools:poses      # draw the bird in a set of poses
+npm run tools:shot       # screenshot the running sim (--big for close-ups)
+npm run tools:measure    # measure the live flock, or A/B two builds
+```
+
+They are meant to be extended as the simulation changes — see **[docs/TESTING.md](docs/TESTING.md)**.
+
 ### Performance that tunes itself
 
 On launch, Starlings spends ~3 seconds measuring your device's peak frame rate. From that it derives a target band, then **adds birds while you have headroom and sheds them the instant frames dip** — in small per-frame increments so you never see a pop. If it hits a performance ceiling it remembers it, but it keeps probing, and the moment your device proves it can do more (you closed a background tab, the scene got simpler) it lifts the cap again. The bird count is also seeded from your **screen resolution** — more pixels, more birds — so a phone and a 4K monitor each get a flock that fits.

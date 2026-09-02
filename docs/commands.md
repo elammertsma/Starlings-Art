@@ -186,3 +186,16 @@ without secrets), the release build falls back to debug signing instead of faili
 > Because all native config is now reapplied by config plugins, `android/` is fully disposable —
 > `npx expo prebuild -p android --clean` is safe to run anytime and re-derives signing, the
 > SDK/Kotlin versions, the permission set, and the vendored offline assets.
+
+## Testing and inspection
+
+| Command | What it does |
+|---|---|
+| `npm run tools:verify` | Pose-geometry invariants and literature targets (exits non-zero on failure) |
+| `npm run tools:poses` | Render the bird in a set of poses to `temp/` |
+| `npm run tools:shot` | Screenshot the running sim (`--big` for inspectable close-ups) |
+| `npm run tools:measure` | Measure the live flock; `--variants=...` to A/B two builds |
+| `npm run tools:clean` | Delete the `public/_m_*.html` scratch pages the tools create |
+
+`tools:shot` and `tools:measure` need `npm run web` running in another terminal. Full guide,
+including how to extend them: **[TESTING.md](TESTING.md)**.
