@@ -25,6 +25,7 @@
     "tools:poses": "node tools/render-poses.js",
     "tools:shot": "node tools/shoot.js",
     "tools:measure": "node tools/measure-live.js",
+    "tools:flock": "node tools/flock-metrics/run.mjs",
     "tools:clean": "node -e \"const f=require('fs'),p=require('path');for(const x of f.readdirSync('public'))if(/^_m_.*[.]html$/.test(x))f.unlinkSync(p.join('public',x));console.log('scratch variants removed')\""
   },
   "dependencies": {

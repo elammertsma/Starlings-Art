@@ -105,6 +105,17 @@ is still ramping and the numbers are worse than the settled state.
 
 ---
 
+### `flock-metrics/` — shape of the whole flock, offline
+
+`npm run tools:flock -- --variant baseline --birds 2000` runs the page headless under SwiftShader
+with a virtual clock (every frame is exactly one physics step, so results do not depend on the
+machine), pins the bird count, and reads the flock back once it has settled: edge sharpness,
+halo fraction, border/interior density ratio, nearest-neighbour distance, polarisation,
+sub-flocks and strays, with screenshots. Variants are constants-only patches in
+`tools/flock-metrics/variants.mjs`, so a whole knob sweep runs unattended (`sweep.sh`) and
+`summarize.mjs` tabulates it. Built for the edge-sharpness research in
+[FLOCK_EDGES.md](FLOCK_EDGES.md); see `tools/flock-metrics/README.md` for the metric definitions.
+
 ## Three rules that are easy to get wrong
 
 **1. `tools/lib/pose-model.js` is a hand-transcribed mirror of the shaders. Update it in the
