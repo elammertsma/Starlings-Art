@@ -81,7 +81,10 @@ half-float target** — if that ever changes, the brake field is the first thing
 
 ## The poses, and the measurements behind them
 
-Verified by replaying the shipped shader maths on the shipped mesh:
+Verified by replaying the shipped shader maths on the shipped mesh — `npm run tools:verify`
+checks these continuously, `npm run tools:poses -- --set=flight` draws them. See
+[TESTING.md](TESTING.md).
+
 
 | Pose | span ratio | LE sweep | tail | Literature |
 |---|---|---|---|---|
