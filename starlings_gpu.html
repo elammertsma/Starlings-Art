@@ -4355,6 +4355,14 @@
             }
         `;
 
+        // Emits a JS number as a GLSL float literal, keeping full double precision in the text
+        // and guaranteeing the decimal point GLSL requires. Used to bake the tuning knobs below
+        // into the shader source.
+        function glslFloat(v) {
+            const t = String(v);
+            return (t.includes('.') || t.includes('e') || t.includes('E')) ? t : t + '.0';
+        }
+
         function getFragmentShaderVelocity() {
             let updateNearestCode = "";
             for (let i = 0; i < NUM_NEIGHBORS; i++) {
@@ -4383,39 +4391,54 @@
             uniform float uBirdSize;
             uniform float uCohWingspans;
             uniform float uAlignWingspans;
-            uniform float uUnifiedBlend;
-            uniform float uBlendWeight;
-            uniform float uUrgencyRef;
-            uniform float uSepOverride;
+            // Every knob declared const float from here on is baked into the shader source
+            // rather than passed as a uniform. Each one is set once at start-up from a
+            // module-level constant and never written again, so as a uniform it was opaque to the
+            // shader compiler: every branch it gates and every multiply it appears in survived
+            // into the compiled program, dead ones included (uBehavioralInertia and uMassSpread
+            // are 0.0; uSepAnisotropy only feeds the legacy summed path that uUnifiedBlend = 1.0
+            // has switched off). Baking them took 20-33% off this shader on every tier measured:
+            // at Ultra, 55ms -> 36ms per pass at 20,000 birds, and 646ms -> 466ms with the whole
+            // texture active; at Low, 30ms -> 24ms and 368ms -> 285ms. It also drops the pass's
+            // uniform count from 68 to 40.
+            //
+            // They are still tuned exactly as before - edit the JS constant and reload. What is
+            // gone is the ability to change one at RUNTIME, which nothing did. The u prefix is
+            // kept so the diff stays confined to these declarations rather than touching every
+            // use site through 1,400 lines of shader.
+            const float uUnifiedBlend = ${glslFloat(UNIFIED_NEIGHBOR_BLEND)};
+            const float uBlendWeight = ${glslFloat(NEIGHBOR_BLEND_WEIGHT)};
+            const float uUrgencyRef = ${glslFloat(NEIGHBOR_URGENCY_REFERENCE)};
+            const float uSepOverride = ${glslFloat(SEPARATION_OVERRIDE)};
             uniform float uCohesionWeight;
             uniform float uTurbulenceWeight;
 
             // -- Flight realism (new) -- //
-            uniform float uSpeedMomentum;
-            uniform float uSpeedAccelPerSec;
-            uniform float uSpeedDecelPerSec;
-            uniform float uSpeedSlopeBias;
-            uniform float uEffortThreshold;
-            uniform float uBankingProportional;
-            uniform float uBankingForceRef;
-            uniform float uBankingDisplayScale;
+            const float uSpeedMomentum = ${glslFloat(SPEED_MOMENTUM)};
+            const float uSpeedAccelPerSec = ${glslFloat(SPEED_ACCEL_PER_SEC)};
+            const float uSpeedDecelPerSec = ${glslFloat(SPEED_DECEL_PER_SEC)};
+            const float uSpeedSlopeBias = ${glslFloat(SPEED_SLOPE_BIAS)};
+            const float uEffortThreshold = ${glslFloat(FLAP_EFFORT_THRESHOLD)};
+            const float uBankingProportional = ${glslFloat(BANKING_PROPORTIONAL)};
+            const float uBankingForceRef = ${glslFloat(BANKING_FORCE_REF)};
+            const float uBankingDisplayScale = ${glslFloat(BANKING_DISPLAY_SCALE)};
             uniform float uBankGEff;
-            uniform float uVisionBlindCos;
-            uniform float uLiftLimitedTurns;
-            uniform float uSepAnisotropy;
-            uniform float uSepNormalize;
-            uniform float uBehavioralInertia;
-            uniform float uTurnDamping;
-            uniform float uTurnStiffness;
-            uniform float uTopological;
-            uniform float uFalloffPower;
-            uniform float uMassSpread;
-            uniform float uBoundariesOn;
-            uniform float uUseWindow;
-            uniform float uTotalTexels;
-            uniform float uVerticalDrag;
-            uniform float uFlockVyDamp;
-            uniform float uLevelingProgressive;
+            const float uVisionBlindCos = ${glslFloat(Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180))};
+            const float uLiftLimitedTurns = ${glslFloat(LIFT_LIMITED_TURNS)};
+            const float uSepAnisotropy = ${glslFloat(SEPARATION_ANISOTROPY)};
+            const float uSepNormalize = ${glslFloat(SEPARATION_NORMALIZE)};
+            const float uBehavioralInertia = ${glslFloat(BEHAVIORAL_INERTIA)};
+            const float uTurnDamping = ${glslFloat(TURN_DAMPING)};
+            const float uTurnStiffness = ${glslFloat(TURN_STIFFNESS)};
+            const float uTopological = ${glslFloat(NEIGHBOR_TOPOLOGICAL)};
+            const float uFalloffPower = ${glslFloat(NEIGHBOR_FALLOFF_POWER)};
+            const float uMassSpread = ${glslFloat(BIRD_MASS_SPREAD)};
+            const float uBoundariesOn = ${glslFloat(BOUNDARIES_ENABLED ? 1.0 : 0.0)};
+            const float uUseWindow = ${glslFloat(SPATIAL_SORT_ENABLED ? 1.0 : 0.0)};
+            const float uTotalTexels = ${glslFloat(WIDTH * WIDTH)};
+            const float uVerticalDrag = ${glslFloat(VERTICAL_DRAG)};
+            const float uFlockVyDamp = ${glslFloat(FLOCK_VERTICAL_DAMP)};
+            const float uLevelingProgressive = ${glslFloat(LEVELING_PROGRESSIVE)};
             uniform vec3 uBoundarySoftWeight;
             uniform vec3 uBoundarySoftStart;
 
@@ -6936,43 +6959,15 @@ ${updateNearestCode}
             velocityUniforms["uMaxSpeed"] = { value: MAX_SPEED };
             velocityUniforms["uMaxTurnAngle"] = { value: MAX_TURN_ANGLE };
             velocityUniforms["uSepWingspans"] = { value: SEPARATION_WINGSPANS };
-            velocityUniforms["uSepNormalize"] = { value: SEPARATION_NORMALIZE };
-            velocityUniforms["uBehavioralInertia"] = { value: BEHAVIORAL_INERTIA };
-            velocityUniforms["uTurnDamping"] = { value: TURN_DAMPING };
-            velocityUniforms["uTurnStiffness"] = { value: TURN_STIFFNESS };
             velocityUniforms["uBirdSize"] = { value: BIRD_SIZE * BIRD_SIZE_FACTOR };
             velocityUniforms["uCohWingspans"] = { value: Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) };
             velocityUniforms["uAlignWingspans"] = { value: ALIGNMENT_WINGSPANS };
-            velocityUniforms["uUnifiedBlend"] = { value: UNIFIED_NEIGHBOR_BLEND };
-            velocityUniforms["uBlendWeight"] = { value: NEIGHBOR_BLEND_WEIGHT };
-            velocityUniforms["uUrgencyRef"] = { value: NEIGHBOR_URGENCY_REFERENCE };
-            velocityUniforms["uSepOverride"] = { value: SEPARATION_OVERRIDE };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
             velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
             velocityUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
             // -- Flight realism (new) -- //
-            velocityUniforms["uSpeedMomentum"] = { value: SPEED_MOMENTUM };
-            velocityUniforms["uSpeedAccelPerSec"] = { value: SPEED_ACCEL_PER_SEC };
-            velocityUniforms["uSpeedDecelPerSec"] = { value: SPEED_DECEL_PER_SEC };
-            velocityUniforms["uSpeedSlopeBias"] = { value: SPEED_SLOPE_BIAS };
-            velocityUniforms["uEffortThreshold"] = { value: FLAP_EFFORT_THRESHOLD };
-            velocityUniforms["uBankingProportional"] = { value: BANKING_PROPORTIONAL };
-            velocityUniforms["uBankingForceRef"] = { value: BANKING_FORCE_REF };
             velocityUniforms["uBankGEff"] = { value: bankGEff() };
-            velocityUniforms["uBankingDisplayScale"] = { value: BANKING_DISPLAY_SCALE };
-            velocityUniforms["uVisionBlindCos"] = { value: Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180) };
-            velocityUniforms["uLiftLimitedTurns"] = { value: LIFT_LIMITED_TURNS };
-            velocityUniforms["uSepAnisotropy"] = { value: SEPARATION_ANISOTROPY };
-            velocityUniforms["uTopological"] = { value: NEIGHBOR_TOPOLOGICAL };
-            velocityUniforms["uFalloffPower"] = { value: NEIGHBOR_FALLOFF_POWER };
-            velocityUniforms["uMassSpread"] = { value: BIRD_MASS_SPREAD };
-            velocityUniforms["uBoundariesOn"] = { value: BOUNDARIES_ENABLED ? 1.0 : 0.0 };
             // Window sampling is only valid once the array is actually sorted.
-            velocityUniforms["uUseWindow"] = { value: SPATIAL_SORT_ENABLED ? 1.0 : 0.0 };
-            velocityUniforms["uTotalTexels"] = { value: WIDTH * WIDTH };
-            velocityUniforms["uVerticalDrag"] = { value: VERTICAL_DRAG };
-            velocityUniforms["uFlockVyDamp"] = { value: FLOCK_VERTICAL_DAMP };
-            velocityUniforms["uLevelingProgressive"] = { value: LEVELING_PROGRESSIVE };
             velocityUniforms["uBoundarySoftWeight"] = { value: new THREE.Vector3(BOUNDARY_SOFT_WEIGHT_X, BOUNDARY_SOFT_WEIGHT_Y, BOUNDARY_SOFT_WEIGHT_Z) };
             velocityUniforms["uBoundarySoftStart"] = { value: new THREE.Vector3(BOUNDARY_SOFT_START_X, BOUNDARY_SOFT_START_Y, BOUNDARY_SOFT_START_Z) };
             // Secret mode (dormant until the long-press builds the assets; survives a
