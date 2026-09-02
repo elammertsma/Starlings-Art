@@ -2014,8 +2014,8 @@
         //
         // Interpolated by bird size, because light penetrates a given COUNT of small birds
         // further than the same count of large ones.
-        const VOLUMETRIC_SHADOW_DEPTH_FEW = 8.0;  // 8.0. Value at the largest birds (fewest of them). Test 3.0-20.0. Higher = softer, shallower shading.
-        const VOLUMETRIC_SHADOW_DEPTH_MANY = 1.0; // 1.0. Value at the smallest birds (most of them). Test 1.0-8.0. Lower = darker, harsher shading. Must stay > 0.
+        const VOLUMETRIC_SHADOW_DEPTH_FEW = 2.0;  // 1.0. Value at the largest birds (fewest of them). Test 1.0-8.0. Higher = softer, shallower shading.
+        const VOLUMETRIC_SHADOW_DEPTH_MANY = 10.0; // 8.0. Value at the smallest birds (most of them). Test 3.0-20.0. Lower = darker, harsher shading. Must stay > 0.
         let VOLUMETRIC_SHADOW_DEPTH = VOLUMETRIC_SHADOW_DEPTH_FEW; // Live value; updateDynamicParameters recomputes it from the flock size every frame.
         
         // --- Water Configuration ---
