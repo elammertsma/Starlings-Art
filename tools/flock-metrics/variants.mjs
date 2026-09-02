@@ -6,8 +6,10 @@
 // the cheapest render stack; the sort runs every physics step and the render is throttled by the
 // harness (window.__renderIntervalMs) so a SwiftShader run spends its time on the birds.
 export const HARNESS_PATCHES = [
-  ["low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.7,  bgBlur: 0.3,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.6, waterReflection: false },",
-   "low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.5,  bgBlur: 0.3,  dprCap: 1,   aaSamples: 1, maxChecks: 30, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30,  sortPasses: 8,  prettyScale: 0.6, waterReflection: false },"],
+  // Low tier, three field-level patches so the anchor survives edits elsewhere on that line.
+  ["renderScale: 0.7,  bgBlur: 0.3,", "renderScale: 0.5,  bgBlur: 0.3,"],
+  ["maxChecks: 12, numNeighbors: 7,", "maxChecks: 30, numNeighbors: 7,"],
+  ["sortPasses: 4,", "sortPasses: 8,"],
   ["const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;",
    "const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0; /*harness*/"],
   ["if (RENDER_MIN_INTERVAL > 0 && (now - lastRenderTime) < RENDER_MIN_INTERVAL - 1) {",
@@ -30,8 +32,9 @@ const PF = (w, eq = '2.0') => [K('PAIR_FORCE_WEIGHT', '0.0', w), K('PAIR_FORCE_E
 const TARGETW = (v) => K('TARGET_WEIGHT', '0.3', v);
 const TURB = (v) => K('BASE_TURBULENCE_WEIGHT', '0.06', v);
 const BOWL = (x, y, z) => [K('BOUNDARY_SOFT_WEIGHT_X', '4.0', x), K('BOUNDARY_SOFT_WEIGHT_Y', '3.0', y), K('BOUNDARY_SOFT_WEIGHT_Z', '3.0', z)];
-// The shipped drivers ARE the calm ones now; LOUD_DRIVERS restores the pre-0.33 values.
-const LOUD_DRIVERS = [TARGETW('0.8'), K('TARGET_JITTER_SPREAD', '80.0', '250.0'), K('TARGET_FLIP_LOW', '2000', '100'), K('TARGET_FLIP_HIGH', '8000', '2000'), ...BOWL('8.0', '6.0', '6.0')];
+// The shipped drivers ARE the calm ones now; LOUD_DRIVERS restores what dev shipped just before
+// them (0.34: weight 1.4 with the flip front, flips every 0.1-4 s, jitter 250, bowl 8/6/6).
+const LOUD_DRIVERS = [TARGETW('1.4'), K('TARGET_JITTER_SPREAD', '80.0', '250.0'), K('TARGET_FLIP_LOW', '2000', '100'), K('TARGET_FLIP_HIGH', '8000', '4000'), ...BOWL('8.0', '6.0', '6.0')];
 const DRIVERS0 = [TARGETW('0.0'), TURB('0.0'), ...BOWL('2.0', '1.5', '1.5')];
 
 export const VARIANTS = {
@@ -51,7 +54,7 @@ export const VARIANTS = {
   // Summed pair force (pressure), blend carrying alignment only.
   pairforce_eq15: { patches: [...PF('0.6', '1.5')] },
   // How much of the shape is the box and the attractors?
-  loud_drivers: { patches: [...LOUD_DRIVERS] },            // the pre-0.33 attractors and bowl
+  loud_drivers: { patches: [...LOUD_DRIVERS] },            // the 0.34 attractors and bowl
   drivers0: { patches: [...DRIVERS0] },
   pairforce_drivers0: { patches: [...PF('0.6'), ...DRIVERS0] },
   pf_calm: { patches: [...PF('0.6')] },                      // pair force with the shipped (calm) drivers

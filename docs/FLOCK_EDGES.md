@@ -212,7 +212,10 @@ attractor weight 0.8 -> 0.3, per-bird target jitter 250 -> 80 units, attract/rep
 Ordered by how much the measurements support each step.
 
 1. **Ship calmer drivers** (this PR does: `TARGET_WEIGHT` 0.3, `TARGET_JITTER_SPREAD` 80,
-   `TARGET_FLIP_LOW/HIGH` 2000/8000, bowl weights halved). Measured: crisper and steadier
+   `TARGET_FLIP_LOW/HIGH` 2000/8000, bowl weights halved). The measurements were taken against
+   weight 0.8 and flips every 0.1-2 s; `dev` had meanwhile moved to 1.4 and 0.1-4 s with the
+   flip-propagation front, which is kept as is. The `loud_drivers` harness variant reproduces
+   that 0.34 state for a direct comparison. Measured: crisper and steadier
    silhouette at 10,000 birds, polarisation doubled at 2,000, flock in one piece. This is a look
    change and the PR preview is the place to judge it; all six constants carry their old values
    in comments. The attractors still give the flock somewhere to go; they stop throwing it.

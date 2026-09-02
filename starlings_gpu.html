@@ -718,10 +718,9 @@
                     Each starling has a minimum and a maximum airspeed and transitions smoothly between them. A
                     <strong>momentum</strong> rule limits how quickly it may gather speed, and lets it shed speed
                     faster than it builds it, so birds flare to brake and flap harder when they climb or press for
-                    pace. Banking now leads the way: a bird rolls into the coming turn a beat before its path bends, the way tilted lift actually drives a turn, rather than flipping onto
-                    one wingtip. A slow, drifting field of <strong>wind and turbulence</strong> breathes through the
+                    pace. Banking now leads the way: a bird rolls into the coming turn naturally. A slow, drifting field of <strong>wind and turbulence</strong> breathes through the
                     whole flock, giving the murmuration its restless undulation. And a soft, invisible
-                    <strong>encouragement to stay in view</strong> as a gentle bowl of force that strengthens the
+                    <strong>encouragement to stay in view</strong> as a gentle force that strengthens the
                     further a bird wanders keeps the spectacle on screen without ever bouncing the birds back off a
                     wall.
                 </p>
@@ -741,14 +740,13 @@
 
                 <h3>Light, shadow and depth</h3>
                 <p>
-                    A low sun sits far behind the scene, rimming the birds and warming the haze. Deep inside a dense
+                    The sun sits low, far behind the scene, illuminating the birds and warming the haze. Deep inside a dense
                     murmuration the light genuinely dims: volumetric shadowing lets the birds in front shade the birds
-                    behind, so a thick knot of the flock reads as a darker, heavier mass. This is the same darkened look real
-                    murmurations take on when they bunch together. Each bird also casts its own soft drop shadow,
-                    distance fades gently into fog, and because the birds block the sky's glow they even interrupt
-                    their own reflections on the water below. Although these effects are subtle and mostly noticed at
-                    the top and edges of the scene, together it is what sells the illusion that these few
-                    thousand points of light are truly wheeling through open air.
+                    deeper in the flock. This is the same darkened look real
+                    murmurations take on when they bunch together. Each bird also casts its own soft shadow,
+                    birds in the distance gently shaded by haze, and because the birds are illuminted by the sun below, the water reflects
+                    the brighter underside of their wings. Although these effects are subtle and mostly noticed at
+                    the edges of the scene, together they help make the murmuration look that much more realistic.
                 </p>
 
                 <h3>Tens to hundreds of thousands, all at once</h3>
@@ -946,15 +944,19 @@
         //               own - so varying it made quality change what the birds ARE rather than how
         //               accurately they are simulated. It is also near free: the sampling loop is
         //               maxChecks-bound, and k only costs insertion-sort registers.
+        //   maxLod       : the finest bird mesh this tier will use (1 = two triangles, 5 = the
+        //                  full 76-triangle mesh). The level still DROPS below this as the birds
+        //                  get smaller on screen - see the BIRD_LOD block - so this is a ceiling,
+        //                  not a setting.
         //   swarmShadows : volumetric in-swarm shadows = two extra full scene passes (expensive).
         //   birdShadows  : per-bird drop shadow in the final composite (cheaper).
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.7,  bgBlur: 0.3,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.6, waterReflection: false },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,  sortPasses: 6,  prettyScale: 0.8,  waterReflection: true  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.1,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 50,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.95, bgBlur: 0.0,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.7,  bgBlur: 0.3,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.6, waterReflection: false },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,  sortPasses: 6,  prettyScale: 0.8,  waterReflection: true  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.1,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 50,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.95, bgBlur: 0.0,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1904,19 +1906,59 @@
         // and bowl were setting the flock's silhouette outright - every flip sprayed the flock
         // across the box. At 0.3 with slower flips the silhouette is crisper and much steadier
         // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
-        // time, while the targets still give it somewhere to go.
-        const TARGET_WEIGHT = 0.3; // 0.8. 0.1 - 0.8. This is the attraction to the targets
-        const TARGET_SPEED_MULT = 2.5; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
+        // time, while the targets still give it somewhere to go. The flip-front work on dev had
+        // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
+        const TARGET_WEIGHT = 0.3; // 1.4 / 0.8. Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_SPEED_MULT = 2.5; // 2.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
         // independently reverses the direction it travels around its orbit. Both run on their own
         // random timers per target, so A and B are never in step - that asynchrony is what makes
         // the flock break and re-form the way starlings do, rather than pulsing as one body.
-        // 100-2000 -> 2000-8000: a flip every 0.1-2 s was the spray cadence (see TARGET_WEIGHT).
+        // 100-2000 -> 2000-8000: a flip every 0.1-2 s (0.1-4 s on dev) was the spray cadence
+        // (see TARGET_WEIGHT).
         const TARGET_FLIP_LOW = 2000;   // 100. ms between attraction/repulsion flips, per target.
-        const TARGET_FLIP_HIGH = 8000;  // 2000.
-        const TARGET_REVERSE_LOW = 1000; // ms between orbit-direction reversals, per target.
-        const TARGET_REVERSE_HIGH = 10000;
+        const TARGET_FLIP_HIGH = 8000;  // 4000 / 2000.
+        const TARGET_REVERSE_LOW = 3000; // ms between orbit-direction reversals, per target.
+        const TARGET_REVERSE_HIGH = 20000;
         const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
+
+        // -- Propagation of a target's sudden changes -- //
+        // A flip used to land on every bird in the same frame: the whole flock reversed its lean as
+        // one body, which reads as a switch being thrown rather than as news travelling. Real
+        // flocks pass a manoeuvre outward as a sharp front moving several times faster than the
+        // birds themselves, and the birds nearest the source turn first.
+        //
+        // So a flip now EMITS A FRONT from wherever the target was standing at that instant, and a
+        // bird keeps feeling the OLD weight until that front has swept past it. Distance to the
+        // front's origin is the whole rule: `dist <= radius` means the news has arrived.
+        //
+        // The speed is set as a multiple of MAX_SPEED - the birds' own cruise ceiling - rather than
+        // in world units, so it stays "n times faster than the flock" as MAX_SPEED is retuned live
+        // for bird size and count. 0 disables the mechanism: flips go back to being instant and
+        // global (and TARGET_FLIP_FADE stops applying, since the crossfade below is spatial).
+        const TARGET_WAVE_SPEED_MULT = 1.5; // x MAX_SPEED. 0 = instant. ~1.5-6 is the useful band.
+        // Fronts do NOT cancel each other. A target that flips again while its last front is still
+        // travelling leaves both in flight - the older one keeps expanding through the far birds
+        // while the newer one chases it through the near ones - so at any moment one target can be
+        // pulling one shell of the flock and pushing the next. That layering is the point: it turns
+        // two lures into a many-way tug and is what breaks the flock into sub-flocks.
+        //
+        // Hence a ring of fronts per target rather than a single weight. A bird takes the NEWEST
+        // front that has reached it (shells are ordered newest-innermost), and a front is retired
+        // only once it has swept past every bird it could possibly reach - see targetWaveStep().
+        //
+        // Sizing: the farthest bird sits ~2400 units from a target on its orbit, and flips come
+        // every 100-2000ms (mean ~1.05s), so the ring has to hold roughly (crossing time / 1.05s)
+        // fronts. The crossing time is set by MAX_SPEED, which is itself retuned for flock size -
+        // and the WORST case is the big-flock end, where the birds are small and slow (MAX_SPEED
+        // 0.8, so a front at 2x covers ~96 units/s and needs ~25s). Simulated over 5-minute runs
+        // there, the ring peaks at 29-36 fronts. 40 covers that; beyond it the oldest front is
+        // folded into the base weight early, which can only affect birds it had not reached yet.
+        //
+        // The ring is handed to the GPU as a small data texture rather than uniform arrays. At 40
+        // fronts x 2 targets the arrays alone would have been ~160 uniform vectors on top of the
+        // velocity shader's existing ~135, and plenty of mobile GPUs report a ceiling of 256.
+        const TARGET_WAVE_MAX = 40;
 
         // -- Target orbits -- //
         // Each target circles the bird box on an ellipse that hugs the box's own horizontal
@@ -2040,6 +2082,9 @@
         // Multiplier on a bird's own half-span: 1.0 is the bird exactly, above that is slack for
         // the flap/bounce offset and the morph.
         const BIRD_CULL_SLACK = 2.0; // 2.0. Test 1.2-3.0; 0 = off. Below ~1.2 birds can pop at the frame edge.
+        // Ceiling on the bird mesh detail for this tier (see maxLod in QUALITY_MODES and the
+        // BIRD_LOD block). The level still falls below it as the birds get smaller on screen.
+        const BIRD_LOD_MAX_LEVEL = Q.maxLod;
         const BIRD_SHADOWS = Q.birdShadows; // Per quality mode. Also controls volumetric shadows?
         // Master switch for the in-swarm volumetric shadow. false skips BOTH sun passes - the
         // depth map and the density map - which is two of the four submissions of the whole
@@ -2722,6 +2767,126 @@
         // per-corner layout did.
         const BODY_RING_SEGMENTS = 8;
 
+        // --- Mesh detail (LOD) ----------------------------------------------------------------
+        // ONE mesh for the whole flock, swapped as the birds get smaller. Bird size is a pure
+        // function of the flock's fraction of MAX_BIRDS (see BIRD_SIZE in
+        // updateDynamicParameters), so that fraction is the dial: at 8% of capacity a bird is
+        // 0.55 units across, at 34% it is 0.42, and past half capacity it is a mark a pixel or
+        // two wide - with 76 triangles inside it. Measured at 20,000 birds: the flock covers
+        // 4,680 pixels of a 576x324 bird buffer, about a fifth of a pixel each.
+        //
+        // Why one global level rather than per-bird bands by distance: an instanced draw has a
+        // single index range for every instance, so bands need one draw each and every bird is
+        // issued in all of them. A bird rejected in the vertex shader was measured to cost what
+        // a drawn one costs - 1,602ms against 1,583ms for the full pass - because the cost is
+        // vertex processing and primitive assembly, which happen either way. Three draws cost
+        // three draws. One global level costs nothing extra and captures most of the win: the
+        // main bird pass is ~394ms of fixed cost plus ~15.6ms per triangle, so 76 -> 28
+        // triangles takes it from ~1,579ms to ~831ms.
+        //
+        // The silhouette is what survives: measured content widths across the coarser meshes are
+        // 442/437/430 px in the downstroke and 552/552/551 px in the dive fold. What goes is
+        // interior tessellation, which is the part a one-pixel bird cannot show.
+        const BIRD_LOD_ENABLED = true;
+
+        // Five meshes, coarsest first, so index = level - 1. Built once at load; all five share
+        // one reference attribute, so a swap is an attribute rebind and nothing is re-uploaded.
+        // See buildBirdMeshData for what each option drops.
+        const BIRD_LOD_MESHES = [
+            // L1 - just wings: one triangle each, no thickness, no body, no tail.
+            { name: 'L1', ringSegments: 3, opts: { rings: 0, wingKeep: [0, 1, 6],
+                                                   singleSkinWings: true, noTail: true } },
+            // L2 - wings regain their thickness (and with it the leading edge), still no body.
+            //      The roots reach x = 0.1 either side, so the two wings meet at the centreline.
+            { name: 'L2', ringSegments: 3, opts: { rings: 0, wingKeep: [0, 1, 4, 6],
+                                                   noRim: true, noTail: true } },
+            // L3 - a torso comes back, as a triangular prism, plus a single-skin tail.
+            { name: 'L3', ringSegments: 3, opts: { wingKeep: [0, 1, 4, 6], singleSkinWings: true,
+                                                   noRim: true, singleTail: true } },
+            // L4 - six-sided torso, five-point wing with thickness.
+            { name: 'L4', ringSegments: 6, opts: { wingKeep: [0, 1, 3, 5, 6],
+                                                   noRim: true, singleTail: true } },
+            // L5 - what ships today. Byte-identical to the single mesh this replaced.
+            { name: 'L5', ringSegments: BODY_RING_SEGMENTS, opts: {} },
+        ];
+        //                                    L1   L2   L3   L4   L5
+        // triangles                           2    8   24   50   76
+        // unique vertices                     6   16   25   49   69
+
+        // The level is chosen from the bird's APPARENT WINGSPAN IN PIXELS, not from a distance or
+        // a bird count, because pixels are what decide whether tessellation can be seen at all.
+        // The estimate folds in the four things that matter and a world-space band misses: the
+        // bird's own size (BIRD_SIZE, which tracks the flock count), the render resolution and
+        // DPR, the field of view, and the distance to the flock.
+        //
+        // Steps are the wingspan at or above which each level is used. Rough anchor for tuning: a
+        // mesh of T triangles across P pixels of span gives on the order of P*P/(2T) pixels per
+        // triangle, so a triangle stops being resolvable somewhere under a couple of pixels of
+        // area. Measured on this scene: at the ~22,000 birds Pretty Mode targets, a bird spans
+        // about 13 px on a 1440x900 desktop at DPR 2, about 9 px on a phone, and about 2.6 px in
+        // a 640x360 window at DPR 1.
+        const BIRD_LOD_PIXEL_STEPS = [2, 4, 10, 22]; // px of wingspan to reach L2, L3, L4, L5. Test 1.5-40.
+        // Fractional overlap either side of each step, so a bird hovering on a boundary does not
+        // swap mesh every frame. 0.12 = a step at 10 px rises at 11.2 and falls at 8.8.
+        const BIRD_LOD_HYSTERESIS = 0.12; // 0.12. Test 0.05-0.25; 0 = swap the instant a step is crossed.
+
+        // Whether the camera-to-flock distance enters the estimate at all.
+        //   true  - the level follows the flock as it moves toward or away from the camera, which
+        //           is the physically right answer but means the WHOLE flock steps down a level
+        //           when its centre drifts past a boundary, and a stray bird close to the lens is
+        //           still drawn at the distant flock's level.
+        //   false - distance is pinned at BIRD_LOD_REFERENCE_DISTANCE, so the level responds only
+        //           to bird size and resolution and holds still while the flock moves.
+        const BIRD_LOD_USE_FLOCK_DISTANCE = true;  // true. Set false if the flock's drift makes the mesh visibly step.
+        const BIRD_LOD_REFERENCE_DISTANCE = 372;   // 372. World units, used when the toggle above is false.
+                                                   // ~ the camera at z = 180 to the containment box centre at z = -192.
+
+        let birdLodGeometries = null;   // built once at load; all five share one reference attribute
+        let birdLodLevel = BIRD_LOD_MESHES.length;   // 1..5
+        let birdLodForced = -1;         // >= 1 pins a level; starlingsDebug.forceLod() sets it
+        let birdLodPixels = 0;          // last apparent wingspan estimate, for the debug surface
+        const _lodFlockCentre = new THREE.Vector3();
+
+        // Apparent wingspan in pixels of the BIRD BUFFER - not the canvas. The birds are rendered
+        // into birdRenderTarget at RENDER_SCALE x DPR and only then blurred up, so that buffer is
+        // where a triangle either resolves or does not.
+        function birdApparentWingspanPx() {
+            const h = (birdRenderTarget && birdRenderTarget.height)
+                   || (renderer && renderer.domElement ? renderer.domElement.height : 1080);
+            const fov = (camera ? camera.fov : CAMERA_FOV) * Math.PI / 360;
+            const focalPx = h / (2 * Math.tan(fov));
+            const spanWorld = 2 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
+            let dist = BIRD_LOD_REFERENCE_DISTANCE;
+            if (BIRD_LOD_USE_FLOCK_DISTANCE && camera) {
+                _lodFlockCentre.set(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5,
+                                    (BOUNDARY_Z_MIN + BOUNDARY_Z_MAX) * 0.5);
+                dist = Math.max(1, camera.position.distanceTo(_lodFlockCentre));
+            }
+            return spanWorld * focalPx / dist;
+        }
+
+        // Hysteresis: each step sits further away in the direction that would CHANGE the current
+        // level, so the estimate has to move clear of a boundary before the mesh swaps.
+        function birdLodLevelFor(px, current) {
+            const h = BIRD_LOD_HYSTERESIS;
+            let level = 1;
+            for (let i = 0; i < BIRD_LOD_PIXEL_STEPS.length; i++) {
+                const step = BIRD_LOD_PIXEL_STEPS[i] * (current <= i + 1 ? 1 + h : 1 - h);
+                if (px >= step) level = i + 2;
+            }
+            return Math.min(level, BIRD_LOD_MAX_LEVEL);
+        }
+
+        function setBirdLodLevel(level) {
+            level = Math.max(1, Math.min(BIRD_LOD_MESHES.length, level | 0));
+            if (!birdMesh || !birdLodGeometries || level === birdLodLevel) return;
+            const next = birdLodGeometries[level - 1];
+            if (!next) return;
+            next.instanceCount = birdMesh.geometry.instanceCount;
+            birdMesh.geometry = next;
+            birdLodLevel = level;
+        }
+
         // Builds the starling mesh as INDEXED data with selectively smoothed normals.
         //
         // Pure data in, pure data out - no THREE - so it can be unit-tested headlessly. Returns
@@ -2750,7 +2915,25 @@
         // only the body gains ring vertices (see BODY_RING_SEGMENTS). Wing tips stay pinned at
         // x = +-4.0 and the widest body ring at 0.328 still clears the shader's wingMask
         // threshold of 0.35.
-        function buildBirdMeshData(morphHandLo, morphHandHi, ringSegments) {
+        function buildBirdMeshData(morphHandLo, morphHandHi, ringSegments, lodOpts) {
+            // lodOpts drops detail for the reduced meshes (see BIRD_LOD_MESHES):
+            //   wingKeep         indices into the wing outline to keep; always include the root,
+            //                    the tip and the trailing root so the span and the flank join
+            //                    are unchanged
+            //   singleSkinWings  top skin only - the wing loses its thickness and becomes a
+            //                    plane, which DoubleSide still shades from either face
+            //   noRim            skip the leading-edge rim quad (implied by singleSkinWings,
+            //                    which leaves no bottom skin for it to close against)
+            //   rings            how many of the three body cross-sections to build: 3 (whole
+            //                    torso), 2 (head and breast, no belly), or 0 (no body at all -
+            //                    the wing roots reach x = 0.1 either side, so the two wings
+            //                    still meet at the centreline and read as one shape)
+            //   singleTail       top tail skin only
+            //   noTail           no tail
+            const LOD = lodOpts || {};
+            const wantRings = LOD.rings === undefined ? 3 : LOD.rings;
+            const bothSkins = !LOD.singleSkinWings;
+            const wantRim = !LOD.noRim && bothSkins;
             const bodyRings = [
                 // [z, halfWidth, halfHeight, centreY]
                 [ 1.30, 0.210, 0.245, 0.050],   // head, ~2.0 cm across
@@ -2772,6 +2955,9 @@
                 [1.600, 0.170, -0.930, 0.015],  // kinkTE - secondaries bulge, 40% of the semi-span
                 [0.100, 0.170, -0.900, 0.020],  // rootTE - meets the flank by the tail base
             ];
+            // Subsampled outline for the reduced meshes. The full literal above keeps the name
+            // tools/lib/sim-source.js reads it by, so leave it as 'const wing = ['.
+            const wingPts = LOD.wingKeep ? LOD.wingKeep.map(i => wing[i]) : wing;
             // Tail: short and square. REST dimensions - the morph scales the width at runtime.
             const tailRoot = [0.130, 0.050, -0.780, 0.035];  // [halfWidth, y, z, halfThickness]
             const tailEdge = [0.600, 0.020, -2.400, 0.012];
@@ -2854,32 +3040,41 @@
                 }
                 return pts;
             };
-            const rings = bodyRings.map(r => ringPts(r).map(p => vid('body', p, RIG_BODY)));
+            const usedRings = bodyRings.slice(0, wantRings);
+            const rings = usedRings.map(r => ringPts(r).map(p => vid('body', p, RIG_BODY)));
             const noseP = [0, billTip[1], billTip[0]];
-            const ventId = vid('body', [0, vent[1], vent[0]], RIG_BODY);
+            const ventId = rings.length ? vid('body', [0, vent[1], vent[0]], RIG_BODY) : -1;
 
-            for (let i = 0; i < ringSegments; i++) {          // bill + head cone, sharp apex
+            for (let i = 0; rings.length && i < ringSegments; i++) {  // bill + head cone, sharp apex
                 const j = (i + 1) % ringSegments;
                 tri(vid('bill' + i, noseP, RIG_BODY), rings[0][j], rings[0][i]);
             }
-            for (const [a, b] of [[rings[0], rings[1]], [rings[1], rings[2]]]) {  // loft the torso
+            for (let r = 0; r + 1 < rings.length; r++) {      // loft the torso
+                const a = rings[r], b = rings[r + 1];
                 for (let i = 0; i < ringSegments; i++) {
                     const j = (i + 1) % ringSegments;
                     quad(a[i], a[j], b[j], b[i]);
                 }
             }
-            for (let i = 0; i < ringSegments; i++)            // rear cone, rounded apex
-                tri(rings[2][i], rings[2][(i + 1) % ringSegments], ventId);
+            for (let i = 0; rings.length && i < ringSegments; i++)   // rear cone, rounded apex
+                tri(rings[rings.length - 1][i], rings[rings.length - 1][(i + 1) % ringSegments], ventId);
 
             // --- wings --------------------------------------------------------------------
             const wingSkins = [];
             for (const side of [1, -1]) {
-                const rigW = wing.map(v => [handWeight(v[0]), 1, 0]);
-                const top = wing.map((v, i) => vid('wt' + side, [side * v[0], v[1] + v[3], v[2]], rigW[i]));
-                const bot = wing.map((v, i) => vid('wb' + side, [side * v[0], v[1] - v[3], v[2]], rigW[i]));
-                for (let k = 1; k < wing.length - 1; k++) {
-                    if (side > 0) { tri(top[0], top[k], top[k + 1]); tri(bot[0], bot[k + 1], bot[k]); }
-                    else          { tri(top[0], top[k + 1], top[k]); tri(bot[0], bot[k], bot[k + 1]); }
+                const rigW = wingPts.map(v => [handWeight(v[0]), 1, 0]);
+                const top = wingPts.map((v, i) => vid('wt' + side, [side * v[0], v[1] + v[3], v[2]], rigW[i]));
+                const bot = bothSkins
+                    ? wingPts.map((v, i) => vid('wb' + side, [side * v[0], v[1] - v[3], v[2]], rigW[i]))
+                    : [];
+                for (let k = 1; k < wingPts.length - 1; k++) {
+                    if (side > 0) {
+                        tri(top[0], top[k], top[k + 1]);
+                        if (bothSkins) tri(bot[0], bot[k + 1], bot[k]);
+                    } else {
+                        tri(top[0], top[k + 1], top[k]);
+                        if (bothSkins) tri(bot[0], bot[k], bot[k + 1]);
+                    }
                 }
                 // LEADING-EDGE RIM: one quad closing the gap between the two skins from
                 // rootLE to tipLE - the only stretch of the outline thick enough to show the
@@ -2894,20 +3089,26 @@
                 // ~9% at the thin tip), because a sliver quad's corner ANGLE stays ~90 degrees
                 // no matter how thin it gets - unweighted, it would blunt the tip the user of
                 // this mesh wants sharp.
-                const leFade = [1, wing[1][3] / wing[0][3], wing[1][3] / wing[0][3], 1];
-                if (side > 0) quad(bot[0], bot[1], top[1], top[0], leFade);
-                else          quad(top[0], top[1], bot[1], bot[0], leFade);
+                const leFade = [1, wingPts[1][3] / wingPts[0][3], wingPts[1][3] / wingPts[0][3], 1];
+                if (wantRim) {
+                    if (side > 0) quad(bot[0], bot[1], top[1], top[0], leFade);
+                    else          quad(top[0], top[1], bot[1], bot[0], leFade);
+                }
                 wingSkins.push({ top, bot });
             }
 
             // --- tail ---------------------------------------------------------------------
             const tp = ([hx, y, z, t], sx, up) => [sx * hx, up ? y + t : y - t, z];
-            const tt = [tp(tailRoot, -1, 1), tp(tailRoot, 1, 1), tp(tailEdge, 1, 1), tp(tailEdge, -1, 1)]
-                .map(p => vid('tt', p, RIG_TAIL));
-            const tb = [tp(tailRoot, -1, 0), tp(tailRoot, 1, 0), tp(tailEdge, 1, 0), tp(tailEdge, -1, 0)]
-                .map(p => vid('tb', p, RIG_TAIL));
-            tri(tt[0], tt[1], tt[2]); tri(tt[0], tt[2], tt[3]);
-            tri(tb[0], tb[2], tb[1]); tri(tb[0], tb[3], tb[2]);
+            if (!LOD.noTail) {
+                const tt = [tp(tailRoot, -1, 1), tp(tailRoot, 1, 1), tp(tailEdge, 1, 1), tp(tailEdge, -1, 1)]
+                    .map(p => vid('tt', p, RIG_TAIL));
+                tri(tt[0], tt[1], tt[2]); tri(tt[0], tt[2], tt[3]);
+                if (!LOD.singleTail) {
+                    const tb = [tp(tailRoot, -1, 0), tp(tailRoot, 1, 0), tp(tailEdge, 1, 0), tp(tailEdge, -1, 0)]
+                        .map(p => vid('tb', p, RIG_TAIL));
+                    tri(tb[0], tb[2], tb[1]); tri(tb[0], tb[3], tb[2]);
+                }
+            }
 
             // --- normalize -----------------------------------------------------------------
             // (The leading-edge rounding needs no post-pass any more: the rim quad above is
@@ -3646,6 +3847,7 @@
         let turbRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2));
         let turbDebugBall;
         let debugTargetA, debugTargetB;
+        let debugWaveShells = null;   // DEBUG_TARGETS: one wireframe sphere per in-flight front
         let debugSun;
 
         // Where each target currently sits on its orbit, in radians. This is the targets' only
@@ -3663,16 +3865,92 @@
         let targetBReverseTimer = randRange(TARGET_REVERSE_HIGH * 0.3, TARGET_REVERSE_HIGH);
         let targetADir = 1.0;   // +1 or -1: which way this target runs around its orbit.
         let targetBDir = -1.0;  // start opposed, so they sweep past each other early on.
-        let targetATransition = 0;
-        let targetBTransition = 0;
+        // In-flight fronts, per target, oldest first. Each entry is the origin the flip was emitted
+        // from, how far its news has travelled since, and the weights either side of it.
+        const targetAWaves = [];
+        const targetBWaves = [];
+        // What a bird BEYOND every one of a target's fronts still feels - the last news to finish
+        // crossing the box. Fronts retire into this, so it is only ever old, settled information.
+        let targetABase = 0.5;
+        let targetBBase = 1.0;
+        // What is in force AT the target, i.e. the innermost shell. This is what the next flip
+        // reads to decide which sign to flip away from; the base weight may be several flips stale.
         let targetAWeight = 0.5;
         let targetBWeight = 1.0;
-        let targetAWeightStart = 0.5;
-        let targetBWeightStart = 1.0;
-        let targetAWeightTarget = 0.5;
-        let targetBWeightTarget = 1.0;
+        // GPU-side packing of both rings, NEWEST FIRST - the shader walks each row left to right
+        // and stops at the first front that has reached the bird, which is by construction the
+        // newest one. Four rows of TARGET_WAVE_MAX texels:
+        //   0: target A fronts,  (origin.xyz, radius)
+        //   1: target A weights, (outside, inside, -, -)
+        //   2: target B fronts
+        //   3: target B weights
+        // Split across two rows so the inner loop only ever fetches the geometry; the weights cost
+        // one extra fetch, and only for the front that actually wins.
+        const TARGET_WAVE_ROWS = 4;
+        const targetWaveData = new Float32Array(TARGET_WAVE_MAX * TARGET_WAVE_ROWS * 4);
+        const targetWaveTexture = new THREE.DataTexture(targetWaveData, TARGET_WAVE_MAX, TARGET_WAVE_ROWS,
+                                                        THREE.RGBAFormat, THREE.FloatType);
+        // Nearest, unwrapped: these are records, not an image, and RGBA32F is not filterable
+        // without OES_texture_float_linear anyway.
+        targetWaveTexture.minFilter = THREE.NearestFilter;
+        targetWaveTexture.magFilter = THREE.NearestFilter;
+        targetWaveTexture.wrapS = THREE.ClampToEdgeWrapping;
+        targetWaveTexture.wrapT = THREE.ClampToEdgeWrapping;
+        targetWaveTexture.generateMipmaps = false;
+        targetWaveTexture.needsUpdate = true;
         const tempPosA = new THREE.Vector3();
         const tempPosB = new THREE.Vector3();
+        // Centre of the volume the birds actually occupy, re-set each step - the yardstick for
+        // deciding when a front has outrun the flock and can be retired.
+        const targetWaveCenter = new THREE.Vector3();
+
+        // Emit a front. The flip happens AT the target, so that is where its news starts, and the
+        // weight it supersedes is the innermost shell's - not the base, which is older still.
+        //
+        // With propagation switched off the front is born already covering the flock, so the old
+        // instant, global flip comes out of this same code path and is retired on the next step.
+        function emitTargetWave(waves, pos, from, to, speed, center, reach) {
+            waves.push({ ox: pos.x, oy: pos.y, oz: pos.z, from: from, to: to,
+                         radius: speed > 0 ? 0 : pos.distanceTo(center) + reach + 1 });
+        }
+
+        // Advance every front of one target by one physics step and retire the ones that are spent.
+        // A front is spent once it is past `reach` from the centre of the flock's own volume (plus
+        // the width of its fade ramp): every bird it could reach has already switched, so it is
+        // indistinguishable from the base weight and can be folded into it. Retirement runs
+        // oldest-first and stops at the first front still doing work, which keeps the ring ordered.
+        // The length cap is the safety valve for a burst of very short flip intervals; it drops the
+        // oldest front early, which the far birds see as a small pop and nobody else sees at all.
+        function targetWaveStep(waves, advance, fadeDist, center, reach, baseWeight) {
+            for (let i = 0; i < waves.length; i++) waves[i].radius += advance;
+            while (waves.length > 0) {
+                const w = waves[0];
+                const covered = w.radius >= Math.hypot(w.ox - center.x, w.oy - center.y, w.oz - center.z)
+                                          + reach + fadeDist;
+                if (!covered && waves.length <= TARGET_WAVE_MAX) break;
+                baseWeight = w.to;
+                waves.shift();
+            }
+            return baseWeight;
+        }
+
+        // Flatten one ring into its pair of texture rows, newest first, and return how many made
+        // it. `row` is the FRONTS row; the weights go in the one after it.
+        function packTargetWaves(waves, row) {
+            const n = Math.min(waves.length, TARGET_WAVE_MAX);
+            const geo = row * TARGET_WAVE_MAX * 4;
+            const wgt = geo + TARGET_WAVE_MAX * 4;
+            for (let i = 0; i < n; i++) {
+                const w = waves[waves.length - 1 - i];
+                targetWaveData[geo + i * 4]     = w.ox;
+                targetWaveData[geo + i * 4 + 1] = w.oy;
+                targetWaveData[geo + i * 4 + 2] = w.oz;
+                targetWaveData[geo + i * 4 + 3] = w.radius;
+                targetWaveData[wgt + i * 4]     = w.from;
+                targetWaveData[wgt + i * 4 + 1] = w.to;
+            }
+            return n;
+        }
 
         // Advances an orbit angle so the target travels at a CONSTANT LINEAR SPEED around the
         // ellipse. A fixed angular rate would not do: the ellipse's semi-axes differ by more than
@@ -4618,12 +4896,46 @@
             uniform float boundsTiltAngle;
             uniform vec3 targetA;
             uniform vec3 targetB;
-            uniform float uTargetAWeight;
-            uniform float uTargetBWeight;
+            // The fronts each target has in the air (see TARGET_WAVE_SPEED_MULT), four rows of
+            // TARGET_WAVE_MAX texels: A's geometry, A's weights, B's geometry, B's weights. Newest
+            // first along each row.
+            uniform sampler2D uTargetWaveTex;
+            // x/y = how many fronts rows 0 and 2 currently hold, z/w = what a bird past all of
+            // them still feels from A and B.
+            uniform vec4 uTargetWaveState;
+            // TARGET_FLIP_FADE as a WIDTH, in world units: the crossfade the flock used to do in
+            // time is now the thickness of the shell each front drags behind it.
+            uniform float uTargetWaveFade;
             uniform float predatorActive;
             uniform float activeBoids;
             uniform mat3 turbRotationMatrix;
             uniform float uDelta;
+
+            // The weight one target is applying at this bird's position right now.
+            //
+            // Fronts sit newest-first, so the FIRST one that has already swept past this bird is
+            // the newest news it has - anything older behind it has been superseded where the bird
+            // is standing, and anything newer has not arrived yet. A bird past every front is still
+            // living on the base weight, the last news to finish crossing the box.
+            //
+            // row selects the target: 0 for A, 2 for B (the geometry row; weights are the row after).
+            float targetWaveWeight(vec3 p, float row, float count, float base) {
+                for (int i = 0; i < ${TARGET_WAVE_MAX}; i++) {
+                    if (float(i) >= count) break;
+                    float u = (float(i) + 0.5) / ${TARGET_WAVE_MAX}.0;
+                    vec4 f = texture2D(uTargetWaveTex, vec2(u, (row + 0.5) / ${TARGET_WAVE_ROWS}.0));
+                    vec3 d = p - f.xyz;
+                    // Squared compare, so the common answer - this front is still outbound of this
+                    // bird - costs no sqrt and no second fetch. Only the front that wins pays for
+                    // the exact distance and for reading the weights it carries.
+                    if (dot(d, d) > f.w * f.w) continue;
+                    vec2 w = texture2D(uTargetWaveTex, vec2(u, (row + 1.5) / ${TARGET_WAVE_ROWS}.0)).xy;
+                    if (uTargetWaveFade <= 0.0) return w.y;
+                    float s = clamp((f.w - length(d)) / uTargetWaveFade, 0.0, 1.0);
+                    return mix(w.x, w.y, s * s * (3.0 - 2.0 * s));
+                }
+                return base;
+            }
 
             // Pseudo-random function
             float rand(vec2 co){
@@ -5265,6 +5577,11 @@ ${updateNearestCode}
                 }
 
                 // Target Attraction
+                // Each target's pull/push is whatever its news says HERE - the newest flip whose
+                // front has already swept past this bird - so birds at different distances can be
+                // acting on different, still-valid instructions from the same target.
+                float targetAW = targetWaveWeight(pos, 0.0, uTargetWaveState.x, uTargetWaveState.z);
+                float targetBW = targetWaveWeight(pos, 2.0, uTargetWaveState.y, uTargetWaveState.w);
                 vec3 desA = targetA - pos;
                 vec3 desB = targetB - pos;
                 
@@ -5278,7 +5595,7 @@ ${updateNearestCode}
                     vec3 steerA = (desA / desALen) * uMaxSpeed - vel;
                     float forceA = length(steerA);
                     if (forceA > MAX_FORCE) steerA = (steerA / forceA) * MAX_FORCE;
-                    acc += steerA * uTargetAWeight * TARGET_WEIGHT * (1.0 - affinity);
+                    acc += steerA * targetAW * TARGET_WEIGHT * (1.0 - affinity);
                 }
                 
                 float desBLen = length(desB);
@@ -5286,7 +5603,7 @@ ${updateNearestCode}
                     vec3 steerB = (desB / desBLen) * uMaxSpeed - vel;
                     float forceB = length(steerB);
                     if (forceB > MAX_FORCE) steerB = (steerB / forceB) * MAX_FORCE;
-                    acc += steerB * uTargetBWeight * TARGET_WEIGHT * affinity;
+                    acc += steerB * targetBW * TARGET_WEIGHT * affinity;
                 }
 
                 // Deliberate, behaviour-driven steering only - neighbours, targets and (below)
@@ -6996,6 +7313,13 @@ ${updateNearestCode}
             const effectiveBoids = Math.min(MAX_BIRDS, Math.max(1, smoothActiveBoids));
             const t = Math.max(0, Math.min(1, (effectiveBoids - 1) / (MAX_BIRDS - 1)));
             BIRD_SIZE = 1.0 - (1.0 - 0.3) * (t ** scaleFactor); // Bird size is between 0.3 and 1.0
+
+            // Mesh detail follows how big a bird actually is on screen. See the BIRD_LOD block.
+            if (BIRD_LOD_ENABLED) {
+                birdLodPixels = birdApparentWingspanPx();
+                setBirdLodLevel(birdLodForced >= 1 ? birdLodForced
+                                                   : birdLodLevelFor(birdLodPixels, birdLodLevel));
+            }
             
             // Set factors for bird params based on size and number of birds
             const numBirdFactor = t ** scaleFactor;
@@ -7162,8 +7486,9 @@ ${updateNearestCode}
             velocityUniforms["boundsTiltAngle"] = { value: BOUNDARY_TILT_ANGLE * Math.PI / 180 };
             velocityUniforms["targetA"] = { value: new THREE.Vector3() };
             velocityUniforms["targetB"] = { value: new THREE.Vector3() };
-            velocityUniforms["uTargetAWeight"] = { value: targetAWeight };
-            velocityUniforms["uTargetBWeight"] = { value: targetBWeight };
+            velocityUniforms["uTargetWaveTex"] = { value: targetWaveTexture };
+            velocityUniforms["uTargetWaveState"] = { value: new THREE.Vector4(0, 0, targetABase, targetBBase) };
+            velocityUniforms["uTargetWaveFade"] = { value: 0.0 };
             velocityUniforms["activeBoids"] = { value: activeBoids };
             velocityUniforms["turbRotationMatrix"] = { value: new THREE.Matrix3() };
             velocityUniforms["uMinSpeed"] = { value: MIN_SPEED };
@@ -7657,17 +7982,9 @@ ${updateNearestCode}
             // ~69 unique vertices instead of the 144 corner-duplicated ones of the flat-shaded
             // mesh, in each of the up-to-four draws of every bird every frame. The LE rim adds
             // four triangles but reuses the skins' vertices, so the count stands.
-            const mesh = buildBirdMeshData(MORPH_HAND_LO, MORPH_HAND_HI, BODY_RING_SEGMENTS);
-
-            const instancedGeometry = new THREE.InstancedBufferGeometry();
-            instancedGeometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
-            instancedGeometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
-            instancedGeometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
-            // Per-vertex rig tag (see buildBirdMeshData). Shared by every instance, so this is
-            // tiny for the whole flock, not per bird.
-            instancedGeometry.setAttribute('aRig', new THREE.BufferAttribute(mesh.rigs, 3));
-            instancedGeometry.instanceCount = activeBoids;
-
+            // The reference attribute is 2 MB at MAX_BIRDS and identical for every level, so all
+            // five meshes share ONE attribute object - three.js keys its GPU buffer off the
+            // object, so it is uploaded once however many geometries hold it.
             const references = new Float32Array(MAX_BIRDS * 2);
             for (let i = 0; i < MAX_BIRDS; i++) {
                 const x = (i % WIDTH) + 0.5;
@@ -7675,7 +7992,24 @@ ${updateNearestCode}
                 references[i * 2] = x / WIDTH;
                 references[i * 2 + 1] = y / WIDTH;
             }
-            instancedGeometry.setAttribute('reference', new THREE.InstancedBufferAttribute(references, 2));
+            const referenceAttr = new THREE.InstancedBufferAttribute(references, 2);
+
+            birdLodGeometries = BIRD_LOD_MESHES.map((L, i) => {
+                const m = buildBirdMeshData(MORPH_HAND_LO, MORPH_HAND_HI, L.ringSegments, L.opts);
+                const g = new THREE.InstancedBufferGeometry();
+                g.name = 'bird-' + L.name;   // level i + 1
+                g.setIndex(new THREE.BufferAttribute(m.indices, 1));
+                g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+                g.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
+                // Per-vertex rig tag (see buildBirdMeshData). Shared by every instance, so this
+                // is tiny for the whole flock, not per bird.
+                g.setAttribute('aRig', new THREE.BufferAttribute(m.rigs, 3));
+                g.setAttribute('reference', referenceAttr);
+                g.instanceCount = activeBoids;
+                return g;
+            });
+            birdLodLevel = BIRD_LOD_MESHES.length;
+            const instancedGeometry = birdLodGeometries[birdLodLevel - 1];
 
             material = new THREE.ShaderMaterial({
                 uniforms: {
@@ -7917,6 +8251,20 @@ ${updateNearestCode}
                 const matB = new THREE.MeshBasicMaterial({ color: 0x0000ff });
                 debugTargetB = new THREE.Mesh(geoB, matB);
                 scene.add(debugTargetB);
+
+                // One unit sphere per front slot, scaled to that front's radius each step. Green
+                // where the news it carries is ATTRACTION, magenta where it is repulsion, so the
+                // shells the flock is divided into are readable at a glance. Unit radius so a
+                // single geometry serves every slot.
+                const shellGeo = new THREE.SphereGeometry(1, 24, 16);
+                debugWaveShells = [];
+                for (let i = 0; i < TARGET_WAVE_MAX * 2; i++) {
+                    const mesh = new THREE.Mesh(shellGeo, new THREE.MeshBasicMaterial({
+                        color: 0xffffff, wireframe: true, transparent: true, opacity: 0.12, depthWrite: false }));
+                    mesh.visible = false;
+                    scene.add(mesh);
+                    debugWaveShells.push(mesh);
+                }
             }
 
             if (DEBUG_SUN) {
@@ -8125,6 +8473,25 @@ ${updateNearestCode}
             get shownBirds()      { return smoothActiveBoids; },
             get simulatedBirds()  { return velocityUniforms ? velocityUniforms['activeBoids'].value : 0; },
             get instanceCount()   { return birdMesh ? birdMesh.geometry.instanceCount : 0; },
+            get lodLevel()        { return birdLodLevel; },
+            get lodName()         { return BIRD_LOD_MESHES[birdLodLevel - 1].name; },
+            get lodTriangles()    { return birdMesh ? birdMesh.geometry.index.count / 3 : 0; },
+            // The apparent wingspan the level was chosen from, in pixels of the bird buffer.
+            get lodPixels()       { return Math.round(birdLodPixels * 100) / 100; },
+            get lodThresholds()   { return { steps: BIRD_LOD_PIXEL_STEPS, hysteresis: BIRD_LOD_HYSTERESIS,
+                                             maxLevel: BIRD_LOD_MAX_LEVEL, forced: birdLodForced,
+                                             useFlockDistance: BIRD_LOD_USE_FLOCK_DISTANCE }; },
+            get lodLadder()       { return birdLodGeometries ? birdLodGeometries.map((g, i) => ({
+                                        level: i + 1, name: BIRD_LOD_MESHES[i].name,
+                                        triangles: g.index.count / 3,
+                                        vertices: g.attributes.position.count })) : null; },
+            // Pin a mesh level (1..5) to look at it in the live scene; call with no argument
+            // (or -1) to hand it back to the apparent size.
+            forceLod: function (level) {
+                birdLodForced = (level === undefined || level === null || level < 1)
+                    ? -1 : Math.min(BIRD_LOD_MESHES.length, level | 0);
+                return birdLodForced < 0 ? 'automatic' : BIRD_LOD_MESHES[birdLodForced - 1].name;
+            },
             get drawBound()       { return sortDrawBound; },
             get fpsCapBirds()     { return activeBoids; },
             get userBirdCount()   { return userBirdCount; },
@@ -8134,6 +8501,15 @@ ${updateNearestCode}
             // is the signature of the once-a-second stutter returning.
             get sortReseeds()     { return sortReseedCount; },
             get physicsStepMs()   { return PHYSICS_STEP; },
+            // The news each target still has in the air: how many fronts, how far each has got,
+            // and the weight it is carrying. Two entries with opposite signs means the flock is
+            // genuinely split - one shell being pulled while the next is pushed.
+            get targetWaves()     { return {
+                                        speed: TARGET_WAVE_SPEED_MULT * MAX_SPEED,
+                                        A: { base: targetABase, atTarget: targetAWeight,
+                                             fronts: targetAWaves.map(w => ({ r: Math.round(w.radius), to: Number(w.to.toFixed(2)) })) },
+                                        B: { base: targetBBase, atTarget: targetBWeight,
+                                             fronts: targetBWaves.map(w => ({ r: Math.round(w.radius), to: Number(w.to.toFixed(2)) })) } }; },
             get sortPassesPerFrame() { return SORT_PASSES_PER_FRAME; },
             get waterReflection() { return !!waterReflector; },
             // Read back a sample of the per-bird pose textures. xAxisBanked must be unit length
@@ -8837,7 +9213,17 @@ ${updateNearestCode}
             renderer.setClearColor(0x000000, 0);
             renderer.clear();
             birdMesh.material = inspectPanelMaterial;
+            // The panel is the one place a bird is genuinely large on screen, so it always draws
+            // the full mesh whatever the flock's own level is - swapped for this pass alone, the
+            // same way the material is.
+            const panelGeo = birdMesh.geometry;
+            const panelFine = birdLodGeometries && birdLodGeometries[birdLodGeometries.length - 1];
+            if (panelFine && panelFine !== panelGeo) {
+                panelFine.instanceCount = panelGeo.instanceCount;
+                birdMesh.geometry = panelFine;
+            }
             renderer.render(scene, inspectPanelCamera);
+            birdMesh.geometry = panelGeo;
             birdMesh.material = material;
 
             // 3. Composite the panel onto the screen inside the DOM frame's rounded rect.
@@ -8989,27 +9375,13 @@ ${updateNearestCode}
                         velocityUniforms["boundsTiltAngle"].value = BOUNDARY_TILT_ANGLE * Math.PI / 180;
                         
 
-                        // --- Target flips (attract <-> repel) and reversals (orbit direction) ---
+                        // --- Target reversals (orbit direction) and flips (attract <-> repel) ---
                         // Both are per target and on independent random timers, so A and B are
-                        // never in step. The magnitude is re-rolled on each flip as well as the
-                        // sign, so the flock does not settle into a predictable two-beat.
-                        targetAFlipTimer -= PHYSICS_STEP;
-                        if (targetAFlipTimer <= 0) {
-                            targetAWeightStart = targetAWeight;
-                            const sign = targetAWeightTarget >= 0 ? -1.0 : 1.0;   // always flip
-                            targetAWeightTarget = sign * randRange(0.5, 1.0);
-                            targetATransition = TARGET_FLIP_FADE;
-                            targetAFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
-                        }
-                        targetBFlipTimer -= PHYSICS_STEP;
-                        if (targetBFlipTimer <= 0) {
-                            targetBWeightStart = targetBWeight;
-                            const sign = targetBWeightTarget >= 0 ? -1.0 : 1.0;
-                            targetBWeightTarget = sign * randRange(0.5, 1.0);
-                            targetBTransition = TARGET_FLIP_FADE;
-                            targetBFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
-                        }
-
+                        // never in step. Reversals are settled here because the orbit integration
+                        // below reads targetADir/targetBDir; the flips wait until the targets have
+                        // been placed, since a flip's front has to start from where its target
+                        // actually IS at that instant.
+                        //
                         // Direction reversals are INSTANT by design - the sudden change of the
                         // attractor's travel is the whole point, and the target itself is invisible
                         // so nothing is seen to snap. The flock's own inertia smooths the response.
@@ -9022,21 +9394,6 @@ ${updateNearestCode}
                         if (targetBReverseTimer <= 0) {
                             targetBDir = -targetBDir;
                             targetBReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
-                        }
-
-                        const crossFade = (timer, start, end) => {
-                            if (TARGET_FLIP_FADE <= 0) return end;
-                            const t = 1.0 - Math.max(0, timer) / TARGET_FLIP_FADE;
-                            const smoothT = t * t * (3 - 2 * t);
-                            return start + (end - start) * smoothT;
-                        };
-                        if (targetATransition > 0) {
-                            targetATransition -= PHYSICS_STEP;
-                            targetAWeight = crossFade(targetATransition, targetAWeightStart, targetAWeightTarget);
-                        }
-                        if (targetBTransition > 0) {
-                            targetBTransition -= PHYSICS_STEP;
-                            targetBWeight = crossFade(targetBTransition, targetBWeightStart, targetBWeightTarget);
                         }
 
                         const tiltAngle = BOUNDARY_TILT_ANGLE * Math.PI / 180;
@@ -9070,10 +9427,58 @@ ${updateNearestCode}
                         placeTargetOnOrbit(tempPosA, targetAOrbitAngle, zWanderA, orbitTimeSec, 0.0, halfX, halfY, halfZ, boxCenterY, cTilt, sTilt);
                         placeTargetOnOrbit(tempPosB, targetBOrbitAngle, zWanderB, orbitTimeSec, 3.1, halfX, halfY, halfZ, boxCenterY, cTilt, sTilt);
 
+                        // --- Flips, and the fronts that carry them out through the flock ---
+                        // The magnitude is re-rolled on each flip as well as the sign, so the flock
+                        // does not settle into a predictable two-beat.
+                        //
+                        // Front speed is a multiple of the birds' own cruise ceiling, and MAX_SPEED
+                        // is retuned live for bird size and count, so it is read every step rather
+                        // than baked in. Units are per 60fps frame, like MAX_SPEED, so a step
+                        // advances a front by its own frame count - the shader's uDelta.
+                        const waveSpeed = Math.max(TARGET_WAVE_SPEED_MULT, 0.0) * MAX_SPEED;
+                        // Everything a front has to outrun: the centre of the flock's own volume,
+                        // and the radius around it that still contains birds. Deliberately generous
+                        // - it only decides when a front is old enough to throw away. Birds overrun
+                        // the nominal box by roughly the overshoot fractions the orbits allow for,
+                        // and the vertical axis gets a full half-height of slack on top.
+                        const waveCenterZ = (BOUNDARY_Z_MIN + BOUNDARY_Z_MAX) * 0.5;
+                        targetWaveCenter.set(0, boxCenterY, waveCenterZ);
+                        const flockReach = Math.hypot(halfX * (1.0 + TARGET_ORBIT_OVERSHOOT_FRACTION_X),
+                                                      halfY * 2.0,
+                                                      halfZ * (1.0 + TARGET_ORBIT_OVERSHOOT_FRACTION_Z));
+                        // TARGET_FLIP_FADE is a duration AT the front, so in space it is that many
+                        // frames of travel - the crossfade becomes the thickness of the shell.
+                        // With propagation off there is no shell to spread it over, so it lapses.
+                        const waveFade = waveSpeed > 0.0 ? waveSpeed * TARGET_FLIP_FADE * 0.06 : 0.0;
+
+                        targetAFlipTimer -= PHYSICS_STEP;
+                        if (targetAFlipTimer <= 0) {
+                            const sign = targetAWeight >= 0 ? -1.0 : 1.0;   // always flip
+                            const next = sign * randRange(0.5, 1.0);
+                            emitTargetWave(targetAWaves, tempPosA, targetAWeight, next, waveSpeed, targetWaveCenter, flockReach);
+                            targetAWeight = next;
+                            targetAFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
+                        }
+                        targetBFlipTimer -= PHYSICS_STEP;
+                        if (targetBFlipTimer <= 0) {
+                            const sign = targetBWeight >= 0 ? -1.0 : 1.0;
+                            const next = sign * randRange(0.5, 1.0);
+                            emitTargetWave(targetBWaves, tempPosB, targetBWeight, next, waveSpeed, targetWaveCenter, flockReach);
+                            targetBWeight = next;
+                            targetBFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
+                        }
+
+                        const waveAdvance = waveSpeed * (PHYSICS_STEP / (1000 / 60));
+                        targetABase = targetWaveStep(targetAWaves, waveAdvance, waveFade, targetWaveCenter, flockReach, targetABase);
+                        targetBBase = targetWaveStep(targetBWaves, waveAdvance, waveFade, targetWaveCenter, flockReach, targetBBase);
+
                         velocityUniforms["targetA"].value.copy(tempPosA);
                         velocityUniforms["targetB"].value.copy(tempPosB);
-                        velocityUniforms["uTargetAWeight"].value = targetAWeight;
-                        velocityUniforms["uTargetBWeight"].value = targetBWeight;
+                        const waveCountA = packTargetWaves(targetAWaves, 0);
+                        const waveCountB = packTargetWaves(targetBWaves, 2);
+                        velocityUniforms["uTargetWaveState"].value.set(waveCountA, waveCountB, targetABase, targetBBase);
+                        targetWaveTexture.needsUpdate = true;   // 40 x 4 RGBA texels, ~2.5 KB
+                        velocityUniforms["uTargetWaveFade"].value = waveFade;
 
                         // Wind logic
                         if (!ENABLE_WIND) {}
@@ -9165,6 +9570,17 @@ ${updateNearestCode}
                         if (DEBUG_TARGETS && debugTargetA && debugTargetB) {
                             debugTargetA.position.copy(velocityUniforms["targetA"].value);
                             debugTargetB.position.copy(velocityUniforms["targetB"].value);
+                            let shell = 0;
+                            for (const waves of [targetAWaves, targetBWaves]) {
+                                for (let i = 0; i < waves.length && shell < debugWaveShells.length; i++, shell++) {
+                                    const w = waves[i], mesh = debugWaveShells[shell];
+                                    mesh.position.set(w.ox, w.oy, w.oz);
+                                    mesh.scale.setScalar(Math.max(w.radius, 0.001));
+                                    mesh.material.color.setHex(w.to >= 0 ? 0x33ff88 : 0xff33aa);
+                                    mesh.visible = true;
+                                }
+                            }
+                            for (; shell < debugWaveShells.length; shell++) debugWaveShells[shell].visible = false;
                         }
 
                         // Compute Physics - over the live rows only, see updatePruneBound()

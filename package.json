@@ -20,7 +20,13 @@
     "build:android:debug": "npm run prebuild:android && node -e \"require('fs').mkdirSync('android/app/src/main/assets', {recursive:true})\" && npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res && node scripts/gradle.js assembleDebug",
     "install:android": "adb install -r android/app/build/outputs/apk/debug/app-debug.apk",
     "deploy:android": "npm run build:android:debug && npm run install:android",
-    "vendor": "node scripts/vendor.js"
+    "vendor": "node scripts/vendor.js",
+    "tools:verify": "node tools/verify-poses.js",
+    "tools:poses": "node tools/render-poses.js",
+    "tools:shot": "node tools/shoot.js",
+    "tools:measure": "node tools/measure-live.js",
+    "tools:flock": "node tools/flock-metrics/run.mjs",
+    "tools:clean": "node -e \"const f=require('fs'),p=require('path');for(const x of f.readdirSync('public'))if(/^_m_.*[.]html$/.test(x))f.unlinkSync(p.join('public',x));console.log('scratch variants removed')\""
   },
   "dependencies": {
     "@expo/metro-runtime": "~4.0.1",

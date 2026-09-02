@@ -167,7 +167,7 @@ then clamped; there they are directly comparable as shares: The others are const
 |---|---|---|
 | Boundary | `BOUNDARY_WEIGHT` 0.04 | The containment bowl. Exponential in depth, so it is near zero mid-box and dominant at the edge. |
 | Turbulence | `BASE_TURBULENCE_WEIGHT` 0.02 | Imposed wind noise, scaled down as bird count rises. |
-| Targets | `TARGET_WEIGHT` 0.2 | Two orbiting attractors that flip between attracting and repelling on independent timers. |
+| Targets | `TARGET_WEIGHT` 0.2 | Two orbiting attractors that flip between attracting and repelling on independent timers. Each flip travels outward from the target at `TARGET_WAVE_SPEED_MULT` x max speed, so near birds turn before far ones. |
 | Predator | `PREDATOR_WEIGHT` 15.0 | Scatter response. Deliberately large enough to swamp everything else while active. |
 
 These are live values and move as the flock is tuned - treat the shares as a way of reading the
@@ -214,6 +214,22 @@ This is where the pride lives. Getting a quarter-million independent agents to t
 - That wing also **changes shape with what the bird is doing**. It is rigged as two hinges — the hand rotates about the wrist, the whole wing about the shoulder — so each flight mode is a set of angles on the same outline, and the modes compose. A bird folds its wings as it speeds up (span 1.0 &rarr; 0.72, sweep 9&deg; &rarr; 48&deg;, tail furled to a spike), flexes them on the **upstroke** (span ratio 0.41 — the downstroke is the spread, force-producing posture), throws its wrists **forward** with the tail fanned when it brakes, and in a banked turn sweeps the *outer* wing forward while the inner tracks back. See **[docs/WING_MORPHING.md](docs/WING_MORPHING.md)** for the measurements and for three things the flight literature corrected.
 - **Banking precedes the turn**, because that is the causal order: a bird rolls, and the tilted lift vector then bends its path. The roll answers the un-lagged steering command while the heading develops through a `BANK_LEAD_TIME` lag (0.35 s), so the bank leads the turn and the turn coasts out after the bird has levelled. The bank angle itself comes from the coordinated-turn relation `tan φ = v·ω/g`, calibrated so a real starling's 81°/s turn reads as a 60° bank, and the beat follows the flight state — slow flight and flares beat harder, shallow descents glide, banked turns stay powered. [docs/WING_MORPHING.md](docs/WING_MORPHING.md) has the measurements.
 
+### Checking any of this
+
+The flock lives on the GPU, so almost none of the above can be verified by reading code. The
+repo ships four tools for it — replay the wing maths on the shipped mesh, sweep the pose
+geometry for broken states, photograph the running sim, and read per-bird state back off the
+GPU while it flies:
+
+```bash
+npm run tools:verify     # pose invariants and literature targets
+npm run tools:poses      # draw the bird in a set of poses
+npm run tools:shot       # screenshot the running sim (--big for close-ups)
+npm run tools:measure    # measure the live flock, or A/B two builds
+```
+
+They are meant to be extended as the simulation changes — see **[docs/TESTING.md](docs/TESTING.md)**.
+
 ### Performance that tunes itself
 
 On launch, Starlings spends ~3 seconds measuring your device's peak frame rate. From that it derives a target band, then **adds birds while you have headroom and sheds them the instant frames dip** — in small per-frame increments so you never see a pop. If it hits a performance ceiling it remembers it, but it keeps probing, and the moment your device proves it can do more (you closed a background tab, the scene got simpler) it lifts the cap again. The bird count is also seeded from your **screen resolution** — more pixels, more birds — so a phone and a 4K monitor each get a flock that fits.
@@ -230,6 +246,7 @@ Each force acts within its own **radius** and carries its own weight; the shader
 
 - **Separation, Alignment, Cohesion** — the three core principles, each with its own falloff. Separation uses a smooth quadratic ramp so birds ease apart instead of "popping"; cohesion quietly boosts itself for stragglers so lost birds hurry back.
 - **Wandering attractors** — two invisible targets circle the flock on elliptical orbits, periodically swapping influence between attraction and repulsion. They give the flock somewhere to *go*, like a roost or a thermal, and per-bird jitter on the targets prevents everyone collapsing onto a single line. The simulation works without them but without a *will* of sorts, they're much less interesting. Plus, real murmurations do seem to swirl around certain areas and then be attracted to another nearby spot. This mimics that. Crucially the orbits stay **outside the volume the birds can reach** — an attractor the flock can actually arrive at makes it *burst*, since birds converge on the point, overshoot it (they can't brake), spray out the far side and get reeled back in. Kept out of reach, the same force reads as a sustained lean and stream. Each orbit is proportioned to the box's own width and depth, paced at constant speed rather than constant angular rate so it doesn't rocket along the long sides, and its depth breathes semi-randomly so no lap repeats.
+- **News travels at a finite speed** — a flip used to reach every bird in the same frame, so the whole flock reversed its lean as one body: a switch being thrown, not something spreading. Now each flip emits a **front** from wherever its target was standing, expanding at a set multiple of the birds' own top speed (2x by default), and a bird keeps acting on the old instruction until that front sweeps past it. Because flips come faster than a front can cross the box, a target usually has **several fronts in the air at once** — the older one still pushing the far birds while a newer one pulls the near ones. One lure can therefore be doing opposite things to different parts of the flock at the same moment, which is what tears it into sub-flocks that later re-merge.
 - **Soft boundaries** — an invisible, slightly tilted box whose size is **computed live from your screen's aspect ratio and field of view**, so the spectacle always fills the frame. The containment force starts gentle and grows **exponentially** the further a bird strays out of bounds, turning escapees back smoothly rather than bouncing them off a wall.
 - **Turbulence** — a rotating 3D noise field that breathes undulation through the flock, slightly stronger near the top so the murmuration never flattens out.
 - **The predator** — your touch or pointer location is projected straight into the 3D scene as a ray and birds within range flee it in the horizontal plane, with the panic fading smoothly in and out.
