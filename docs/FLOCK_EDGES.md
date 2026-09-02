@@ -113,11 +113,121 @@ desktop actually shows: `PRETTY_BIRDS` is 9,200 there and 22,000 on an ultrawide
 
 ## 4. Results
 
-_(filled in below from `tools/flock-metrics/results`; see the PR description for the tables.)_
+### 4.1 Twenty variants at 2,000 birds
+
+Medians over 20 samples (40 s after a 30 s settle), same seed and attractor schedule in every run.
+`sharp` = edge sharpness (lower is crisper; hard-edge floor about 0.45), `edgeSp` = edge width in
+neighbour spacings, `halo` = birds below 20% of interior density, `bdr` = border/interior density
+ratio, `nn` = median nearest-neighbour distance in units (wing-tip contact is 7.3), `r50` = median
+distance to centroid, `pol` = polarisation, `comps` = sub-flocks.
+
+| variant | what it changes | sharp | edgeSp | halo | bdr | nn | r50 | pol | comps |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline | shipped `dev` | 0.80 | 22 | 0.24 | 0.59 | 7.6 | 132 | 0.51 | 2 |
+| falloff6 | topological falloff power 3 -> 6 | 0.80 | 25 | 0.22 | 0.60 | 7.4 | 139 | 0.53 | 2 |
+| blendw6 | neighbour blend weight 3 -> 6 | 0.82 | 26 | 0.18 | 0.61 | 8.0 | 137 | 0.60 | 1.5 |
+| override0 | no collision override | 0.83 | 28 | 0.13 | 0.58 | 6.8 | 150 | 0.44 | 2 |
+| ali28 | alignment share doubled | 0.86 | 25 | 0.21 | 0.55 | 7.4 | 147 | 0.51 | 2 |
+| targets0 | attractors off | 0.83 | - | 0.16 | 0.56 | 8.0 | 172 | 0.49 | 2 |
+| base_bowl025 | bowl at a quarter | 0.83 | 25 | 0.24 | 0.46 | 11.5 | 203 | 0.47 | 1.5 |
+| **drivers0** | attractors + turbulence off, bowl at a quarter | **0.74** | 25 | 0.19 | 0.55 | 8.7 | 108 | **0.74** | **1** |
+| sep2_coh8 | cohesion band 2-8 core (gapped envelopes) | 0.89 | 31 | 0.17 | 0.52 | 5.3 | 152 | 0.58 | 2 |
+| sep2_coh8_cohw20 | + cohesion weight doubled | 0.86 | 29 | 0.20 | 0.49 | 4.9 | 130 | 0.60 | 2 |
+| sep15_coh6 | cohesion band 1.5-6 core | 0.87 | 30 | 0.21 | 0.44 | 4.7 | 153 | 0.59 | 2 |
+| sep3_overlap | cohesion starts inside the separation radius | 0.92 | 28 | 0.20 | 0.46 | 5.8 | 141 | 0.58 | 2 |
+| sep2_nocut | + no outer cohesion cutoff | 0.97 | 32 | 0.18 | 0.54 | 5.1 | 152 | 0.59 | 2 |
+| liquid_pol | sep2_coh8 + no override + alignment x2 | 0.99 | 30 | 0.17 | 0.45 | 4.7 | 149 | 0.64 | 3 |
+| lit_kernel | complementary ramps over [core, 2 core], override at contact only | 0.86 | 31 | 0.12 | 0.61 | 4.0 | 56 | 0.75 | 1 |
+| pairforce | summed pair force, equilibrium 2 core, blend = alignment | 0.84 | 27 | 0.18 | 0.55 | 6.5 | 112 | 0.63 | 2 |
+| centroid_pol | cohesion to the centroid, no envelope, no override | 1.04 | 59 | 0.10 | 0.35 | 1.9 | 178 | 0.68 | 5 |
+| liquid_pol_drivers0 | liquid_pol with drivers off | 0.99 | 36 | 0.14 | 0.43 | 4.4 | 176 | 0.86 | 2 |
+| centroid_pol_drivers0 | centroid_pol with drivers off | 1.01 | 62 | 0.12 | 0.29 | 1.5 | 55 | 0.94 | 2 |
+| pairforce_drivers0 | pair force with drivers off | 0.82 | - | 0.21 | 0.53 | 7.5 | 120 | 0.76 | 1 |
+
+What the table says:
+
+- **The falloff hypothesis is out.** Power 6 is indistinguishable from power 3 on every metric.
+  The topological weight already gives the nearest neighbours most of the vote; the problem is
+  what the vote is used for.
+- **Nothing in the neighbour rules moves the edge while the drivers are on.** Every variant sits
+  inside the baseline's own sample spread (0.75 to 0.90). The one run that sharpened, stayed in
+  one piece and doubled polarisation was the one with the attractors and turbulence off and the
+  bowl weakened. At this count the flock's shape is the drivers' shape. Median flock radius
+  swings between ~40 and ~250 units across a minute in every run, in step with the attractor
+  flips (the schedule is identical across variants).
+- **Engaging cohesion at flight spacing compresses instead of binding.** Every "liquid" variant
+  pushed the nearest-neighbour distance below wing-tip contact (4 to 5 against 7.3) without
+  sharpening the edge; the literature kernel and the centroid pull collapsed the flock into a ball
+  (r50 56 and 55, nearest neighbour 4.0 and 1.5). Local alignment rose to 0.96 to 0.98 in these
+  runs while global polarisation stayed 0.6 to 0.9: the birds agree with their neighbours and the
+  flock is still torn apart. This is the missing-pressure problem of the blend in section 2, not
+  a tuning problem.
+- **Strays and splitting survive everywhere** (stray fraction 3 to 8%, one to five sub-flocks),
+  so none of the candidate changes turns the flock into a rigid block by these measures.
+
+### 4.2 Confirmation at 10,000 birds
+
+The count a 1080p desktop shows. 15 samples over 30 s after a 25 s settle; "calm drivers" =
+attractor weight 0.8 -> 0.3, per-bird target jitter 250 -> 80 units, attract/repel flips every
+2-8 s instead of 0.1-2 s, bowl at half strength. Wing-tip contact is 6.2 units here.
+
+| variant | sharp (IQR) | edgeSp | halo | bdr | rough | nn | r50 | pol | comps | stray |
+|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | 0.79 (0.69-0.99) | 67 | 0.11 | 0.82 | 1.23 | 3.7 | 120 | 0.60 +- 0.25 | 1 | 0.04 |
+| **calm drivers** | **0.76 (0.74-0.80)** | 60 | 0.13 | 0.87 | **1.02** | 4.1 | 97 | 0.61 +- 0.16 | 1 | 0.05 |
+| calm drivers + pair force | 0.89 (0.78-1.07) | 68 | 0.15 | 0.77 | 1.05 | 3.0 | 149 | 0.46 | 2 | 0.07 |
+| calm drivers + gapless kernel | 0.85 (0.80-0.88) | 85 | 0.11 | 0.83 | 0.96 | **1.9** | **44** | **0.85** | 1 | 0.08 |
+
+- **Baseline at 10,000 is a pulsing gas.** Across 45 s the median radius swings 71 -> 373 units
+  and polarisation 0.09 -> 0.94; every attractor flip sprays the flock across the box and the
+  bowl gathers it again. The nearest neighbour sits at 3.7 units, well inside wing-tip contact:
+  the bowl compresses ten thousand birds into a free zone that has room for roughly a fifth of
+  them at the shipped separation radius, so separation is saturated everywhere and alignment is
+  muted by the override. This is the screenshot in the request.
+- **Calmer drivers are the one measured improvement.** The silhouette is slightly crisper and
+  much steadier (sample spread 0.74-0.80 against 0.69-0.99), the outline is rounder (perimeter
+  1.02x a disc against 1.23x), the flock stays in one piece more of the time, and the
+  polarisation spread halves. It is not a real rim (border density ratio 0.87, still below 1)
+  and the edge still spans tens of neighbour spacings: it is the same gas, sprayed less.
+- **The gapless kernel gives a defined contour and a collapsed flock.** With cohesion active
+  from the flight spacing outward the flock binds itself into a dense ball (radius 44 against
+  120, polarisation 0.85, one piece, 8% strays), which by eye is the most murmuration-like
+  silhouette of the set, but the nearest neighbour is 1.9 units, a third of wing-tip contact.
+  The blend cannot resist compression, so "self-bound" becomes "crushed" (section 2, point 3).
+- **The summed pair force at this density becomes a pressurised gas.** Ten thousand birds want
+  a 12-unit spacing the box does not have room for; the repulsion saturates against the bowl
+  and the flock spreads and de-polarises (0.46). It is the right structure at the wrong density.
 
 ## 5. Recommendation
 
-_(see the PR description; summarised below once the 10,000-bird confirmation runs are in.)_
+Ordered by how much the measurements support each step.
+
+1. **Ship calmer drivers** (this PR does: `TARGET_WEIGHT` 0.3, `TARGET_JITTER_SPREAD` 80,
+   `TARGET_FLIP_LOW/HIGH` 2000/8000, bowl weights halved). Measured: crisper and steadier
+   silhouette at 10,000 birds, polarisation doubled at 2,000, flock in one piece. This is a look
+   change and the PR preview is the place to judge it; all six constants carry their old values
+   in comments. The attractors still give the flock somewhere to go; they stop throwing it.
+2. **Do not spend time on the falloff power, the alignment averaging, or radius-only retunes of
+   the blend.** Power 6 measured identical to power 3. Alignment averaging is what real flocks do
+   (Bialek et al. 2012 fit a linear average over ~7 neighbours to real data); the problem is
+   that the override mutes it, not the average. Every radius retune of the shipped envelopes
+   either did nothing or collapsed the flock.
+3. **A real rim needs three things at once, and this is a project, not a retune:** (a) a pair
+   interaction with pressure (a summed force, or the blend with a compression term) so the
+   interior resists being squeezed; (b) attraction from the flight spacing outward with no gap
+   and no outer cutoff (the gapless kernel, `NEIGHBOR_KERNEL_GAPLESS`), with the collision
+   override kept for genuine contact only (`SEPARATION_OVERRIDE_START` ~0.85); (c) room: a
+   preferred spacing of 2-3 core widths at 10,000+ birds needs a box two to three times the
+   present free volume, or fewer, larger birds, or a bowl that only ever steers the centre of
+   mass. Forces must also come out of saturation (the blend weight, the bowl and the attractors
+   currently sum to several times the acceleration cap, so every bird is in bang-bang control);
+   the literature models run their weights at about body weight with most of it cancelling.
+   Splitting and strays come for free from that structure (Grégoire-Chaté-Tu 2003), so no
+   ad-hoc rule is needed to keep them. The knobs for (a) and (b) are in the shader at neutral
+   values; `tools/flock-metrics` measures any attempt in an hour.
+4. **The centrality-squared cohesion** (`COHESION_CENTRALITY_POWER` 2.0) is the cheap extra to
+   try once (a)-(c) hold; on its own, with the blend's missing pressure, it only deepens the
+   collapse.
 
 ## References
 

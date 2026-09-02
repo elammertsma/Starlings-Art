@@ -1897,15 +1897,23 @@
         // birds (the funnel width did not grow with the flock). The dense head of the comet was the
         // pile-up at closest approach, and each target flip/reverse (every 1-10s) slammed the
         // stream into itself - the few-seconds-then-burst cadence.
-        const TARGET_JITTER_SPREAD = 250.0; // Test 60-250. Bigger = broader, softer streams.
-        const TARGET_WEIGHT = 0.8; // 0.1 - 0.8. This is the attraction to the targets
+        // 250 -> 80 with the calmer drivers (docs/FLOCK_EDGES.md): at 250 each bird aimed up to 125
+        // units from the target, which by itself spread the flock over a 250-unit cloud.
+        const TARGET_JITTER_SPREAD = 80.0; // 250.0. Test 60-250. Bigger = broader, softer streams.
+        // 0.8 -> 0.3 (docs/FLOCK_EDGES.md, section 4.2): measured at 10,000 birds, the attractors
+        // and bowl were setting the flock's silhouette outright - every flip sprayed the flock
+        // across the box. At 0.3 with slower flips the silhouette is crisper and much steadier
+        // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
+        // time, while the targets still give it somewhere to go.
+        const TARGET_WEIGHT = 0.3; // 0.8. 0.1 - 0.8. This is the attraction to the targets
         const TARGET_SPEED_MULT = 2.5; // 1.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
         // independently reverses the direction it travels around its orbit. Both run on their own
         // random timers per target, so A and B are never in step - that asynchrony is what makes
         // the flock break and re-form the way starlings do, rather than pulsing as one body.
-        const TARGET_FLIP_LOW = 100;    // ms between attraction/repulsion flips, per target.
-        const TARGET_FLIP_HIGH = 2000;
+        // 100-2000 -> 2000-8000: a flip every 0.1-2 s was the spray cadence (see TARGET_WEIGHT).
+        const TARGET_FLIP_LOW = 2000;   // 100. ms between attraction/repulsion flips, per target.
+        const TARGET_FLIP_HIGH = 8000;  // 2000.
         const TARGET_REVERSE_LOW = 1000; // ms between orbit-direction reversals, per target.
         const TARGET_REVERSE_HIGH = 10000;
         const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
@@ -2166,9 +2174,12 @@
         // WEIGHT = center-seeking strength (0.0 = off/neutral). START = force is zero within this
         // fraction of center->wall, then ramps to the wall.
         // X = horizontal, Y = vertical, Z = depth (toward/away from camera).
-        const BOUNDARY_SOFT_WEIGHT_X = 8.0; // 7.0. horizontal centering strength - the main knob.
-        const BOUNDARY_SOFT_WEIGHT_Y = 6.0; // 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
-        const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // 4.0. depth centering strength.
+        // Halved (8/6/6 -> 4/3/3) with the calmer attractors, docs/FLOCK_EDGES.md: at 8 the bowl
+        // out-muscled the neighbour blend (3) and compressed a 10,000-bird flock to inside
+        // wing-tip contact. Still well above the blend, so containment is unchanged in kind.
+        const BOUNDARY_SOFT_WEIGHT_X = 4.0; // 8.0 / 7.0. horizontal centering strength - the main knob.
+        const BOUNDARY_SOFT_WEIGHT_Y = 3.0; // 6.0 / 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
+        const BOUNDARY_SOFT_WEIGHT_Z = 3.0; // 6.0 / 4.0. depth centering strength.
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.7;   // 0.999. vertical free-zone fraction.
         const BOUNDARY_SOFT_START_Z = 0.4;   // 0.9. depth free-zone fraction.

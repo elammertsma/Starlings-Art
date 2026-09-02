@@ -27,10 +27,11 @@ const OVERRIDE_START = (v) => K('SEPARATION_OVERRIDE_START', '0.55', v);
 const GAPLESS = (v) => K('NEIGHBOR_KERNEL_GAPLESS', '0.0', v);
 const CENTRALITY = (v) => K('COHESION_CENTRALITY_POWER', '1.0', v);
 const PF = (w, eq = '2.0') => [K('PAIR_FORCE_WEIGHT', '0.0', w), K('PAIR_FORCE_EQ_WINGSPANS', '2.0', eq), SEPW('0.0'), COHW('0.0')];
-const TARGETW = (v) => K('TARGET_WEIGHT', '0.8', v);
+const TARGETW = (v) => K('TARGET_WEIGHT', '0.3', v);
 const TURB = (v) => K('BASE_TURBULENCE_WEIGHT', '0.06', v);
-const BOWL = (x, y, z) => [K('BOUNDARY_SOFT_WEIGHT_X', '8.0', x), K('BOUNDARY_SOFT_WEIGHT_Y', '6.0', y), K('BOUNDARY_SOFT_WEIGHT_Z', '6.0', z)];
-const SOFT_DRIVERS = [TARGETW('0.3'), K('TARGET_JITTER_SPREAD', '250.0', '80.0'), K('TARGET_FLIP_LOW', '100', '2000'), K('TARGET_FLIP_HIGH', '2000', '8000'), ...BOWL('4.0', '3.0', '3.0')];
+const BOWL = (x, y, z) => [K('BOUNDARY_SOFT_WEIGHT_X', '4.0', x), K('BOUNDARY_SOFT_WEIGHT_Y', '3.0', y), K('BOUNDARY_SOFT_WEIGHT_Z', '3.0', z)];
+// The shipped drivers ARE the calm ones now; LOUD_DRIVERS restores the pre-0.33 values.
+const LOUD_DRIVERS = [TARGETW('0.8'), K('TARGET_JITTER_SPREAD', '80.0', '250.0'), K('TARGET_FLIP_LOW', '2000', '100'), K('TARGET_FLIP_HIGH', '8000', '2000'), ...BOWL('8.0', '6.0', '6.0')];
 const DRIVERS0 = [TARGETW('0.0'), TURB('0.0'), ...BOWL('2.0', '1.5', '1.5')];
 
 export const VARIANTS = {
@@ -48,12 +49,11 @@ export const VARIANTS = {
   lit_kernel: { patches: [SEP('2.0'), GAPLESS('1.0'), OVERRIDE_START('0.85')] },
   lit_kernel_c2: { patches: [SEP('2.0'), GAPLESS('1.0'), OVERRIDE_START('0.85'), CENTRALITY('2.0')] },
   // Summed pair force (pressure), blend carrying alignment only.
-  pairforce: { patches: [...PF('0.6')] },
   pairforce_eq15: { patches: [...PF('0.6', '1.5')] },
   // How much of the shape is the box and the attractors?
+  loud_drivers: { patches: [...LOUD_DRIVERS] },            // the pre-0.33 attractors and bowl
   drivers0: { patches: [...DRIVERS0] },
-  soft_drivers: { patches: [...SOFT_DRIVERS] },
   pairforce_drivers0: { patches: [...PF('0.6'), ...DRIVERS0] },
-  pf_soft_drivers: { patches: [...PF('0.6'), ...SOFT_DRIVERS] },
-  lit_soft_drivers: { patches: [SEP('2.0'), GAPLESS('1.0'), OVERRIDE_START('0.85'), ...SOFT_DRIVERS] },
+  pf_calm: { patches: [...PF('0.6')] },                      // pair force with the shipped (calm) drivers
+  lit_calm: { patches: [SEP('2.0'), GAPLESS('1.0'), OVERRIDE_START('0.85')] },
 };
