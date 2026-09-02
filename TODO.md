@@ -7,6 +7,14 @@
 
 ## Realism roadmap
 
+[ ] Sharper flock edges - researched and measured, see docs/FLOCK_EDGES.md. Short version: the
+    fuzz is not the falloffs. Cohesion is switched off at the actual flight spacing, separation is
+    saturated on every neighbour, the collision override mutes alignment for the median bird
+    (polarisation 0.5 vs 0.96+ real), the unified blend has no pressure so a cohesive kernel
+    collapses the flock, and at low counts the attractors and bowl dictate the shape outright.
+    Gated knobs are in place (NEIGHBOR_KERNEL_GAPLESS, SEPARATION_OVERRIDE_START,
+    COHESION_CENTRALITY_POWER, PAIR_FORCE_*) and tools/flock-metrics measures any change.
+
 Ordered by realism gained per unit of work. The two big ones are interaction-model changes,
 not rendering; the cheap wins below them are already wired up as tunable constants.
 

@@ -2,8 +2,12 @@
 
 ## Branch workflow
 
-- Base every feature/fix branch off `dev`. Build and test there.
-- When done, open the PR against `dev` and merge to `dev`.
+- **Default behaviour for every task: start by creating a new branch off `dev`**
+  (`git fetch origin dev && git checkout -b <topic> origin/dev`). Never commit
+  directly to `dev` or `main`. Name the branch for the change (for example
+  `claude/sharper-flock-edges`).
+- Build and test on that branch. When done, push it and open the PR against
+  `dev`; merge to `dev` from the PR.
 - **Only promote `dev` to `main` with explicit permission** — pushing `main`
   triggers the production deploy through CI (Firebase Hosting).
 - Every PR push deploys a Firebase preview channel and the bot comments the
