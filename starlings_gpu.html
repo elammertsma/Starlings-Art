@@ -944,15 +944,19 @@
         //               own - so varying it made quality change what the birds ARE rather than how
         //               accurately they are simulated. It is also near free: the sampling loop is
         //               maxChecks-bound, and k only costs insertion-sort registers.
+        //   maxLod       : the finest bird mesh this tier will use (1 = two triangles, 5 = the
+        //                  full 76-triangle mesh). The level still DROPS below this as the birds
+        //                  get smaller on screen - see the BIRD_LOD block - so this is a ceiling,
+        //                  not a setting.
         //   swarmShadows : volumetric in-swarm shadows = two extra full scene passes (expensive).
         //   birdShadows  : per-bird drop shadow in the final composite (cheaper).
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.7,  bgBlur: 0.3,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, swarmShadows: false, birdShadows: false, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.6, waterReflection: false },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,  sortPasses: 6,  prettyScale: 0.8,  waterReflection: true  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.1,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 50,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.95, bgBlur: 0.0,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.7,  bgBlur: 0.3,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: false, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.6, waterReflection: false },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,  sortPasses: 6,  prettyScale: 0.8,  waterReflection: true  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.1,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 50,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.95, bgBlur: 0.0,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1987,6 +1991,9 @@
         // Multiplier on a bird's own half-span: 1.0 is the bird exactly, above that is slack for
         // the flap/bounce offset and the morph.
         const BIRD_CULL_SLACK = 2.0; // 2.0. Test 1.2-3.0; 0 = off. Below ~1.2 birds can pop at the frame edge.
+        // Ceiling on the bird mesh detail for this tier (see maxLod in QUALITY_MODES and the
+        // BIRD_LOD block). The level still falls below it as the birds get smaller on screen.
+        const BIRD_LOD_MAX_LEVEL = Q.maxLod;
         const BIRD_SHADOWS = Q.birdShadows; // Per quality mode. Also controls volumetric shadows?
         // Master switch for the in-swarm volumetric shadow. false skips BOTH sun passes - the
         // depth map and the density map - which is two of the four submissions of the whole
@@ -2666,6 +2673,126 @@
         // per-corner layout did.
         const BODY_RING_SEGMENTS = 8;
 
+        // --- Mesh detail (LOD) ----------------------------------------------------------------
+        // ONE mesh for the whole flock, swapped as the birds get smaller. Bird size is a pure
+        // function of the flock's fraction of MAX_BIRDS (see BIRD_SIZE in
+        // updateDynamicParameters), so that fraction is the dial: at 8% of capacity a bird is
+        // 0.55 units across, at 34% it is 0.42, and past half capacity it is a mark a pixel or
+        // two wide - with 76 triangles inside it. Measured at 20,000 birds: the flock covers
+        // 4,680 pixels of a 576x324 bird buffer, about a fifth of a pixel each.
+        //
+        // Why one global level rather than per-bird bands by distance: an instanced draw has a
+        // single index range for every instance, so bands need one draw each and every bird is
+        // issued in all of them. A bird rejected in the vertex shader was measured to cost what
+        // a drawn one costs - 1,602ms against 1,583ms for the full pass - because the cost is
+        // vertex processing and primitive assembly, which happen either way. Three draws cost
+        // three draws. One global level costs nothing extra and captures most of the win: the
+        // main bird pass is ~394ms of fixed cost plus ~15.6ms per triangle, so 76 -> 28
+        // triangles takes it from ~1,579ms to ~831ms.
+        //
+        // The silhouette is what survives: measured content widths across the coarser meshes are
+        // 442/437/430 px in the downstroke and 552/552/551 px in the dive fold. What goes is
+        // interior tessellation, which is the part a one-pixel bird cannot show.
+        const BIRD_LOD_ENABLED = true;
+
+        // Five meshes, coarsest first, so index = level - 1. Built once at load; all five share
+        // one reference attribute, so a swap is an attribute rebind and nothing is re-uploaded.
+        // See buildBirdMeshData for what each option drops.
+        const BIRD_LOD_MESHES = [
+            // L1 - just wings: one triangle each, no thickness, no body, no tail.
+            { name: 'L1', ringSegments: 3, opts: { rings: 0, wingKeep: [0, 1, 6],
+                                                   singleSkinWings: true, noTail: true } },
+            // L2 - wings regain their thickness (and with it the leading edge), still no body.
+            //      The roots reach x = 0.1 either side, so the two wings meet at the centreline.
+            { name: 'L2', ringSegments: 3, opts: { rings: 0, wingKeep: [0, 1, 4, 6],
+                                                   noRim: true, noTail: true } },
+            // L3 - a torso comes back, as a triangular prism, plus a single-skin tail.
+            { name: 'L3', ringSegments: 3, opts: { wingKeep: [0, 1, 4, 6], singleSkinWings: true,
+                                                   noRim: true, singleTail: true } },
+            // L4 - six-sided torso, five-point wing with thickness.
+            { name: 'L4', ringSegments: 6, opts: { wingKeep: [0, 1, 3, 5, 6],
+                                                   noRim: true, singleTail: true } },
+            // L5 - what ships today. Byte-identical to the single mesh this replaced.
+            { name: 'L5', ringSegments: BODY_RING_SEGMENTS, opts: {} },
+        ];
+        //                                    L1   L2   L3   L4   L5
+        // triangles                           2    8   24   50   76
+        // unique vertices                     6   16   25   49   69
+
+        // The level is chosen from the bird's APPARENT WINGSPAN IN PIXELS, not from a distance or
+        // a bird count, because pixels are what decide whether tessellation can be seen at all.
+        // The estimate folds in the four things that matter and a world-space band misses: the
+        // bird's own size (BIRD_SIZE, which tracks the flock count), the render resolution and
+        // DPR, the field of view, and the distance to the flock.
+        //
+        // Steps are the wingspan at or above which each level is used. Rough anchor for tuning: a
+        // mesh of T triangles across P pixels of span gives on the order of P*P/(2T) pixels per
+        // triangle, so a triangle stops being resolvable somewhere under a couple of pixels of
+        // area. Measured on this scene: at the ~22,000 birds Pretty Mode targets, a bird spans
+        // about 13 px on a 1440x900 desktop at DPR 2, about 9 px on a phone, and about 2.6 px in
+        // a 640x360 window at DPR 1.
+        const BIRD_LOD_PIXEL_STEPS = [2, 4, 10, 22]; // px of wingspan to reach L2, L3, L4, L5. Test 1.5-40.
+        // Fractional overlap either side of each step, so a bird hovering on a boundary does not
+        // swap mesh every frame. 0.12 = a step at 10 px rises at 11.2 and falls at 8.8.
+        const BIRD_LOD_HYSTERESIS = 0.12; // 0.12. Test 0.05-0.25; 0 = swap the instant a step is crossed.
+
+        // Whether the camera-to-flock distance enters the estimate at all.
+        //   true  - the level follows the flock as it moves toward or away from the camera, which
+        //           is the physically right answer but means the WHOLE flock steps down a level
+        //           when its centre drifts past a boundary, and a stray bird close to the lens is
+        //           still drawn at the distant flock's level.
+        //   false - distance is pinned at BIRD_LOD_REFERENCE_DISTANCE, so the level responds only
+        //           to bird size and resolution and holds still while the flock moves.
+        const BIRD_LOD_USE_FLOCK_DISTANCE = true;  // true. Set false if the flock's drift makes the mesh visibly step.
+        const BIRD_LOD_REFERENCE_DISTANCE = 372;   // 372. World units, used when the toggle above is false.
+                                                   // ~ the camera at z = 180 to the containment box centre at z = -192.
+
+        let birdLodGeometries = null;   // built once at load; all five share one reference attribute
+        let birdLodLevel = BIRD_LOD_MESHES.length;   // 1..5
+        let birdLodForced = -1;         // >= 1 pins a level; starlingsDebug.forceLod() sets it
+        let birdLodPixels = 0;          // last apparent wingspan estimate, for the debug surface
+        const _lodFlockCentre = new THREE.Vector3();
+
+        // Apparent wingspan in pixels of the BIRD BUFFER - not the canvas. The birds are rendered
+        // into birdRenderTarget at RENDER_SCALE x DPR and only then blurred up, so that buffer is
+        // where a triangle either resolves or does not.
+        function birdApparentWingspanPx() {
+            const h = (birdRenderTarget && birdRenderTarget.height)
+                   || (renderer && renderer.domElement ? renderer.domElement.height : 1080);
+            const fov = (camera ? camera.fov : CAMERA_FOV) * Math.PI / 360;
+            const focalPx = h / (2 * Math.tan(fov));
+            const spanWorld = 2 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
+            let dist = BIRD_LOD_REFERENCE_DISTANCE;
+            if (BIRD_LOD_USE_FLOCK_DISTANCE && camera) {
+                _lodFlockCentre.set(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5,
+                                    (BOUNDARY_Z_MIN + BOUNDARY_Z_MAX) * 0.5);
+                dist = Math.max(1, camera.position.distanceTo(_lodFlockCentre));
+            }
+            return spanWorld * focalPx / dist;
+        }
+
+        // Hysteresis: each step sits further away in the direction that would CHANGE the current
+        // level, so the estimate has to move clear of a boundary before the mesh swaps.
+        function birdLodLevelFor(px, current) {
+            const h = BIRD_LOD_HYSTERESIS;
+            let level = 1;
+            for (let i = 0; i < BIRD_LOD_PIXEL_STEPS.length; i++) {
+                const step = BIRD_LOD_PIXEL_STEPS[i] * (current <= i + 1 ? 1 + h : 1 - h);
+                if (px >= step) level = i + 2;
+            }
+            return Math.min(level, BIRD_LOD_MAX_LEVEL);
+        }
+
+        function setBirdLodLevel(level) {
+            level = Math.max(1, Math.min(BIRD_LOD_MESHES.length, level | 0));
+            if (!birdMesh || !birdLodGeometries || level === birdLodLevel) return;
+            const next = birdLodGeometries[level - 1];
+            if (!next) return;
+            next.instanceCount = birdMesh.geometry.instanceCount;
+            birdMesh.geometry = next;
+            birdLodLevel = level;
+        }
+
         // Builds the starling mesh as INDEXED data with selectively smoothed normals.
         //
         // Pure data in, pure data out - no THREE - so it can be unit-tested headlessly. Returns
@@ -2694,7 +2821,25 @@
         // only the body gains ring vertices (see BODY_RING_SEGMENTS). Wing tips stay pinned at
         // x = +-4.0 and the widest body ring at 0.328 still clears the shader's wingMask
         // threshold of 0.35.
-        function buildBirdMeshData(morphHandLo, morphHandHi, ringSegments) {
+        function buildBirdMeshData(morphHandLo, morphHandHi, ringSegments, lodOpts) {
+            // lodOpts drops detail for the reduced meshes (see BIRD_LOD_MESHES):
+            //   wingKeep         indices into the wing outline to keep; always include the root,
+            //                    the tip and the trailing root so the span and the flank join
+            //                    are unchanged
+            //   singleSkinWings  top skin only - the wing loses its thickness and becomes a
+            //                    plane, which DoubleSide still shades from either face
+            //   noRim            skip the leading-edge rim quad (implied by singleSkinWings,
+            //                    which leaves no bottom skin for it to close against)
+            //   rings            how many of the three body cross-sections to build: 3 (whole
+            //                    torso), 2 (head and breast, no belly), or 0 (no body at all -
+            //                    the wing roots reach x = 0.1 either side, so the two wings
+            //                    still meet at the centreline and read as one shape)
+            //   singleTail       top tail skin only
+            //   noTail           no tail
+            const LOD = lodOpts || {};
+            const wantRings = LOD.rings === undefined ? 3 : LOD.rings;
+            const bothSkins = !LOD.singleSkinWings;
+            const wantRim = !LOD.noRim && bothSkins;
             const bodyRings = [
                 // [z, halfWidth, halfHeight, centreY]
                 [ 1.30, 0.210, 0.245, 0.050],   // head, ~2.0 cm across
@@ -2716,6 +2861,9 @@
                 [1.600, 0.170, -0.930, 0.015],  // kinkTE - secondaries bulge, 40% of the semi-span
                 [0.100, 0.170, -0.900, 0.020],  // rootTE - meets the flank by the tail base
             ];
+            // Subsampled outline for the reduced meshes. The full literal above keeps the name
+            // tools/lib/sim-source.js reads it by, so leave it as 'const wing = ['.
+            const wingPts = LOD.wingKeep ? LOD.wingKeep.map(i => wing[i]) : wing;
             // Tail: short and square. REST dimensions - the morph scales the width at runtime.
             const tailRoot = [0.130, 0.050, -0.780, 0.035];  // [halfWidth, y, z, halfThickness]
             const tailEdge = [0.600, 0.020, -2.400, 0.012];
@@ -2798,32 +2946,41 @@
                 }
                 return pts;
             };
-            const rings = bodyRings.map(r => ringPts(r).map(p => vid('body', p, RIG_BODY)));
+            const usedRings = bodyRings.slice(0, wantRings);
+            const rings = usedRings.map(r => ringPts(r).map(p => vid('body', p, RIG_BODY)));
             const noseP = [0, billTip[1], billTip[0]];
-            const ventId = vid('body', [0, vent[1], vent[0]], RIG_BODY);
+            const ventId = rings.length ? vid('body', [0, vent[1], vent[0]], RIG_BODY) : -1;
 
-            for (let i = 0; i < ringSegments; i++) {          // bill + head cone, sharp apex
+            for (let i = 0; rings.length && i < ringSegments; i++) {  // bill + head cone, sharp apex
                 const j = (i + 1) % ringSegments;
                 tri(vid('bill' + i, noseP, RIG_BODY), rings[0][j], rings[0][i]);
             }
-            for (const [a, b] of [[rings[0], rings[1]], [rings[1], rings[2]]]) {  // loft the torso
+            for (let r = 0; r + 1 < rings.length; r++) {      // loft the torso
+                const a = rings[r], b = rings[r + 1];
                 for (let i = 0; i < ringSegments; i++) {
                     const j = (i + 1) % ringSegments;
                     quad(a[i], a[j], b[j], b[i]);
                 }
             }
-            for (let i = 0; i < ringSegments; i++)            // rear cone, rounded apex
-                tri(rings[2][i], rings[2][(i + 1) % ringSegments], ventId);
+            for (let i = 0; rings.length && i < ringSegments; i++)   // rear cone, rounded apex
+                tri(rings[rings.length - 1][i], rings[rings.length - 1][(i + 1) % ringSegments], ventId);
 
             // --- wings --------------------------------------------------------------------
             const wingSkins = [];
             for (const side of [1, -1]) {
-                const rigW = wing.map(v => [handWeight(v[0]), 1, 0]);
-                const top = wing.map((v, i) => vid('wt' + side, [side * v[0], v[1] + v[3], v[2]], rigW[i]));
-                const bot = wing.map((v, i) => vid('wb' + side, [side * v[0], v[1] - v[3], v[2]], rigW[i]));
-                for (let k = 1; k < wing.length - 1; k++) {
-                    if (side > 0) { tri(top[0], top[k], top[k + 1]); tri(bot[0], bot[k + 1], bot[k]); }
-                    else          { tri(top[0], top[k + 1], top[k]); tri(bot[0], bot[k], bot[k + 1]); }
+                const rigW = wingPts.map(v => [handWeight(v[0]), 1, 0]);
+                const top = wingPts.map((v, i) => vid('wt' + side, [side * v[0], v[1] + v[3], v[2]], rigW[i]));
+                const bot = bothSkins
+                    ? wingPts.map((v, i) => vid('wb' + side, [side * v[0], v[1] - v[3], v[2]], rigW[i]))
+                    : [];
+                for (let k = 1; k < wingPts.length - 1; k++) {
+                    if (side > 0) {
+                        tri(top[0], top[k], top[k + 1]);
+                        if (bothSkins) tri(bot[0], bot[k + 1], bot[k]);
+                    } else {
+                        tri(top[0], top[k + 1], top[k]);
+                        if (bothSkins) tri(bot[0], bot[k], bot[k + 1]);
+                    }
                 }
                 // LEADING-EDGE RIM: one quad closing the gap between the two skins from
                 // rootLE to tipLE - the only stretch of the outline thick enough to show the
@@ -2838,20 +2995,26 @@
                 // ~9% at the thin tip), because a sliver quad's corner ANGLE stays ~90 degrees
                 // no matter how thin it gets - unweighted, it would blunt the tip the user of
                 // this mesh wants sharp.
-                const leFade = [1, wing[1][3] / wing[0][3], wing[1][3] / wing[0][3], 1];
-                if (side > 0) quad(bot[0], bot[1], top[1], top[0], leFade);
-                else          quad(top[0], top[1], bot[1], bot[0], leFade);
+                const leFade = [1, wingPts[1][3] / wingPts[0][3], wingPts[1][3] / wingPts[0][3], 1];
+                if (wantRim) {
+                    if (side > 0) quad(bot[0], bot[1], top[1], top[0], leFade);
+                    else          quad(top[0], top[1], bot[1], bot[0], leFade);
+                }
                 wingSkins.push({ top, bot });
             }
 
             // --- tail ---------------------------------------------------------------------
             const tp = ([hx, y, z, t], sx, up) => [sx * hx, up ? y + t : y - t, z];
-            const tt = [tp(tailRoot, -1, 1), tp(tailRoot, 1, 1), tp(tailEdge, 1, 1), tp(tailEdge, -1, 1)]
-                .map(p => vid('tt', p, RIG_TAIL));
-            const tb = [tp(tailRoot, -1, 0), tp(tailRoot, 1, 0), tp(tailEdge, 1, 0), tp(tailEdge, -1, 0)]
-                .map(p => vid('tb', p, RIG_TAIL));
-            tri(tt[0], tt[1], tt[2]); tri(tt[0], tt[2], tt[3]);
-            tri(tb[0], tb[2], tb[1]); tri(tb[0], tb[3], tb[2]);
+            if (!LOD.noTail) {
+                const tt = [tp(tailRoot, -1, 1), tp(tailRoot, 1, 1), tp(tailEdge, 1, 1), tp(tailEdge, -1, 1)]
+                    .map(p => vid('tt', p, RIG_TAIL));
+                tri(tt[0], tt[1], tt[2]); tri(tt[0], tt[2], tt[3]);
+                if (!LOD.singleTail) {
+                    const tb = [tp(tailRoot, -1, 0), tp(tailRoot, 1, 0), tp(tailEdge, 1, 0), tp(tailEdge, -1, 0)]
+                        .map(p => vid('tb', p, RIG_TAIL));
+                    tri(tb[0], tb[2], tb[1]); tri(tb[0], tb[3], tb[2]);
+                }
+            }
 
             // --- normalize -----------------------------------------------------------------
             // (The leading-edge rounding needs no post-pass any more: the rim quad above is
@@ -6892,6 +7055,13 @@ ${updateNearestCode}
             const effectiveBoids = Math.min(MAX_BIRDS, Math.max(1, smoothActiveBoids));
             const t = Math.max(0, Math.min(1, (effectiveBoids - 1) / (MAX_BIRDS - 1)));
             BIRD_SIZE = 1.0 - (1.0 - 0.3) * (t ** scaleFactor); // Bird size is between 0.3 and 1.0
+
+            // Mesh detail follows how big a bird actually is on screen. See the BIRD_LOD block.
+            if (BIRD_LOD_ENABLED) {
+                birdLodPixels = birdApparentWingspanPx();
+                setBirdLodLevel(birdLodForced >= 1 ? birdLodForced
+                                                   : birdLodLevelFor(birdLodPixels, birdLodLevel));
+            }
             
             // Set factors for bird params based on size and number of birds
             const numBirdFactor = t ** scaleFactor;
@@ -7553,17 +7723,9 @@ ${updateNearestCode}
             // ~69 unique vertices instead of the 144 corner-duplicated ones of the flat-shaded
             // mesh, in each of the up-to-four draws of every bird every frame. The LE rim adds
             // four triangles but reuses the skins' vertices, so the count stands.
-            const mesh = buildBirdMeshData(MORPH_HAND_LO, MORPH_HAND_HI, BODY_RING_SEGMENTS);
-
-            const instancedGeometry = new THREE.InstancedBufferGeometry();
-            instancedGeometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
-            instancedGeometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
-            instancedGeometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
-            // Per-vertex rig tag (see buildBirdMeshData). Shared by every instance, so this is
-            // tiny for the whole flock, not per bird.
-            instancedGeometry.setAttribute('aRig', new THREE.BufferAttribute(mesh.rigs, 3));
-            instancedGeometry.instanceCount = activeBoids;
-
+            // The reference attribute is 2 MB at MAX_BIRDS and identical for every level, so all
+            // five meshes share ONE attribute object - three.js keys its GPU buffer off the
+            // object, so it is uploaded once however many geometries hold it.
             const references = new Float32Array(MAX_BIRDS * 2);
             for (let i = 0; i < MAX_BIRDS; i++) {
                 const x = (i % WIDTH) + 0.5;
@@ -7571,7 +7733,24 @@ ${updateNearestCode}
                 references[i * 2] = x / WIDTH;
                 references[i * 2 + 1] = y / WIDTH;
             }
-            instancedGeometry.setAttribute('reference', new THREE.InstancedBufferAttribute(references, 2));
+            const referenceAttr = new THREE.InstancedBufferAttribute(references, 2);
+
+            birdLodGeometries = BIRD_LOD_MESHES.map((L, i) => {
+                const m = buildBirdMeshData(MORPH_HAND_LO, MORPH_HAND_HI, L.ringSegments, L.opts);
+                const g = new THREE.InstancedBufferGeometry();
+                g.name = 'bird-' + L.name;   // level i + 1
+                g.setIndex(new THREE.BufferAttribute(m.indices, 1));
+                g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+                g.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
+                // Per-vertex rig tag (see buildBirdMeshData). Shared by every instance, so this
+                // is tiny for the whole flock, not per bird.
+                g.setAttribute('aRig', new THREE.BufferAttribute(m.rigs, 3));
+                g.setAttribute('reference', referenceAttr);
+                g.instanceCount = activeBoids;
+                return g;
+            });
+            birdLodLevel = BIRD_LOD_MESHES.length;
+            const instancedGeometry = birdLodGeometries[birdLodLevel - 1];
 
             material = new THREE.ShaderMaterial({
                 uniforms: {
@@ -8021,6 +8200,25 @@ ${updateNearestCode}
             get shownBirds()      { return smoothActiveBoids; },
             get simulatedBirds()  { return velocityUniforms ? velocityUniforms['activeBoids'].value : 0; },
             get instanceCount()   { return birdMesh ? birdMesh.geometry.instanceCount : 0; },
+            get lodLevel()        { return birdLodLevel; },
+            get lodName()         { return BIRD_LOD_MESHES[birdLodLevel - 1].name; },
+            get lodTriangles()    { return birdMesh ? birdMesh.geometry.index.count / 3 : 0; },
+            // The apparent wingspan the level was chosen from, in pixels of the bird buffer.
+            get lodPixels()       { return Math.round(birdLodPixels * 100) / 100; },
+            get lodThresholds()   { return { steps: BIRD_LOD_PIXEL_STEPS, hysteresis: BIRD_LOD_HYSTERESIS,
+                                             maxLevel: BIRD_LOD_MAX_LEVEL, forced: birdLodForced,
+                                             useFlockDistance: BIRD_LOD_USE_FLOCK_DISTANCE }; },
+            get lodLadder()       { return birdLodGeometries ? birdLodGeometries.map((g, i) => ({
+                                        level: i + 1, name: BIRD_LOD_MESHES[i].name,
+                                        triangles: g.index.count / 3,
+                                        vertices: g.attributes.position.count })) : null; },
+            // Pin a mesh level (1..5) to look at it in the live scene; call with no argument
+            // (or -1) to hand it back to the apparent size.
+            forceLod: function (level) {
+                birdLodForced = (level === undefined || level === null || level < 1)
+                    ? -1 : Math.min(BIRD_LOD_MESHES.length, level | 0);
+                return birdLodForced < 0 ? 'automatic' : BIRD_LOD_MESHES[birdLodForced - 1].name;
+            },
             get drawBound()       { return sortDrawBound; },
             get fpsCapBirds()     { return activeBoids; },
             get userBirdCount()   { return userBirdCount; },
@@ -8733,7 +8931,17 @@ ${updateNearestCode}
             renderer.setClearColor(0x000000, 0);
             renderer.clear();
             birdMesh.material = inspectPanelMaterial;
+            // The panel is the one place a bird is genuinely large on screen, so it always draws
+            // the full mesh whatever the flock's own level is - swapped for this pass alone, the
+            // same way the material is.
+            const panelGeo = birdMesh.geometry;
+            const panelFine = birdLodGeometries && birdLodGeometries[birdLodGeometries.length - 1];
+            if (panelFine && panelFine !== panelGeo) {
+                panelFine.instanceCount = panelGeo.instanceCount;
+                birdMesh.geometry = panelFine;
+            }
             renderer.render(scene, inspectPanelCamera);
+            birdMesh.geometry = panelGeo;
             birdMesh.material = material;
 
             // 3. Composite the panel onto the screen inside the DOM frame's rounded rect.
