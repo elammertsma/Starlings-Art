@@ -634,7 +634,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.28.0 build 207<br />
+                    Version 0.35.0 build 247<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1784,7 +1784,7 @@
         // is the bird's "centrality" (~0 surrounded, 0.5-0.75 on the border). The blend already
         // weights cohesion by it once; StarDisplay 2015 squares it and credits that with the sharp
         // border. 1.0 = shipped (linear), 2.0 = squared.
-        const COHESION_CENTRALITY_POWER = 1.0; // Test 1.0-2.0.
+        const COHESION_CENTRALITY_POWER = 2.0; // Test 1.0-2.0.
         // Summed pair force, on top of the blend. The blend averages DIRECTIONS, so a bird in a
         // symmetric neighbourhood feels no force at ANY density: it has no bulk modulus, and a
         // compressed flock cannot push back (measured: with cohesion engaged at flight spacing the
@@ -1795,10 +1795,10 @@
         // summed over the tracked neighbours and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 0.0;        // Test 0.4-1.2.
-        const PAIR_FORCE_EQ_WINGSPANS = 2.0;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_WEIGHT = 0.4;        // Test 0.4-1.2.
+        const PAIR_FORCE_EQ_WINGSPANS = 1.5;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
         const PAIR_FORCE_CORE_GAIN = 3.0;     // Repulsion at contact, relative to the far pull of 1.
-        const PAIR_FORCE_ATTRACT_RAMP = 1.0;  // How gradually the pull builds beyond the spacing.
+        const PAIR_FORCE_ATTRACT_RAMP = 2.0;  // How gradually the pull builds beyond the spacing.
 
         // Under random sampling the distance to the tracked nearest neighbours is roughly
         // COUNT-INDEPENDENT in absolute units (it depends on flock volume / MAX_CHECKS, not N),
@@ -1908,7 +1908,7 @@
         // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
         // time, while the targets still give it somewhere to go. The flip-front work on dev had
         // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
-        const TARGET_WEIGHT = 0.3; // 1.4 / 0.8. Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.2; // 1.4 / 0.8. Test 0.1 - 1.4. This is the attraction to the targets
         const TARGET_SPEED_MULT = 2.5; // 2.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
         // independently reverses the direction it travels around its orbit. Both run on their own
@@ -1916,7 +1916,7 @@
         // the flock break and re-form the way starlings do, rather than pulsing as one body.
         // 100-2000 -> 2000-8000: a flip every 0.1-2 s (0.1-4 s on dev) was the spray cadence
         // (see TARGET_WEIGHT).
-        const TARGET_FLIP_LOW = 2000;   // 100. ms between attraction/repulsion flips, per target.
+        const TARGET_FLIP_LOW = 1000;   // 100. ms between attraction/repulsion flips, per target.
         const TARGET_FLIP_HIGH = 8000;  // 4000 / 2000.
         const TARGET_REVERSE_LOW = 3000; // ms between orbit-direction reversals, per target.
         const TARGET_REVERSE_HIGH = 20000;
@@ -1936,7 +1936,7 @@
         // in world units, so it stays "n times faster than the flock" as MAX_SPEED is retuned live
         // for bird size and count. 0 disables the mechanism: flips go back to being instant and
         // global (and TARGET_FLIP_FADE stops applying, since the crossfade below is spatial).
-        const TARGET_WAVE_SPEED_MULT = 1.5; // x MAX_SPEED. 0 = instant. ~1.5-6 is the useful band.
+        const TARGET_WAVE_SPEED_MULT = 0.5; // x MAX_SPEED. 0 = instant. ~1.5-6 is the useful band.
         // Fronts do NOT cancel each other. A target that flips again while its last front is still
         // travelling leaves both in flight - the older one keeps expanding through the far birds
         // while the newer one chases it through the near ones - so at any moment one target can be
@@ -2132,7 +2132,7 @@
         // centre of the frame, badly at the edges of a wide one. 2.0 is a true reflection's distance
         // below the surface; 2.4 matches the drop the old mirrored camera gave, so the reflections
         // still read as far away.
-        const REFLECTION_DROP = 2.4;
+        const REFLECTION_DROP = 3.0;
         // The reflection re-renders every bird, then the water shader blurs it. Since the result is
         // soft and tinted, we render it below native resolution for a large fill saving with no
         // perceptible quality loss. 1.0 = native; 0.5 = quarter the pixels.
@@ -2228,15 +2228,15 @@
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.7;   // 0.999. vertical free-zone fraction.
         const BOUNDARY_SOFT_START_Z = 0.4;   // 0.9. depth free-zone fraction.
-        const BOUNDARY_Z_MIN = -450; // -320 / Furthest
+        const BOUNDARY_Z_MIN = -450; // -450 / Furthest
         const BOUNDARY_Z_MAX = 65; // 30 / Closest
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
         // To lower the bottom while keeping the top in place, increase height and decrease offset.
-        const BASE_BOUNDARY_Y_MIN = 160; // 180 / Horizon-aligned bottom of the box, before screen adjustment.
+        const BASE_BOUNDARY_Y_MIN = 120; // 180 / Horizon-aligned bottom of the box, before screen adjustment.
         let BOUNDARY_Y_OFFSET = 0; // Dynamically set based on screen width, which influences horizon height.
-        const BASE_BOUNDARY_HEIGHT = 135; // 130 / Total height of the box. The bottom is BOUNDARY_Y_OFFSET, the top is BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT.
+        const BASE_BOUNDARY_HEIGHT = 180; // 130 / Total height of the box. The bottom is BOUNDARY_Y_OFFSET, the top is BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT.
         let BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
         const BOUNDARY_WIDTH_MULT = 1.4; // 1.2. X% of screen width (e.g., for mobile)
         const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // 1.7. Cap width at X% of screen height (for ultra-wide screens)
