@@ -634,7 +634,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.35.0 build 249<br />
+                    Version 0.35.0 build 250<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1157,18 +1157,18 @@
         const SPEED_MULT = 1.0; // 1.0
         let MIN_SPEED = 1.2; // 0.7
         let MAX_SPEED = 1.5; // 1.4
-        const MAX_FORCE = 0.07; // 0.05
-        const MAX_TURN_ANGLE_BASE = 0.06; // 0.07 / Lower = tighter turns.
-        let MAX_TURN_ANGLE = 0.04; // 0.04
+        const MAX_FORCE = 0.05; // 0.05
+        const MAX_TURN_ANGLE_BASE = 0.07; // 0.06 / Lower = tighter turns.
+        let MAX_TURN_ANGLE = 0.04; // 0.06
 
         // -- Flight realism (new; each reverts to old behavior at the "neutral" value noted) -- //
         // Change 1: longitudinal speed momentum. Fixes instant "X-wing" speed changes by
         // rate-limiting how fast a bird's SPEED magnitude can change (direction/turning is
         // untouched, so the flock shape and the flocking forces are unaffected).
-        const SPEED_MOMENTUM      = 0.8;  // 1.0 / 0.0 = original instant hard clamp (neutral). 1.0 = full momentum.
-        const SPEED_ACCEL_PER_SEC = 0.6;  // 0.6 / speed-up cap as a fraction of the (MAX-MIN) speed range, per second
-        const SPEED_DECEL_PER_SEC = 1.5;  // 1.5 / slow-down cap, same units (faster than accel = flaring to brake)
-        const SPEED_SLOPE_BIAS    = 0.8;  // 0.8 / diving eases accel / climbing tightens it (0 = none, 1 = strong)
+        const SPEED_MOMENTUM      = 1.0;  // 0.0 = original instant hard clamp (neutral). 1.0 = full momentum.
+        const SPEED_ACCEL_PER_SEC = 0.6;  // speed-up cap as a fraction of the (MAX-MIN) speed range, per second
+        const SPEED_DECEL_PER_SEC = 1.5;  // slow-down cap, same units (faster than accel = flaring to brake)
+        const SPEED_SLOPE_BIAS    = 0.8;  // diving eases accel / climbing tightens it (0 = none, 1 = strong)
 
 
 
@@ -1183,8 +1183,8 @@
         // weight was mix(gate, soft, uTopological) and uTopological is 1.0, so the gate was thrown
         // away. For reference, the last value it held (1000) is about 5.3 wingspans at
         // PRETTY_NUMBER birds, if you want to reproduce what it would have done.
-        const ALIGNMENT_WINGSPANS = 6.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
-        const ALIGNMENT_WEIGHT = 14.0; // 14.0. Causes uniformity if value is too high.
+        const ALIGNMENT_WINGSPANS = 4.0; // Test 4.0-16.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WEIGHT = 10.0; // 14.0. Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
         // 1 - 0.7*numBirdFactor are the SAME variable, so once the radii scale with bird size
@@ -1241,8 +1241,8 @@
         // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
         // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
         // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
-        const COHESION_WINGSPANS = 10.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
-        const SEPARATION_WEIGHT = 0.0; // 3.0. Higher value than others to give priority and prevent clumping
+        const COHESION_WINGSPANS = 24.0;  // Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
+        const SEPARATION_WEIGHT = 4.0; // 15.0. Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
@@ -1256,7 +1256,7 @@
         // exactly as SEP_COH_DIST_MIN = 0 switched separation off at the bottom.
         // 1.18 is what the old ramp produced at PRETTY_NUMBER birds, where the flock was tuned.
         // To restore the old behaviour: COHESION_WEIGHT = 0.0 + 3.0 * (1 - numBirdFactor).
-        const COHESION_WEIGHT_BASE = 0.0; // 10.0 / Causes clumping if too high, scatters if too low. Test 0.4-3.0.
+        const COHESION_WEIGHT_BASE = 4.0; // Causes clumping if too high, scatters if too low. Test 0.4-3.0.
 
 
 
@@ -1279,12 +1279,12 @@
         // spacing you want" (Hemelrijk & Hildenbrandt 2015 use ~1.5x the nearest-neighbour
         // distance; the shipped 5.0 is far too wide for it - test 1.5-3.0 with this on).
         // 0.0 = the shipped gapped envelopes, bit-identical.
-        const NEIGHBOR_KERNEL_GAPLESS = 0.0; // 0.0 / Test 0.0 / 1.0.
+        const NEIGHBOR_KERNEL_GAPLESS = 0.0; // Test 0.0 / 1.0.
         // The blend's cohesion direction is the mean unit vector to the neighbours, whose LENGTH
         // is the bird's "centrality" (~0 surrounded, 0.5-0.75 on the border). The blend already
         // weights cohesion by it once; StarDisplay 2015 squares it and credits that with the sharp
         // border. 1.0 = shipped (linear), 2.0 = squared.
-        const COHESION_CENTRALITY_POWER = 2.0; // 2.0 / Test 1.0-2.0.
+        const COHESION_CENTRALITY_POWER = 3.0; // Test 1.0-2.0.
         // Summed pair force, on top of the blend. The blend averages DIRECTIONS, so a bird in a
         // symmetric neighbourhood feels no force at ANY density: it has no bulk modulus, and a
         // compressed flock cannot push back (measured: with cohesion engaged at flight spacing the
@@ -1295,10 +1295,10 @@
         // summed over the tracked neighbours and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 0.4;        // 0.4 / Test 0.4-1.2.
-        const PAIR_FORCE_EQ_WINGSPANS = 1.2;  // 1.2 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 3.0;     // 3.0 / Repulsion at contact, relative to the far pull of 1.
-        const PAIR_FORCE_ATTRACT_RAMP = 1.8;  // 0.8 / How gradually the pull builds beyond the spacing.
+        const PAIR_FORCE_WEIGHT = 0.2;        // Test 0.4-1.2.
+        const PAIR_FORCE_EQ_WINGSPANS = 1.2;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_CORE_GAIN = 5.0;     // Repulsion at contact, relative to the far pull of 1.
+        const PAIR_FORCE_ATTRACT_RAMP = 1.0;  // How gradually the pull builds beyond the spacing.
 
         // Under random sampling the distance to the tracked nearest neighbours is roughly
         // COUNT-INDEPENDENT in absolute units (it depends on flock volume / MAX_CHECKS, not N),
@@ -1510,12 +1510,12 @@
         // spacing-to-flock-size ratio of the three (nnOverR50 ~0.097). More authority does not
         // mean more spread: it means the blend can actually WIN against boundary and targets when
         // it needs to, in both directions.
-        const NEIGHBOR_BLEND_WEIGHT = 6.0;  // 6.0 / Test 3.0-10.0.
+        const NEIGHBOR_BLEND_WEIGHT = 5.0;  // 3.0 / Test 3.0-10.0.
         // How much total neighbour weight counts as a "full" neighbourhood. Below this the bird
         // steers proportionally more gently, so a bird with one distant neighbour does not haul on
         // the controls as hard as one packed among seven. In units of neighbours, so it is
         // independent of what the three weights are set to.
-        const NEIGHBOR_URGENCY_REFERENCE = 3.0; // 3.0 / Test 1.0-5.0. Lower = more decisive when isolated.
+        const NEIGHBOR_URGENCY_REFERENCE = 3.0; // 1.0 / 2.5. Test 1.0-5.0. Lower = more decisive when isolated.
         // Inside the wing-tip radius, separation stops being one voice among three and becomes the
         // only one. A collision is not a preference to be averaged against the others: however the
         // ratios are set, a bird about to hit another should be doing exactly one thing. Without
@@ -1570,7 +1570,7 @@
         // count keeps the tuned look and only the far ends are pushed hard. Below 1.0 does the
         // reverse - most of the correction is spent right next to the pivot - which is rarely what
         // you want. Raise this to 1.5-2.0 first if the mid-range drifts before the ends are right.
-        const COUNT_TUNING_EXPONENT = 0.1; // 1.0 = linear. Test 1.0-3.0.
+        const COUNT_TUNING_EXPONENT = 1.5; // 1.0 = linear. Test 1.0-3.0.
         // SPACING - the primary knob, multiplying all three outer radii together. Scaling them as a
         // set preserves the designed profile (cohesion starts exactly where separation stops, and
         // COH stays above SEP), so this reads purely as "hold proportionally tighter or looser
@@ -1586,23 +1586,23 @@
         // count. Expect AT_MAX to bite through the middle of the range and fade out at the very
         // top. Also watch for banding as you raise it: separation range is pressure, and a
         // pressurised dense flock is what stratifies into horizontal sheets.
-        const COUNT_TUNING_SPACING_AT_ONE = 1.00; // Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
-        const COUNT_TUNING_SPACING_AT_MAX = 2.00; // Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
+        const COUNT_TUNING_SPACING_AT_ONE = 0.55; // 0.55 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
+        const COUNT_TUNING_SPACING_AT_MAX = 1.50; // 1.50 / Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
         // COHESION - biases the pull-together share of the blend. With UNIFIED_NEIGHBOR_BLEND = 1.0
         // the three weights are RATIOS, not magnitudes, so this trades cohesion against separation
         // and alignment rather than adding force. Real authority at the low end, where neighbours
         // sit in the cohesion envelope; little at the top, where they are all inside SEP and
         // cohesion is switched off by construction - it only starts to matter up there once
         // COUNT_TUNING_SPACING_AT_MAX has widened the envelope enough to let neighbours back in.
-        const COUNT_TUNING_COHESION_AT_ONE = 1.00; // Test 1.0-2.5.
-        const COUNT_TUNING_COHESION_AT_MAX = 0.50; // Test 0.5-1.0.
+        const COUNT_TUNING_COHESION_AT_ONE = 1.00; // 1.60 / Test 1.0-2.5.
+        const COUNT_TUNING_COHESION_AT_MAX = 0.50; // 0.70 / Test 0.5-1.0.
         // TURBULENCE - wander, which reads directly as looseness. This multiplies the existing
         // count ramp (BASE + 0.05 * (1 - numBirdFactor)), and that ramp already pushes the WRONG
         // way for this goal: it hands a small flock ~47% more turbulence than a large one, so a
         // sparse flock is both spread out and being stirred. The default AT_ONE below roughly
         // cancels that bump, leaving a small flock at about the turbulence the tuned count sees.
-        const COUNT_TUNING_TURBULENCE_AT_ONE = 0.70; // Test 0.5-1.0.
-        const COUNT_TUNING_TURBULENCE_AT_MAX = 1.50; // Test 1.0-1.5.
+        const COUNT_TUNING_TURBULENCE_AT_ONE = 1.00; // 0.70 / Test 0.5-1.0.
+        const COUNT_TUNING_TURBULENCE_AT_MAX = 1.50; // 1.15 / Test 1.0-1.5.
         // SPEED - off by default, and the strongest single lever on the low end if the radii are
         // not enough. A bird's minimum turn radius is v^2 / MAX_FORCE, and the speed band is tied
         // to bird size: a small flock cruises at ~2.1 units/frame against ~0.8 at max count, so its
@@ -1613,9 +1613,166 @@
         // Lowering AT_ONE shrinks the turn radius quadratically and is very effective. It does
         // change the CHARACTER though - "flocks of larger birds move faster" is a deliberate look -
         // so it ships neutral and is yours to spend. Try 0.85 before touching anything else.
-        const COUNT_TUNING_SPEED_AT_ONE = 1.00; // Test 0.75-1.0. Lower = tighter turns at low counts.
-        const COUNT_TUNING_SPEED_AT_MAX = 1.00; // Test 1.0-1.25. Higher = wider turns at high counts.
+        const COUNT_TUNING_SPEED_AT_ONE = 0.85; // 1.00 / Test 0.75-1.0. Lower = tighter turns at low counts.
+        const COUNT_TUNING_SPEED_AT_MAX = 1.20; // 1.00 / Test 1.0-1.25. Higher = wider turns at high counts.
 
+
+
+
+
+
+
+
+        // OTHER FORCES //
+
+        // -- Predator -- //
+        const PREDATOR_WEIGHT = 15.0; // 5.0 to force any clouds apart
+
+        // -- Targets -- //
+        // Width of the per-bird aim spread around each target, in world units. This was hardcoded
+        // at 30, which funnelled ANY number of birds into a fixed 30-unit-wide highway toward the
+        // target - the other cause of the comet filaments, and the reason they got worse with more
+        // birds (the funnel width did not grow with the flock). The dense head of the comet was the
+        // pile-up at closest approach, and each target flip/reverse (every 1-10s) slammed the
+        // stream into itself - the few-seconds-then-burst cadence.
+        // 250 -> 80 with the calmer drivers (docs/FLOCK_EDGES.md): at 250 each bird aimed up to 125
+        // units from the target, which by itself spread the flock over a 250-unit cloud.
+        const TARGET_JITTER_SPREAD = 250.0; // 250.0. Test 60-250. Bigger = broader, softer streams.
+        // 0.8 -> 0.3 (docs/FLOCK_EDGES.md, section 4.2): measured at 10,000 birds, the attractors
+        // and bowl were setting the flock's silhouette outright - every flip sprayed the flock
+        // across the box. At 0.3 with slower flips the silhouette is crisper and much steadier
+        // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
+        // time, while the targets still give it somewhere to go. The flip-front work on dev had
+        // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
+        const TARGET_WEIGHT = 0.2; // 1.4 / 0.8. Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_SPEED_MULT = 2.5; // 2.5. Controls how fast the targets move, with B going approx 2 x A.
+        // Each target independently flips between ATTRACTING and REPELLING the flock, and
+        // independently reverses the direction it travels around its orbit. Both run on their own
+        // random timers per target, so A and B are never in step - that asynchrony is what makes
+        // the flock break and re-form the way starlings do, rather than pulsing as one body.
+        // 100-2000 -> 2000-8000: a flip every 0.1-2 s (0.1-4 s on dev) was the spray cadence
+        // (see TARGET_WEIGHT).
+        const TARGET_FLIP_LOW = 1000;   // 100. ms between attraction/repulsion flips, per target.
+        const TARGET_FLIP_HIGH = 8000;  // 4000 / 2000.
+        const TARGET_REVERSE_LOW = 3000; // ms between orbit-direction reversals, per target.
+        const TARGET_REVERSE_HIGH = 20000;
+        const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
+
+        // -- Propagation of a target's sudden changes -- //
+        // A flip used to land on every bird in the same frame: the whole flock reversed its lean as
+        // one body, which reads as a switch being thrown rather than as news travelling. Real
+        // flocks pass a manoeuvre outward as a sharp front moving several times faster than the
+        // birds themselves, and the birds nearest the source turn first.
+        //
+        // So a flip now EMITS A FRONT from wherever the target was standing at that instant, and a
+        // bird keeps feeling the OLD weight until that front has swept past it. Distance to the
+        // front's origin is the whole rule: `dist <= radius` means the news has arrived.
+        //
+        // The speed is set as a multiple of MAX_SPEED - the birds' own cruise ceiling - rather than
+        // in world units, so it stays "n times faster than the flock" as MAX_SPEED is retuned live
+        // for bird size and count. 0 disables the mechanism: flips go back to being instant and
+        // global (and TARGET_FLIP_FADE stops applying, since the crossfade below is spatial).
+        const TARGET_WAVE_SPEED_MULT = 0.5; // x MAX_SPEED. 0 = instant. ~1.5-6 is the useful band.
+        // Fronts do NOT cancel each other. A target that flips again while its last front is still
+        // travelling leaves both in flight - the older one keeps expanding through the far birds
+        // while the newer one chases it through the near ones - so at any moment one target can be
+        // pulling one shell of the flock and pushing the next. That layering is the point: it turns
+        // two lures into a many-way tug and is what breaks the flock into sub-flocks.
+        //
+        // Hence a ring of fronts per target rather than a single weight. A bird takes the NEWEST
+        // front that has reached it (shells are ordered newest-innermost), and a front is retired
+        // only once it has swept past every bird it could possibly reach - see targetWaveStep().
+        //
+        // Sizing: the farthest bird sits ~2400 units from a target on its orbit, and flips come
+        // every 100-2000ms (mean ~1.05s), so the ring has to hold roughly (crossing time / 1.05s)
+        // fronts. The crossing time is set by MAX_SPEED, which is itself retuned for flock size -
+        // and the WORST case is the big-flock end, where the birds are small and slow (MAX_SPEED
+        // 0.8, so a front at 2x covers ~96 units/s and needs ~25s). Simulated over 5-minute runs
+        // there, the ring peaks at 29-36 fronts. 40 covers that; beyond it the oldest front is
+        // folded into the base weight early, which can only affect birds it had not reached yet.
+        //
+        // The ring is handed to the GPU as a small data texture rather than uniform arrays. At 40
+        // fronts x 2 targets the arrays alone would have been ~160 uniform vectors on top of the
+        // velocity shader's existing ~135, and plenty of mobile GPUs report a ceiling of 256.
+        const TARGET_WAVE_MAX = 40;
+
+        // -- Target orbits -- //
+        // Each target circles the bird box on an ellipse that hugs the box's own horizontal
+        // footprint (width in X, depth in Z) and sits just OUTSIDE it, so the flock is forever
+        // leaning toward - or shying away from - something it can never actually arrive at.
+        //
+        // The targets used to travel *through* the box interior. A target inside the flock's
+        // reachable volume makes the flock "burst": birds converge on the point, overshoot it
+        // because they cannot brake, spray out the far side, then get reeled back in. Keeping the
+        // attractor out of reach turns that pulse into a sustained lean and stream.
+        //
+        // Sizing the orbit so the flock genuinely cannot arrive at it takes three pieces.
+        //
+        // 1. Birds do not stop at the boundary, so the orbit has to clear the volume they actually
+        //    REACH, not the nominal box. The allowance for that scales with the box, because the
+        //    soft containment bowl is defined in NORMALISED space: `nrm = boxLocalPos / halfExtent`,
+        //    so the same normalised ramp covers fewer absolute units on a thin axis, the absolute
+        //    braking gradient is shallower there, and the overshoot grows with the half-extent.
+        //
+        //    Measured: 125u past a 125u half-depth, then 136u past a 150u half-depth after the
+        //    containment was loosened - i.e. ~0.9-1.0x the half-extent both times - while the
+        //    strongly contained X axis overshoots ~0u. Hence a per-axis fraction of that axis's own
+        //    half-extent rather than a fixed number of units, so the allowance tracks the box as it
+        //    resizes with the window instead of silently going stale.
+        //
+        //    Each axis uses its OWN half-extent: the bowl's restoring force is computed per axis, so
+        //    the depth overshoot does not depend on the box's width. (The axes do couple slightly -
+        //    `softStrength` is the combined length across all three - but that makes containment
+        //    STRONGER when more than one axis is violated, so it only ever reduces the overshoot.)
+        //
+        //    Containment strength is the second-order term and is deliberately not modelled: a 3.6x
+        //    shorter braking runway plus a weaker weight moved the measured overshoot only 125u ->
+        //    136u, so the half-extent dominates. Raise the fraction if the bowl is loosened a lot.
+        const TARGET_ORBIT_OVERSHOOT_FRACTION_X = 0.10; // of the box half-width  (measured ~0.00)
+        const TARGET_ORBIT_OVERSHOOT_FRACTION_Z = 1.15; // of the box half-depth  (measured ~0.90-1.00)
+        // 2. CLEARANCE is the gap left on top of that, in world units.
+        const TARGET_ORBIT_CLEARANCE = 90.0;
+        // 3. The sqrt(2) in orbitSemiAxis*() below is load-bearing, and this is the part that is
+        //    easy to get wrong: simply scaling the half-extents by a "just outside" margin does NOT
+        //    put the ellipse outside the box. The footprint is ~1740 x 250, and an ellipse with that
+        //    same 7:1 aspect cuts straight THROUGH it near 30-45 degrees for any scale below
+        //    sqrt(2) - a 1.18x ellipse has literally zero clearance at 32 degrees. Building the
+        //    semi-axes as sqrt(2) * (reach + clearance) gives the smallest similar ellipse that
+        //    encloses the whole rectangle, corners included.
+        //
+        // Distance costs nothing here: the shader normalises (target - pos), so the pull has no
+        // falloff and a further target simply gives the flock a more coherent, uniform lean. The
+        // orbit ends up wider than the box in proportion, but that is forced by how far birds stray,
+        // and "close" is bounded by that, not by taste.
+        // Orbit pace in world units per second, held CONSTANT along the ellipse (see advanceOrbit).
+        // The ellipse is ~6500 units around, so this sets the lap time (~2 minutes) rather than an
+        // angular rate, and it sits under the birds' own cruise so the flock can stream after a
+        // target along the long sides instead of being left behind. Note the depth wander and the
+        // vertical bob add to this, so the target's total speed runs somewhat above the orbital part.
+        const TARGET_ORBIT_SPEED = 26.0;
+        // The orbit's depth (Z) semi-axis breathes in and out semi-randomly, so the targets don't
+        // trace the same closed loop every lap. Built from incommensurate sinusoids: smooth by
+        // construction, with no period short enough to read as repetition. Expressed as a fraction
+        // of the depth semi-axis and applied OUTWARD only, so it can never eat into the clearance.
+        const TARGET_ORBIT_Z_WANDER = 0.4;
+        // B laps slightly faster than A, so the pair drift in and out of phase over minutes: the
+        // flock alternates between chasing one lure together and being stretched between two.
+        const TARGET_B_ORBIT_SPEED_MULT = 1.35;
+        // Angular head start of B on A, in degrees.
+        const TARGET_ORBIT_SEPARATION_DEG = 120.0;
+        // Vertical bob, as a fraction of the box half-height, and its period in seconds. Driven off
+        // wall-clock rather than orbit angle: constant-speed travel means the angle sweeps fast
+        // around the tight ends of the ellipse and slowly along the flanks, which would make an
+        // angle-driven bob lurch. Kept slow - a fast vertical lure drives the flock into the steep
+        // climb-and-dive churn that closed vertical loops in the first place.
+        const TARGET_ORBIT_Y_AMPLITUDE = 0.75;
+        const TARGET_ORBIT_Y_PERIOD = 52.0;
+
+        // -- Turbulence -- //
+        const BASE_TURBULENCE_WEIGHT = 0.06; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
+        let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
+        const TURBULENCE_SPEED = 0.5; // 0.4. Speed of the turbulence undulation
+        const TURBULENCE_FREQUENCY = 0.009; // 0.007. Frequency of the turbulence field (spatial scale)
 
 
 
@@ -1623,6 +1780,31 @@
 
 
         // BIRD APPEARANCE //
+
+        // --- Plumage colors, per surface (see birdFS) ---------------------------------------
+        // Matched against the flight photos in ref/: a starling's BODY is near-black with an
+        // iridescent green-to-purple sheen; the FLIGHT FEATHERS (wings + tail) are distinctly
+        // LIGHTER warm brown with buff fringes; the UNDERWING is paler still, near-translucent
+        // when backlit. The old shader painted every top surface one mid-brown and every
+        // down-facing surface (belly included) beige - a starling's belly is dark.
+        const BODY_COLOR = [0.158, 0.154, 0.162]; // [0.058, 0.054, 0.062] / near-black, hint of cool gloss base
+        const FEATHER_TOP_COLOR = [0.328, 0.260, 0.199]; // [0.228, 0.160, 0.099] / warm mid-brown flight feathers
+        const FEATHER_UNDER_COLOR = [0.385, 0.309, 0.276]; // [0.285, 0.209, 0.176] / pale buff underwing/undertail
+        // Structural color on the body: bottle-green rolling to purple off-angle, as in the
+        // ref photos' mantle/neck. Applied as a view-angle-mixed sheen on the BODY only, and
+        // faded out with distance so the far flock stays a dark mass instead of glittering.
+        const BODY_IRIDESCENCE = 1.00;   // 0.85 / 0 disables
+        const IRID_GREEN  = [0.12, 0.50, 0.28]; // [0.10, 0.40, 0.24]
+        const IRID_PURPLE = [0.42, 0.20, 0.53]; // [0.32, 0.16, 0.40]
+
+        const BODY_SHININESS = 0.90; // 0.0
+        const BODY_SPEC_STRENGTH = 0.05; // 0.05
+        const BODY_REFLECT_STRENGTH = 0.05; // 0.05
+        const WING_BOTTOM_SHININESS = 0.0; // 0.0
+        const WING_BOTTOM_SPEC_STRENGTH = 0.05; // 0.05
+        const WING_BOTTOM_REFLECT_STRENGTH = 0.25; // 0.2
+        const FOG_DENSITY = 0.0012; // 0.0012
+
 
         // Flapping //
 
@@ -1750,7 +1932,7 @@
         //                   turn ends. 0.0 disables the lag (old instant-turn behaviour).
         // BANK_ROLL_TIME  - how fast the roll itself reaches its target, in seconds. Must be well
         //                   under BANK_LEAD_TIME or the roll cannot get ahead of the turn.
-        const BANK_LEAD_TIME = 0.35; // 0.35. Test 0.1-0.5. Seconds of bank lead over the turn.
+        const BANK_LEAD_TIME = 0.10; // 0.35 / Test 0.1-0.5. Seconds of bank lead over the turn.
         // The URGENCY BYPASS let separation bursts skip the turn lag. Measured live (2,000 birds,
         // 5-second buckets over ~4 min per variant): with it ON, a bird REVERSES turn direction in
         // ~29% of consecutive 20 ms samples - the whole flock jitters like bees - because
@@ -1893,6 +2075,59 @@
 
 
 
+        // --- Boundary Configuration ---
+        // Master switch for the whole containment system: the soft centering bowl AND the hard
+        // exponential wall. With this off the birds are held together only by each other and the
+        // orbiting targets, which is the honest test of how much of the murmuration's shape is the
+        // flock's own doing versus the box's. Expect them to wander off-screen - it is a diagnostic,
+        // not a shippable default. The box geometry still exists either way, because the turbulence
+        // field and the target orbits are both defined in box space.
+        const BOUNDARIES_ENABLED = true; // true = normal. false = no bowl and no wall (diagnostic).
+        // To configure how far the birds fly horizontally, adjust these multipliers.
+        // BOUNDARY_X is calculated dynamically based on screen size using these values.
+        const BOUNDARY_WEIGHT = 0.04; // 0.05. Keeps birds in bounds without being too jarring.
+        const BOUNDARY_STRICTNESS = 0.04; // 0.05. Exponential growth factor for boundary force
+        // Soft containment "bowl" (new): a gentle center-facing nudge that begins INSIDE the box, so
+        // birds drift back toward the middle instead of cruising to the wall and bouncing hard off the
+        // exponential force above. Split per axis so each direction can be tuned independently.
+        // WEIGHT = center-seeking strength (0.0 = off/neutral). START = force is zero within this
+        // fraction of center->wall, then ramps to the wall.
+        // X = horizontal, Y = vertical, Z = depth (toward/away from camera).
+        // Halved (8/6/6 -> 4/3/3) with the calmer attractors, docs/FLOCK_EDGES.md: at 8 the bowl
+        // out-muscled the neighbour blend (3) and compressed a 10,000-bird flock to inside
+        // wing-tip contact. Still well above the blend, so containment is unchanged in kind.
+        const BOUNDARY_SOFT_WEIGHT_X = 4.0; // 8.0 / 7.0. horizontal centering strength - the main knob.
+        const BOUNDARY_SOFT_WEIGHT_Y = 6.0; // 6.0 / 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
+        const BOUNDARY_SOFT_WEIGHT_Z = 3.0; // 6.0 / 4.0. depth centering strength.
+        const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
+        const BOUNDARY_SOFT_START_Y = 0.8;   // 0.999. vertical free-zone fraction.
+        const BOUNDARY_SOFT_START_Z = 0.4;   // 0.9. depth free-zone fraction.
+        const BOUNDARY_Z_MIN = -450; // -450 / Furthest
+        const BOUNDARY_Z_MAX = 65; // 30 / Closest
+        // Vertical boundaries
+        // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
+        // BOUNDARY_HEIGHT is the total height of the box.
+        // To lower the bottom while keeping the top in place, increase height and decrease offset.
+        const BASE_BOUNDARY_Y_MIN = 120; // 180 / Horizon-aligned bottom of the box, before screen adjustment.
+        let BOUNDARY_Y_OFFSET = 0; // Dynamically set based on screen width, which influences horizon height.
+        const BASE_BOUNDARY_HEIGHT = 200; // 130 / Total height of the box. The bottom is BOUNDARY_Y_OFFSET, the top is BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT.
+        let BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
+        const BOUNDARY_WIDTH_MULT = 1.4; // 1.2. X% of screen width (e.g., for mobile)
+        const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // 1.7. Cap width at X% of screen height (for ultra-wide screens)
+        const BOUNDARY_TILT_ANGLE = -8; // -10. Positive values tilt the bounding box down at the front (degrees)
+
+        // -- Camera Configuration -- //
+        // The camera is very carefully positioned to align with the horizon in the background photo. Don't change unless you have debug wireframes on.
+        const CAMERA_ANGLE = -34.2; // -34.2. Tilt the camera up at the front so that birds don't fly at the camera
+        const CAMERA_FOV = 90; // 90
+        const CAMERA_Y = 10;
+        const CAMERA_Z = 180;
+        
+        
+        
+        
+        
+        
         // ZOOM/INSPECTION MODE //
 
         // -- Bird inspection (tap a bird to view it up close) -- //
@@ -1948,183 +2183,10 @@
 
 
 
-        // OTHER FORCES //
-
-        // -- Predator -- //
-        const PREDATOR_WEIGHT = 15.0; // 5.0 to force any clouds apart
-
-        // -- Targets -- //
-        // Width of the per-bird aim spread around each target, in world units. This was hardcoded
-        // at 30, which funnelled ANY number of birds into a fixed 30-unit-wide highway toward the
-        // target - the other cause of the comet filaments, and the reason they got worse with more
-        // birds (the funnel width did not grow with the flock). The dense head of the comet was the
-        // pile-up at closest approach, and each target flip/reverse (every 1-10s) slammed the
-        // stream into itself - the few-seconds-then-burst cadence.
-        // 250 -> 80 with the calmer drivers (docs/FLOCK_EDGES.md): at 250 each bird aimed up to 125
-        // units from the target, which by itself spread the flock over a 250-unit cloud.
-        const TARGET_JITTER_SPREAD = 250.0; // 250.0. Test 60-250. Bigger = broader, softer streams.
-        // 0.8 -> 0.3 (docs/FLOCK_EDGES.md, section 4.2): measured at 10,000 birds, the attractors
-        // and bowl were setting the flock's silhouette outright - every flip sprayed the flock
-        // across the box. At 0.3 with slower flips the silhouette is crisper and much steadier
-        // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
-        // time, while the targets still give it somewhere to go. The flip-front work on dev had
-        // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
-        const TARGET_WEIGHT = 0.8; // 0.2 / Test 0.1 - 1.4. This is the attraction to the targets
-        const TARGET_SPEED_MULT = 2.5; // 2.5. Controls how fast the targets move, with B going approx 2 x A.
-        // Each target independently flips between ATTRACTING and REPELLING the flock, and
-        // independently reverses the direction it travels around its orbit. Both run on their own
-        // random timers per target, so A and B are never in step - that asynchrony is what makes
-        // the flock break and re-form the way starlings do, rather than pulsing as one body.
-        // 100-2000 -> 2000-8000: a flip every 0.1-2 s (0.1-4 s on dev) was the spray cadence
-        // (see TARGET_WEIGHT).
-        const TARGET_FLIP_LOW = 300;   // 1000 / ms between attraction/repulsion flips, per target.
-        const TARGET_FLIP_HIGH = 8000;  // 8000
-        const TARGET_REVERSE_LOW = 3000; // ms between orbit-direction reversals, per target.
-        const TARGET_REVERSE_HIGH = 20000;
-        const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
-
-        // -- Propagation of a target's sudden changes -- //
-        // A flip used to land on every bird in the same frame: the whole flock reversed its lean as
-        // one body, which reads as a switch being thrown rather than as news travelling. Real
-        // flocks pass a manoeuvre outward as a sharp front moving several times faster than the
-        // birds themselves, and the birds nearest the source turn first.
-        //
-        // So a flip now EMITS A FRONT from wherever the target was standing at that instant, and a
-        // bird keeps feeling the OLD weight until that front has swept past it. Distance to the
-        // front's origin is the whole rule: `dist <= radius` means the news has arrived.
-        //
-        // The speed is set as a multiple of MAX_SPEED - the birds' own cruise ceiling - rather than
-        // in world units, so it stays "n times faster than the flock" as MAX_SPEED is retuned live
-        // for bird size and count. 0 disables the mechanism: flips go back to being instant and
-        // global (and TARGET_FLIP_FADE stops applying, since the crossfade below is spatial).
-        const TARGET_WAVE_SPEED_MULT = 0.1; // x MAX_SPEED. 0 = instant. ~1.5-6 is the useful band.
-        // Fronts do NOT cancel each other. A target that flips again while its last front is still
-        // travelling leaves both in flight - the older one keeps expanding through the far birds
-        // while the newer one chases it through the near ones - so at any moment one target can be
-        // pulling one shell of the flock and pushing the next. That layering is the point: it turns
-        // two lures into a many-way tug and is what breaks the flock into sub-flocks.
-        //
-        // Hence a ring of fronts per target rather than a single weight. A bird takes the NEWEST
-        // front that has reached it (shells are ordered newest-innermost), and a front is retired
-        // only once it has swept past every bird it could possibly reach - see targetWaveStep().
-        //
-        // Sizing: the farthest bird sits ~2400 units from a target on its orbit, and flips come
-        // every 100-2000ms (mean ~1.05s), so the ring has to hold roughly (crossing time / 1.05s)
-        // fronts. The crossing time is set by MAX_SPEED, which is itself retuned for flock size -
-        // and the WORST case is the big-flock end, where the birds are small and slow (MAX_SPEED
-        // 0.8, so a front at 2x covers ~96 units/s and needs ~25s). Simulated over 5-minute runs
-        // there, the ring peaks at 29-36 fronts. 40 covers that; beyond it the oldest front is
-        // folded into the base weight early, which can only affect birds it had not reached yet.
-        //
-        // The ring is handed to the GPU as a small data texture rather than uniform arrays. At 40
-        // fronts x 2 targets the arrays alone would have been ~160 uniform vectors on top of the
-        // velocity shader's existing ~135, and plenty of mobile GPUs report a ceiling of 256.
-        const TARGET_WAVE_MAX = 40;
-
-        // -- Target orbits -- //
-        // Each target circles the bird box on an ellipse that hugs the box's own horizontal
-        // footprint (width in X, depth in Z) and sits just OUTSIDE it, so the flock is forever
-        // leaning toward - or shying away from - something it can never actually arrive at.
-        //
-        // The targets used to travel *through* the box interior. A target inside the flock's
-        // reachable volume makes the flock "burst": birds converge on the point, overshoot it
-        // because they cannot brake, spray out the far side, then get reeled back in. Keeping the
-        // attractor out of reach turns that pulse into a sustained lean and stream.
-        //
-        // Sizing the orbit so the flock genuinely cannot arrive at it takes three pieces.
-        //
-        // 1. Birds do not stop at the boundary, so the orbit has to clear the volume they actually
-        //    REACH, not the nominal box. The allowance for that scales with the box, because the
-        //    soft containment bowl is defined in NORMALISED space: `nrm = boxLocalPos / halfExtent`,
-        //    so the same normalised ramp covers fewer absolute units on a thin axis, the absolute
-        //    braking gradient is shallower there, and the overshoot grows with the half-extent.
-        //
-        //    Measured: 125u past a 125u half-depth, then 136u past a 150u half-depth after the
-        //    containment was loosened - i.e. ~0.9-1.0x the half-extent both times - while the
-        //    strongly contained X axis overshoots ~0u. Hence a per-axis fraction of that axis's own
-        //    half-extent rather than a fixed number of units, so the allowance tracks the box as it
-        //    resizes with the window instead of silently going stale.
-        //
-        //    Each axis uses its OWN half-extent: the bowl's restoring force is computed per axis, so
-        //    the depth overshoot does not depend on the box's width. (The axes do couple slightly -
-        //    `softStrength` is the combined length across all three - but that makes containment
-        //    STRONGER when more than one axis is violated, so it only ever reduces the overshoot.)
-        //
-        //    Containment strength is the second-order term and is deliberately not modelled: a 3.6x
-        //    shorter braking runway plus a weaker weight moved the measured overshoot only 125u ->
-        //    136u, so the half-extent dominates. Raise the fraction if the bowl is loosened a lot.
-        const TARGET_ORBIT_OVERSHOOT_FRACTION_X = 0.10; // of the box half-width  (measured ~0.00)
-        const TARGET_ORBIT_OVERSHOOT_FRACTION_Z = 1.15; // of the box half-depth  (measured ~0.90-1.00)
-        // 2. CLEARANCE is the gap left on top of that, in world units.
-        const TARGET_ORBIT_CLEARANCE = 90.0;
-        // 3. The sqrt(2) in orbitSemiAxis*() below is load-bearing, and this is the part that is
-        //    easy to get wrong: simply scaling the half-extents by a "just outside" margin does NOT
-        //    put the ellipse outside the box. The footprint is ~1740 x 250, and an ellipse with that
-        //    same 7:1 aspect cuts straight THROUGH it near 30-45 degrees for any scale below
-        //    sqrt(2) - a 1.18x ellipse has literally zero clearance at 32 degrees. Building the
-        //    semi-axes as sqrt(2) * (reach + clearance) gives the smallest similar ellipse that
-        //    encloses the whole rectangle, corners included.
-        //
-        // Distance costs nothing here: the shader normalises (target - pos), so the pull has no
-        // falloff and a further target simply gives the flock a more coherent, uniform lean. The
-        // orbit ends up wider than the box in proportion, but that is forced by how far birds stray,
-        // and "close" is bounded by that, not by taste.
-        // Orbit pace in world units per second, held CONSTANT along the ellipse (see advanceOrbit).
-        // The ellipse is ~6500 units around, so this sets the lap time (~2 minutes) rather than an
-        // angular rate, and it sits under the birds' own cruise so the flock can stream after a
-        // target along the long sides instead of being left behind. Note the depth wander and the
-        // vertical bob add to this, so the target's total speed runs somewhat above the orbital part.
-        const TARGET_ORBIT_SPEED = 26.0;
-        // The orbit's depth (Z) semi-axis breathes in and out semi-randomly, so the targets don't
-        // trace the same closed loop every lap. Built from incommensurate sinusoids: smooth by
-        // construction, with no period short enough to read as repetition. Expressed as a fraction
-        // of the depth semi-axis and applied OUTWARD only, so it can never eat into the clearance.
-        const TARGET_ORBIT_Z_WANDER = 0.4;
-        // B laps slightly faster than A, so the pair drift in and out of phase over minutes: the
-        // flock alternates between chasing one lure together and being stretched between two.
-        const TARGET_B_ORBIT_SPEED_MULT = 1.35;
-        // Angular head start of B on A, in degrees.
-        const TARGET_ORBIT_SEPARATION_DEG = 120.0;
-        // Vertical bob, as a fraction of the box half-height, and its period in seconds. Driven off
-        // wall-clock rather than orbit angle: constant-speed travel means the angle sweeps fast
-        // around the tight ends of the ellipse and slowly along the flanks, which would make an
-        // angle-driven bob lurch. Kept slow - a fast vertical lure drives the flock into the steep
-        // climb-and-dive churn that closed vertical loops in the first place.
-        const TARGET_ORBIT_Y_AMPLITUDE = 0.75;
-        const TARGET_ORBIT_Y_PERIOD = 52.0;
-
-        // -- Turbulence -- //
-        const BASE_TURBULENCE_WEIGHT = 0.06; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
-        let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
-        const TURBULENCE_SPEED = 0.5; // 0.4. Speed of the turbulence undulation
-        const TURBULENCE_FREQUENCY = 0.009; // 0.007. Frequency of the turbulence field (spatial scale)
-
 
         // == Lighting & Environment == //
-        // -- Bird lighting parameters -- //
-        // --- Plumage colors, per surface (see birdFS) ---------------------------------------
-        // Matched against the flight photos in ref/: a starling's BODY is near-black with an
-        // iridescent green-to-purple sheen; the FLIGHT FEATHERS (wings + tail) are distinctly
-        // LIGHTER warm brown with buff fringes; the UNDERWING is paler still, near-translucent
-        // when backlit. The old shader painted every top surface one mid-brown and every
-        // down-facing surface (belly included) beige - a starling's belly is dark.
-        const BODY_COLOR = [0.158, 0.154, 0.162]; // [0.058, 0.054, 0.062] / near-black, hint of cool gloss base
-        const FEATHER_TOP_COLOR = [0.328, 0.260, 0.199]; // [0.228, 0.160, 0.099] / warm mid-brown flight feathers
-        const FEATHER_UNDER_COLOR = [0.385, 0.309, 0.276]; // [0.285, 0.209, 0.176] / pale buff underwing/undertail
-        // Structural color on the body: bottle-green rolling to purple off-angle, as in the
-        // ref photos' mantle/neck. Applied as a view-angle-mixed sheen on the BODY only, and
-        // faded out with distance so the far flock stays a dark mass instead of glittering.
-        const BODY_IRIDESCENCE = 1.00;   // 0.85 / 0 disables
-        const IRID_GREEN  = [0.12, 0.50, 0.28]; // [0.10, 0.40, 0.24]
-        const IRID_PURPLE = [0.42, 0.20, 0.53]; // [0.32, 0.16, 0.40]
 
-        const BODY_SHININESS = 0.90; // 0.0
-        const BODY_SPEC_STRENGTH = 0.05; // 0.05
-        const BODY_REFLECT_STRENGTH = 0.05; // 0.05
-        const WING_BOTTOM_SHININESS = 0.0; // 0.0
-        const WING_BOTTOM_SPEC_STRENGTH = 0.05; // 0.05
-        const WING_BOTTOM_REFLECT_STRENGTH = 0.25; // 0.2
-        const FOG_DENSITY = 0.0012; // 0.0012
+        // -- Bird lighting parameters -- //
 
         // -- Shadows -- //
         const BIRDS_BLOCK_REFLECTIONS = true;
@@ -2262,53 +2324,7 @@
         const SORT_RESEED_MIN_MS = 3000; // never sweep more often than this
         const SORT_RESEED_MAX_MS = 8000; // ...unless a quarter of the array is wasted range
 
-        // --- Boundary Configuration ---
-        // Master switch for the whole containment system: the soft centering bowl AND the hard
-        // exponential wall. With this off the birds are held together only by each other and the
-        // orbiting targets, which is the honest test of how much of the murmuration's shape is the
-        // flock's own doing versus the box's. Expect them to wander off-screen - it is a diagnostic,
-        // not a shippable default. The box geometry still exists either way, because the turbulence
-        // field and the target orbits are both defined in box space.
-        const BOUNDARIES_ENABLED = true; // true = normal. false = no bowl and no wall (diagnostic).
-        // To configure how far the birds fly horizontally, adjust these multipliers.
-        // BOUNDARY_X is calculated dynamically based on screen size using these values.
-        const BOUNDARY_WEIGHT = 0.04; // 0.05. Keeps birds in bounds without being too jarring.
-        const BOUNDARY_STRICTNESS = 0.04; // 0.05. Exponential growth factor for boundary force
-        // Soft containment "bowl" (new): a gentle center-facing nudge that begins INSIDE the box, so
-        // birds drift back toward the middle instead of cruising to the wall and bouncing hard off the
-        // exponential force above. Split per axis so each direction can be tuned independently.
-        // WEIGHT = center-seeking strength (0.0 = off/neutral). START = force is zero within this
-        // fraction of center->wall, then ramps to the wall.
-        // X = horizontal, Y = vertical, Z = depth (toward/away from camera).
-        // Halved (8/6/6 -> 4/3/3) with the calmer attractors, docs/FLOCK_EDGES.md: at 8 the bowl
-        // out-muscled the neighbour blend (3) and compressed a 10,000-bird flock to inside
-        // wing-tip contact. Still well above the blend, so containment is unchanged in kind.
-        const BOUNDARY_SOFT_WEIGHT_X = 4.0; // 8.0 / 7.0. horizontal centering strength - the main knob.
-        const BOUNDARY_SOFT_WEIGHT_Y = 3.0; // 6.0 / 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
-        const BOUNDARY_SOFT_WEIGHT_Z = 3.0; // 6.0 / 4.0. depth centering strength.
-        const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
-        const BOUNDARY_SOFT_START_Y = 0.7;   // 0.999. vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.4;   // 0.9. depth free-zone fraction.
-        const BOUNDARY_Z_MIN = -450; // -450 / Furthest
-        const BOUNDARY_Z_MAX = 65; // 30 / Closest
-        // Vertical boundaries
-        // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
-        // BOUNDARY_HEIGHT is the total height of the box.
-        // To lower the bottom while keeping the top in place, increase height and decrease offset.
-        const BASE_BOUNDARY_Y_MIN = 120; // 180 / Horizon-aligned bottom of the box, before screen adjustment.
-        let BOUNDARY_Y_OFFSET = 0; // Dynamically set based on screen width, which influences horizon height.
-        const BASE_BOUNDARY_HEIGHT = 200; // 130 / Total height of the box. The bottom is BOUNDARY_Y_OFFSET, the top is BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT.
-        let BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
-        const BOUNDARY_WIDTH_MULT = 1.4; // 1.2. X% of screen width (e.g., for mobile)
-        const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // 1.7. Cap width at X% of screen height (for ultra-wide screens)
-        const BOUNDARY_TILT_ANGLE = -8; // -10. Positive values tilt the bounding box down at the front (degrees)
 
-        // -- Camera Configuration -- //
-        // The camera is very carefully positioned to align with the horizon in the background photo. Don't change unless you have debug wireframes on.
-        const CAMERA_ANGLE = -34.2; // -34.2. Tilt the camera up at the front so that birds don't fly at the camera
-        const CAMERA_FOV = 90; // 90
-        const CAMERA_Y = 10;
-        const CAMERA_Z = 180;
 
         // --- Secret mode Configuration ---
         // A hidden scene, toggled by PRESSING AND HOLDING the info icon (bottom right): a
