@@ -3222,6 +3222,13 @@
             'uMaxSpeed', 'uFlapCruiseAmp', 'uBankLoad', 'uDiveGlide', 'uMaxVisibleBank',
             'uFlapSnap', 'uFlapSizeFreq', 'uFlapRate', 'uFlapRateVar'];
 
+        // material.clone() deep-copies uniform VALUES, so a clone would hold a frozen snapshot
+        // of the distraction slots and tint whatever was distracted at clone time forever. Point
+        // it back at the live array, the same way the clones re-point their shared textures.
+        function shareDistractUniform(birdMaterial) {
+            if (birdMaterial.uniforms.uDistract) birdMaterial.uniforms.uDistract.value = distractUniform;
+        }
+
         function bindPoseUniforms(birdMaterial) {
             if (!poseMaterial || !birdMaterial) return;
             for (const name of POSE_SHARED_UNIFORMS) {
@@ -6498,9 +6505,18 @@ ${updateNearestCode}
             // 1 on wing and tail (flight feathers), 0 on the body - the fragment shader
             // colors the two very differently (see the plumage block in the config).
             varying float vFeather;
-            // 1 only in the inspection overlay pass: the fragment shader then paints the
-            // selected bird solid white instead of shading it.
-            varying float vWhite;
+            // Solid-colour override: 1 = paint vFlatColor instead of shading this bird. Raised
+            // by the inspection overlay pass (white) and, with DEBUG_DISTRACT on, by the
+            // distracted birds (red).
+            varying float vFlat;
+            varying vec3 vFlatColor;
+${DEBUG_DISTRACT ? `
+            // Debug tint only: the same slot array the velocity shader scans (see the
+            // DISTRACT_* block). Compiled out entirely when DEBUG_DISTRACT is false, because
+            // this shader runs per vertex on every bird in the frame's heaviest passes.
+            #define DISTRACT_MAX ${DISTRACT_MAX}
+            uniform vec4 uDistract[DISTRACT_MAX];
+` : ''}
 
             uniform vec3 uLightPos;
 
@@ -6540,7 +6556,20 @@ ${updateNearestCode}
                 // Identity check against the selection; spawn IDs are exact integers in a
                 // float texture, so a half-unit tolerance is safe.
                 float isSelected = abs(spawnId - uSelectedId) < 0.5 ? 1.0 : 0.0;
-                vWhite = uSelectedOnly;
+                vFlat = uSelectedOnly;
+                vFlatColor = vec3(1.0);
+${DEBUG_DISTRACT ? `
+                // Distracted birds go red (see DEBUG_DISTRACT). Skipped in the inspection
+                // overlay pass so a selected bird stays white even while it is distracted.
+                if (uSelectedOnly < 0.5) {
+                    for (int i = 0; i < DISTRACT_MAX; i++) {
+                        if (abs(spawnId - uDistract[i].x) < 0.5) {
+                            vFlat = 1.0;
+                            vFlatColor = vec3(1.0, 0.0, 0.0);
+                        }
+                    }
+                }
+` : ''}
                 if (uSelectedOnly > 0.5 && isSelected < 0.5) {
                     // White overlay pass draws nothing but the selected bird.
                     vAlpha = 0.0;
@@ -6872,7 +6901,8 @@ ${updateNearestCode}
             varying float vFresnel;
             varying vec4 vSunPos;
             varying float vFeather;
-            varying float vWhite;
+            varying float vFlat;
+            varying vec3 vFlatColor;
 
             // Glossiness Uniforms
             uniform float uBodyShininess;
@@ -6903,12 +6933,13 @@ ${updateNearestCode}
                 if (vAlpha <= 0.001) discard;
 #endif
 
-                // Inspection overlay: the selected bird is painted solid white in the main
-                // view - no lighting, no fog - keeping only the fresnel edge soften so its
-                // silhouette blends as smoothly as everything else on screen.
-                if (vWhite > 0.5) {
-                    float whiteAlpha = vAlpha * mix(1.0, vFresnel, uBlockReflections > 0.5 ? 0.05 : 0.2);
-                    gl_FragColor = vec4(1.0, 1.0, 1.0, whiteAlpha);
+                // Solid-colour birds - the inspection overlay's white, and the debug tint on
+                // distracted birds - are painted flat, with no lighting and no fog, keeping only
+                // the fresnel edge soften so the silhouette blends as smoothly as everything
+                // else on screen.
+                if (vFlat > 0.5) {
+                    float flatAlpha = vAlpha * mix(1.0, vFresnel, uBlockReflections > 0.5 ? 0.05 : 0.2);
+                    gl_FragColor = vec4(vFlatColor, flatAlpha);
                     return;
                 }
 
@@ -7969,7 +8000,12 @@ ${updateNearestCode}
                     uOccludeA: { value: new THREE.Vector3() },
                     uOccludeB: { value: new THREE.Vector3() },
                     uOccludeC: { value: new THREE.Vector2(0.5, 6.0) },
-                    uSelTrack: { value: null }
+                    uSelTrack: { value: null },
+                    // Debug tint (see DEBUG_DISTRACT): the SAME array object the velocity
+                    // shader reads, so the one per-step update feeds both. Declared even when
+                    // the flag is off - the shader then does not reference it - so that
+                    // shareDistractUniform below has something to re-point on every clone.
+                    uDistract: { value: distractUniform }
                 },
                 vertexShader: birdVS,
                 fragmentShader: birdFS,
@@ -7985,6 +8021,7 @@ ${updateNearestCode}
 
             // Sun-view Materials
             sunDepthMaterial = material.clone();
+            shareDistractUniform(sunDepthMaterial);
             sunDepthMaterial.fragmentShader = `
                 #define MOTION_BLUR ${MOTION_BLUR_SIZE > 0 ? 1 : 0}
                 varying float vAlpha;
@@ -8000,6 +8037,7 @@ ${updateNearestCode}
             sunDepthMaterial.depthWrite = true;
 
             sunDensityMaterial = material.clone();
+            shareDistractUniform(sunDensityMaterial);
             sunDensityMaterial.fragmentShader = `
                 #define MOTION_BLUR ${MOTION_BLUR_SIZE > 0 ? 1 : 0}
                 varying float vAlpha;
@@ -8803,9 +8841,11 @@ ${updateNearestCode}
                 inspectWhiteMaterial = material.clone();
                 inspectWhiteMaterial.uniforms.uSelectedOnly.value = 1.0;
                 inspectWhiteMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
+                shareDistractUniform(inspectWhiteMaterial);
                 inspectPanelMaterial = material.clone();
                 inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
                 inspectPanelMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
+                shareDistractUniform(inspectPanelMaterial);
                 // The panel pass reads the selected bird's same-frame position from the
                 // tracking target to pin it to the panel centre (the jitter fix).
                 inspectPanelMaterial.uniforms.uSelTrack.value = inspectPickTarget.texture;
