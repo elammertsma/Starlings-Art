@@ -18,23 +18,23 @@ export const HARNESS_PATCHES = [
 
 // A constant knob: K('NAME', 'shipped value', 'new value'). The shipped value must be current.
 const K = (name, from, to) => [`const ${name} = ${from};`, `const ${name} = ${to};`];
-const SEP = (v) => K('SEPARATION_WINGSPANS', '5.0', v);
-const COH = (v) => K('COHESION_WINGSPANS', '16.0', v);
-const COHW = (v) => K('COHESION_WEIGHT_BASE', '10.0', v);
+const SEP = (v) => K('SEPARATION_WINGSPANS', '2.5', v);
+const COH = (v) => K('COHESION_WINGSPANS', '24.0', v);
+const COHW = (v) => K('COHESION_WEIGHT_BASE', '4.0', v);
 const SEPW = (v) => K('SEPARATION_WEIGHT', '4.0', v);
-const ALIW = (v) => K('ALIGNMENT_WEIGHT', '14.0', v);
+const ALIW = (v) => K('ALIGNMENT_WEIGHT', '10.0', v);
 const FALLOFF = (v) => K('NEIGHBOR_FALLOFF_POWER', '3.0', v);
 const OVERRIDE = (v) => K('SEPARATION_OVERRIDE', '1.0', v);
-const OVERRIDE_START = (v) => K('SEPARATION_OVERRIDE_START', '0.55', v);
+const OVERRIDE_START = (v) => K('SEPARATION_OVERRIDE_START', '0.45', v);
 const GAPLESS = (v) => K('NEIGHBOR_KERNEL_GAPLESS', '0.0', v);
-const CENTRALITY = (v) => K('COHESION_CENTRALITY_POWER', '1.0', v);
-const PF = (w, eq = '2.0') => [K('PAIR_FORCE_WEIGHT', '0.0', w), K('PAIR_FORCE_EQ_WINGSPANS', '2.0', eq), SEPW('0.0'), COHW('0.0')];
-const TARGETW = (v) => K('TARGET_WEIGHT', '0.3', v);
+const CENTRALITY = (v) => K('COHESION_CENTRALITY_POWER', '3.0', v);
+const PF = (w, eq = '1.2') => [K('PAIR_FORCE_WEIGHT', '0.2', w), K('PAIR_FORCE_EQ_WINGSPANS', '1.2', eq), SEPW('0.0'), COHW('0.0')];
+const TARGETW = (v) => K('TARGET_WEIGHT', '0.2', v);
 const TURB = (v) => K('BASE_TURBULENCE_WEIGHT', '0.06', v);
-const BOWL = (x, y, z) => [K('BOUNDARY_SOFT_WEIGHT_X', '4.0', x), K('BOUNDARY_SOFT_WEIGHT_Y', '3.0', y), K('BOUNDARY_SOFT_WEIGHT_Z', '3.0', z)];
+const BOWL = (x, y, z) => [K('BOUNDARY_SOFT_WEIGHT_X', '4.0', x), K('BOUNDARY_SOFT_WEIGHT_Y', '6.0', y), K('BOUNDARY_SOFT_WEIGHT_Z', '3.0', z)];
 // The shipped drivers ARE the calm ones now; LOUD_DRIVERS restores what dev shipped just before
 // them (0.34: weight 1.4 with the flip front, flips every 0.1-4 s, jitter 250, bowl 8/6/6).
-const LOUD_DRIVERS = [TARGETW('1.4'), K('TARGET_JITTER_SPREAD', '80.0', '250.0'), K('TARGET_FLIP_LOW', '2000', '100'), K('TARGET_FLIP_HIGH', '8000', '4000'), ...BOWL('8.0', '6.0', '6.0')];
+const LOUD_DRIVERS = [TARGETW('1.4'), K('TARGET_FLIP_LOW', '1000', '100'), K('TARGET_FLIP_HIGH', '8000', '4000'), ...BOWL('8.0', '6.0', '6.0')];
 const DRIVERS0 = [TARGETW('0.0'), TURB('0.0'), ...BOWL('2.0', '1.5', '1.5')];
 
 export const VARIANTS = {

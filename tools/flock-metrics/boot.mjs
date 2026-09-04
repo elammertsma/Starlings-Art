@@ -1,0 +1,152 @@
+// Shared page boot for the measurement tools: patch the page, serve it, launch headless
+// Chromium on SwiftShader, install the virtual clock, and wait for the flock to reach its
+// count. run.mjs measures flock SHAPE with it; propagation.mjs measures how a TURN travels.
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { VARIANTS, HARNESS_PATCHES } from './variants.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const REPO = process.env.STARLINGS_REPO || path.resolve(__dirname, '..', '..');
+
+// Playwright: a local install (npm i -D playwright) or a global one (PLAYWRIGHT_DIR, else the
+// usual global prefix). Chromium comes from Playwright's own browser cache, or PLAYWRIGHT_BROWSERS_PATH.
+export function loadPlaywright() {
+  const candidates = [process.env.PLAYWRIGHT_DIR, null, '/opt/node22/lib/node_modules/playwright', '/usr/lib/node_modules/playwright', '/usr/local/lib/node_modules/playwright'];
+  for (const c of candidates) {
+    try { return c ? createRequire(path.join(c, 'package.json'))('playwright') : createRequire(import.meta.url)('playwright'); } catch (e) { /* next */ }
+  }
+  throw new Error('playwright not found: npm i -D playwright, or set PLAYWRIGHT_DIR');
+}
+
+// PLAYWRIGHT_CHROMIUM points at a Chromium already on the box (a CI image's preinstalled
+// browser, say). Without it Playwright insists on the exact build its own version pins, which
+// a preinstalled browser rarely matches.
+export function findChromium() {
+  if (process.env.PLAYWRIGHT_CHROMIUM) return process.env.PLAYWRIGHT_CHROMIUM;
+  const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (!root || !fs.existsSync(root)) return null;
+  for (const d of fs.readdirSync(root).filter(d => d.startsWith('chromium-')).sort().reverse()) {
+    const bin = path.join(root, d, 'chrome-linux', 'chrome');
+    if (fs.existsSync(bin)) return bin;
+  }
+  return null;
+}
+
+// Every patch must match exactly once, so a renamed or retuned constant fails loudly rather
+// than silently measuring the shipped value.
+export function applyPatches(src, patches, label) {
+  for (const [from, to] of patches) {
+    const count = src.split(from).length - 1;
+    if (count !== 1) throw new Error(`${label}: patch matched ${count} times (need exactly 1):\n${from.slice(0, 120)}`);
+    src = src.replace(from, to);
+  }
+  return src;
+}
+
+export function parseArgs(argv) {
+  return Object.fromEntries(argv.reduce((acc, a, i, arr) => {
+    if (a.startsWith('--')) acc.push([a.slice(2), (arr[i + 1] && !arr[i + 1].startsWith('--')) ? arr[i + 1] : true]);
+    return acc;
+  }, []));
+}
+
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+
+// Builds the patched page, serves it, opens it, and returns once the flock has ramped to
+// `birds`. Everything the callers share lives here; what they do with the running page does not.
+export async function bootPage({ variantName = 'baseline', birds = 1200, quality = 'low',
+                                 width = 640, height = 400, renderEvery = 15, seed = 1,
+                                 extraPatches = [], log = console.log }) {
+  const variant = VARIANTS[variantName];
+  if (!variant) throw new Error(`unknown variant ${variantName}; known: ${Object.keys(VARIANTS).join(', ')}`);
+
+  const HTML_SRC = process.env.STARLINGS_HTML || path.join(REPO, 'starlings_gpu.html');
+  let html = fs.readFileSync(HTML_SRC, 'utf8');
+  html = applyPatches(html, HARNESS_PATCHES, 'harness');
+  html = applyPatches(html, variant.patches || [], variantName);
+  html = applyPatches(html, extraPatches, 'extra');
+
+  const SITE = path.join(__dirname, 'site');
+  fs.mkdirSync(SITE, { recursive: true });
+  for (const [link, target] of [['vendor', 'assets/vendor'], ['images', 'assets/images'], ['Kinderdijk.webp', 'Kinderdijk.webp'], ['favicon.ico', 'favicon.ico']]) {
+    const lp = path.join(SITE, link);
+    if (!fs.existsSync(lp)) fs.symlinkSync(path.join(REPO, target), lp);
+  }
+  const pageFile = `${variantName}.html`;
+  fs.writeFileSync(path.join(SITE, pageFile), html);
+
+  const server = http.createServer((req, res) => {
+    const p = path.join(SITE, decodeURIComponent(req.url.split('?')[0]));
+    fs.readFile(p, (err, data) => {
+      if (err) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      res.end(data);
+    });
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+
+  const { chromium } = loadPlaywright();
+  const CHROMIUM_BIN = findChromium();
+  const browser = await chromium.launch({
+    headless: true,
+    ...(CHROMIUM_BIN ? { executablePath: CHROMIUM_BIN } : {}),
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+      '--enable-webgl', '--disable-dev-shm-usage', '--no-sandbox', '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding', '--mute-audio'],
+  });
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1,
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36' });
+  const page = await context.newPage();
+  page.on('pageerror', e => console.error('[pageerror]', e.message));
+  page.on('console', m => { const t = m.text(); if (/error|warn|birdAudit|shader/i.test(t) && !/favicon/.test(t)) log('[console]', t.slice(0, 300)); });
+
+  await page.addInitScript(({ renderEvery, seed }) => {
+    // Virtual clock: every rAF is exactly one 60 Hz physics step, whatever the real frame cost.
+    const STEP = 1000 / 60;
+    let vnow = 0;
+    performance.now = () => vnow;
+    const ch = new MessageChannel();
+    const queue = [];
+    ch.port1.onmessage = () => { const cbs = queue.splice(0); vnow += STEP; for (const cb of cbs) { try { cb(vnow); } catch (e) { console.error('rAF cb error', e && e.message); } } };
+    window.__pauseRAF = false;
+    const pump = () => { if (window.__pauseRAF) { setTimeout(pump, 50); return; } ch.port2.postMessage(0); };
+    window.requestAnimationFrame = (cb) => { queue.push(cb); if (queue.length === 1) pump(); return queue.length; };
+    window.cancelAnimationFrame = () => {};
+    window.__vclock = { get now() { return vnow; }, step: STEP };
+    window.__renderIntervalMs = renderEvery > 1 ? renderEvery * STEP : 0;
+    window.__harnessSortEarly = true;
+    // Deterministic Math.random for the spawn (the shaders have their own hashes).
+    let s = seed >>> 0 || 1;
+    Math.random = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return (s % 100000) / 100000; };
+  }, { renderEvery, seed });
+
+  const t0 = Date.now();
+  await page.goto(`http://127.0.0.1:${port}/${pageFile}?quality=${quality}&birds=${birds}`, { waitUntil: 'load', timeout: 240000 });
+
+  const simNow = () => page.evaluate(() => window.__vclock.now / 1000);
+  async function waitSim(untilSec, label) {
+    let lastLog = Date.now();
+    for (;;) {
+      const st = await page.evaluate(() => { const D = window.starlingsDebug; return { t: window.__vclock.now / 1000, shown: D && D.gpuCompute ? D.shownBirds : -1, sim: D && D.gpuCompute ? D.simulatedBirds : -1 }; });
+      if (st.t >= untilSec) return st;
+      if (Date.now() - lastLog > 15000) { lastLog = Date.now(); log(`  [${variantName}] ${label}: sim ${st.t.toFixed(1)}s shown ${Math.round(st.shown)} (${((Date.now() - t0) / 1000).toFixed(0)}s wall)`); }
+      await new Promise(r => setTimeout(r, 400));
+    }
+  }
+
+  let rampEnd = 0;
+  for (;;) {
+    const st = await page.evaluate(() => { const D = window.starlingsDebug; return D && D.gpuCompute ? { t: window.__vclock.now / 1000, shown: D.shownBirds } : { t: window.__vclock.now / 1000, shown: -1 }; });
+    if (st.shown >= birds - 1) { rampEnd = st.t; break; }
+    if (st.t > 240) { await browser.close(); server.close(); throw new Error(`flock never reached count (shown ${st.shown})`); }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  log(`  [${variantName}] ramp complete at sim ${rampEnd.toFixed(1)}s (${((Date.now() - t0) / 1000).toFixed(0)}s wall)`);
+
+  return { browser, context, page, server, port, rampEnd, t0, simNow, waitSim,
+           close: async () => { await browser.close(); server.close(); } };
+}

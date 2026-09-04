@@ -7,8 +7,11 @@ research in `docs/FLOCK_EDGES.md`; useful for any "does this knob change the flo
 
 ## Setup
 
-- Node 18+ and Playwright with its Chromium: `npm i -D playwright && npx playwright install chromium`,
-  or point `PLAYWRIGHT_DIR` at a global install.
+- Node 18+ and Playwright with its Chromium: `npm i -D playwright && npx playwright install chromium`
+  (playwright is a devDependency, so `npm i` covers the first half), or point `PLAYWRIGHT_DIR` at
+  a global install. If Chromium is already on the box, point `PLAYWRIGHT_CHROMIUM` at the binary
+  instead of downloading one; any `chromium-*` under `PLAYWRIGHT_BROWSERS_PATH` is found
+  automatically.
 - Nothing else. The page is served from a scratch folder with symlinks to `assets/vendor`.
 
 ## Run
@@ -29,6 +32,43 @@ Under SwiftShader on a 4-core box, 2,000 birds run at roughly a quarter of real 
 at about a tenth; three parallel lanes share the cores. Every rAF is exactly one 60 Hz physics
 step (a virtual clock replaces `performance.now`), so results do not depend on wall-clock speed,
 and the same `--seed` gives the same spawn and the same attractor schedule in every variant.
+
+## The two tools
+
+| Tool | Answers |
+|---|---|
+| `run.mjs` | What SHAPE is the flock? Edge sharpness, spacing, polarisation, sub-flocks. |
+| `propagation.mjs` | What do its DYNAMICS do? Do neighbours turn together, and does one bird's turn spread? |
+
+Both share `boot.mjs` (patch the page, serve it, headless Chromium on SwiftShader, virtual
+clock, wait for the ramp). `PLAYWRIGHT_CHROMIUM`, or any `chromium-*` under
+`PLAYWRIGHT_BROWSERS_PATH`, is used in preference to downloading a browser.
+
+```bash
+node propagation.mjs --variant baseline --birds 1200 --settle 20 --frames 200 --track 250
+node propagation.mjs --variant baseline --kick 1 --kickSecs 2      # needs starlingsDebug.distract
+node turnlag.mjs --selftest                                        # the estimators, on synthetic data
+```
+
+`propagation.mjs` records every tracked bird's yaw rate for a window of physics steps (the
+readback stays in the page; only the compact per-bird series is transferred) and reports:
+
+- **turn coherence by pair separation** - correlation of the turn FLUCTUATIONS, i.e. with the
+  flock's shared turn subtracted. This is how strongly neighbours at distance r turn together.
+  It is not a propagation speed: averaged over unordered pairs the correlation curve is
+  symmetric in lag and always peaks at zero. Direction needs a known source.
+- **response to an initiator** (`--kick`, once the page has `starlingsDebug.distract`) - mean
+  cumulative turn and onset time per distance shell from the bird that was made to turn, plus
+  the fitted front speed. This is the directed measurement, and the one to tune against.
+- **reversal share** - how often a bird reverses its turn direction between consecutive samples.
+  The page's own jitter metric; real starling tracks are smooth arcs, so a high share means the
+  flock is chattering rather than flying.
+- **mean turn rate and mean bank.**
+
+`node turnlag.mjs --selftest` runs the estimators against synthetic flocks whose answer is known,
+including a pure-noise control. That control matters: a naive median-of-per-pair-argmax estimator
+reports a confident lag of maxLag/2 on pure noise, which is how a flock with no propagation at
+all can look like one with a travelling front.
 
 ## Metrics (per sample; `result.json` keeps all samples and the median/IQR aggregate)
 
