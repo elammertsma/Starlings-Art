@@ -1773,12 +1773,33 @@
         // that turns hard becomes salient to ITS neighbours in turn, which is how a manoeuvre
         // travels instead of dissolving.
         //
-        // Measured before this existed, at 1,200 birds: flock bank p50 42 deg, p90 55, p99 64. The
-        // band below therefore starts above the ordinary swirl, so station-keeping does not read as
-        // news; only a genuine manoeuvre does. 0.0 = off, every neighbour weighted by distance alone.
+        // The signal is CONTRAST, not level. An earlier version keyed on absolute bank and could
+        // not work: measured at 1,200 birds the flock's own p50 bank is 40 deg and p90 is 50, so a
+        // hard bank is the norm and says nothing - and an initiator's bank came in at 34/28/43/47/31
+        // deg over five seeds, BELOW the median bird in four of them. A level detector rates it as
+        // unremarkable, whichever way it is pointed.
+        //
+        // What a bird can actually notice is a neighbour doing something the rest are not: one
+        // peeling right while six roll left, one holding straight while six turn. Both are the same
+        // number - that neighbour's signed roll against the mean of the others. On that measure the
+        // same initiators scored 37/24/46/56/33 deg against a flock p50 of 27 and p90 of 38: the
+        // ~86th percentile, and it holds whether the flock is calm or churning because it is a
+        // difference, not a level.
+        //
+        // The band starts above the flock's ordinary disagreement so the constant murmur of a
+        // thousand birds is not news. It will also fire on the flock's own top decile, which is
+        // wanted: those are the birds that seed a turn without being told to.
+        // 0.0 = off, every neighbour weighted by distance alone.
         const NEIGHBOR_SALIENCE = 4.0;          // Extra weight at full salience. Test 0.0-8.0.
-        const SALIENCE_START_DEG = 50.0;        // Bank where a neighbour starts to count as news.
-        const SALIENCE_FULL_DEG = 70.0;         // ...and where it has the floor. Test 60-75.
+        const SALIENCE_START_DEG = 45.0;        // Divergence from the others that starts to count as
+                                                // news. Set at the flock oddity p90 (~43), not its
+                                                // p50 (~27): at 30 the rule fired on a large
+                                                // minority of neighbours and read as a general
+                                                // alignment boost - it cut the flock's turn rate 12%
+                                                // and put the initiator only at the 85th percentile
+                                                // of what it fires on. At 45 the initiator is at the
+                                                // 97th and the flock is left alone. Test 35-55.
+        const SALIENCE_FULL_DEG = 70.0;         // ...and where it has the floor. Test 60-80.
 
 
         // -- Turbulence -- //
@@ -5025,6 +5046,22 @@
                 return 1.0 + (h * 2.0 - 1.0) * BIRD_SIZE_VARIANCE;
             }
 
+            // Velocity.w packs the roll: magnitude in [0, BANK_PHYS_MAX] as the residue mod 5, sign
+            // as the sign of the whole word. The flag bits live at the multiples of 5.
+            float signedBank(float packedW) {
+                return mod(abs(packedW), 5.0) * sign(packedW);
+            }
+
+            // How much this neighbour stands out from the OTHERS in the same neighbourhood (see
+            // NEIGHBOR_SALIENCE). Leave-one-out, so a bird cannot make itself interesting by being
+            // counted in its own consensus: subtract it from the running sum and average the rest.
+            // With one neighbour there is no consensus to differ from, so nothing is news.
+            float neighborSalience(float ownBank, float bankSum, float bankCount) {
+                if (bankCount < 1.5) return 1.0;
+                float others = (bankSum - ownBank) / (bankCount - 1.0);
+                return 1.0 + NEIGHBOR_SALIENCE * smoothstep(SALIENCE_START, SALIENCE_FULL, abs(ownBank - others));
+            }
+
             // Texel of a live bird for an inactive bird to park on. Both compute shaders evaluate
             // this same expression, so a parked bird's position and velocity come from the SAME
             // donor and it thaws as a coherent bird rather than a mismatched pair.
@@ -5426,6 +5463,18 @@ ${updateNearestCode}
                     }
                 }
 
+                // The neighbourhood's shared roll, which is what any one of them has to differ FROM.
+                // Summed once here because both readers of salience - the alignment blend below and
+                // the roll coupling further down - need the same consensus, and the packed w of all
+                // seven neighbours is already in registers.
+                float nbBankSum = 0.0;
+                float nbBankCount = 0.0;
+                for (int j = 0; j < NUM_NEIGHBORS; j++) {
+                    if (nearestDists[j] >= 999999.0) continue;
+                    nbBankSum += signedBank(nearestVels[j].w);
+                    nbBankCount += 1.0;
+                }
+
                 // ---- Unified neighbour blend (see UNIFIED_NEIGHBOR_BLEND) ----------------------
                 if (uUnifiedBlend > 0.0001) {
                     // The three weights are ratios here: their absolute scale cancels in the
@@ -5504,11 +5553,9 @@ ${updateNearestCode}
                             aliW = 0.0;
                         }
 
-                        // How hard is this neighbour turning? Its |bank| says so directly (see
-                        // NEIGHBOR_SALIENCE), and its packed w is already in hand.
-                        float nbBank = mod(abs(nearestVels[j].w), 5.0);
-                        float salience = 1.0 + NEIGHBOR_SALIENCE * smoothstep(SALIENCE_START, SALIENCE_FULL, nbBank);
-                        aliW *= salience;
+                        // Is this neighbour doing something the others are not? That - not how hard
+                        // it is banking - is what makes it worth watching (see NEIGHBOR_SALIENCE).
+                        aliW *= neighborSalience(signedBank(nearestVels[j].w), nbBankSum, nbBankCount);
 
                         vec3 aliDir = nearestVels[j].xyz;
                         float aliLen = length(aliDir);
@@ -5989,12 +6036,11 @@ ${updateNearestCode}
                     float bkOut = uAlignWingspans * bkCore;
                     float bkW = 1.0 - smoothstep(bkOut * 0.5, bkOut, sqrt(nearestDists[j]));
                     if (bkW > 0.0001) {
-                        float neighborW = nearestVels[j].w;
-                        float nbBankMag = mod(abs(neighborW), 5.0);
-                        // Same attention rule as alignment: a neighbour mid-manoeuvre is worth
-                        // copying, one holding station is not.
-                        bkW *= 1.0 + NEIGHBOR_SALIENCE * smoothstep(SALIENCE_START, SALIENCE_FULL, nbBankMag);
-                        avgAliBanking += (nbBankMag * sign(neighborW)) * bkW;
+                        float nbBankSigned = signedBank(nearestVels[j].w);
+                        // Same attention rule as alignment: a neighbour that has broken with the
+                        // consensus is worth copying, one rolling along with it adds nothing new.
+                        bkW *= neighborSalience(nbBankSigned, nbBankSum, nbBankCount);
+                        avgAliBanking += nbBankSigned * bkW;
                         aliBankCount += bkW;
                     }
                 }
