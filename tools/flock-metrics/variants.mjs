@@ -45,6 +45,8 @@ const COUPLING = (v) => K('BANK_COUPLING', v);
 const ROLL_IN = (v) => K('BANK_ROLL_IN_TIME', v);
 const ROLL_OUT = (v) => K('BANK_ROLL_OUT_TIME', v);
 const DISTRACT = (v) => K('DISTRACT_MEAN_CONCURRENT', v);
+const BLENDW = (v) => K('NEIGHBOR_BLEND_WEIGHT', v);
+const SALIENCE = (v) => K('NEIGHBOR_SALIENCE', v);
 
 export const VARIANTS = {
   baseline: { patches: [] },
@@ -77,4 +79,10 @@ export const VARIANTS = {
   memoryless: { patches: [ROLL_OUT('0.10')] },        // roll out as fast as in
   no_initiators: { patches: [DISTRACT('0.0')] },
   initiators3: { patches: [DISTRACT('3.0')] },
+  // Does the flock have any BANK HEADROOM? At the shipped weights every bird sits near the
+  // physical roll cap, so no manoeuvre can stand out from the crowd. This calms the drivers that
+  // hold them cranked over, to see whether bank spreads out and an initiator becomes visible.
+  nosalience: { patches: [SALIENCE('0.0')] },   // the control for the attention rule
+  calm_bank: { patches: [BLENDW('2.0'), ...BOWL('2.0', '3.0', '1.5'), DISTRACT('0.0')] },
+  calm_bank_nosal: { patches: [BLENDW('2.0'), ...BOWL('2.0', '3.0', '1.5'), DISTRACT('0.0'), SALIENCE('0.0')] },
 };

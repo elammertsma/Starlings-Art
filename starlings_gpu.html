@@ -1733,6 +1733,26 @@
         // keeps only a gentle lean toward the attractors.
         const DISTRACT_TARGET_WEIGHT = 1.4;   // Test 0.4-1.4.
 
+        // -- Attention to manoeuvring neighbours -- //
+        // Birds watch a neighbour that is HAULING ITS WINGS OVER far more closely than one holding
+        // station. Without this every neighbour is weighted by distance alone, so a bird throwing a
+        // hard turn is just one vote in seven and its manoeuvre averages away - which is why an
+        // initiator could peel off and nobody followed.
+        //
+        // Bank is the right signal and it is already on hand: since the roll became the turn state,
+        // |bank| IS how hard a bird is turning, and neighbours' banks are already fetched for the
+        // roll coupling. So a neighbour's alignment and roll-copying weight is multiplied by its
+        // salience, and the turn gets a channel that AMPLIFIES rather than averages: a follower
+        // that turns hard becomes salient to ITS neighbours in turn, which is how a manoeuvre
+        // travels instead of dissolving.
+        //
+        // Measured before this existed, at 1,200 birds: flock bank p50 42 deg, p90 55, p99 64. The
+        // band below therefore starts above the ordinary swirl, so station-keeping does not read as
+        // news; only a genuine manoeuvre does. 0.0 = off, every neighbour weighted by distance alone.
+        const NEIGHBOR_SALIENCE = 4.0;          // Extra weight at full salience. Test 0.0-8.0.
+        const SALIENCE_START_DEG = 50.0;        // Bank where a neighbour starts to count as news.
+        const SALIENCE_FULL_DEG = 70.0;         // ...and where it has the floor. Test 60-75.
+
 
         // -- Turbulence -- //
 
@@ -3925,7 +3945,7 @@
         // One slot per bird that is currently distracted. `id` is a spawn ID, never a texel: the
         // spatial sort moves birds between texels every frame, so a texel index would follow
         // whatever bird happened to land there.
-        const distractSlots = Array.from({ length: DISTRACT_MAX }, () => ({ id: -1, msLeft: 0, which: 0, sign: 1 }));
+        const distractSlots = Array.from({ length: DISTRACT_MAX }, () => ({ id: -1, msLeft: 0, dir: new THREE.Vector3(0, 0, 1) }));
         const distractStats = { spawned: 0, expired: 0, invalidated: 0, blocked: 0, concurrentMsSum: 0, elapsedMs: 0, maxConcurrent: 0 };
         // Uploaded as (spawnId, which target, sign, unused); an empty slot carries id -1, which no
         // bird can match.
@@ -3938,7 +3958,7 @@
         function syncDistractUniform() {
             for (let i = 0; i < DISTRACT_MAX; i++) {
                 const d = distractSlots[i];
-                distractUniform[i].set(d.id, d.which, d.sign, 0);
+                distractUniform[i].set(d.id, d.dir.x, d.dir.y, d.dir.z);
             }
         }
         // Start one distraction on a specific bird, or on a random eligible one. Returns the spawn
@@ -3956,10 +3976,15 @@
             }
             slot.id = id;
             slot.msLeft = durationMs !== undefined ? durationMs : randRange(DISTRACT_MS_LOW, DISTRACT_MS_HIGH);
-            slot.which = Math.random() < 0.5 ? 0 : 1;      // which attractor it fixates on
-            slot.sign = Math.random() < 0.5 ? -1 : 1;      // and whether it chases or flees it
+            // A heading picked without reference to where the bird is already going, so committing
+            // to it is a real manoeuvre (see the shader's note). Mostly horizontal: a flock reads a
+            // change of direction across the sky, and a bird hauling straight up or down just
+            // fights the bowl and the speed limits.
+            const az = Math.random() * Math.PI * 2;
+            const pitch = (Math.random() - 0.5) * 0.5;    // +/- ~14 deg
+            slot.dir.set(Math.cos(az) * Math.cos(pitch), Math.sin(pitch), Math.sin(az) * Math.cos(pitch)).normalize();
             distractStats.spawned++;
-            if (DEBUG_DISTRACT) console.log(`distract: bird ${slot.id} -> target ${slot.which ? 'B' : 'A'} ${slot.sign > 0 ? 'toward' : 'away'} for ${Math.round(slot.msLeft)}ms`);
+            if (DEBUG_DISTRACT) console.log(`distract: bird ${slot.id} -> heading ${slot.dir.toArray().map(v => v.toFixed(2)).join(',')} for ${Math.round(slot.msLeft)}ms`);
             syncDistractUniform();
             return slot.id;
         }
@@ -4853,6 +4878,9 @@
             #define TARGET_WEIGHT ${TARGET_WEIGHT.toFixed(2)}
             #define DISTRACT_MAX ${DISTRACT_MAX}
             #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
+            #define NEIGHBOR_SALIENCE ${NEIGHBOR_SALIENCE.toFixed(2)}
+            #define SALIENCE_START ${(SALIENCE_START_DEG * Math.PI / 180).toFixed(4)}
+            #define SALIENCE_FULL ${(SALIENCE_FULL_DEG * Math.PI / 180).toFixed(4)}
             #define TURBULENCE_WEIGHT ${TURBULENCE_WEIGHT.toFixed(2)}
             #define TURBULENCE_SPEED ${TURBULENCE_SPEED.toFixed(2)}
             #define TURBULENCE_FREQUENCY ${TURBULENCE_FREQUENCY.toFixed(4)}
@@ -4887,7 +4915,7 @@
             uniform float uTargetAWeight;
             uniform float uTargetBWeight;
             // The birds that are currently distracted (see the DISTRACT_* block): per slot,
-            // (spawnId, which target, +1 toward / -1 away, unused). An empty slot holds -1.
+            // (spawnId, and the unit heading it has fixated on). An empty slot holds -1.
             uniform vec4 uDistract[DISTRACT_MAX];
             uniform float predatorActive;
             uniform float activeBoids;
@@ -5005,10 +5033,12 @@
                 // linear scan is cheaper than any structure that could replace it. Fixed bounds
                 // and a constant index because the compute shaders are GLSL ES 1.00, where a
                 // uniform array may only be indexed by a constant expression or a loop counter.
-                float distracted = 0.0, dWhich = 0.0, dSign = 1.0;
+                float distracted = 0.0;
+                vec3 dDir = vec3(0.0, 0.0, 1.0);
                 for (int i = 0; i < DISTRACT_MAX; i++) {
                     if (abs(spawnId - uDistract[i].x) < 0.5) {
-                        distracted = 1.0; dWhich = uDistract[i].y; dSign = uDistract[i].z;
+                        distracted = 1.0;
+                        dDir = uDistract[i].yzw;   // the heading it has fixated on
                     }
                 }
                 vec3 pos = posData.xyz;
@@ -5435,6 +5465,12 @@ ${updateNearestCode}
                             aliW = 0.0;
                         }
 
+                        // How hard is this neighbour turning? Its |bank| says so directly (see
+                        // NEIGHBOR_SALIENCE), and its packed w is already in hand.
+                        float nbBank = mod(abs(nearestVels[j].w), 5.0);
+                        float salience = 1.0 + NEIGHBOR_SALIENCE * smoothstep(SALIENCE_START, SALIENCE_FULL, nbBank);
+                        aliW *= salience;
+
                         vec3 aliDir = nearestVels[j].xyz;
                         float aliLen = length(aliDir);
                         aliDir = (aliLen > 0.00001) ? aliDir / aliLen : visHeading;
@@ -5578,18 +5614,21 @@ ${updateNearestCode}
                     acc += steerB * uTargetBWeight * TARGET_WEIGHT * affinity * flockShare;
                 }
 
-                // The initiator's own fixation: one target, its own sign, at its own weight, and
-                // it is the only neighbour-independent thing steering it. This is what the rest of
-                // the flock has to notice and follow.
+                // The initiator's own fixation: a direction of its own, at its own weight, and the
+                // only neighbour-independent thing steering it.
+                //
+                // A DIRECTION, not one of the shared attractors, and that is the whole difference.
+                // Measured against the attractors: an initiator held 26 deg of bank while the flock
+                // around it averaged 42 (p90 55), because an attractor sits far outside the box and
+                // a bird already roughly pointed at it barely has to turn - it drifted off in a
+                // straight line, the calmest bird in the sky, and nothing about it read as news. A
+                // heading picked without reference to where it is already going is a real
+                // manoeuvre, which is what the salience rule above lets the flock see.
                 if (distracted > 0.5) {
-                    vec3 desD = mix(desA, desB, dWhich);
-                    float dLen = length(desD);
-                    if (dLen > 0.0001) {
-                        vec3 steerD = (desD / dLen) * dSign * uMaxSpeed - vel;
-                        float forceD = length(steerD);
-                        if (forceD > MAX_FORCE) steerD = (steerD / forceD) * MAX_FORCE;
-                        acc += steerD * DISTRACT_TARGET_WEIGHT;
-                    }
+                    vec3 steerD = dDir * uMaxSpeed - vel;
+                    float forceD = length(steerD);
+                    if (forceD > MAX_FORCE) steerD = (steerD / forceD) * MAX_FORCE;
+                    acc += steerD * DISTRACT_TARGET_WEIGHT;
                 }
 
                 // Deliberate, behaviour-driven steering only - neighbours, targets and (below)
@@ -5912,7 +5951,11 @@ ${updateNearestCode}
                     float bkW = 1.0 - smoothstep(bkOut * 0.5, bkOut, sqrt(nearestDists[j]));
                     if (bkW > 0.0001) {
                         float neighborW = nearestVels[j].w;
-                        avgAliBanking += (mod(abs(neighborW), 5.0) * sign(neighborW)) * bkW;
+                        float nbBankMag = mod(abs(neighborW), 5.0);
+                        // Same attention rule as alignment: a neighbour mid-manoeuvre is worth
+                        // copying, one holding station is not.
+                        bkW *= 1.0 + NEIGHBOR_SALIENCE * smoothstep(SALIENCE_START, SALIENCE_FULL, nbBankMag);
+                        avgAliBanking += (nbBankMag * sign(neighborW)) * bkW;
                         aliBankCount += bkW;
                     }
                 }
@@ -8383,7 +8426,7 @@ ${DEBUG_DISTRACT ? `
             // DISTRACT_MEAN_CONCURRENT. meanConcurrent well under it means slots were busy
             // (`blocked`) or the flock shrank under them (`invalidated`).
             get distractions()    { return {
-                                        live: distractSlots.filter(d => d.id >= 0).map(d => ({ id: d.id, msLeft: Math.round(d.msLeft), target: d.which ? 'B' : 'A', sign: d.sign })),
+                                        live: distractSlots.filter(d => d.id >= 0).map(d => ({ id: d.id, msLeft: Math.round(d.msLeft), dir: d.dir.toArray().map(v => Number(v.toFixed(2))) })),
                                         meanConcurrent: distractStats.elapsedMs ? distractStats.concurrentMsSum / distractStats.elapsedMs : 0,
                                         maxConcurrent: distractStats.maxConcurrent,
                                         spawned: distractStats.spawned, expired: distractStats.expired,
