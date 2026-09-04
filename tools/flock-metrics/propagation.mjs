@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bootPage, parseArgs } from './boot.mjs';
-import { lagBySeparation, reversalShare, meanTurnRate, subtractCommonMode, kickResponse, frontSpeed } from './turnlag.mjs';
+import { lagBySeparation, reversalShare, meanTurnRate, subtractCommonMode, sourceResponse, frontSpeed } from './turnlag.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const args = parseArgs(process.argv.slice(2));
@@ -120,10 +120,15 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
     requestAnimationFrame(step);
   }
 
-  // An initiator, if the page has the hook (Phase D). Without it the window measures
-  // spontaneous propagation only, which is the honest baseline.
+  // Kick a bird that is actually being tracked, so its response shows up in the recorded
+  // series; a random one would usually fall outside the tracked subset. Spread the picks
+  // across the tracked ids so several initiators do not land on the same neighbourhood.
   if (kick > 0 && typeof D.distract === 'function') {
-    for (let i = 0; i < kick; i++) rec.kicked.push(D.distract(kickSecs * 1000));
+    for (let i = 0; i < kick; i++) {
+      const id = ids[Math.floor((i + 0.5) / kick * ids.length)];
+      const got = D.distract(kickSecs * 1000, id);
+      if (got >= 0) rec.kicked.push(got);
+    }
   }
   rec.hasKickHook = typeof D.distract === 'function';
   requestAnimationFrame(step);
@@ -165,8 +170,15 @@ const rows = lagBySeparation(fluct, pos, { seed: SEED });
 // Index of each kicked bird within the tracked set (the page returns spawn ids).
 const idIndex = new Map(rec.ids.map((id, k) => [id, k]));
 const initiators = (rec.kicked || []).map(id => idIndex.has(id) ? idIndex.get(id) : -1).filter(k => k >= 0);
-const kickRows = initiators.length ? kickResponse(fluct, pos, initiators) : [];
+const kickRows = initiators.length ? sourceResponse(fluct, pos, initiators) : [];
 const turnMean = meanTurnRate(series);
+// Did the kick actually move the bird it landed on? Without this the whole response table is
+// unreadable: a flat response means nothing if the initiator never deviated either.
+const cumTurnDeg = (a) => { let acc = 0; for (let i = 0; i < a.length; i++) acc += a[i]; return Math.abs(acc) * 180 / Math.PI; };
+const initiatorTurn = initiators.map(k => cumTurnDeg(fluct[k]));
+const flockTurns = fluct.map(cumTurnDeg).sort((a, b) => a - b);
+const flockMedianTurn = flockTurns[flockTurns.length >> 1];
+const flockP90Turn = flockTurns[Math.floor(flockTurns.length * 0.9)];
 // Deadband at a tenth of the mean turn rate: below that a "reversal" is float noise, not a
 // change of mind.
 const rev = reversalShare(series, turnMean * 0.1);
@@ -177,8 +189,9 @@ const result = {
   variant: variantName, birds: BIRDS, seed: SEED, frames: rec.frames, tracked: rec.n,
   kickRequested: KICK, kickHook: rec.hasKickHook, kicked: rec.kicked,
   coherenceBySeparation: rows.map(({ curve, ...r }) => r),
-  kickResponse: kickRows, initiatorsTracked: initiators.length,
+  sourceResponse: kickRows.map(({ curve, ...r }) => r), initiatorsTracked: initiators.length,
   frontSpeed: kickRows.length ? frontSpeed(kickRows) : null,
+  initiatorTurnDeg: initiatorTurn, flockMedianTurnDeg: flockMedianTurn, flockP90TurnDeg: flockP90Turn,
   reversalShare: rev, meanTurnRateDegPerSec: turnMean * 180 / Math.PI * 60,
   meanBankDeg: bank * 180 / Math.PI,
 };
@@ -194,8 +207,9 @@ if (kickRows.length) {
   console.log(`  response to ${initiators.length} initiator(s), by distance from them:`);
   console.log('    distance  ' + kickRows.map(r => `${r.from}-${r.to === Infinity ? 'inf' : r.to}`.padStart(9)).join(''));
   console.log('    birds     ' + kickRows.map(r => String(r.birds).padStart(9)).join(''));
-  console.log('    onset ms  ' + kickRows.map(r => (isFinite(r.onsetFrame) ? (r.onsetFrame * FRAME_MS).toFixed(0) : '-').padStart(9)).join(''));
-  console.log('    turn deg  ' + kickRows.map(r => r.meanTurnDeg.toFixed(1).padStart(9)).join(''));
+  console.log('    corr      ' + kickRows.map(r => r.peakCorr.toFixed(2).padStart(9)).join(''));
+  console.log('    lag ms    ' + kickRows.map(r => (r.lagFrames * FRAME_MS).toFixed(0).padStart(9)).join(''));
+  console.log(`    initiator turned ${initiatorTurn.map(v => v.toFixed(0)).join('/')} deg over the window, against a flock median of ${flockMedianTurn.toFixed(0)} and p90 of ${flockP90Turn.toFixed(0)}`);
   const sp = frontSpeed(kickRows);
   console.log(`    front speed ${isFinite(sp.unitsPerSec) ? sp.unitsPerSec.toFixed(1) + ' units/s (r2=' + sp.r2.toFixed(2) + ')' : 'no front: too few shells responded'}`);
 }

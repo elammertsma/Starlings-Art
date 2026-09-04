@@ -900,6 +900,7 @@
         const DEBUG_WIND = false; // Toggle to visualize wind plane and vector
         const DEBUG_TURBULENCE_BALL = false;
         const DEBUG_TARGETS = false;
+        const DEBUG_DISTRACT = false;  // log every distraction as it starts and ends
         const DEBUG_BOUNDARIES = false;
         const DEBUG_WATER = false; // Set to true to see the water wireframe
         const DEBUG_SUN = false; // Set to true to see approximate sun location
@@ -1684,6 +1685,35 @@
         const TARGET_REVERSE_LOW = 3000; // ms between orbit-direction reversals, per target.
         const TARGET_REVERSE_HIGH = 20000;
         const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
+
+        // -- Distracted birds (the initiators) -- //
+        // A murmuration does not change direction because something told every bird at once. One
+        // bird spots something - a hawk's shadow, another flock, a roost - commits to it, and its
+        // neighbours follow because they are watching IT, not because they got the same news.
+        //
+        // So a handful of birds at a time stop flocking and chase a target of their own. A
+        // distracted bird ignores cohesion and alignment (it has stopped caring where the flock is
+        // going) but keeps separation and the pair force's repulsion - it is distracted, not blind,
+        // and a bird that flies through its neighbours reads as a bug. Turbulence, the boundary
+        // bowl and the speed limits all still apply, so it stays a bird and stays in frame.
+        //
+        // Everyone else is unchanged. The flock follows an initiator only through the three
+        // neighbour forces, which is the whole point: the turn has to be EARNED bird by bird.
+        //
+        // Concurrency is set rather than a per-bird probability so the effect is the same at 1,500
+        // birds and at 22,000: a spawn rate of MEAN_CONCURRENT / mean duration (Little's law) gives
+        // that many distracted at a time on average, and MAX caps the ones in flight at once.
+        const DISTRACT_MEAN_CONCURRENT = 1.0; // Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
+        const DISTRACT_MAX = 3;               // Hard cap on simultaneous distractions (GLSL array size). Test 1-4.
+        // How long one lasts. The floor is not free: the roll has to build before the bird's
+        // heading moves at all, so a distraction much under ~0.5 s is spent rolling and barely
+        // deflects. Kept at 100 anyway - the short ones read as a twitch, which is also real.
+        const DISTRACT_MS_LOW = 100;          // Test 100-1000.
+        const DISTRACT_MS_HIGH = 5000;        // Test 2000-8000.
+        // The initiator's own pull, against TARGET_WEIGHT for everyone else. This is the ratio
+        // that matters: at 4x the flock's weight the initiator commits visibly while the flock
+        // keeps only a gentle lean toward the attractors.
+        const DISTRACT_TARGET_WEIGHT = 0.8;   // Test 0.4-1.4.
 
         // -- Target orbits -- //
         // Each target circles the bird box on an ellipse that hugs the box's own horizontal
@@ -3952,6 +3982,78 @@
         let targetBWeightStart = 1.0;
         let targetAWeightTarget = 0.5;
         let targetBWeightTarget = 1.0;
+
+        // --- Distracted birds (see the DISTRACT_* block) ---------------------------------------
+        // One slot per bird that is currently distracted. `id` is a spawn ID, never a texel: the
+        // spatial sort moves birds between texels every frame, so a texel index would follow
+        // whatever bird happened to land there.
+        const distractSlots = Array.from({ length: DISTRACT_MAX }, () => ({ id: -1, msLeft: 0, which: 0, sign: 1 }));
+        const distractStats = { spawned: 0, expired: 0, invalidated: 0, blocked: 0, concurrentMsSum: 0, elapsedMs: 0, maxConcurrent: 0 };
+        // Uploaded as (spawnId, which target, sign, unused); an empty slot carries id -1, which no
+        // bird can match.
+        const distractUniform = Array.from({ length: DISTRACT_MAX }, () => new THREE.Vector4(-1, 0, 1, 0));
+
+        function clearDistractions() {
+            for (const d of distractSlots) { d.id = -1; d.msLeft = 0; }
+            syncDistractUniform();
+        }
+        function syncDistractUniform() {
+            for (let i = 0; i < DISTRACT_MAX; i++) {
+                const d = distractSlots[i];
+                distractUniform[i].set(d.id, d.which, d.sign, 0);
+            }
+        }
+        // Start one distraction on a specific bird, or on a random eligible one. Returns the spawn
+        // ID it landed on, or -1 if every slot was busy or no bird was eligible.
+        function startDistraction(durationMs, id) {
+            const slot = distractSlots.find(d => d.id < 0);
+            if (!slot) { distractStats.blocked++; return -1; }
+            if (id === undefined) {
+                // Pick from the birds that are fully drawn. NOT from `activeBoids`, which is the
+                // frame-rate governor's ceiling and typically tens of thousands above the flock
+                // actually on screen - a distraction there would land on a parked, invisible bird.
+                const opaque = Math.floor(Math.max(0, smoothActiveBoids - smoothFadeWindow));
+                if (opaque < 1) return -1;
+                id = Math.floor(Math.random() * opaque);
+            }
+            slot.id = id;
+            slot.msLeft = durationMs !== undefined ? durationMs : randRange(DISTRACT_MS_LOW, DISTRACT_MS_HIGH);
+            slot.which = Math.random() < 0.5 ? 0 : 1;      // which attractor it fixates on
+            slot.sign = Math.random() < 0.5 ? -1 : 1;      // and whether it chases or flees it
+            distractStats.spawned++;
+            if (DEBUG_DISTRACT) console.log(`distract: bird ${slot.id} -> target ${slot.which ? 'B' : 'A'} ${slot.sign > 0 ? 'toward' : 'away'} for ${Math.round(slot.msLeft)}ms`);
+            syncDistractUniform();
+            return slot.id;
+        }
+
+        // One physics step of the distraction manager: expire, invalidate, maybe spawn.
+        function stepDistractions(stepMs) {
+            const opaque = Math.floor(Math.max(0, smoothActiveBoids - smoothFadeWindow));
+            let live = 0;
+            for (const d of distractSlots) {
+                if (d.id < 0) continue;
+                d.msLeft -= stepMs;
+                if (d.msLeft <= 0) {
+                    if (DEBUG_DISTRACT) console.log(`distract: bird ${d.id} done`);
+                    d.id = -1; distractStats.expired++; continue;
+                }
+                // The bird count can fall under us - the slider, or the frame-rate governor
+                // trimming the flock - and a distraction on a bird that is no longer drawn is
+                // invisible work.
+                if (d.id >= opaque) { d.id = -1; d.msLeft = 0; distractStats.invalidated++; continue; }
+                live++;
+            }
+            distractStats.concurrentMsSum += live * stepMs;
+            distractStats.elapsedMs += stepMs;
+            if (live > distractStats.maxConcurrent) distractStats.maxConcurrent = live;
+            // Little's law: to hold MEAN_CONCURRENT birds distracted at a time when each lasts
+            // `mean` on average, start them at MEAN_CONCURRENT / mean per unit time.
+            if (DISTRACT_MEAN_CONCURRENT > 0 && opaque >= 1) {
+                const meanMs = Math.max(1, (DISTRACT_MS_LOW + DISTRACT_MS_HIGH) * 0.5);
+                if (Math.random() < (DISTRACT_MEAN_CONCURRENT / meanMs) * stepMs) startDistraction();
+            }
+            syncDistractUniform();
+        }
         const tempPosA = new THREE.Vector3();
         const tempPosB = new THREE.Vector3();
         // Advances an orbit angle so the target travels at a CONSTANT LINEAR SPEED around the
@@ -4869,6 +4971,8 @@
             #define BOUNDARY_WEIGHT ${BOUNDARY_WEIGHT.toFixed(4)}
             #define BOUNDARY_STRICTNESS ${BOUNDARY_STRICTNESS.toFixed(4)}
             #define TARGET_WEIGHT ${TARGET_WEIGHT.toFixed(2)}
+            #define DISTRACT_MAX ${DISTRACT_MAX}
+            #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
             #define TURBULENCE_WEIGHT ${TURBULENCE_WEIGHT.toFixed(2)}
             #define TURBULENCE_SPEED ${TURBULENCE_SPEED.toFixed(2)}
             #define TURBULENCE_FREQUENCY ${TURBULENCE_FREQUENCY.toFixed(4)}
@@ -4902,6 +5006,9 @@
             // random timer - see TARGET_FLIP_LOW/HIGH.
             uniform float uTargetAWeight;
             uniform float uTargetBWeight;
+            // The birds that are currently distracted (see the DISTRACT_* block): per slot,
+            // (spawnId, which target, +1 toward / -1 away, unused). An empty slot holds -1.
+            uniform vec4 uDistract[DISTRACT_MAX];
             uniform float predatorActive;
             uniform float activeBoids;
             uniform mat3 turbRotationMatrix;
@@ -5013,6 +5120,17 @@
                 // of the flock every frame).
                 float prevLong = floor(floor(abs(rawBanking) / 5.0) * 0.25) / 31.0 * 2.0 - 1.0;
                 float affinity = birdAffinity(spawnId);
+
+                // Is this bird one of the distracted few? The list is three entries long, so a
+                // linear scan is cheaper than any structure that could replace it. Fixed bounds
+                // and a constant index because the compute shaders are GLSL ES 1.00, where a
+                // uniform array may only be indexed by a constant expression or a loop counter.
+                float distracted = 0.0, dWhich = 0.0, dSign = 1.0;
+                for (int i = 0; i < DISTRACT_MAX; i++) {
+                    if (abs(spawnId - uDistract[i].x) < 0.5) {
+                        distracted = 1.0; dWhich = uDistract[i].y; dSign = uDistract[i].z;
+                    }
+                }
                 vec3 pos = posData.xyz;
                 // Per-bird randomness must key off the spawn ID, not the texel, or every value
                 // derived from it would jump the moment the sort moves the bird to a new texel.
@@ -5424,6 +5542,11 @@ ${updateNearestCode}
                         float topo = mix(1.0, 1.0 / (1.0 + pow(relB, uFalloffPower)), uTopological);
                         cohW *= topo;
                         aliW *= topo;
+                        // ...but a distracted bird has stopped caring. Cohesion and alignment go;
+                        // separation stays, because flying through a neighbour is not distraction,
+                        // it is a bug.
+                        cohW *= (1.0 - distracted);
+                        aliW *= (1.0 - distracted);
 
                         // Rear blind zone hides neighbours from alignment and cohesion. Separation
                         // stays omnidirectional - you avoid a collision you cannot see.
@@ -5528,6 +5651,9 @@ ${updateNearestCode}
                             // The rear blind zone hides neighbours from ATTRACTION only; a bird
                             // still avoids the collision it cannot see.
                             if (f < 0.0 && dot(visHeading, -away) < -uVisionBlindCos) f = 0.0;
+                            // Same split as the blend above: a distracted bird is not drawn back
+                            // toward its neighbours, but it still gives way to them.
+                            if (f < 0.0) f *= (1.0 - distracted);
                             float relP = dP / max(dbar, 0.0001);
                             float topoP = mix(1.0, 1.0 / (1.0 + pow(relP, uFalloffPower)), uTopological);
                             pairAcc += away * f * topoP;
@@ -5555,12 +5681,13 @@ ${updateNearestCode}
                 desA += targetJitter;
                 desB += targetJitter;
                 
+                float flockShare = 1.0 - distracted;   // an initiator ignores the shared lean
                 float desALen = length(desA);
                 if (desALen > 0.0001) {
                     vec3 steerA = (desA / desALen) * uMaxSpeed - vel;
                     float forceA = length(steerA);
                     if (forceA > MAX_FORCE) steerA = (steerA / forceA) * MAX_FORCE;
-                    acc += steerA * uTargetAWeight * TARGET_WEIGHT * (1.0 - affinity);
+                    acc += steerA * uTargetAWeight * TARGET_WEIGHT * (1.0 - affinity) * flockShare;
                 }
                 
                 float desBLen = length(desB);
@@ -5568,7 +5695,21 @@ ${updateNearestCode}
                     vec3 steerB = (desB / desBLen) * uMaxSpeed - vel;
                     float forceB = length(steerB);
                     if (forceB > MAX_FORCE) steerB = (steerB / forceB) * MAX_FORCE;
-                    acc += steerB * uTargetBWeight * TARGET_WEIGHT * affinity;
+                    acc += steerB * uTargetBWeight * TARGET_WEIGHT * affinity * flockShare;
+                }
+
+                // The initiator's own fixation: one target, its own sign, at its own weight, and
+                // it is the only neighbour-independent thing steering it. This is what the rest of
+                // the flock has to notice and follow.
+                if (distracted > 0.5) {
+                    vec3 desD = mix(desA, desB, dWhich);
+                    float dLen = length(desD);
+                    if (dLen > 0.0001) {
+                        vec3 steerD = (desD / dLen) * dSign * uMaxSpeed - vel;
+                        float forceD = length(steerD);
+                        if (forceD > MAX_FORCE) steerD = (steerD / forceD) * MAX_FORCE;
+                        acc += steerD * DISTRACT_TARGET_WEIGHT;
+                    }
                 }
 
                 // Deliberate, behaviour-driven steering only - neighbours, targets and (below)
@@ -7453,6 +7594,10 @@ ${updateNearestCode}
             velocityUniforms["targetB"] = { value: new THREE.Vector3() };
             velocityUniforms["uTargetAWeight"] = { value: targetAWeight };
             velocityUniforms["uTargetBWeight"] = { value: targetBWeight };
+            // The array object is reused for the life of the material: three.js flattens it
+            // through Vector4.toArray on every upload, so the entries are mutated in place and
+            // `value` is never reassigned.
+            velocityUniforms["uDistract"] = { value: distractUniform };
             velocityUniforms["activeBoids"] = { value: activeBoids };
             velocityUniforms["turbRotationMatrix"] = { value: new THREE.Matrix3() };
             velocityUniforms["uMinSpeed"] = { value: MIN_SPEED };
@@ -8290,6 +8435,7 @@ ${updateNearestCode}
             // that if a frame DOES leak out, it has alpha=0.
             smoothActiveBoids = 0;
             smoothFadeWindow = 0;
+            clearDistractions();   // the flock is re-seeded; a held spawn ID means a different bird
             window.lastEffectiveTarget = 0;
             window.isMovingState = true;
             window.isSpawningState = true;
@@ -8481,6 +8627,19 @@ ${updateNearestCode}
             get physicsStepMs()   { return PHYSICS_STEP; },
             // Which way each attractor is currently pulling: positive attracts, negative repels.
             get targetWeights()   { return { A: targetAWeight, B: targetBWeight }; },
+            // Who is currently chasing something of their own, and whether the rate is holding
+            // DISTRACT_MEAN_CONCURRENT. meanConcurrent well under it means slots were busy
+            // (`blocked`) or the flock shrank under them (`invalidated`).
+            get distractions()    { return {
+                                        live: distractSlots.filter(d => d.id >= 0).map(d => ({ id: d.id, msLeft: Math.round(d.msLeft), target: d.which ? 'B' : 'A', sign: d.sign })),
+                                        meanConcurrent: distractStats.elapsedMs ? distractStats.concurrentMsSum / distractStats.elapsedMs : 0,
+                                        maxConcurrent: distractStats.maxConcurrent,
+                                        spawned: distractStats.spawned, expired: distractStats.expired,
+                                        invalidated: distractStats.invalidated, blocked: distractStats.blocked,
+                                        elapsedSec: Math.round(distractStats.elapsedMs / 1000) }; },
+            // Distract a bird on demand - the measurement hook the propagation harness kicks with.
+            // Returns the spawn ID it landed on, or -1 if every slot was busy.
+            distract: function (durationMs, id) { return startDistraction(durationMs, id); },
             get sortPassesPerFrame() { return SORT_PASSES_PER_FRAME; },
             get waterReflection() { return !!waterReflector; },
             // Read back a sample of the per-bird pose textures. xAxisBanked must be unit length
@@ -9442,6 +9601,9 @@ ${updateNearestCode}
                         velocityUniforms["targetB"].value.copy(tempPosB);
                         velocityUniforms["uTargetAWeight"].value = targetAWeight;
                         velocityUniforms["uTargetBWeight"].value = targetBWeight;
+
+                        // Who is chasing something of their own this step (see the DISTRACT_* block).
+                        stepDistractions(PHYSICS_STEP);
 
                         // Wind logic
                         if (!ENABLE_WIND) {}
