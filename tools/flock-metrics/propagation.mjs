@@ -60,6 +60,7 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
     ids, n, frames, f: 0, done: false,
     yaw: new Float32Array(frames * n),      // per-step signed yaw change, rad
     bank: new Float32Array(frames * n),     // per-step |bank|, rad - how hard each bird is turning
+    bankS: new Float32Array(frames * n),    // ...and signed, because "different from the others" needs a side
     pos0: new Float32Array(n * 3),
     haveP0: new Uint8Array(n),
     prevYaw: new Float32Array(n),
@@ -115,6 +116,7 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
       const w = bufV[i * 4 + 3];
       const bank = Math.abs(w % 5.0);          // banking residue: |w| mod 5 (see the packing note)
       rec.bank[base + k] = bank;
+      rec.bankS[base + k] = (w < 0 ? -bank : bank);
       bankSum += bank; bankN++;
     }
     rec.bankMean[f] = bankN ? bankSum / bankN : 0;
@@ -169,6 +171,7 @@ const rec = await page.evaluate(() => ({
   frames: window.__turnRec.frames,
   yaw: Array.from(window.__turnRec.yaw),
   bank: Array.from(window.__turnRec.bank),
+  bankS: Array.from(window.__turnRec.bankS),
   pos0: Array.from(window.__turnRec.pos0),
   bankMean: Array.from(window.__turnRec.bankMean),
   kicked: window.__turnRec.kicked,
@@ -285,5 +288,60 @@ if (kicks.length) {
   flockBanks.sort((a, b) => a - b);
   const q = (p) => flockBanks[Math.min(flockBanks.length - 1, Math.floor(flockBanks.length * p))];
   console.log(`  initiator |bank| ${initBanks.map(v => v.toFixed(0)).join('/')} deg, flock p50=${q(0.5).toFixed(0)} p90=${q(0.9).toFixed(0)} p99=${q(0.99).toFixed(0)}`);
+}
+// Is an initiator ODD? A level detector asks "is it banking hard"; a contrast detector asks
+// "is it doing something its own neighbours are not". The second is the one that can work in a
+// flock where everybody banks hard, so measure it before building anything on it: each bird's
+// mean |signed bank - mean signed bank of its 7 nearest| over the slice, initiator against the
+// flock's own distribution of the same number.
+if (kicks.length) {
+  const DEG = 180 / Math.PI;
+  const K7 = 7;
+  const oddOf = (kickIdx) => {
+    const P = kicks[kickIdx].pos, [from, to] = kickSlices[kickIdx];
+    // 7 nearest by position at the kick, over every tracked bird.
+    const nbr = new Int32Array(rec.n * K7).fill(-1);
+    for (let i = 0; i < rec.n; i++) {
+      const bd = new Float64Array(K7).fill(Infinity), bi = new Int32Array(K7).fill(-1);
+      const xi = P[i * 3], yi = P[i * 3 + 1], zi = P[i * 3 + 2];
+      for (let j = 0; j < rec.n; j++) {
+        if (j === i) continue;
+        const dx = P[j * 3] - xi, dy = P[j * 3 + 1] - yi, dz = P[j * 3 + 2] - zi;
+        const d = dx * dx + dy * dy + dz * dz;
+        if (d >= bd[K7 - 1]) continue;
+        let m = K7 - 1;
+        while (m > 0 && bd[m - 1] > d) { bd[m] = bd[m - 1]; bi[m] = bi[m - 1]; m--; }
+        bd[m] = d; bi[m] = j;
+      }
+      for (let m = 0; m < K7; m++) nbr[i * K7 + m] = bi[m];
+    }
+    const dev = new Float64Array(rec.n);
+    for (let i = 0; i < rec.n; i++) {
+      let acc = 0, cnt = 0;
+      for (let f = from; f < to; f++) {
+        const base = f * rec.n;
+        let sum = 0, m2 = 0;
+        for (let m = 0; m < K7; m++) { const j = nbr[i * K7 + m]; if (j < 0) continue; sum += rec.bankS[base + j]; m2++; }
+        if (!m2) continue;
+        acc += Math.abs(rec.bankS[base + i] - sum / m2); cnt++;
+      }
+      dev[i] = cnt ? acc / cnt * DEG : 0;
+    }
+    return dev;
+  };
+  const initDev = [], initPct = [];
+  let pooled = [];
+  for (let i = 0; i < kicks.length; i++) {
+    const dev = oddOf(i);
+    const mine = dev[kicks[i].k];
+    initDev.push(mine);
+    const sorted = [...dev].sort((a, b) => a - b);
+    initPct.push(100 * sorted.filter(v => v < mine).length / sorted.length);
+    if (i === 0) pooled = sorted;
+  }
+  const q = (p2) => pooled[Math.min(pooled.length - 1, Math.floor(pooled.length * p2))];
+  console.log(`  initiator oddity  ${initDev.map(v => v.toFixed(0)).join('/')} deg from its neighbours' consensus`);
+  console.log(`                    percentile in its own flock: ${initPct.map(v => v.toFixed(0)).join('/')}`);
+  console.log(`                    flock oddity p50=${q(0.5).toFixed(0)} p90=${q(0.9).toFixed(0)} p99=${q(0.99).toFixed(0)} deg`);
 }
 if (KICK > 0 && !rec.hasKickHook) console.log('  (no starlingsDebug.distract hook in this page: spontaneous propagation only)');
