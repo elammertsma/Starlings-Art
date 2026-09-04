@@ -35,13 +35,23 @@ export function findChromium() {
   return null;
 }
 
-// Every patch must match exactly once, so a renamed or retuned constant fails loudly rather
-// than silently measuring the shipped value.
+// Every patch must match exactly once, so a RENAMED constant fails loudly rather than silently
+// measuring the shipped value. `from` may be a string or a RegExp; the regex form is what lets a
+// knob be re-tuned in the page without every variant that touches it going stale (see K() in
+// variants.mjs), which it otherwise does within an hour of anyone tuning.
 export function applyPatches(src, patches, label) {
   for (const [from, to] of patches) {
-    const count = src.split(from).length - 1;
-    if (count !== 1) throw new Error(`${label}: patch matched ${count} times (need exactly 1):\n${from.slice(0, 120)}`);
-    src = src.replace(from, to);
+    let count, replaced;
+    if (from instanceof RegExp) {
+      const all = new RegExp(from.source, from.flags.includes('g') ? from.flags : from.flags + 'g');
+      count = (src.match(all) || []).length;
+      replaced = src.replace(from, to);
+    } else {
+      count = src.split(from).length - 1;
+      replaced = src.replace(from, to);
+    }
+    if (count !== 1) throw new Error(`${label}: patch matched ${count} times (need exactly 1):\n${String(from).slice(0, 120)}`);
+    src = replaced;
   }
   return src;
 }

@@ -1,6 +1,7 @@
-// Variants are lists of [exactString, replacement] patches applied to starlings_gpu.html before
-// the page is served. Every patch must match exactly once. Keep them constants-only so the shader
-// stays the shipped one; the knobs they touch are documented in the config block of the HTML.
+// Variants are lists of [match, replacement] patches applied to starlings_gpu.html before the
+// page is served; `match` is an exact string or a RegExp. Every patch must match exactly once.
+// Keep them constants-only so the shader stays the shipped one; the knobs they touch are
+// documented in the config block of the HTML.
 
 // Applied to every run: the 'low' tier carries High-tier physics (30 checks, 8 sort passes) with
 // the cheapest render stack; the sort runs every physics step and the render is throttled by the
@@ -16,32 +17,34 @@ export const HARNESS_PATCHES = [
    "if (sortWorkPending && window.__harnessSortEarly) { runSortPasses(); sortWorkPending = false; }\n                if ((window.__renderIntervalMs || RENDER_MIN_INTERVAL) > 0 && (now - lastRenderTime) < (window.__renderIntervalMs || RENDER_MIN_INTERVAL) - 1) {"],
 ];
 
-// A constant knob: K('NAME', 'shipped value', 'new value'). The shipped value must be current.
-const K = (name, from, to) => [`const ${name} = ${from};`, `const ${name} = ${to};`];
-const SEP = (v) => K('SEPARATION_WINGSPANS', '2.5', v);
-const COH = (v) => K('COHESION_WINGSPANS', '24.0', v);
-const COHW = (v) => K('COHESION_WEIGHT_BASE', '4.0', v);
-const SEPW = (v) => K('SEPARATION_WEIGHT', '4.0', v);
-const ALIW = (v) => K('ALIGNMENT_WEIGHT', '10.0', v);
-const FALLOFF = (v) => K('NEIGHBOR_FALLOFF_POWER', '3.0', v);
-const OVERRIDE = (v) => K('SEPARATION_OVERRIDE', '1.0', v);
-const OVERRIDE_START = (v) => K('SEPARATION_OVERRIDE_START', '0.45', v);
-const GAPLESS = (v) => K('NEIGHBOR_KERNEL_GAPLESS', '0.0', v);
-const CENTRALITY = (v) => K('COHESION_CENTRALITY_POWER', '3.0', v);
-const PF = (w, eq = '1.2') => [K('PAIR_FORCE_WEIGHT', '0.2', w), K('PAIR_FORCE_EQ_WINGSPANS', '1.2', eq), SEPW('0.0'), COHW('0.0')];
-const TARGETW = (v) => K('TARGET_WEIGHT', '0.1', v);
-const TURB = (v) => K('BASE_TURBULENCE_WEIGHT', '0.06', v);
-const BOWL = (x, y, z) => [K('BOUNDARY_SOFT_WEIGHT_X', '4.0', x), K('BOUNDARY_SOFT_WEIGHT_Y', '6.0', y), K('BOUNDARY_SOFT_WEIGHT_Z', '3.0', z)];
+// A constant knob: K('NAME', 'new value'). Matched by NAME, not by its current value, so
+// re-tuning the page does not silently strand every variant that touches the knob - it only
+// fails if the constant is renamed or duplicated, which is the failure worth hearing about.
+const K = (name, to) => [new RegExp(`const ${name.trim()}\\s*=\\s*[^;]+;`), `const ${name.trim()} = ${to};`];
+const SEP = (v) => K('SEPARATION_WINGSPANS', v);
+const COH = (v) => K('COHESION_WINGSPANS', v);
+const COHW = (v) => K('COHESION_WEIGHT_BASE', v);
+const SEPW = (v) => K('SEPARATION_WEIGHT', v);
+const ALIW = (v) => K('ALIGNMENT_WEIGHT', v);
+const FALLOFF = (v) => K('NEIGHBOR_FALLOFF_POWER', v);
+const OVERRIDE = (v) => K('SEPARATION_OVERRIDE', v);
+const OVERRIDE_START = (v) => K('SEPARATION_OVERRIDE_START', v);
+const GAPLESS = (v) => K('NEIGHBOR_KERNEL_GAPLESS', v);
+const CENTRALITY = (v) => K('COHESION_CENTRALITY_POWER', v);
+const PF = (w, eq = '1.2') => [K('PAIR_FORCE_WEIGHT', w), K('PAIR_FORCE_EQ_WINGSPANS', eq), SEPW('0.0'), COHW('0.0')];
+const TARGETW = (v) => K('TARGET_WEIGHT', v);
+const TURB = (v) => K('BASE_TURBULENCE_WEIGHT', v);
+const BOWL = (x, y, z) => [K('BOUNDARY_SOFT_WEIGHT_X', x), K('BOUNDARY_SOFT_WEIGHT_Y', y), K('BOUNDARY_SOFT_WEIGHT_Z', z)];
 // The shipped drivers ARE the calm ones now; LOUD_DRIVERS restores what dev shipped just before
 // them (0.34: weight 1.4 with the flip front, flips every 0.1-4 s, jitter 250, bowl 8/6/6).
-const LOUD_DRIVERS = [TARGETW('1.4'), ...BOWL('8.0', '6.0', '6.0')];
+const LOUD_DRIVERS = [TARGETW('1.4'), K('TARGET_FLIP_LOW', '100'), K('TARGET_FLIP_HIGH', '4000'), ...BOWL('8.0', '6.0', '6.0')];
 const DRIVERS0 = [TARGETW('0.0'), TURB('0.0'), ...BOWL('2.0', '1.5', '1.5')];
 // The bank-state turn core: how hard birds copy each other's roll, and how long a roll takes to
 // build and to come off. COUPLING is the channel a turn travels along; ROLL_OUT is the memory.
-const COUPLING = (v) => K('BANK_COUPLING', '0.3', v);
-const ROLL_IN = (v) => K('BANK_ROLL_IN_TIME ', '0.10', v);
-const ROLL_OUT = (v) => K('BANK_ROLL_OUT_TIME', '0.28', v);
-const DISTRACT = (v) => K('DISTRACT_MEAN_CONCURRENT', '1.0', v);
+const COUPLING = (v) => K('BANK_COUPLING', v);
+const ROLL_IN = (v) => K('BANK_ROLL_IN_TIME', v);
+const ROLL_OUT = (v) => K('BANK_ROLL_OUT_TIME', v);
+const DISTRACT = (v) => K('DISTRACT_MEAN_CONCURRENT', v);
 
 export const VARIANTS = {
   baseline: { patches: [] },
