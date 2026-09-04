@@ -1669,6 +1669,9 @@
         // Concurrency is set rather than a per-bird probability so the effect is the same at 1,500
         // birds and at 22,000: a spawn rate of MEAN_CONCURRENT / mean duration (Little's law) gives
         // that many distracted at a time on average, and MAX caps the ones in flight at once.
+        // Raising MEAN toward MAX does not get you MAX: slots are often busy when the next one
+        // would start, and those attempts are dropped (starlingsDebug.distractions.blocked counts
+        // them). Measured, MEAN 3.0 against MAX 3 delivers 1.55. Raise MAX with it.
         const DISTRACT_MEAN_CONCURRENT = 1.0; // Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
         const DISTRACT_MAX = 3;               // Hard cap on simultaneous distractions (GLSL array size). Test 1-4.
         // How long one lasts. The floor is not free: the roll has to build before the bird's
