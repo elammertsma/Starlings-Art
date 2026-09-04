@@ -1611,7 +1611,7 @@
         // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
         // time, while the targets still give it somewhere to go. The flip-front work on dev had
         // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
-        const TARGET_WEIGHT = 0.2; // 1.4 / 0.8. Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.1; // 1.4 / 0.8. Test 0.1 - 1.4. This is the attraction to the targets
         const TARGET_SPEED_MULT = 2.5; // 2.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
         // independently reverses the direction it travels around its orbit. Both run on their own
@@ -1619,11 +1619,11 @@
         // the flock break and re-form the way starlings do, rather than pulsing as one body.
         // 100-2000 -> 2000-8000: a flip every 0.1-2 s (0.1-4 s on dev) was the spray cadence
         // (see TARGET_WEIGHT).
-        const TARGET_FLIP_LOW = 1000;   // 100. ms between attraction/repulsion flips, per target.
-        const TARGET_FLIP_HIGH = 8000;  // 4000 / 2000.
+        const TARGET_FLIP_LOW = 100;   // 100. ms between attraction/repulsion flips, per target.
+        const TARGET_FLIP_HIGH = 4000;  // 4000 / 2000.
         const TARGET_REVERSE_LOW = 3000; // ms between orbit-direction reversals, per target.
         const TARGET_REVERSE_HIGH = 20000;
-        const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
+        const TARGET_FLIP_FADE = 100;    // ms to cross over between attract and repel. 0 = instant.
 
         // -- Distracted birds (the initiators) -- //
         // A murmuration does not change direction because something told every bird at once. One
