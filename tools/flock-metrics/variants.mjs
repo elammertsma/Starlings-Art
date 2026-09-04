@@ -83,6 +83,18 @@ export const VARIANTS = {
   // physical roll cap, so no manoeuvre can stand out from the crowd. This calms the drivers that
   // hold them cranked over, to see whether bank spreads out and an initiator becomes visible.
   nosalience: { patches: [SALIENCE('0.0')] },   // the control for the attention rule
+  // Kick measurements need free distraction slots: with the shipped cap of 3 the natural
+  // distractions hold them and starlingsDebug.distract() is refused, so only the first kick of a
+  // run lands. Raising the CAP does not raise the RATE (Little's law governs the count), so the
+  // flock is the shipped one with room for the harness to add an initiator on demand.
+  kickroom: { patches: [K('DISTRACT_MAX', '8')] },
+  kickroom_nosal: { patches: [K('DISTRACT_MAX', '8'), SALIENCE('0.0')] },
+  // Selectivity sweep on the contrast band. The shipped 45/70 sits at the flock oddity p90, where
+  // only a real outlier trips it; _lo drops it to just above the p50 (~27), which fires on a large
+  // minority of neighbours and behaves like a general alignment boost.
+  kickroom_lo: { patches: [K('DISTRACT_MAX', '8'), K('SALIENCE_START_DEG', '30.0'), K('SALIENCE_FULL_DEG', '55.0')] },
+  kickroom_w8: { patches: [K('DISTRACT_MAX', '8'), SALIENCE('8.0')] },
+  salience_lo: { patches: [K('SALIENCE_START_DEG', '30.0'), K('SALIENCE_FULL_DEG', '55.0')] },
   calm_bank: { patches: [BLENDW('2.0'), ...BOWL('2.0', '3.0', '1.5'), DISTRACT('0.0')] },
   calm_bank_nosal: { patches: [BLENDW('2.0'), ...BOWL('2.0', '3.0', '1.5'), DISTRACT('0.0'), SALIENCE('0.0')] },
 };
