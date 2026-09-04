@@ -3879,6 +3879,14 @@
         let turbRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2));
         let turbDebugBall;
         let debugTargetA, debugTargetB;
+        // DEBUG_DISTRACT: one downward triangle per slot, hovering over the bird it marks.
+        // The birds' positions live in a GPU texture and the spatial sort moves them between
+        // texels every frame, so the marker cannot simply track a texel; distractLocate() below
+        // resolves each slot's spawn ID to a world position the same way the tap-to-inspect pick
+        // does, with a one-point-per-bird pass into a tiny target.
+        let distractMarkers = null, distractLocTarget = null;
+        let distractLocScene = null, distractLocPoints = null, distractLocMaterial = null;
+        const distractLocBuf = new Float32Array(DISTRACT_MAX * 4);
         let debugSun;
 
         // Where each target currently sits on its orbit, in radians. This is the targets' only
@@ -8862,6 +8870,124 @@ ${DEBUG_DISTRACT ? `
         }
 
         // Shared uniform setup for both point-pass modes.
+        // --- DEBUG_DISTRACT markers ------------------------------------------------------------
+        // Where is the bird in slot i right now? One point per bird, and the one whose spawn ID
+        // matches slot i writes its world position to pixel i - the same trick the tap-to-inspect
+        // pick uses to find a bird without scanning a quarter of a million texels on the CPU.
+        function distractEnsureMarkers() {
+            if (!DEBUG_DISTRACT || distractMarkers || !renderer || !gpuInitialized || !birdMesh) return;
+            markFrameAsOutlier();   // a shader compile is not a flock problem
+
+            const geo = new THREE.InstancedBufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+            const refs = new Float32Array(MAX_BIRDS * 2);
+            for (let i = 0; i < MAX_BIRDS; i++) {
+                refs[i * 2] = ((i % WIDTH) + 0.5) / WIDTH;
+                refs[i * 2 + 1] = (Math.floor(i / WIDTH) + 0.5) / WIDTH;
+            }
+            geo.setAttribute('reference', new THREE.InstancedBufferAttribute(refs, 2));
+            geo.instanceCount = MAX_BIRDS;
+
+            distractLocMaterial = new THREE.ShaderMaterial({
+                uniforms: {
+                    texturePosition: { value: null },
+                    uDistract: { value: distractUniform }   // the live slots, shared not copied
+                },
+                vertexShader: `
+                    #define DISTRACT_MAX ${DISTRACT_MAX}
+                    #define DISTRACT_MAX_F ${DISTRACT_MAX}.0
+                    attribute vec2 reference;
+                    uniform sampler2D texturePosition;
+                    uniform vec4 uDistract[DISTRACT_MAX];
+                    varying vec4 vOut;
+                    void main() {
+                        gl_PointSize = 1.0;
+                        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // parked off-target unless wanted
+                        vOut = vec4(0.0);
+                        vec4 posData = texture2D(texturePosition, reference);
+                        for (int i = 0; i < DISTRACT_MAX; i++) {
+                            if (abs(posData.w - uDistract[i].x) < 0.5) {
+                                // Land on pixel i, dead centre.
+                                gl_Position = vec4(((float(i) + 0.5) / DISTRACT_MAX_F) * 2.0 - 1.0, 0.0, 0.0, 1.0);
+                                vOut = vec4(posData.xyz, 1.0);
+                            }
+                        }
+                    }
+                `,
+                fragmentShader: `
+                    varying vec4 vOut;
+                    void main() { gl_FragColor = vOut; }
+                `,
+                depthTest: false, depthWrite: false, blending: THREE.NoBlending
+            });
+            distractLocPoints = new THREE.Points(geo, distractLocMaterial);
+            distractLocPoints.frustumCulled = false;
+            distractLocPoints.layers.enableAll();
+            distractLocScene = new THREE.Scene();
+            distractLocScene.add(distractLocPoints);
+            distractLocTarget = new THREE.WebGLRenderTarget(DISTRACT_MAX, 1, {
+                format: THREE.RGBAFormat, type: THREE.FloatType,
+                minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+                depthBuffer: false, stencilBuffer: false
+            });
+
+            // The marker itself: a triangle with its apex at the origin pointing DOWN, so the
+            // mesh sits at the point it indicates and the body hangs above it.
+            const tri = new THREE.BufferGeometry();
+            tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+                0.0, 0.0, 0.0,   -0.5, 1.0, 0.0,   0.5, 1.0, 0.0,
+            ]), 3));
+            distractMarkers = [];
+            for (let i = 0; i < DISTRACT_MAX; i++) {
+                const m = new THREE.Mesh(tri, new THREE.MeshBasicMaterial({
+                    color: 0xff0000, side: THREE.DoubleSide, depthTest: false, transparent: true }));
+                m.renderOrder = 999;
+                m.visible = false;
+                m.frustumCulled = false;
+                scene.add(m);           // layer 0: drawn with the background pass, not the bird pass
+                distractMarkers.push(m);
+            }
+        }
+
+        // Per rendered frame: find the marked birds and hang a triangle over each. The readback
+        // is three pixels and only happens while something is actually distracted.
+        function updateDistractMarkers() {
+            if (!DEBUG_DISTRACT) return;
+            distractEnsureMarkers();
+            if (!distractMarkers) return;
+            const anyLive = distractSlots.some(d => d.id >= 0);
+            if (!anyLive) {
+                for (const m of distractMarkers) m.visible = false;
+                return;
+            }
+            markFrameAsOutlier();   // the readback syncs the pipeline; don't let it read as low FPS
+            distractLocMaterial.uniforms.texturePosition.value =
+                gpuCompute.getCurrentRenderTarget(positionVariable).texture;
+            distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
+            const prevTarget = renderer.getRenderTarget();
+            renderer.setRenderTarget(distractLocTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            renderer.render(distractLocScene, camera);
+            renderer.readRenderTargetPixels(distractLocTarget, 0, 0, DISTRACT_MAX, 1, distractLocBuf);
+            renderer.setRenderTarget(prevTarget);
+
+            // Size and stand-off scale with the bird, so the marker stays readable whether the
+            // flock is 1,500 big birds or 22,000 small ones.
+            const wingspan = 2.0 * BIRD_WINGSPAN_HALF * birdMesh.material.uniforms.uBirdSize.value;
+            const size = Math.max(wingspan * 2.5, 6.0);
+            const gap = Math.max(wingspan * 1.5, 4.0);
+            for (let i = 0; i < DISTRACT_MAX; i++) {
+                const m = distractMarkers[i];
+                const found = distractLocBuf[i * 4 + 3] > 0.5;
+                m.visible = found;
+                if (!found) continue;
+                m.position.set(distractLocBuf[i * 4], distractLocBuf[i * 4 + 1] + gap, distractLocBuf[i * 4 + 2]);
+                m.scale.setScalar(size);
+                m.quaternion.copy(camera.quaternion);   // billboard: always face the viewer
+            }
+        }
+
         function inspectPreparePointPass(mode) {
             const u = inspectPickMaterial.uniforms;
             u.uMode.value = mode;
@@ -9598,6 +9724,9 @@ ${DEBUG_DISTRACT ? `
                     birdMesh.material = material;
                     if (secretWasVisible) secretMesh.visible = true;
                 }
+
+                // Debug markers over the distracted birds (no-op unless DEBUG_DISTRACT).
+                updateDistractMarkers();
 
                 // 1. Render birds to birdRenderTarget
                 const oldBackground = scene.background;
