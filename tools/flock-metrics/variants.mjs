@@ -36,6 +36,12 @@ const BOWL = (x, y, z) => [K('BOUNDARY_SOFT_WEIGHT_X', '4.0', x), K('BOUNDARY_SO
 // them (0.34: weight 1.4 with the flip front, flips every 0.1-4 s, jitter 250, bowl 8/6/6).
 const LOUD_DRIVERS = [TARGETW('1.4'), K('TARGET_FLIP_LOW', '1000', '100'), K('TARGET_FLIP_HIGH', '8000', '4000'), ...BOWL('8.0', '6.0', '6.0')];
 const DRIVERS0 = [TARGETW('0.0'), TURB('0.0'), ...BOWL('2.0', '1.5', '1.5')];
+// The bank-state turn core: how hard birds copy each other's roll, and how long a roll takes to
+// build and to come off. COUPLING is the channel a turn travels along; ROLL_OUT is the memory.
+const COUPLING = (v) => K('BANK_COUPLING', '0.3', v);
+const ROLL_IN = (v) => K('BANK_ROLL_IN_TIME ', '0.10', v);
+const ROLL_OUT = (v) => K('BANK_ROLL_OUT_TIME', '0.28', v);
+const DISTRACT = (v) => K('DISTRACT_MEAN_CONCURRENT', '1.0', v);
 
 export const VARIANTS = {
   baseline: { patches: [] },
@@ -59,4 +65,13 @@ export const VARIANTS = {
   pairforce_drivers0: { patches: [...PF('0.6'), ...DRIVERS0] },
   pf_calm: { patches: [...PF('0.6')] },                      // pair force with the shipped (calm) drivers
   lit_calm: { patches: [SEP('2.0'), GAPLESS('1.0'), OVERRIDE_START('0.85')] },
+  // Bank-state turn core sweeps (propagation.mjs is the tool for these).
+  coupling0: { patches: [COUPLING('0.0')] },          // no roll copying: the control
+  coupling15: { patches: [COUPLING('0.15')] },
+  coupling50: { patches: [COUPLING('0.5')] },
+  rollout_fast: { patches: [ROLL_OUT('0.14')] },      // little memory in the roll
+  rollout_slow: { patches: [ROLL_OUT('0.40')] },
+  memoryless: { patches: [ROLL_OUT('0.10')] },        // roll out as fast as in
+  no_initiators: { patches: [DISTRACT('0.0')] },
+  initiators3: { patches: [DISTRACT('3.0')] },
 };

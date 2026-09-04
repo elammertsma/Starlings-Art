@@ -22,7 +22,7 @@ const SETTLE = +(args.settle || 25);
 const FRAMES = +(args.frames || 240);     // physics steps recorded (240 = 4 s at 60 Hz)
 const TRACK = +(args.track || 300);       // birds followed through the window
 const SEED = +(args.seed || 1);
-const KICK = args.kick !== undefined ? +args.kick : 0;      // birds to distract at the start
+const KICK = args.kick !== undefined ? +args.kick : 0;      // initiators kicked, one at a time
 const KICK_SECS = +(args.kickSecs || 2);
 const OUT = args.out || path.join(__dirname, 'results', `prop_${variantName}`);
 // Width under 768 so the page picks a 60 Hz physics step: one physics step per virtual frame,
@@ -64,7 +64,7 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
     prevYaw: new Float32Array(n),
     havePrev: new Uint8Array(n),
     bankMean: new Float32Array(frames),
-    kicked: [],
+    kicked: [], kickFrames: [], kickIds: [],
   };
   window.__turnRec = rec;
 
@@ -115,22 +115,39 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
       bankSum += Math.abs(w % 5.0); bankN++;   // banking residue: |w| mod 5 (see the packing note)
     }
     rec.bankMean[f] = bankN ? bankSum / bankN : 0;
+
+    // Fire the next kick, and freeze the geometry it will be measured against: the birds have
+    // moved since the window opened, so a later kick needs its own distance map.
+    if (rec.kickEvery > 0 && f % rec.kickEvery === 0 && rec.kicked.length < rec.kickIds.length) {
+      const snap = new Float32Array(n * 3);
+      for (let i = 0, m2 = W * rows; i < m2; i++) {
+        const id2 = bufP[i * 4 + 3];
+        if (!(id2 >= 0 && id2 < shown)) continue;
+        const k2 = slot[id2 | 0];
+        if (k2 < 0) continue;
+        snap[k2 * 3] = bufP[i * 4]; snap[k2 * 3 + 1] = bufP[i * 4 + 1]; snap[k2 * 3 + 2] = bufP[i * 4 + 2];
+      }
+      const got = D.distract(kickSecs * 1000, rec.kickIds[rec.kicked.length]);
+      rec.kicked.push(got);
+      rec.kickFrames.push(f);
+      rec.kickPos.push(Array.from(snap));
+    }
     rec.f++;
     if (rec.f >= frames) { rec.done = true; return; }
     requestAnimationFrame(step);
   }
 
-  // Kick a bird that is actually being tracked, so its response shows up in the recorded
-  // series; a random one would usually fall outside the tracked subset. Spread the picks
-  // across the tracked ids so several initiators do not land on the same neighbourhood.
-  if (kick > 0 && typeof D.distract === 'function') {
-    for (let i = 0; i < kick; i++) {
-      const id = ids[Math.floor((i + 0.5) / kick * ids.length)];
-      const got = D.distract(kickSecs * 1000, id);
-      if (got >= 0) rec.kicked.push(got);
-    }
-  }
+  // Kicks run one at a time, spaced through the window, and each is analysed against its own
+  // slice. One kick per run was far too noisy to compare settings with - whether the initiator
+  // happened to be in a turning part of the flock swamped the effect being measured.
   rec.hasKickHook = typeof D.distract === 'function';
+  rec.kickEvery = kick > 0 ? Math.floor(frames / kick) : 0;
+  rec.kickPos = [];      // every tracked bird's position at each kick, for the distance shells
+  if (kick > 0 && rec.hasKickHook) {
+    // A bird that is actually tracked, so its own series is recorded; spread the picks so
+    // successive kicks land in different parts of the flock.
+    rec.kickIds = Array.from({ length: kick }, (_, i) => ids[Math.floor((i + 0.5) / kick * ids.length)]);
+  }
   requestAnimationFrame(step);
 }, { frames: FRAMES, track: TRACK, kick: KICK, kickSecs: KICK_SECS });
 
@@ -151,6 +168,9 @@ const rec = await page.evaluate(() => ({
   pos0: Array.from(window.__turnRec.pos0),
   bankMean: Array.from(window.__turnRec.bankMean),
   kicked: window.__turnRec.kicked,
+  kickFrames: window.__turnRec.kickFrames,
+  kickPos: window.__turnRec.kickPos,
+  kickEvery: window.__turnRec.kickEvery,
   hasKickHook: !!window.__turnRec.hasKickHook,
 }));
 await close();
@@ -167,16 +187,49 @@ for (let k = 0; k < rec.n; k++) {
 // lag 0 and swamp the bird-to-bird signal this is looking for.
 const fluct = subtractCommonMode(series);
 const rows = lagBySeparation(fluct, pos, { seed: SEED });
-// Index of each kicked bird within the tracked set (the page returns spawn ids).
+
+// Each kick is analysed against its own slice of the window and its own geometry, then the
+// shells are averaged over kicks. Spread across the window like this, the initiator's luck -
+// whether it happened to sit in a turning part of the flock - averages out instead of being
+// the result.
 const idIndex = new Map(rec.ids.map((id, k) => [id, k]));
-const initiators = (rec.kicked || []).map(id => idIndex.has(id) ? idIndex.get(id) : -1).filter(k => k >= 0);
-const kickRows = initiators.length ? sourceResponse(fluct, pos, initiators) : [];
+const kicks = (rec.kicked || []).map((id, i) => ({ k: idIndex.has(id) ? idIndex.get(id) : -1, frame: rec.kickFrames[i], pos: rec.kickPos[i] }))
+                                .filter(e => e.k >= 0);
+const perKick = [];
+for (let i = 0; i < kicks.length; i++) {
+  const from = kicks[i].frame, to = i + 1 < kicks.length ? kicks[i + 1].frame : rec.frames;
+  if (to - from < 30) continue;
+  const slice = series.map(a => a.slice(from, to));
+  const sf = subtractCommonMode(slice);
+  const kpos = [];
+  for (let k = 0; k < rec.n; k++) kpos.push([kicks[i].pos[k * 3], kicks[i].pos[k * 3 + 1], kicks[i].pos[k * 3 + 2]]);
+  perKick.push(sourceResponse(sf, kpos, [kicks[i].k], { maxLag: Math.min(60, to - from - 10) }));
+}
+// Average the shells across kicks; a shell only counts where that kick had birds in it.
+const kickRows = [];
+if (perKick.length) {
+  const shells = perKick[0].map(r => [r.from, r.to]);
+  for (const [from, to] of shells) {
+    const rowsHere = perKick.map(rs => rs.find(r => r.from === from && r.to === to)).filter(Boolean);
+    if (!rowsHere.length) continue;
+    const w = rowsHere.reduce((a, r) => a + r.birds, 0);
+    kickRows.push({ from, to, birds: Math.round(w / rowsHere.length), kicks: rowsHere.length,
+      peakCorr: rowsHere.reduce((a, r) => a + r.peakCorr * r.birds, 0) / Math.max(1, w),
+      lagFrames: rowsHere.map(r => r.lagFrames).sort((a, b) => a - b)[rowsHere.length >> 1] });
+  }
+}
+const initiators = kicks.map(e => e.k);
 const turnMean = meanTurnRate(series);
 // Did the kick actually move the bird it landed on? Without this the whole response table is
 // unreadable: a flat response means nothing if the initiator never deviated either.
 const cumTurnDeg = (a) => { let acc = 0; for (let i = 0; i < a.length; i++) acc += a[i]; return Math.abs(acc) * 180 / Math.PI; };
-const initiatorTurn = initiators.map(k => cumTurnDeg(fluct[k]));
-const flockTurns = fluct.map(cumTurnDeg).sort((a, b) => a - b);
+// Measured over the same slice as the initiator, or the comparison flatters whichever window
+// is longer: a bird's cumulative turn grows with the time you watch it.
+const kickSlices = kicks.map((e, i) => [e.frame, i + 1 < kicks.length ? kicks[i + 1].frame : rec.frames]);
+const initiatorTurn = kicks.map((e, i) => cumTurnDeg(fluct[e.k].slice(kickSlices[i][0], kickSlices[i][1])));
+const sliceTurns = (from, to) => fluct.map(a => cumTurnDeg(a.slice(from, to))).sort((a, b) => a - b);
+const refSlice = kickSlices.length ? kickSlices[0] : [0, rec.frames];
+const flockTurns = sliceTurns(refSlice[0], refSlice[1]);
 const flockMedianTurn = flockTurns[flockTurns.length >> 1];
 const flockP90Turn = flockTurns[Math.floor(flockTurns.length * 0.9)];
 // Deadband at a tenth of the mean turn rate: below that a "reversal" is float noise, not a
@@ -204,12 +257,12 @@ console.log('  turn coherence of the fluctuations, by pair separation:');
 console.log('    separation' + rows.map(r => `${r.from}-${r.to === Infinity ? 'inf' : r.to}`.padStart(9)).join(''));
 console.log('    corr      ' + rows.map(r => r.corrAtZero.toFixed(2).padStart(9)).join(''));
 if (kickRows.length) {
-  console.log(`  response to ${initiators.length} initiator(s), by distance from them:`);
+  console.log(`  response to ${initiators.length} initiator(s), one at a time, shells averaged:`);
   console.log('    distance  ' + kickRows.map(r => `${r.from}-${r.to === Infinity ? 'inf' : r.to}`.padStart(9)).join(''));
   console.log('    birds     ' + kickRows.map(r => String(r.birds).padStart(9)).join(''));
   console.log('    corr      ' + kickRows.map(r => r.peakCorr.toFixed(2).padStart(9)).join(''));
   console.log('    lag ms    ' + kickRows.map(r => (r.lagFrames * FRAME_MS).toFixed(0).padStart(9)).join(''));
-  console.log(`    initiator turned ${initiatorTurn.map(v => v.toFixed(0)).join('/')} deg over the window, against a flock median of ${flockMedianTurn.toFixed(0)} and p90 of ${flockP90Turn.toFixed(0)}`);
+  console.log(`    initiator turned ${initiatorTurn.map(v => v.toFixed(0)).join('/')} deg in its own slice, against a flock median of ${flockMedianTurn.toFixed(0)} and p90 of ${flockP90Turn.toFixed(0)} over one such slice`);
   const sp = frontSpeed(kickRows);
   console.log(`    front speed ${isFinite(sp.unitsPerSec) ? sp.unitsPerSec.toFixed(1) + ' units/s (r2=' + sp.r2.toFixed(2) + ')' : 'no front: too few shells responded'}`);
 }
