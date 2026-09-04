@@ -59,6 +59,7 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
   const rec = {
     ids, n, frames, f: 0, done: false,
     yaw: new Float32Array(frames * n),      // per-step signed yaw change, rad
+    bank: new Float32Array(frames * n),     // per-step |bank|, rad - how hard each bird is turning
     pos0: new Float32Array(n * 3),
     haveP0: new Uint8Array(n),
     prevYaw: new Float32Array(n),
@@ -112,7 +113,9 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
         rec.haveP0[k] = 1;
       }
       const w = bufV[i * 4 + 3];
-      bankSum += Math.abs(w % 5.0); bankN++;   // banking residue: |w| mod 5 (see the packing note)
+      const bank = Math.abs(w % 5.0);          // banking residue: |w| mod 5 (see the packing note)
+      rec.bank[base + k] = bank;
+      bankSum += bank; bankN++;
     }
     rec.bankMean[f] = bankN ? bankSum / bankN : 0;
 
@@ -165,6 +168,7 @@ const rec = await page.evaluate(() => ({
   n: window.__turnRec.n,
   frames: window.__turnRec.frames,
   yaw: Array.from(window.__turnRec.yaw),
+  bank: Array.from(window.__turnRec.bank),
   pos0: Array.from(window.__turnRec.pos0),
   bankMean: Array.from(window.__turnRec.bankMean),
   kicked: window.__turnRec.kicked,
@@ -269,4 +273,17 @@ if (kickRows.length) {
 console.log(`  reversals   ${(rev * 100).toFixed(1)}% of consecutive samples`);
 console.log(`  turn rate   ${result.meanTurnRateDegPerSec.toFixed(1)} deg/s mean |yaw rate|`);
 console.log(`  bank        ${result.meanBankDeg.toFixed(1)} deg mean |bank|`);
+// Is an initiator CONSPICUOUS? Only if it banks harder than the birds around it - that is the
+// signal any "pay attention to manoeuvring neighbours" rule would have to key off.
+if (kicks.length) {
+  const DEG = 180 / Math.PI;
+  const bankOf = (k, from, to) => { let s2 = 0; for (let f = from; f < to; f++) s2 += rec.bank[f * rec.n + k]; return s2 / Math.max(1, to - from) * DEG; };
+  const initBanks = kicks.map((e, i) => bankOf(e.k, kickSlices[i][0], kickSlices[i][1]));
+  const [f0, t0] = refSlice;
+  const flockBanks = [];
+  for (let k = 0; k < rec.n; k++) flockBanks.push(bankOf(k, f0, t0));
+  flockBanks.sort((a, b) => a - b);
+  const q = (p) => flockBanks[Math.min(flockBanks.length - 1, Math.floor(flockBanks.length * p))];
+  console.log(`  initiator |bank| ${initBanks.map(v => v.toFixed(0)).join('/')} deg, flock p50=${q(0.5).toFixed(0)} p90=${q(0.9).toFixed(0)} p99=${q(0.99).toFixed(0)}`);
+}
 if (KICK > 0 && !rec.hasKickHook) console.log('  (no starlingsDebug.distract hook in this page: spontaneous propagation only)');
