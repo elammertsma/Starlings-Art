@@ -64,6 +64,13 @@ readback stays in the page; only the compact per-bird series is transferred) and
   The page's own jitter metric; real starling tracks are smooth arcs, so a high share means the
   flock is chattering rather than flying.
 - **mean turn rate and mean bank.**
+- **is the initiator conspicuous?** Two readouts, because they disagree. Its `|bank|` against the
+  flock's own bank percentiles is the LEVEL test - "is it manoeuvring hard" - and an initiator
+  fails it, sitting below the median bird. Its **oddity** - mean `|its signed bank - the mean
+  signed bank of its 7 nearest|` - is the CONTRAST test, and it passes at around the 86th
+  percentile: an initiator is not banking hard, it is banking DIFFERENTLY from the birds around
+  it. A level test cannot separate the two in a flock where everyone banks hard; a contrast test
+  can, which is what any "pay attention to that bird" rule should key off.
 
 `node turnlag.mjs --selftest` runs the estimators against synthetic flocks whose answer is known,
 including a pure-noise control. That control matters: a naive median-of-per-pair-argmax estimator
