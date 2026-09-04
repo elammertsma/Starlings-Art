@@ -1633,8 +1633,10 @@
         // So a handful of birds at a time stop flocking and chase a target of their own. A
         // distracted bird ignores cohesion and alignment (it has stopped caring where the flock is
         // going) but keeps separation and the pair force's repulsion - it is distracted, not blind,
-        // and a bird that flies through its neighbours reads as a bug. Turbulence, the boundary
-        // bowl and the speed limits all still apply, so it stays a bird and stays in frame.
+        // and a bird that flies through its neighbours reads as a bug. It ignores turbulence too:
+        // that is a shared field, so it would push the initiator the same way it pushes everyone
+        // around it, blurring the very signal the flock is meant to read off it. The boundary bowl
+        // and the speed limits still apply, so it stays a bird and stays in frame.
         //
         // Everyone else is unchanged. The flock follows an initiator only through the three
         // neighbour forces, which is the whole point: the turn has to be EARNED bird by bird.
@@ -5634,7 +5636,11 @@ ${updateNearestCode}
                 
                 // Ensure turbulence is present and slightly more intense at the top to prevent "flattening"
                 float heightFactor = clamp((yCoord / (boundsData.z - boundsData.y)), 0.0, 1.0);
-                acc += turb * uTurbulenceWeight * (1.2 + heightFactor * 0.3);
+                // Distracted birds fly through the gusts. Turbulence is a shared field, so it
+                // pushes an initiator the same way it pushes everyone around it - which blurs
+                // exactly the signal the flock is supposed to read off it. Without it the
+                // initiator's line is its own.
+                acc += turb * uTurbulenceWeight * (1.2 + heightFactor * 0.3) * (1.0 - distracted);
 
                 // Soft containment "bowl": a gentle center-facing nudge that is zero in the central
                 // region (within uBoundarySoftStart of center, per axis) and ramps up toward each wall,
