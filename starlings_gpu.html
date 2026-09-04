@@ -1685,44 +1685,6 @@
         const TARGET_REVERSE_HIGH = 20000;
         const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
 
-        // -- Propagation of a target's sudden changes -- //
-        // A flip used to land on every bird in the same frame: the whole flock reversed its lean as
-        // one body, which reads as a switch being thrown rather than as news travelling. Real
-        // flocks pass a manoeuvre outward as a sharp front moving several times faster than the
-        // birds themselves, and the birds nearest the source turn first.
-        //
-        // So a flip now EMITS A FRONT from wherever the target was standing at that instant, and a
-        // bird keeps feeling the OLD weight until that front has swept past it. Distance to the
-        // front's origin is the whole rule: `dist <= radius` means the news has arrived.
-        //
-        // The speed is set as a multiple of MAX_SPEED - the birds' own cruise ceiling - rather than
-        // in world units, so it stays "n times faster than the flock" as MAX_SPEED is retuned live
-        // for bird size and count. 0 disables the mechanism: flips go back to being instant and
-        // global (and TARGET_FLIP_FADE stops applying, since the crossfade below is spatial).
-        const TARGET_WAVE_SPEED_MULT = 0.5; // x MAX_SPEED. 0 = instant. ~1.5-6 is the useful band.
-        // Fronts do NOT cancel each other. A target that flips again while its last front is still
-        // travelling leaves both in flight - the older one keeps expanding through the far birds
-        // while the newer one chases it through the near ones - so at any moment one target can be
-        // pulling one shell of the flock and pushing the next. That layering is the point: it turns
-        // two lures into a many-way tug and is what breaks the flock into sub-flocks.
-        //
-        // Hence a ring of fronts per target rather than a single weight. A bird takes the NEWEST
-        // front that has reached it (shells are ordered newest-innermost), and a front is retired
-        // only once it has swept past every bird it could possibly reach - see targetWaveStep().
-        //
-        // Sizing: the farthest bird sits ~2400 units from a target on its orbit, and flips come
-        // every 100-2000ms (mean ~1.05s), so the ring has to hold roughly (crossing time / 1.05s)
-        // fronts. The crossing time is set by MAX_SPEED, which is itself retuned for flock size -
-        // and the WORST case is the big-flock end, where the birds are small and slow (MAX_SPEED
-        // 0.8, so a front at 2x covers ~96 units/s and needs ~25s). Simulated over 5-minute runs
-        // there, the ring peaks at 29-36 fronts. 40 covers that; beyond it the oldest front is
-        // folded into the base weight early, which can only affect birds it had not reached yet.
-        //
-        // The ring is handed to the GPU as a small data texture rather than uniform arrays. At 40
-        // fronts x 2 targets the arrays alone would have been ~160 uniform vectors on top of the
-        // velocity shader's existing ~135, and plenty of mobile GPUs report a ceiling of 256.
-        const TARGET_WAVE_MAX = 40;
-
         // -- Target orbits -- //
         // Each target circles the bird box on an ellipse that hugs the box's own horizontal
         // footprint (width in X, depth in Z) and sits just OUTSIDE it, so the flock is forever
@@ -3963,7 +3925,6 @@
         let turbRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2));
         let turbDebugBall;
         let debugTargetA, debugTargetB;
-        let debugWaveShells = null;   // DEBUG_TARGETS: one wireframe sphere per in-flight front
         let debugSun;
 
         // Where each target currently sits on its orbit, in radians. This is the targets' only
@@ -3981,93 +3942,18 @@
         let targetBReverseTimer = randRange(TARGET_REVERSE_HIGH * 0.3, TARGET_REVERSE_HIGH);
         let targetADir = 1.0;   // +1 or -1: which way this target runs around its orbit.
         let targetBDir = -1.0;  // start opposed, so they sweep past each other early on.
-        // In-flight fronts, per target, oldest first. Each entry is the origin the flip was emitted
-        // from, how far its news has travelled since, and the weights either side of it.
-        const targetAWaves = [];
-        const targetBWaves = [];
-        // What a bird BEYOND every one of a target's fronts still feels - the last news to finish
-        // crossing the box. Fronts retire into this, so it is only ever old, settled information.
-        let targetABase = 0.5;
-        let targetBBase = 1.0;
-        // What is in force AT the target, i.e. the innermost shell. This is what the next flip
-        // reads to decide which sign to flip away from; the base weight may be several flips stale.
+        // Attraction (positive) or repulsion (negative), per target, and the crossfade a flip
+        // eases through when TARGET_FLIP_FADE is non-zero.
+        let targetATransition = 0;
+        let targetBTransition = 0;
         let targetAWeight = 0.5;
         let targetBWeight = 1.0;
-        // GPU-side packing of both rings, NEWEST FIRST - the shader walks each row left to right
-        // and stops at the first front that has reached the bird, which is by construction the
-        // newest one. Four rows of TARGET_WAVE_MAX texels:
-        //   0: target A fronts,  (origin.xyz, radius)
-        //   1: target A weights, (outside, inside, -, -)
-        //   2: target B fronts
-        //   3: target B weights
-        // Split across two rows so the inner loop only ever fetches the geometry; the weights cost
-        // one extra fetch, and only for the front that actually wins.
-        const TARGET_WAVE_ROWS = 4;
-        const targetWaveData = new Float32Array(TARGET_WAVE_MAX * TARGET_WAVE_ROWS * 4);
-        const targetWaveTexture = new THREE.DataTexture(targetWaveData, TARGET_WAVE_MAX, TARGET_WAVE_ROWS,
-                                                        THREE.RGBAFormat, THREE.FloatType);
-        // Nearest, unwrapped: these are records, not an image, and RGBA32F is not filterable
-        // without OES_texture_float_linear anyway.
-        targetWaveTexture.minFilter = THREE.NearestFilter;
-        targetWaveTexture.magFilter = THREE.NearestFilter;
-        targetWaveTexture.wrapS = THREE.ClampToEdgeWrapping;
-        targetWaveTexture.wrapT = THREE.ClampToEdgeWrapping;
-        targetWaveTexture.generateMipmaps = false;
-        targetWaveTexture.needsUpdate = true;
+        let targetAWeightStart = 0.5;
+        let targetBWeightStart = 1.0;
+        let targetAWeightTarget = 0.5;
+        let targetBWeightTarget = 1.0;
         const tempPosA = new THREE.Vector3();
         const tempPosB = new THREE.Vector3();
-        // Centre of the volume the birds actually occupy, re-set each step - the yardstick for
-        // deciding when a front has outrun the flock and can be retired.
-        const targetWaveCenter = new THREE.Vector3();
-
-        // Emit a front. The flip happens AT the target, so that is where its news starts, and the
-        // weight it supersedes is the innermost shell's - not the base, which is older still.
-        //
-        // With propagation switched off the front is born already covering the flock, so the old
-        // instant, global flip comes out of this same code path and is retired on the next step.
-        function emitTargetWave(waves, pos, from, to, speed, center, reach) {
-            waves.push({ ox: pos.x, oy: pos.y, oz: pos.z, from: from, to: to,
-                         radius: speed > 0 ? 0 : pos.distanceTo(center) + reach + 1 });
-        }
-
-        // Advance every front of one target by one physics step and retire the ones that are spent.
-        // A front is spent once it is past `reach` from the centre of the flock's own volume (plus
-        // the width of its fade ramp): every bird it could reach has already switched, so it is
-        // indistinguishable from the base weight and can be folded into it. Retirement runs
-        // oldest-first and stops at the first front still doing work, which keeps the ring ordered.
-        // The length cap is the safety valve for a burst of very short flip intervals; it drops the
-        // oldest front early, which the far birds see as a small pop and nobody else sees at all.
-        function targetWaveStep(waves, advance, fadeDist, center, reach, baseWeight) {
-            for (let i = 0; i < waves.length; i++) waves[i].radius += advance;
-            while (waves.length > 0) {
-                const w = waves[0];
-                const covered = w.radius >= Math.hypot(w.ox - center.x, w.oy - center.y, w.oz - center.z)
-                                          + reach + fadeDist;
-                if (!covered && waves.length <= TARGET_WAVE_MAX) break;
-                baseWeight = w.to;
-                waves.shift();
-            }
-            return baseWeight;
-        }
-
-        // Flatten one ring into its pair of texture rows, newest first, and return how many made
-        // it. `row` is the FRONTS row; the weights go in the one after it.
-        function packTargetWaves(waves, row) {
-            const n = Math.min(waves.length, TARGET_WAVE_MAX);
-            const geo = row * TARGET_WAVE_MAX * 4;
-            const wgt = geo + TARGET_WAVE_MAX * 4;
-            for (let i = 0; i < n; i++) {
-                const w = waves[waves.length - 1 - i];
-                targetWaveData[geo + i * 4]     = w.ox;
-                targetWaveData[geo + i * 4 + 1] = w.oy;
-                targetWaveData[geo + i * 4 + 2] = w.oz;
-                targetWaveData[geo + i * 4 + 3] = w.radius;
-                targetWaveData[wgt + i * 4]     = w.from;
-                targetWaveData[wgt + i * 4 + 1] = w.to;
-            }
-            return n;
-        }
-
         // Advances an orbit angle so the target travels at a CONSTANT LINEAR SPEED around the
         // ellipse. A fixed angular rate would not do: the ellipse's semi-axes differ by more than
         // 7x (the box is ~1740 wide but only ~250 deep), so the same dTheta would rocket the target
@@ -5012,46 +4898,14 @@
             uniform float boundsTiltAngle;
             uniform vec3 targetA;
             uniform vec3 targetB;
-            // The fronts each target has in the air (see TARGET_WAVE_SPEED_MULT), four rows of
-            // TARGET_WAVE_MAX texels: A's geometry, A's weights, B's geometry, B's weights. Newest
-            // first along each row.
-            uniform sampler2D uTargetWaveTex;
-            // x/y = how many fronts rows 0 and 2 currently hold, z/w = what a bird past all of
-            // them still feels from A and B.
-            uniform vec4 uTargetWaveState;
-            // TARGET_FLIP_FADE as a WIDTH, in world units: the crossfade the flock used to do in
-            // time is now the thickness of the shell each front drags behind it.
-            uniform float uTargetWaveFade;
+            // Each target's current pull (positive) or push (negative), flipped on its own
+            // random timer - see TARGET_FLIP_LOW/HIGH.
+            uniform float uTargetAWeight;
+            uniform float uTargetBWeight;
             uniform float predatorActive;
             uniform float activeBoids;
             uniform mat3 turbRotationMatrix;
             uniform float uDelta;
-
-            // The weight one target is applying at this bird's position right now.
-            //
-            // Fronts sit newest-first, so the FIRST one that has already swept past this bird is
-            // the newest news it has - anything older behind it has been superseded where the bird
-            // is standing, and anything newer has not arrived yet. A bird past every front is still
-            // living on the base weight, the last news to finish crossing the box.
-            //
-            // row selects the target: 0 for A, 2 for B (the geometry row; weights are the row after).
-            float targetWaveWeight(vec3 p, float row, float count, float base) {
-                for (int i = 0; i < ${TARGET_WAVE_MAX}; i++) {
-                    if (float(i) >= count) break;
-                    float u = (float(i) + 0.5) / ${TARGET_WAVE_MAX}.0;
-                    vec4 f = texture2D(uTargetWaveTex, vec2(u, (row + 0.5) / ${TARGET_WAVE_ROWS}.0));
-                    vec3 d = p - f.xyz;
-                    // Squared compare, so the common answer - this front is still outbound of this
-                    // bird - costs no sqrt and no second fetch. Only the front that wins pays for
-                    // the exact distance and for reading the weights it carries.
-                    if (dot(d, d) > f.w * f.w) continue;
-                    vec2 w = texture2D(uTargetWaveTex, vec2(u, (row + 1.5) / ${TARGET_WAVE_ROWS}.0)).xy;
-                    if (uTargetWaveFade <= 0.0) return w.y;
-                    float s = clamp((f.w - length(d)) / uTargetWaveFade, 0.0, 1.0);
-                    return mix(w.x, w.y, s * s * (3.0 - 2.0 * s));
-                }
-                return base;
-            }
 
             // Pseudo-random function
             float rand(vec2 co){
@@ -5693,11 +5547,6 @@ ${updateNearestCode}
                 }
 
                 // Target Attraction
-                // Each target's pull/push is whatever its news says HERE - the newest flip whose
-                // front has already swept past this bird - so birds at different distances can be
-                // acting on different, still-valid instructions from the same target.
-                float targetAW = targetWaveWeight(pos, 0.0, uTargetWaveState.x, uTargetWaveState.z);
-                float targetBW = targetWaveWeight(pos, 2.0, uTargetWaveState.y, uTargetWaveState.w);
                 vec3 desA = targetA - pos;
                 vec3 desB = targetB - pos;
                 
@@ -5711,7 +5560,7 @@ ${updateNearestCode}
                     vec3 steerA = (desA / desALen) * uMaxSpeed - vel;
                     float forceA = length(steerA);
                     if (forceA > MAX_FORCE) steerA = (steerA / forceA) * MAX_FORCE;
-                    acc += steerA * targetAW * TARGET_WEIGHT * (1.0 - affinity);
+                    acc += steerA * uTargetAWeight * TARGET_WEIGHT * (1.0 - affinity);
                 }
                 
                 float desBLen = length(desB);
@@ -5719,7 +5568,7 @@ ${updateNearestCode}
                     vec3 steerB = (desB / desBLen) * uMaxSpeed - vel;
                     float forceB = length(steerB);
                     if (forceB > MAX_FORCE) steerB = (steerB / forceB) * MAX_FORCE;
-                    acc += steerB * targetBW * TARGET_WEIGHT * affinity;
+                    acc += steerB * uTargetBWeight * TARGET_WEIGHT * affinity;
                 }
 
                 // Deliberate, behaviour-driven steering only - neighbours, targets and (below)
@@ -7602,9 +7451,8 @@ ${updateNearestCode}
             velocityUniforms["boundsTiltAngle"] = { value: BOUNDARY_TILT_ANGLE * Math.PI / 180 };
             velocityUniforms["targetA"] = { value: new THREE.Vector3() };
             velocityUniforms["targetB"] = { value: new THREE.Vector3() };
-            velocityUniforms["uTargetWaveTex"] = { value: targetWaveTexture };
-            velocityUniforms["uTargetWaveState"] = { value: new THREE.Vector4(0, 0, targetABase, targetBBase) };
-            velocityUniforms["uTargetWaveFade"] = { value: 0.0 };
+            velocityUniforms["uTargetAWeight"] = { value: targetAWeight };
+            velocityUniforms["uTargetBWeight"] = { value: targetBWeight };
             velocityUniforms["activeBoids"] = { value: activeBoids };
             velocityUniforms["turbRotationMatrix"] = { value: new THREE.Matrix3() };
             velocityUniforms["uMinSpeed"] = { value: MIN_SPEED };
@@ -8367,20 +8215,6 @@ ${updateNearestCode}
                 const matB = new THREE.MeshBasicMaterial({ color: 0x0000ff });
                 debugTargetB = new THREE.Mesh(geoB, matB);
                 scene.add(debugTargetB);
-
-                // One unit sphere per front slot, scaled to that front's radius each step. Green
-                // where the news it carries is ATTRACTION, magenta where it is repulsion, so the
-                // shells the flock is divided into are readable at a glance. Unit radius so a
-                // single geometry serves every slot.
-                const shellGeo = new THREE.SphereGeometry(1, 24, 16);
-                debugWaveShells = [];
-                for (let i = 0; i < TARGET_WAVE_MAX * 2; i++) {
-                    const mesh = new THREE.Mesh(shellGeo, new THREE.MeshBasicMaterial({
-                        color: 0xffffff, wireframe: true, transparent: true, opacity: 0.12, depthWrite: false }));
-                    mesh.visible = false;
-                    scene.add(mesh);
-                    debugWaveShells.push(mesh);
-                }
             }
 
             if (DEBUG_SUN) {
@@ -8645,15 +8479,8 @@ ${updateNearestCode}
             // is the signature of the once-a-second stutter returning.
             get sortReseeds()     { return sortReseedCount; },
             get physicsStepMs()   { return PHYSICS_STEP; },
-            // The news each target still has in the air: how many fronts, how far each has got,
-            // and the weight it is carrying. Two entries with opposite signs means the flock is
-            // genuinely split - one shell being pulled while the next is pushed.
-            get targetWaves()     { return {
-                                        speed: TARGET_WAVE_SPEED_MULT * MAX_SPEED,
-                                        A: { base: targetABase, atTarget: targetAWeight,
-                                             fronts: targetAWaves.map(w => ({ r: Math.round(w.radius), to: Number(w.to.toFixed(2)) })) },
-                                        B: { base: targetBBase, atTarget: targetBWeight,
-                                             fronts: targetBWaves.map(w => ({ r: Math.round(w.radius), to: Number(w.to.toFixed(2)) })) } }; },
+            // Which way each attractor is currently pulling: positive attracts, negative repels.
+            get targetWeights()   { return { A: targetAWeight, B: targetBWeight }; },
             get sortPassesPerFrame() { return SORT_PASSES_PER_FRAME; },
             get waterReflection() { return !!waterReflector; },
             // Read back a sample of the per-bird pose textures. xAxisBanked must be unit length
@@ -9571,58 +9398,50 @@ ${updateNearestCode}
                         placeTargetOnOrbit(tempPosA, targetAOrbitAngle, zWanderA, orbitTimeSec, 0.0, halfX, halfY, halfZ, boxCenterY, cTilt, sTilt);
                         placeTargetOnOrbit(tempPosB, targetBOrbitAngle, zWanderB, orbitTimeSec, 3.1, halfX, halfY, halfZ, boxCenterY, cTilt, sTilt);
 
-                        // --- Flips, and the fronts that carry them out through the flock ---
+                        // --- Target flips (attract <-> repel) ---
+                        // Per target, on independent random timers, so A and B are never in step.
                         // The magnitude is re-rolled on each flip as well as the sign, so the flock
                         // does not settle into a predictable two-beat.
-                        //
-                        // Front speed is a multiple of the birds' own cruise ceiling, and MAX_SPEED
-                        // is retuned live for bird size and count, so it is read every step rather
-                        // than baked in. Units are per 60fps frame, like MAX_SPEED, so a step
-                        // advances a front by its own frame count - the shader's uDelta.
-                        const waveSpeed = Math.max(TARGET_WAVE_SPEED_MULT, 0.0) * MAX_SPEED;
-                        // Everything a front has to outrun: the centre of the flock's own volume,
-                        // and the radius around it that still contains birds. Deliberately generous
-                        // - it only decides when a front is old enough to throw away. Birds overrun
-                        // the nominal box by roughly the overshoot fractions the orbits allow for,
-                        // and the vertical axis gets a full half-height of slack on top.
-                        const waveCenterZ = (BOUNDARY_Z_MIN + BOUNDARY_Z_MAX) * 0.5;
-                        targetWaveCenter.set(0, boxCenterY, waveCenterZ);
-                        const flockReach = Math.hypot(halfX * (1.0 + TARGET_ORBIT_OVERSHOOT_FRACTION_X),
-                                                      halfY * 2.0,
-                                                      halfZ * (1.0 + TARGET_ORBIT_OVERSHOOT_FRACTION_Z));
-                        // TARGET_FLIP_FADE is a duration AT the front, so in space it is that many
-                        // frames of travel - the crossfade becomes the thickness of the shell.
-                        // With propagation off there is no shell to spread it over, so it lapses.
-                        const waveFade = waveSpeed > 0.0 ? waveSpeed * TARGET_FLIP_FADE * 0.06 : 0.0;
-
                         targetAFlipTimer -= PHYSICS_STEP;
                         if (targetAFlipTimer <= 0) {
-                            const sign = targetAWeight >= 0 ? -1.0 : 1.0;   // always flip
-                            const next = sign * randRange(0.5, 1.0);
-                            emitTargetWave(targetAWaves, tempPosA, targetAWeight, next, waveSpeed, targetWaveCenter, flockReach);
-                            targetAWeight = next;
+                            targetAWeightStart = targetAWeight;
+                            const sign = targetAWeightTarget >= 0 ? -1.0 : 1.0;   // always flip
+                            targetAWeightTarget = sign * randRange(0.5, 1.0);
+                            targetATransition = TARGET_FLIP_FADE;
                             targetAFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
                         }
                         targetBFlipTimer -= PHYSICS_STEP;
                         if (targetBFlipTimer <= 0) {
-                            const sign = targetBWeight >= 0 ? -1.0 : 1.0;
-                            const next = sign * randRange(0.5, 1.0);
-                            emitTargetWave(targetBWaves, tempPosB, targetBWeight, next, waveSpeed, targetWaveCenter, flockReach);
-                            targetBWeight = next;
+                            targetBWeightStart = targetBWeight;
+                            const sign = targetBWeightTarget >= 0 ? -1.0 : 1.0;
+                            targetBWeightTarget = sign * randRange(0.5, 1.0);
+                            targetBTransition = TARGET_FLIP_FADE;
                             targetBFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
                         }
 
-                        const waveAdvance = waveSpeed * (PHYSICS_STEP / (1000 / 60));
-                        targetABase = targetWaveStep(targetAWaves, waveAdvance, waveFade, targetWaveCenter, flockReach, targetABase);
-                        targetBBase = targetWaveStep(targetBWaves, waveAdvance, waveFade, targetWaveCenter, flockReach, targetBBase);
+                        const crossFade = (timer, start, end) => {
+                            if (TARGET_FLIP_FADE <= 0) return end;
+                            const t = 1.0 - Math.max(0, timer) / TARGET_FLIP_FADE;
+                            const smoothT = t * t * (3 - 2 * t);
+                            return start + (end - start) * smoothT;
+                        };
+                        if (targetATransition > 0) {
+                            targetATransition -= PHYSICS_STEP;
+                            targetAWeight = crossFade(targetATransition, targetAWeightStart, targetAWeightTarget);
+                        } else {
+                            targetAWeight = targetAWeightTarget;
+                        }
+                        if (targetBTransition > 0) {
+                            targetBTransition -= PHYSICS_STEP;
+                            targetBWeight = crossFade(targetBTransition, targetBWeightStart, targetBWeightTarget);
+                        } else {
+                            targetBWeight = targetBWeightTarget;
+                        }
 
                         velocityUniforms["targetA"].value.copy(tempPosA);
                         velocityUniforms["targetB"].value.copy(tempPosB);
-                        const waveCountA = packTargetWaves(targetAWaves, 0);
-                        const waveCountB = packTargetWaves(targetBWaves, 2);
-                        velocityUniforms["uTargetWaveState"].value.set(waveCountA, waveCountB, targetABase, targetBBase);
-                        targetWaveTexture.needsUpdate = true;   // 40 x 4 RGBA texels, ~2.5 KB
-                        velocityUniforms["uTargetWaveFade"].value = waveFade;
+                        velocityUniforms["uTargetAWeight"].value = targetAWeight;
+                        velocityUniforms["uTargetBWeight"].value = targetBWeight;
 
                         // Wind logic
                         if (!ENABLE_WIND) {}
@@ -9714,17 +9533,6 @@ ${updateNearestCode}
                         if (DEBUG_TARGETS && debugTargetA && debugTargetB) {
                             debugTargetA.position.copy(velocityUniforms["targetA"].value);
                             debugTargetB.position.copy(velocityUniforms["targetB"].value);
-                            let shell = 0;
-                            for (const waves of [targetAWaves, targetBWaves]) {
-                                for (let i = 0; i < waves.length && shell < debugWaveShells.length; i++, shell++) {
-                                    const w = waves[i], mesh = debugWaveShells[shell];
-                                    mesh.position.set(w.ox, w.oy, w.oz);
-                                    mesh.scale.setScalar(Math.max(w.radius, 0.001));
-                                    mesh.material.color.setHex(w.to >= 0 ? 0x33ff88 : 0xff33aa);
-                                    mesh.visible = true;
-                                }
-                            }
-                            for (; shell < debugWaveShells.length; shell++) debugWaveShells[shell].visible = false;
                         }
 
                         // Compute Physics - over the live rows only, see updatePruneBound()
