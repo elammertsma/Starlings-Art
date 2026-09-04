@@ -634,7 +634,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.36.0 build 256<br />
+                    Version 0.36.0 build 264<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -900,7 +900,7 @@
         const DEBUG_WIND = false; // Toggle to visualize wind plane and vector
         const DEBUG_TURBULENCE_BALL = false;
         const DEBUG_TARGETS = false;
-        const DEBUG_DISTRACT = false;  // log every distraction as it starts and ends
+        const DEBUG_DISTRACT = true;  // log every distraction as it starts and ends
         const DEBUG_BOUNDARIES = false;
         const DEBUG_WATER = false; // Set to true to see the water wireframe
         const DEBUG_SUN = false; // Set to true to see approximate sun location
@@ -1638,7 +1638,7 @@
         // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
         // time, while the targets still give it somewhere to go. The flip-front work on dev had
         // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
-        const TARGET_WEIGHT = 0.1; // 1.4 / 0.8. Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.05; // 1.4 / 0.8. Test 0.1 - 1.4. This is the attraction to the targets
         const TARGET_SPEED_MULT = 2.5; // 2.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
         // independently reverses the direction it travels around its orbit. Both run on their own
@@ -1651,40 +1651,6 @@
         const TARGET_REVERSE_LOW = 3000; // ms between orbit-direction reversals, per target.
         const TARGET_REVERSE_HIGH = 20000;
         const TARGET_FLIP_FADE = 100;    // ms to cross over between attract and repel. 0 = instant.
-
-        // -- Distracted birds (the initiators) -- //
-        // A murmuration does not change direction because something told every bird at once. One
-        // bird spots something - a hawk's shadow, another flock, a roost - commits to it, and its
-        // neighbours follow because they are watching IT, not because they got the same news.
-        //
-        // So a handful of birds at a time stop flocking and chase a target of their own. A
-        // distracted bird ignores cohesion and alignment (it has stopped caring where the flock is
-        // going) but keeps separation and the pair force's repulsion - it is distracted, not blind,
-        // and a bird that flies through its neighbours reads as a bug. It ignores turbulence too:
-        // that is a shared field, so it would push the initiator the same way it pushes everyone
-        // around it, blurring the very signal the flock is meant to read off it. The boundary bowl
-        // and the speed limits still apply, so it stays a bird and stays in frame.
-        //
-        // Everyone else is unchanged. The flock follows an initiator only through the three
-        // neighbour forces, which is the whole point: the turn has to be EARNED bird by bird.
-        //
-        // Concurrency is set rather than a per-bird probability so the effect is the same at 1,500
-        // birds and at 22,000: a spawn rate of MEAN_CONCURRENT / mean duration (Little's law) gives
-        // that many distracted at a time on average, and MAX caps the ones in flight at once.
-        // Raising MEAN toward MAX does not get you MAX: slots are often busy when the next one
-        // would start, and those attempts are dropped (starlingsDebug.distractions.blocked counts
-        // them). Measured, MEAN 3.0 against MAX 3 delivers 1.55. Raise MAX with it.
-        const DISTRACT_MEAN_CONCURRENT = 1.0; // Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
-        const DISTRACT_MAX = 3;               // Hard cap on simultaneous distractions (GLSL array size). Test 1-4.
-        // How long one lasts. The floor is not free: the roll has to build before the bird's
-        // heading moves at all, so a distraction much under ~0.5 s is spent rolling and barely
-        // deflects. Kept at 100 anyway - the short ones read as a twitch, which is also real.
-        const DISTRACT_MS_LOW = 100;          // Test 100-1000.
-        const DISTRACT_MS_HIGH = 5000;        // Test 2000-8000.
-        // The initiator's own pull, against TARGET_WEIGHT for everyone else. This is the ratio
-        // that matters: at 4x the flock's weight the initiator commits visibly while the flock
-        // keeps only a gentle lean toward the attractors.
-        const DISTRACT_TARGET_WEIGHT = 0.8;   // Test 0.4-1.4.
 
         // -- Target orbits -- //
         // Each target circles the bird box on an ellipse that hugs the box's own horizontal
@@ -1758,7 +1724,45 @@
         const TARGET_ORBIT_Y_AMPLITUDE = 0.75;
         const TARGET_ORBIT_Y_PERIOD = 52.0;
 
+
+        // -- Distracted birds (the initiators) -- //
+
+        // A murmuration does not change direction because something told every bird at once. One
+        // bird spots something - a hawk's shadow, another flock, a roost - commits to it, and its
+        // neighbours follow because they are watching IT, not because they got the same news.
+        //
+        // So a handful of birds at a time stop flocking and chase a target of their own. A
+        // distracted bird ignores cohesion and alignment (it has stopped caring where the flock is
+        // going) but keeps separation and the pair force's repulsion - it is distracted, not blind,
+        // and a bird that flies through its neighbours reads as a bug. It ignores turbulence too:
+        // that is a shared field, so it would push the initiator the same way it pushes everyone
+        // around it, blurring the very signal the flock is meant to read off it. The boundary bowl
+        // and the speed limits still apply, so it stays a bird and stays in frame.
+        //
+        // Everyone else is unchanged. The flock follows an initiator only through the three
+        // neighbour forces, which is the whole point: the turn has to be EARNED bird by bird.
+        //
+        // Concurrency is set rather than a per-bird probability so the effect is the same at 1,500
+        // birds and at 22,000: a spawn rate of MEAN_CONCURRENT / mean duration (Little's law) gives
+        // that many distracted at a time on average, and MAX caps the ones in flight at once.
+        // Raising MEAN toward MAX does not get you MAX: slots are often busy when the next one
+        // would start, and those attempts are dropped (starlingsDebug.distractions.blocked counts
+        // them). Measured, MEAN 3.0 against MAX 3 delivers 1.55. Raise MAX with it.
+        const DISTRACT_MEAN_CONCURRENT = 1.0; // Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
+        const DISTRACT_MAX = 3;               // Hard cap on simultaneous distractions (GLSL array size). Test 1-4.
+        // How long one lasts. The floor is not free: the roll has to build before the bird's
+        // heading moves at all, so a distraction much under ~0.5 s is spent rolling and barely
+        // deflects. Kept at 100 anyway - the short ones read as a twitch, which is also real.
+        const DISTRACT_MS_LOW = 2000;          // Test 100-1000.
+        const DISTRACT_MS_HIGH = 10000;        // Test 2000-8000.
+        // The initiator's own pull, against TARGET_WEIGHT for everyone else. This is the ratio
+        // that matters: at 4x the flock's weight the initiator commits visibly while the flock
+        // keeps only a gentle lean toward the attractors.
+        const DISTRACT_TARGET_WEIGHT = 1.4;   // Test 0.4-1.4.
+
+
         // -- Turbulence -- //
+
         const BASE_TURBULENCE_WEIGHT = 0.06; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
         const TURBULENCE_SPEED = 0.5; // 0.4. Speed of the turbulence undulation
