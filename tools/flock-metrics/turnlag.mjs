@@ -108,48 +108,50 @@ export function lagBySeparation(series, pos, { bins = [0, 12, 20, 30, 45, 70, 11
 // the flock's coherence), not which of them went first. Direction needs a known source, and
 // that is what kickResponse below uses. Do not read a propagation speed out of lagFrames.
 
-// The directed measurement: one bird (or a few) is made to turn, and this reports how far
-// and how fast that turn spreads. For each distance shell from the initiator it gives the
-// mean cumulative heading change reached, and the frame at which the shell first passes
-// `thresholdDeg`. Onset rising with distance and a real deflection out at the far shells is a
-// turn that travels; a response confined to the nearest shell is a bird peeling off alone.
-export function kickResponse(series, pos, initiators, { shells = [0, 15, 30, 50, 80, 120, 200, 1e9],
-                                                        thresholdDeg = 5, skipInitiators = true } = {}) {
-  const n = series.length, frames = series[0].length;
+// The directed measurement. One bird is made to turn; this asks how much of THAT turn shows up
+// in the birds around it, and how long it takes to get there.
+//
+// The first version of this measured each shell's cumulative heading change against a threshold,
+// which was useless: every bird in this flock turns about 70 deg/s on its own, so every shell out
+// to 200+ units "responded" within 100 ms of anything. What separates a follower from a bird that
+// happened to be turning is whether its turn matches the INITIATOR's, so the statistic is the
+// cross-correlation with the initiator's own series, per distance shell: peak height is how much
+// of the initiator's turn arrived, and the lag at which it peaks is how long it took.
+export function sourceResponse(series, pos, initiators, { shells = [0, 15, 30, 50, 80, 120, 200, 1e9],
+                                                          maxLag = 60 } = {}) {
+  const n = series.length;
   const src = initiators.filter(i => i >= 0 && i < n);
   if (!src.length) return [];
-  // Cumulative heading change per bird, in degrees, measured from the start of the window.
-  const cum = [];
-  for (let i = 0; i < n; i++) {
-    const c = new Float32Array(frames);
-    let acc = 0;
-    for (let f = 0; f < frames; f++) { acc += series[i][f]; c[f] = acc * 180 / Math.PI; }
-    cum.push(c);
-  }
-  const distToSource = (i) => Math.min(...src.map(j => Math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1], pos[i][2] - pos[j][2])));
+  const stats = series.map(s => meanVar(s));
+  const distToSource = (i) => {
+    let best = Infinity, arg = src[0];
+    for (const j of src) {
+      const d = Math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1], pos[i][2] - pos[j][2]);
+      if (d < best) { best = d; arg = j; }
+    }
+    return [best, arg];
+  };
   const nb = shells.length - 1;
   const rows = [];
   for (let k = 0; k < nb; k++) {
-    const members = [];
+    const curve = new Float64Array(maxLag + 1);
+    let members = 0;
     for (let i = 0; i < n; i++) {
-      if (skipInitiators && src.includes(i)) continue;
-      const d = distToSource(i);
-      if (d >= shells[k] && d < shells[k + 1]) members.push(i);
+      if (src.includes(i) || stats[i][1] <= 1e-10) continue;
+      const [d, j] = distToSource(i);
+      if (!(d >= shells[k] && d < shells[k + 1])) continue;
+      if (stats[j][1] <= 1e-10) continue;
+      members++;
+      // The initiator leads, so only non-negative lags are physical here.
+      for (let L = 0; L <= maxLag; L++) {
+        curve[L] += corrAtLag(series[j], series[i], L, stats[j][0], stats[i][0], stats[j][1], stats[i][1]);
+      }
     }
-    if (!members.length) continue;
-    // Mean |cumulative turn| over the shell, frame by frame. The absolute value is taken per
-    // bird: two birds turning opposite ways still each responded.
-    const mean = new Float32Array(frames);
-    for (let f = 0; f < frames; f++) {
-      let s2 = 0;
-      for (const i of members) s2 += Math.abs(cum[i][f]);
-      mean[f] = s2 / members.length;
-    }
-    let onset = NaN;
-    for (let f = 0; f < frames; f++) if (mean[f] >= thresholdDeg) { onset = f; break; }
+    if (!members) continue;
+    let peak = -2, peakLag = 0;
+    for (let L = 0; L <= maxLag; L++) { curve[L] /= members; if (curve[L] > peak) { peak = curve[L]; peakLag = L; } }
     rows.push({ from: shells[k], to: shells[k + 1] === 1e9 ? Infinity : shells[k + 1],
-                birds: members.length, onsetFrame: onset,
-                meanTurnDeg: mean[frames - 1], peakTurnDeg: Math.max(...mean) });
+                birds: members, peakCorr: peak, lagFrames: peakLag, curve: Array.from(curve) });
   }
   return rows;
 }
@@ -158,9 +160,11 @@ export function kickResponse(series, pos, initiators, { shells = [0, 15, 30, 50,
 // against distance, inverted. A real front gives a positive speed with a high r2; a response
 // that reaches only the initiator's own neighbourhood gives too few points to fit, which is
 // itself the answer.
-export function frontSpeed(kickRows, frameMs = 1000 / 60) {
-  const pts = kickRows.filter(r => isFinite(r.onsetFrame) && isFinite(r.to))
-                      .map(r => [(r.from + r.to) / 2, r.onsetFrame * frameMs / 1000]);
+// minCorr drops the shells the turn never reached: their peak lag is the argmax of noise and
+// would drag the fit anywhere.
+export function frontSpeed(rows, frameMs = 1000 / 60, minCorr = 0.15) {
+  const pts = rows.filter(r => isFinite(r.to) && r.peakCorr >= minCorr)
+                  .map(r => [(r.from + r.to) / 2, r.lagFrames * frameMs / 1000]);
   if (pts.length < 3) return { unitsPerSec: NaN, r2: NaN, points: pts.length };
   const n = pts.length;
   const mx = pts.reduce((a, p) => a + p[0], 0) / n, my = pts.reduce((a, p) => a + p[1], 0) / n;
@@ -223,16 +227,20 @@ if (process.argv[1] && process.argv[1].endsWith('turnlag.mjs') && process.argv.i
     const N2 = 80, series = [], pos = [];
     for (let i = 0; i < N2; i++) {
       const a = new Float32Array(FRAMES);
-      const onset = i * 3, amp = Math.exp(-i / 25) * 0.02;
-      for (let f = onset; f < FRAMES; f++) a[f] = amp;
+      const onset = i * 3, amp = Math.exp(-i / 25) * 0.02;   // the turn weakens as it travels
+      for (let f = onset; f < FRAMES; f++) a[f] = amp * Math.sin((f - onset) * 0.09);
       series.push(a); pos.push([i * SPACING, 0, 0]);
     }
-    const rows = kickResponse(series, pos, [0]);
+    const rows = sourceResponse(series, pos, [0]);
     const sp = frontSpeed(rows);
-    console.log('kick response: ' + rows.map(r => `${r.from}-${r.to === Infinity ? 'inf' : r.to}u onset=${r.onsetFrame} turn=${r.meanTurnDeg.toFixed(0)}deg`).join('  '));
+    console.log('source response: ' + rows.map(r => `${r.from}-${r.to === Infinity ? 'inf' : r.to}u lag=${r.lagFrames}@${r.peakCorr.toFixed(2)}`).join('  '));
     console.log(`  front speed ${sp.unitsPerSec.toFixed(1)} units/s (r2=${sp.r2.toFixed(2)}, ${sp.points} shells)`);
-    const dead = kickResponse(series.map(() => new Float32Array(FRAMES)), pos, [0]);
-    console.log('  no-response control onsets: ' + dead.map(r => r.onsetFrame).join(','));
+    // Control: birds that turn hard but with NOTHING to do with the initiator must not read as
+    // followers - this is the case the first, threshold-based version got wrong.
+    let s3 = 4242;
+    const rnd3 = () => { s3 ^= s3 << 13; s3 >>>= 0; s3 ^= s3 >>> 17; s3 ^= s3 << 5; s3 >>>= 0; return s3 / 4294967296 - 0.5; };
+    const busy = series.map((a, i) => i === 0 ? a : Float32Array.from({ length: FRAMES }, rnd3));
+    console.log('  unrelated-turning control: ' + sourceResponse(busy, pos, [0]).map(r => r.peakCorr.toFixed(2)).join(','));
   }
   // Control: uncorrelated noise must NOT report a lag, or every flat flock would read as a front.
   {
