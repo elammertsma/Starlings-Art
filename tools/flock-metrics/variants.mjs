@@ -29,12 +29,12 @@ const OVERRIDE_START = (v) => K('SEPARATION_OVERRIDE_START', '0.45', v);
 const GAPLESS = (v) => K('NEIGHBOR_KERNEL_GAPLESS', '0.0', v);
 const CENTRALITY = (v) => K('COHESION_CENTRALITY_POWER', '3.0', v);
 const PF = (w, eq = '1.2') => [K('PAIR_FORCE_WEIGHT', '0.2', w), K('PAIR_FORCE_EQ_WINGSPANS', '1.2', eq), SEPW('0.0'), COHW('0.0')];
-const TARGETW = (v) => K('TARGET_WEIGHT', '0.2', v);
+const TARGETW = (v) => K('TARGET_WEIGHT', '0.1', v);
 const TURB = (v) => K('BASE_TURBULENCE_WEIGHT', '0.06', v);
 const BOWL = (x, y, z) => [K('BOUNDARY_SOFT_WEIGHT_X', '4.0', x), K('BOUNDARY_SOFT_WEIGHT_Y', '6.0', y), K('BOUNDARY_SOFT_WEIGHT_Z', '3.0', z)];
 // The shipped drivers ARE the calm ones now; LOUD_DRIVERS restores what dev shipped just before
 // them (0.34: weight 1.4 with the flip front, flips every 0.1-4 s, jitter 250, bowl 8/6/6).
-const LOUD_DRIVERS = [TARGETW('1.4'), K('TARGET_FLIP_LOW', '1000', '100'), K('TARGET_FLIP_HIGH', '8000', '4000'), ...BOWL('8.0', '6.0', '6.0')];
+const LOUD_DRIVERS = [TARGETW('1.4'), ...BOWL('8.0', '6.0', '6.0')];
 const DRIVERS0 = [TARGETW('0.0'), TURB('0.0'), ...BOWL('2.0', '1.5', '1.5')];
 // The bank-state turn core: how hard birds copy each other's roll, and how long a roll takes to
 // build and to come off. COUPLING is the channel a turn travels along; ROLL_OUT is the memory.
