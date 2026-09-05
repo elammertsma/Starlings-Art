@@ -1772,6 +1772,25 @@
         // keeps only a gentle lean toward the attractors.
         const DISTRACT_TARGET_WEIGHT = 1.4;   // Test 0.4-1.4.
 
+        // How the flock follows one. Through the neighbour rules alone it barely can: an
+        // initiator is seen only by the ~7 birds that count it among their nearest, only inside
+        // the alignment radius (~5 wingspans, tapering from 2.5), never from its rear blind cone,
+        // and the attention rule keyed on its roll - which is nothing once it has turned and is
+        // flying straight at what it wants. So an initiator is also a short-range attractor:
+        // every bird within DISTRACT_FOLLOW_WINGSPANS of it is pulled toward where it is AND
+        // along the way it is going, in wingspans so it scales with the flock like every other
+        // radius here. Separation and the pair force stay on, so followers fall in beside it
+        // rather than onto it. Beyond that radius the turn travels the ordinary way, bird to
+        // bird, which is the ripple this whole block exists for.
+        // Position and heading reach the shader through a tiny state texture (see
+        // distractEnsureState), not a readback: at most 2 fetches per live slot per bird.
+        const DISTRACT_FOLLOW_WINGSPANS = 6.0;  // Radius, in wingspans - the same count-shaped wingspan
+                                                // SEPARATION/ALIGNMENT_WINGSPANS use, so it tracks them
+                                                // at every bird count (~60 units at 1,200 birds, ~5
+                                                // neighbour spacings; alignment reaches ~5). 0 = off. Test 3-12.
+        const DISTRACT_FOLLOW_WEIGHT = 1.0;     // Pull, against DISTRACT_TARGET_WEIGHT 1.4 for the initiator's own. Test 0.5-2.0.
+        const DISTRACT_FOLLOW_ALIGN = 0.5;      // 0 = converge on it (pursuit), 1 = fly parallel to it. Test 0.3-0.7.
+
         // -- Attention to manoeuvring neighbours -- //
         // Birds watch a neighbour that is HAULING ITS WINGS OVER far more closely than one holding
         // station. Without this every neighbour is weighted by distance alone, so a bird throwing a
@@ -1802,7 +1821,9 @@
         // thousand birds is not news. It will also fire on the flock's own top decile, which is
         // wanted: those are the birds that seed a turn without being told to.
         // 0.0 = off, every neighbour weighted by distance alone.
-        const NEIGHBOR_SALIENCE = 4.0;          // Extra weight at full salience. Test 0.0-8.0.
+        // Off since 0.38: measured (3 seeds, 1,200 birds) it bought no reach for an initiator and
+        // cost coherence, and DISTRACT_FOLLOW_* does the job it was for. Kept for comparison.
+        const NEIGHBOR_SALIENCE = 0.0;          // Extra weight at full salience. 0 = off. Test 0.0-8.0.
         const SALIENCE_START_DEG = 45.0;        // Divergence from the others that starts to count as
                                                 // news. Set at the flock oddity p90 (~43), not its
                                                 // p50 (~27): at 30 the rule fired on a large
@@ -3984,7 +4005,7 @@
         // does, with a one-point-per-bird pass into a tiny target.
         let distractMarkers = null, distractLocTarget = null;
         let distractLocScene = null, distractLocPoints = null, distractLocMaterial = null;
-        const distractLocBuf = new Float32Array(DISTRACT_MAX * 4);
+        const distractLocBuf = new Float32Array(DISTRACT_MAX * 2 * 4);   // pixel 2i position, 2i+1 velocity
         let debugSun;
 
         // Where each target currently sits on its orbit, in radians. This is the targets' only
@@ -4854,6 +4875,7 @@
             uniform float uBirdSize;
             uniform float uCohWingspans;
             uniform float uAlignWingspans;
+            uniform float uFollowWingspans;   // DISTRACT_FOLLOW_WINGSPANS, count-scaled like the three above
             // Every knob declared const float from here on is baked into the shader source
             // rather than passed as a uniform. Each one is set once at start-up from a
             // module-level constant and never written again, so as a uniform it was opaque to the
@@ -4951,6 +4973,9 @@
             #define TARGET_WEIGHT ${TARGET_WEIGHT.toFixed(2)}
             #define DISTRACT_MAX ${DISTRACT_MAX}
             #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
+            #define DISTRACT_FOLLOW_WEIGHT ${DISTRACT_FOLLOW_WEIGHT.toFixed(2)}
+            #define DISTRACT_FOLLOW_ALIGN ${DISTRACT_FOLLOW_ALIGN.toFixed(3)}
+            #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
             #define NEIGHBOR_SALIENCE ${NEIGHBOR_SALIENCE.toFixed(2)}
             #define SALIENCE_START ${(SALIENCE_START_DEG * Math.PI / 180).toFixed(4)}
             #define SALIENCE_FULL ${(SALIENCE_FULL_DEG * Math.PI / 180).toFixed(4)}
@@ -4990,6 +5015,9 @@
             // The birds that are currently distracted (see the DISTRACT_* block): per slot,
             // (spawnId, and the unit heading it has fixated on). An empty slot holds -1.
             uniform vec4 uDistract[DISTRACT_MAX];
+            // ...and where each of them is: pixel 2i holds slot i's position, 2i+1 its velocity,
+            // .w = 1 where written this step (see distractEnsureState). Read only for live slots.
+            uniform sampler2D uDistractState;
             uniform float predatorActive;
             uniform float activeBoids;
             uniform mat3 turbRotationMatrix;
@@ -5728,6 +5756,37 @@ ${updateNearestCode}
                     float forceD = length(steerD);
                     if (forceD > MAX_FORCE) steerD = (steerD / forceD) * MAX_FORCE;
                     acc += steerD * DISTRACT_TARGET_WEIGHT;
+                }
+
+                // Everyone else: follow an initiator that is near enough to see (see
+                // DISTRACT_FOLLOW_*). The pull is toward WHERE it is blended with the way it is
+                // GOING - attraction alone is a pursuit curve that piles followers up behind it,
+                // heading alone puts them on a parallel track that never closes. No blind cone: a
+                // bird breaking from the flock is the one thing every bird around it sees.
+                if (distracted < 0.5 && DISTRACT_FOLLOW_WEIGHT > 0.0001) {
+                    // One wingspan, the way every radius here measures it: this bird's half plus
+                    // an average bird's half.
+                    float followR = uFollowWingspans * (selfWing + WINGSPAN_HALF * uBirdSize);
+                    for (int i = 0; i < DISTRACT_MAX; i++) {
+                        if (uDistract[i].x < 0.0) continue;                        // empty slot
+                        vec4 iPos = texture2D(uDistractState, vec2((float(i) * 2.0 + 0.5) / DISTRACT_STATE_W, 0.5));
+                        if (iPos.w < 0.5) continue;                                // not written yet this step
+                        vec3 toI = iPos.xyz - pos;
+                        float dI = length(toI);
+                        if (dI < 0.001 || dI > followR) continue;
+                        vec4 iVel = texture2D(uDistractState, vec2((float(i) * 2.0 + 1.5) / DISTRACT_STATE_W, 0.5));
+                        float iSpeed = length(iVel.xyz);
+                        vec3 toDir = toI / dI;
+                        vec3 iHeading = (iSpeed > 0.00001) ? iVel.xyz / iSpeed : toDir;
+                        vec3 fd = mix(toDir, iHeading, DISTRACT_FOLLOW_ALIGN);
+                        float fdl = length(fd);
+                        vec3 followDir = (fdl > 0.0001) ? fd / fdl : toDir;
+                        float wF = 1.0 - smoothstep(followR * 0.5, followR, dI);   // full to half the radius, gone at it
+                        vec3 steerF = followDir * uMaxSpeed - vel;
+                        float forceF = length(steerF);
+                        if (forceF > MAX_FORCE) steerF = (steerF / forceF) * MAX_FORCE;
+                        acc += steerF * DISTRACT_FOLLOW_WEIGHT * wF;
+                    }
                 }
 
                 // Deliberate, behaviour-driven steering only - neighbours, targets and (below)
@@ -7450,6 +7509,7 @@ ${DEBUG_DISTRACT ? `
                 velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
                 velocityUniforms["uCohWingspans"].value = Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) * radiusComp * countSpacing;
                 velocityUniforms["uAlignWingspans"].value = ALIGNMENT_WINGSPANS * radiusComp * countSpacing;
+                velocityUniforms["uFollowWingspans"].value = DISTRACT_FOLLOW_WINGSPANS * radiusComp * countSpacing;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
                 velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
             }
@@ -7523,6 +7583,8 @@ ${DEBUG_DISTRACT ? `
             // through Vector4.toArray on every upload, so the entries are mutated in place and
             // `value` is never reassigned.
             velocityUniforms["uDistract"] = { value: distractUniform };
+            velocityUniforms["uDistractState"] = { value: null };   // set once the state pass exists
+            if (distractLocTarget) velocityUniforms["uDistractState"].value = distractLocTarget.texture;
             velocityUniforms["activeBoids"] = { value: activeBoids };
             velocityUniforms["turbRotationMatrix"] = { value: new THREE.Matrix3() };
             velocityUniforms["uMinSpeed"] = { value: MIN_SPEED };
@@ -7532,6 +7594,7 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uBirdSize"] = { value: BIRD_SIZE * BIRD_SIZE_FACTOR };
             velocityUniforms["uCohWingspans"] = { value: Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) };
             velocityUniforms["uAlignWingspans"] = { value: ALIGNMENT_WINGSPANS };
+            velocityUniforms["uFollowWingspans"] = { value: DISTRACT_FOLLOW_WINGSPANS };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
             velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
             velocityUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
@@ -8514,6 +8577,9 @@ ${DEBUG_DISTRACT ? `
             get positionVariable(){ return positionVariable; },
             get velocityVariable(){ return velocityVariable; },
             get shownBirds()      { return smoothActiveBoids; },
+            get velocityUniforms() { return velocityUniforms; },
+            get distractStateTarget() { return distractLocTarget; },   // pixel 2i position, 2i+1 velocity
+            get distractMax()     { return DISTRACT_MAX; },
             get simulatedBirds()  { return velocityUniforms ? velocityUniforms['activeBoids'].value : 0; },
             get instanceCount()   { return birdMesh ? birdMesh.geometry.instanceCount : 0; },
             get lodLevel()        { return birdLodLevel; },
@@ -9050,16 +9116,22 @@ ${DEBUG_DISTRACT ? `
         }
 
         // Shared uniform setup for both point-pass modes.
-        // --- DEBUG_DISTRACT markers ------------------------------------------------------------
-        // Where is the bird in slot i right now? One point per bird, and the one whose spawn ID
-        // matches slot i writes its world position to pixel i - the same trick the tap-to-inspect
-        // pick uses to find a bird without scanning a quarter of a million texels on the CPU.
-        function distractEnsureMarkers() {
-            if (!DEBUG_DISTRACT || distractMarkers || !renderer || !gpuInitialized || !birdMesh) return;
+        // --- Where the initiators are: a state texture the velocity shader reads -------------
+        // The followers (DISTRACT_FOLLOW_*) need each initiator's position and heading, and the
+        // sort scrambles which texel a bird lives in every pass, so nothing on the CPU knows
+        // where to look. One point per bird instead: every bird reads its own texel, and the one
+        // whose spawn ID matches slot i lands on pixel 2i with its position and 2i+1 with its
+        // velocity - the same trick the tap-to-inspect pick uses. It stays on the GPU, no
+        // readback, so it costs one small point pass per physics step and only while a slot is
+        // live. The DEBUG_DISTRACT triangles read the same texture back, three pixels, when on.
+        function distractEnsureState() {
+            if (distractLocTarget || !renderer) return;
             markFrameAsOutlier();   // a shader compile is not a flock problem
 
             const geo = new THREE.InstancedBufferGeometry();
-            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+            // Two vertices per bird: which=0 writes its position, which=1 its velocity.
+            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+            geo.setAttribute('which', new THREE.BufferAttribute(new Float32Array([0, 1]), 1));
             const refs = new Float32Array(MAX_BIRDS * 2);
             for (let i = 0; i < MAX_BIRDS; i++) {
                 refs[i * 2] = ((i % WIDTH) + 0.5) / WIDTH;
@@ -9071,13 +9143,16 @@ ${DEBUG_DISTRACT ? `
             distractLocMaterial = new THREE.ShaderMaterial({
                 uniforms: {
                     texturePosition: { value: null },
+                    textureVelocity: { value: null },
                     uDistract: { value: distractUniform }   // the live slots, shared not copied
                 },
                 vertexShader: `
                     #define DISTRACT_MAX ${DISTRACT_MAX}
-                    #define DISTRACT_MAX_F ${DISTRACT_MAX}.0
+                    #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
                     attribute vec2 reference;
+                    attribute float which;
                     uniform sampler2D texturePosition;
+                    uniform sampler2D textureVelocity;
                     uniform vec4 uDistract[DISTRACT_MAX];
                     varying vec4 vOut;
                     void main() {
@@ -9087,9 +9162,11 @@ ${DEBUG_DISTRACT ? `
                         vec4 posData = texture2D(texturePosition, reference);
                         for (int i = 0; i < DISTRACT_MAX; i++) {
                             if (abs(posData.w - uDistract[i].x) < 0.5) {
-                                // Land on pixel i, dead centre.
-                                gl_Position = vec4(((float(i) + 0.5) / DISTRACT_MAX_F) * 2.0 - 1.0, 0.0, 0.0, 1.0);
-                                vOut = vec4(posData.xyz, 1.0);
+                                // Land on pixel 2i or 2i+1, dead centre.
+                                float px = float(i) * 2.0 + which;
+                                gl_Position = vec4(((px + 0.5) / DISTRACT_STATE_W) * 2.0 - 1.0, 0.0, 0.0, 1.0);
+                                vOut = (which < 0.5) ? vec4(posData.xyz, 1.0)
+                                                     : vec4(texture2D(textureVelocity, reference).xyz, 1.0);
                             }
                         }
                     }
@@ -9105,14 +9182,42 @@ ${DEBUG_DISTRACT ? `
             distractLocPoints.layers.enableAll();
             distractLocScene = new THREE.Scene();
             distractLocScene.add(distractLocPoints);
-            distractLocTarget = new THREE.WebGLRenderTarget(DISTRACT_MAX, 1, {
+            distractLocTarget = new THREE.WebGLRenderTarget(DISTRACT_MAX * 2, 1, {
                 format: THREE.RGBAFormat, type: THREE.FloatType,
                 minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
                 depthBuffer: false, stencilBuffer: false
             });
+            if (velocityUniforms && velocityUniforms.uDistractState) {
+                velocityUniforms.uDistractState.value = distractLocTarget.texture;
+            }
+        }
 
-            // The marker itself: a triangle with its apex at the origin pointing DOWN, so the
-            // mesh sits at the point it indicates and the body hangs above it.
+        // Per physics step, before the velocity pass that reads it. Skipped while nothing is
+        // distracted: the shader tests the slot uniform before it samples, so a stale texture is
+        // never read.
+        function updateDistractState() {
+            if (DISTRACT_FOLLOW_WEIGHT <= 0.0 && !DEBUG_DISTRACT) return;
+            if (!renderer || !gpuInitialized || !birdMesh) return;
+            if (!distractSlots.some(d => d.id >= 0)) return;
+            distractEnsureState();
+            distractLocMaterial.uniforms.texturePosition.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
+            distractLocMaterial.uniforms.textureVelocity.value = gpuCompute.getCurrentRenderTarget(velocityVariable).texture;
+            distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
+            const prevTarget = renderer.getRenderTarget();
+            renderer.setRenderTarget(distractLocTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            renderer.render(distractLocScene, camera);
+            renderer.setRenderTarget(prevTarget);
+            velocityUniforms.uDistractState.value = distractLocTarget.texture;
+        }
+
+        // --- DEBUG_DISTRACT markers: one downward triangle per slot, over the bird it marks ----
+        function distractEnsureMarkers() {
+            if (!DEBUG_DISTRACT || distractMarkers || !renderer || !gpuInitialized || !birdMesh) return;
+            distractEnsureState();
+            // A triangle with its apex at the origin pointing DOWN, so the mesh sits at the point
+            // it indicates and the body hangs above it.
             const tri = new THREE.BufferGeometry();
             tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
                 0.0, 0.0, 0.0,   -0.5, 1.0, 0.0,   0.5, 1.0, 0.0,
@@ -9129,28 +9234,19 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
-        // Per rendered frame: find the marked birds and hang a triangle over each. The readback
-        // is three pixels and only happens while something is actually distracted.
+        // Per rendered frame: read the state texture back (the positions the last physics step
+        // wrote) and hang a triangle over each marked bird. Only while something is distracted.
         function updateDistractMarkers() {
             if (!DEBUG_DISTRACT) return;
             distractEnsureMarkers();
             if (!distractMarkers) return;
             const anyLive = distractSlots.some(d => d.id >= 0);
-            if (!anyLive) {
+            if (!anyLive || !distractLocTarget) {
                 for (const m of distractMarkers) m.visible = false;
                 return;
             }
             markFrameAsOutlier();   // the readback syncs the pipeline; don't let it read as low FPS
-            distractLocMaterial.uniforms.texturePosition.value =
-                gpuCompute.getCurrentRenderTarget(positionVariable).texture;
-            distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
-            const prevTarget = renderer.getRenderTarget();
-            renderer.setRenderTarget(distractLocTarget);
-            renderer.setClearColor(0x000000, 0);
-            renderer.clear();
-            renderer.render(distractLocScene, camera);
-            renderer.readRenderTargetPixels(distractLocTarget, 0, 0, DISTRACT_MAX, 1, distractLocBuf);
-            renderer.setRenderTarget(prevTarget);
+            renderer.readRenderTargetPixels(distractLocTarget, 0, 0, DISTRACT_MAX * 2, 1, distractLocBuf);
 
             // Size and stand-off scale with the bird, so the marker stays readable whether the
             // flock is 1,500 big birds or 22,000 small ones.
@@ -9159,10 +9255,11 @@ ${DEBUG_DISTRACT ? `
             const gap = Math.max(wingspan * 1.5, 4.0);
             for (let i = 0; i < DISTRACT_MAX; i++) {
                 const m = distractMarkers[i];
-                const found = distractLocBuf[i * 4 + 3] > 0.5;
+                const o = (i * 2) * 4;                     // the position pixel of slot i
+                const found = distractLocBuf[o + 3] > 0.5;
                 m.visible = found;
                 if (!found) continue;
-                m.position.set(distractLocBuf[i * 4], distractLocBuf[i * 4 + 1] + gap, distractLocBuf[i * 4 + 2]);
+                m.position.set(distractLocBuf[o], distractLocBuf[o + 1] + gap, distractLocBuf[o + 2]);
                 m.scale.setScalar(size);
                 m.quaternion.copy(camera.quaternion);   // billboard: always face the viewer
             }
@@ -9643,8 +9740,10 @@ ${DEBUG_DISTRACT ? `
                         velocityUniforms["uTargetAWeight"].value = targetAWeight;
                         velocityUniforms["uTargetBWeight"].value = targetBWeight;
 
-                        // Who is chasing something of their own this step (see the DISTRACT_* block).
+                        // Who is chasing something of their own this step (see the DISTRACT_* block),
+                        // and where they are, for the birds that will follow them.
                         stepDistractions(PHYSICS_STEP);
+                        updateDistractState();
 
                         // Wind logic
                         if (!ENABLE_WIND) {}

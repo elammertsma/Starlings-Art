@@ -51,6 +51,9 @@ const ROLL_OUT = (v) => K('BANK_ROLL_OUT_TIME', v);
 const DISTRACT = (v) => K('DISTRACT_MEAN_CONCURRENT', v);
 const BLENDW = (v) => K('NEIGHBOR_BLEND_WEIGHT', v);
 const SALIENCE = (v) => K('NEIGHBOR_SALIENCE', v);
+const FOLLOW = (v) => K('DISTRACT_FOLLOW_WEIGHT', v);
+const FOLLOW_R = (v) => K('DISTRACT_FOLLOW_WINGSPANS', v);
+const FOLLOW_ALIGN = (v) => K('DISTRACT_FOLLOW_ALIGN', v);
 
 export const VARIANTS = {
   baseline: { patches: [] },
@@ -86,13 +89,24 @@ export const VARIANTS = {
   // Does the flock have any BANK HEADROOM? At the shipped weights every bird sits near the
   // physical roll cap, so no manoeuvre can stand out from the crowd. This calms the drivers that
   // hold them cranked over, to see whether bank spreads out and an initiator becomes visible.
-  nosalience: { patches: [SALIENCE('0.0')] },   // the control for the attention rule
+  nosalience: { patches: [SALIENCE('0.0')] },   // the shipped default since 0.38; kept as a name
+  salience4: { patches: [SALIENCE('4.0')] },    // the 0.37 attention rule, for comparison
+  // Following the initiator (DISTRACT_FOLLOW_*): the control, radius and weight sweeps.
+  nofollow: { patches: [FOLLOW('0.0')] },
+  follow_r4: { patches: [FOLLOW_R('4.0')] },
+  follow_r16: { patches: [FOLLOW_R('16.0')] },
+  follow_w2: { patches: [FOLLOW('2.0')] },
+  follow_align0: { patches: [FOLLOW_ALIGN('0.0')] },
+  follow_align1: { patches: [FOLLOW_ALIGN('1.0')] },
   // Kick measurements need free distraction slots: with the shipped cap of 3 the natural
   // distractions hold them and starlingsDebug.distract() is refused, so only the first kick of a
   // run lands. Raising the CAP does not raise the RATE (Little's law governs the count), so the
   // flock is the shipped one with room for the harness to add an initiator on demand.
   kickroom: { patches: [K('DISTRACT_MAX', '8')] },
-  kickroom_nosal: { patches: [K('DISTRACT_MAX', '8'), SALIENCE('0.0')] },
+  kickroom_nofollow: { patches: [K('DISTRACT_MAX', '8'), FOLLOW('0.0')] },
+  kickroom_sal4: { patches: [K('DISTRACT_MAX', '8'), SALIENCE('4.0')] },
+  kickroom_r16: { patches: [K('DISTRACT_MAX', '8'), FOLLOW_R('16.0')] },
+  kickroom_w2: { patches: [K('DISTRACT_MAX', '8'), FOLLOW('2.0')] },
   // Selectivity sweep on the contrast band. The shipped 45/70 sits at the flock oddity p90, where
   // only a real outlier trips it; _lo drops it to just above the p50 (~27), which fires on a large
   // minority of neighbours and behaves like a general alignment boost.

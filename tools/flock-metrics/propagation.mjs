@@ -67,6 +67,13 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
     havePrev: new Uint8Array(n),
     bankMean: new Float32Array(frames),
     kicked: [], kickFrames: [], kickIds: [],
+    // Do birds near the initiator FOLLOW it? Turn-rate correlation cannot see attraction (a
+    // bird on its left turns right, one on its right turns left, and they cancel), so this
+    // measures the two signatures directly: relative radial velocity toward it (negative =
+    // closing) and heading agreement, by ring of distance and by time since the kick.
+    follow: [],            // per kick: rings[3] x tbins[3] of {n, radial, cos}
+    followRings: [30, 60, 120],
+    followTBins: [30, 60, 120],   // frames since the kick: 0-0.5 s, 0.5-1 s, 1-2 s
   };
   window.__turnRec = rec;
 
@@ -121,6 +128,36 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
     }
     rec.bankMean[f] = bankN ? bankSum / bankN : 0;
 
+    // Follow signatures for the kick in flight, if any.
+    if (rec.kicked.length) {
+      const ki = rec.kicked.length - 1, kid = rec.kicked[ki], since = f - rec.kickFrames[ki];
+      const tb = since < rec.followTBins[0] ? 0 : since < rec.followTBins[1] ? 1 : since < rec.followTBins[2] ? 2 : -1;
+      if (kid >= 0 && tb >= 0) {
+        let ip = null, iv = null;
+        for (let i = 0, m = W * rows; i < m; i++) {
+          if (Math.abs(bufP[i * 4 + 3] - kid) < 0.5) { ip = [bufP[i*4], bufP[i*4+1], bufP[i*4+2]]; iv = [bufV[i*4], bufV[i*4+1], bufV[i*4+2]]; break; }
+        }
+        if (ip) {
+          const ivl = Math.hypot(...iv) || 1e-9;
+          const acc = rec.follow[ki];
+          for (let i = 0, m = W * rows; i < m; i++) {
+            const id = bufP[i * 4 + 3];
+            if (!(id >= 0 && id < shown) || Math.abs(id - kid) < 0.5) continue;
+            const dx = bufP[i*4] - ip[0], dy = bufP[i*4+1] - ip[1], dz = bufP[i*4+2] - ip[2];
+            const d = Math.hypot(dx, dy, dz);
+            if (d >= rec.followRings[2] || d < 1e-6) continue;
+            const ring = d < rec.followRings[0] ? 0 : d < rec.followRings[1] ? 1 : 2;
+            const vx = bufV[i*4], vy = bufV[i*4+1], vz = bufV[i*4+2];
+            const vl = Math.hypot(vx, vy, vz) || 1e-9;
+            const radial = ((vx - iv[0]) * dx + (vy - iv[1]) * dy + (vz - iv[2]) * dz) / d;   // units/step, + = receding
+            const cos = (vx * iv[0] + vy * iv[1] + vz * iv[2]) / (vl * ivl);
+            const cell = acc[ring][tb];
+            cell.n++; cell.radial += radial; cell.cos += cos;
+          }
+        }
+      }
+    }
+
     // Fire the next kick, and freeze the geometry it will be measured against: the birds have
     // moved since the window opened, so a later kick needs its own distance map.
     if (rec.kickEvery > 0 && f % rec.kickEvery === 0 && rec.kicked.length < rec.kickIds.length) {
@@ -134,6 +171,7 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
       }
       const got = D.distract(kickSecs * 1000, rec.kickIds[rec.kicked.length]);
       rec.kicked.push(got);
+      rec.follow.push([0, 1, 2].map(() => [0, 1, 2].map(() => ({ n: 0, radial: 0, cos: 0 }))));
       rec.kickFrames.push(f);
       rec.kickPos.push(Array.from(snap));
     }
@@ -177,6 +215,8 @@ const rec = await page.evaluate(() => ({
   kicked: window.__turnRec.kicked,
   kickFrames: window.__turnRec.kickFrames,
   kickPos: window.__turnRec.kickPos,
+  follow: window.__turnRec.follow,
+  followRings: window.__turnRec.followRings,
   kickEvery: window.__turnRec.kickEvery,
   hasKickHook: !!window.__turnRec.hasKickHook,
 }));
@@ -343,5 +383,20 @@ if (kicks.length) {
   console.log(`  initiator oddity  ${initDev.map(v => v.toFixed(0)).join('/')} deg from its neighbours' consensus`);
   console.log(`                    percentile in its own flock: ${initPct.map(v => v.toFixed(0)).join('/')}`);
   console.log(`                    flock oddity p50=${q(0.5).toFixed(0)} p90=${q(0.9).toFixed(0)} p99=${q(0.99).toFixed(0)} deg`);
+}
+// Do the birds around an initiator follow it? Pooled over kicks. Radial velocity is relative
+// to the initiator, in units/s: negative means closing on it. cos is heading agreement.
+if (rec.follow && rec.follow.length) {
+  const R = rec.followRings, T = ['0-0.5s', '0.5-1s', '1-2s'];
+  const pooled = [0, 1, 2].map(() => [0, 1, 2].map(() => ({ n: 0, radial: 0, cos: 0 })));
+  for (const k of rec.follow) for (let r = 0; r < 3; r++) for (let t = 0; t < 3; t++) { pooled[r][t].n += k[r][t].n; pooled[r][t].radial += k[r][t].radial; pooled[r][t].cos += k[r][t].cos; }
+  console.log(`  following the initiator (${rec.follow.length} kicks pooled): ring / time since kick`);
+  console.log('    ring'.padEnd(14) + T.map(t => (t + ' n').padStart(11) + 'radial'.padStart(8) + 'cos'.padStart(7)).join(''));
+  for (let r = 0; r < 3; r++) {
+    const name = `${r === 0 ? 0 : R[r - 1]}-${R[r]}`;
+    console.log('    ' + name.padEnd(10) + [0, 1, 2].map(t => { const c = pooled[r][t]; const n = Math.max(1, c.n);
+      return String(Math.round(c.n / Math.max(1, rec.follow.length))).padStart(11) + (c.radial / n * 60).toFixed(2).padStart(8) + (c.cos / n).toFixed(2).padStart(7); }).join(''));
+  }
+  result.follow = pooled.map((ring, r) => ring.map((c, t) => ({ ring: r, tbin: t, n: c.n, radialPerSec: c.n ? c.radial / c.n * 60 : null, cos: c.n ? c.cos / c.n : null })));
 }
 if (KICK > 0 && !rec.hasKickHook) console.log('  (no starlingsDebug.distract hook in this page: spontaneous propagation only)');
