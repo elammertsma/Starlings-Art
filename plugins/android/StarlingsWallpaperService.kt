@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.service.wallpaper.WallpaperService
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -72,6 +74,10 @@ class StarlingsWallpaperService : WallpaperService() {
         private val prefs by lazy { getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
         private var pendingQualityReload = false
 
+        /** Whether the document currently loaded was built for power save. See [buildUrl]. */
+        private var loadedPowerSave = false
+        private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
+
         // Re-setting the wallpaper from the app writes new bird-count/quality prefs but does NOT
         // recreate an already-running engine, so a running page has to pick the change up itself.
         // A bird count applies live; quality cannot (several of its constants are compiled into
@@ -107,6 +113,7 @@ class StarlingsWallpaperService : WallpaperService() {
             // Nothing here reacts to home-screen scroll, so don't pay the IPC on every swipe.
             setOffsetNotificationsEnabled(false)
             prefs.registerOnSharedPreferenceChangeListener(prefsListener)
+            watchThermalStatus()
             engines.add(this)
         }
 
@@ -162,6 +169,7 @@ class StarlingsWallpaperService : WallpaperService() {
         override fun onDestroy() {
             engines.remove(this)
             prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+            unwatchThermalStatus()
             mainHandler.removeCallbacks(applyPrefs)
             mainHandler.post { tearDown() }
             super.onDestroy()
@@ -184,6 +192,8 @@ class StarlingsWallpaperService : WallpaperService() {
                 web.evaluateJavascript(jsSetVisible(true), null)
                 web.invalidate()
             }
+            // Battery saver may have come or gone while we were hidden.
+            reloadIfPowerStateChanged()
             // Last, so ours is counted against the cap rather than added on top of it.
             evictSurplusPipelines()
         }
@@ -278,13 +288,70 @@ class StarlingsWallpaperService : WallpaperService() {
             web.loadUrl(buildUrl())
         }
 
-        /** Asset URL for the current bird-count + quality prefs. */
+        /**
+         * Battery saver, or thermal throttling the user can actually feel.
+         *
+         * SEVERE is the first level Android defines as affecting the user experience - MODERATE
+         * is throttling the system expects nobody to notice, and backing off there would give up
+         * fidelity for no reason. Neither of these reads needs a permission or a manifest entry.
+         */
+        private fun powerSaveActive(): Boolean {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+            if (pm.isPowerSaveMode) return true
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+        }
+
+        /**
+         * Thermal status is the signal that actually tracks a hot phone, and it is free to watch:
+         * the callback is rare and the registration costs nothing while nothing changes. Battery
+         * saver is polled alongside it and on the way back into view ([show]), which is soon
+         * enough - the wallpaper is hidden whenever the user is somewhere they could toggle it.
+         */
+        private fun watchThermalStatus() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            val listener = PowerManager.OnThermalStatusChangedListener {
+                mainHandler.post { reloadIfPowerStateChanged() }
+            }
+            thermalListener = listener
+            pm.addThermalStatusListener(mainExecutor, listener)
+        }
+
+        private fun unwatchThermalStatus() {
+            val listener = thermalListener ?: return
+            thermalListener = null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+            (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                ?.removeThermalStatusListener(listener)
+        }
+
+        /**
+         * The quality tier and the flock budget are both fixed at load - the tier's constants are
+         * compiled into the GPGPU shaders - so a change of power state costs a reload. Only when
+         * it genuinely flipped, and only while on screen: a hidden engine picks the new state up
+         * from [buildUrl] when it is next shown or rebuilt.
+         */
+        private fun reloadIfPowerStateChanged() {
+            if (!isVisible) return
+            val web = webView ?: return
+            if (powerSaveActive() == loadedPowerSave) return
+            web.loadUrl(buildUrl())
+        }
+
+        /**
+         * Asset URL for the current bird-count + quality prefs, and the power state it is built
+         * for - which it records in [loadedPowerSave], so a later change can be spotted.
+         */
         private fun buildUrl(): String {
             val birds = prefs.getInt(KEY_BIRDS, 0)
             val quality = prefs.getString(KEY_QUALITY, null)
             val birdsParam = if (birds > 0) "&birds=$birds" else ""
             val qualityParam = if (!quality.isNullOrEmpty()) "&quality=$quality" else ""
-            return "file:///android_asset/starlings_gpu.html?wallpaper=1$birdsParam$qualityParam"
+            loadedPowerSave = powerSaveActive()
+            val powerSaveParam = if (loadedPowerSave) "&powersave=1" else ""
+            return "file:///android_asset/starlings_gpu.html" +
+                "?wallpaper=1$birdsParam$qualityParam$powerSaveParam"
         }
 
         // Guarded so they are harmless on a document that has not defined them yet (about:blank

@@ -908,6 +908,15 @@
 
         const STARLINGS_PARAMS = new URLSearchParams(location.search);
         const WALLPAPER_MODE = STARLINGS_PARAMS.has('wallpaper');
+        // The Android wallpaper engine appends ?powersave=1 while the system is in battery saver,
+        // or while the device is thermally throttled badly enough for the user to feel it. It
+        // costs one quality tier (see QUALITY below) and a share of the flock (see birdBudget),
+        // and the engine reloads when the state flips, because the tier's constants are compiled
+        // into the GPGPU shaders at init. In-app rendering is never affected - the user picks the
+        // tier there themselves.
+        const POWER_SAVE = STARLINGS_PARAMS.has('powersave');
+        // Deepest cut power save takes out of the flock, reached only at MAX_BIRDS. See birdBudget().
+        const POWER_SAVE_MAX_BIRD_CUT = 0.5;
         // Android TV / Google TV: the native wrapper passes ?tv=1 when Platform.isTV. There's no
         // pointer on a TV, so the overlay (which reveals on click/hover) is unreachable; instead we
         // map the remote's D-pad to the few controls worth changing from the couch (see the TV block
@@ -962,15 +971,24 @@
         const QUALITY_STORAGE_KEY = 'starlings_quality';
         const DEFAULT_QUALITY = isMobile ? 'high' : 'ultra'; // sensible per-platform starting point
 
-        // Active mode: ?quality= (passed by the wallpaper) > saved preference > default.
+        // Active mode: ?quality= (passed by the wallpaper) > saved preference > default,
+        // then one tier down if the wallpaper is in power-save mode.
         const QUALITY = (() => {
-            const fromUrl = STARLINGS_PARAMS.get('quality');
-            if (fromUrl && QUALITY_MODES[fromUrl]) return fromUrl;
-            try {
-                const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
-                if (saved && QUALITY_MODES[saved]) return saved;
-            } catch (e) { /* localStorage may be unavailable */ }
-            return DEFAULT_QUALITY;
+            const chosen = (() => {
+                const fromUrl = STARLINGS_PARAMS.get('quality');
+                if (fromUrl && QUALITY_MODES[fromUrl]) return fromUrl;
+                try {
+                    const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
+                    if (saved && QUALITY_MODES[saved]) return saved;
+                } catch (e) { /* localStorage may be unavailable */ }
+                return DEFAULT_QUALITY;
+            })();
+            if (!POWER_SAVE) return chosen;
+            // Floored at Low: Low is already the austere end and has nowhere sensible to go.
+            // The tier carries wallpaperFps with it, so dropping one is also the frame-rate
+            // lever - no separate dial, and no drift between the two.
+            const i = QUALITY_ORDER.indexOf(chosen);
+            return i > 0 ? QUALITY_ORDER[i - 1] : chosen;
         })();
         const Q = QUALITY_MODES[QUALITY];
         // The preset applies on every platform (web, mobile, wallpaper). The dropdown is shown
@@ -3287,6 +3305,18 @@
         let PERF_CAP_HIT = false;
         let PERF_CAP_BIRDS = MAX_BIRDS;
         let lastUserInteractionTime = 0;
+
+        // What the flock is actually allowed to reach. userBirdCount stays what the user asked
+        // for - the slider, the wallpaper's ?birds=N - and this is what the simulation spends.
+        // Under power save the wallpaper spends less of it, scaled by how big the ask was: none
+        // of it at a single bird, half of it at MAX_BIRDS, linear in between. A small flock is
+        // already cheap and losing birds from it is conspicuous; a large one sheds a third
+        // without anyone being able to tell. Nothing outside the wallpaper ever sets POWER_SAVE.
+        function birdBudget() {
+            if (!POWER_SAVE) return userBirdCount;
+            const share = Math.min(1, Math.max(0, (userBirdCount - 1) / (MAX_BIRDS - 1)));
+            return Math.max(1, userBirdCount * (1 - POWER_SAVE_MAX_BIRD_CUT * share));
+        }
 
         function updateSliderMax() {
             const birdSlider = document.getElementById('bird-slider');
@@ -8606,6 +8636,9 @@ ${updateNearestCode}
             get drawBound()       { return sortDrawBound; },
             get fpsCapBirds()     { return activeBoids; },
             get userBirdCount()   { return userBirdCount; },
+            // What the flock is allowed to reach: userBirdCount, less the power-save cut.
+            get birdBudget()      { return Math.round(birdBudget()); },
+            get powerSave()       { return POWER_SAVE; },
             get sorting()         { return SPATIAL_SORT_ENABLED && !!sortMaterial; },
             // Full bitonic sweeps since load, and how long ago the last one was. A sweep is the
             // single most expensive thing a frame can do, so a climbing count on a settled flock
@@ -9369,7 +9402,7 @@ ${updateNearestCode}
 
                     if (gpuInitialized) {
 
-                        const effectiveTarget = Math.min(activeBoids, userBirdCount);
+                        const effectiveTarget = Math.min(activeBoids, birdBudget());
 
                         // --- Rolling fade: single leading edge + trailing fade band ---
                         // smoothActiveBoids is the leading edge (uActiveBoids): birds with a
@@ -9757,7 +9790,7 @@ ${updateNearestCode}
                             m.uniforms.texturePose2.value = poseRenderTarget2 ? poseRenderTarget2.texture : null;
                             m.uniforms.texturePose3.value = poseRenderTarget3 ? poseRenderTarget3.texture : null;
                             m.uniforms.time.value = birdTime;
-                            m.uniforms.uUserLimit.value = userBirdCount;
+                            m.uniforms.uUserLimit.value = birdBudget();
                             m.uniforms.uActiveBoids.value = smoothActiveBoids;
                             m.uniforms.uMaxBoids.value = material.uniforms.uMaxBoids.value;
                             m.uniforms.uGlobalFade.value = globalFade;
