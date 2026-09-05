@@ -7,10 +7,14 @@
 // the cheapest render stack; the sort runs every physics step and the render is throttled by the
 // harness (window.__renderIntervalMs) so a SwiftShader run spends its time on the birds.
 export const HARNESS_PATCHES = [
-  // Low tier, three field-level patches so the anchor survives edits elsewhere on that line.
-  ["renderScale: 0.7,  bgBlur: 0.3,", "renderScale: 0.5,  bgBlur: 0.3,"],
-  ["maxChecks: 12, numNeighbors: 7,", "maxChecks: 30, numNeighbors: 7,"],
-  ["sortPasses: 4,", "sortPasses: 8,"],
+  // Low tier, three field-level patches keyed on the FIELD rather than its current value, so a
+  // re-tune of the quality tiers in the page does not silently strand the harness (dev 0.36 moved
+  // low from 12 checks / 4 sort passes / 0.8 scale, and the old literal patches stopped matching).
+  // The physics values here are the harness's own research setting, held fixed across runs so
+  // results stay comparable; they are deliberately NOT tied to whatever the High tier ships.
+  [/(low:\s+\{.*?)renderScale: [\d.]+,(\s*)bgBlur: [\d.]+,/, "$1renderScale: 0.5,$2bgBlur: 0.3,"],
+  [/(low:\s+\{.*?)maxChecks: \d+,(\s*)numNeighbors: 7,/, "$1maxChecks: 30,$2numNeighbors: 7,"],
+  [/(low:\s+\{.*?)sortPasses: \d+,/, "$1sortPasses: 8,"],
   ["const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;",
    "const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0; /*harness*/"],
   ["if (RENDER_MIN_INTERVAL > 0 && (now - lastRenderTime) < RENDER_MIN_INTERVAL - 1) {",

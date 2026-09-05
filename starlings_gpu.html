@@ -909,6 +909,15 @@
 
         const STARLINGS_PARAMS = new URLSearchParams(location.search);
         const WALLPAPER_MODE = STARLINGS_PARAMS.has('wallpaper');
+        // The Android wallpaper engine appends ?powersave=1 while the system is in battery saver,
+        // or while the device is thermally throttled badly enough for the user to feel it. It
+        // costs one quality tier (see QUALITY below) and a share of the flock (see birdBudget),
+        // and the engine reloads when the state flips, because the tier's constants are compiled
+        // into the GPGPU shaders at init. In-app rendering is never affected - the user picks the
+        // tier there themselves.
+        const POWER_SAVE = STARLINGS_PARAMS.has('powersave');
+        // Deepest cut power save takes out of the flock, reached only at MAX_BIRDS. See birdBudget().
+        const POWER_SAVE_MAX_BIRD_CUT = 0.5;
         // Android TV / Google TV: the native wrapper passes ?tv=1 when Platform.isTV. There's no
         // pointer on a TV, so the overlay (which reveals on click/hover) is unreachable; instead we
         // map the remote's D-pad to the few controls worth changing from the couch (see the TV block
@@ -954,24 +963,33 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.7,  bgBlur: 0.3,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.6, waterReflection: false },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,  sortPasses: 6,  prettyScale: 0.8,  waterReflection: true  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.1,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 50,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.95, bgBlur: 0.0,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.7,  waterReflection: false },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.8,  waterReflection: true  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 0.9,  waterReflection: true  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 80,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true  },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
         const DEFAULT_QUALITY = isMobile ? 'high' : 'ultra'; // sensible per-platform starting point
 
-        // Active mode: ?quality= (passed by the wallpaper) > saved preference > default.
+        // Active mode: ?quality= (passed by the wallpaper) > saved preference > default,
+        // then one tier down if the wallpaper is in power-save mode.
         const QUALITY = (() => {
-            const fromUrl = STARLINGS_PARAMS.get('quality');
-            if (fromUrl && QUALITY_MODES[fromUrl]) return fromUrl;
-            try {
-                const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
-                if (saved && QUALITY_MODES[saved]) return saved;
-            } catch (e) { /* localStorage may be unavailable */ }
-            return DEFAULT_QUALITY;
+            const chosen = (() => {
+                const fromUrl = STARLINGS_PARAMS.get('quality');
+                if (fromUrl && QUALITY_MODES[fromUrl]) return fromUrl;
+                try {
+                    const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
+                    if (saved && QUALITY_MODES[saved]) return saved;
+                } catch (e) { /* localStorage may be unavailable */ }
+                return DEFAULT_QUALITY;
+            })();
+            if (!POWER_SAVE) return chosen;
+            // Floored at Low: Low is already the austere end and has nowhere sensible to go.
+            // The tier carries wallpaperFps with it, so dropping one is also the frame-rate
+            // lever - no separate dial, and no drift between the two.
+            const i = QUALITY_ORDER.indexOf(chosen);
+            return i > 0 ? QUALITY_ORDER[i - 1] : chosen;
         })();
         const Q = QUALITY_MODES[QUALITY];
         // The preset applies on every platform (web, mobile, wallpaper). The dropdown is shown
@@ -1014,7 +1032,16 @@
         // Physics/compute still step via the accumulator; only the (dominant) render passes throttle.
         const WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? Q.wallpaperFps : 0;
         const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
+        // Use 60Hz on mobile/small screens to save performance, 120Hz on desktop for smoothness
+        // In wallpaper mode, physics steps at the wallpaper's render rate (capped at 60Hz)
+        // instead of a fixed 60Hz. The render cap used to gate only the draw half while compute
+        // ran at full rate behind it - at the Low tier that fixed sim work was 93% of all shader
+        // invocations per second, which is why quality settings barely moved wallpaper battery.
+        // uDelta scales the integration, so flock speed is unchanged; a 30Hz step integrates
+        // coarser, which a wallpaper doesn't show.
+        const PHYSICS_STEP = 1000 / 60; // Enforces consistent behavior across devices and quality modes
 
+    
         // --- Quality --- //
         // Combining lower render scale with antialiasing produces a nice result.
         // This causes the birds to match the softness of the background photo, without much impact on FPS.
@@ -1553,8 +1580,8 @@
         // count. Expect AT_MAX to bite through the middle of the range and fade out at the very
         // top. Also watch for banding as you raise it: separation range is pressure, and a
         // pressurised dense flock is what stratifies into horizontal sheets.
-        const COUNT_TUNING_SPACING_AT_ONE = 0.55; // 0.55 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
-        const COUNT_TUNING_SPACING_AT_MAX = 1.50; // 1.50 / Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
+        const COUNT_TUNING_SPACING_AT_ONE = 0.25; // 0.55 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
+        const COUNT_TUNING_SPACING_AT_MAX = 1.00; // 1.50 / Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
         // COHESION - biases the pull-together share of the blend. With UNIFIED_NEIGHBOR_BLEND = 1.0
         // the three weights are RATIOS, not magnitudes, so this trades cohesion against separation
         // and alignment rather than adding force. Real authority at the low end, where neighbours
@@ -3289,6 +3316,18 @@
         let PERF_CAP_HIT = false;
         let PERF_CAP_BIRDS = MAX_BIRDS;
         let lastUserInteractionTime = 0;
+
+        // What the flock is actually allowed to reach. userBirdCount stays what the user asked
+        // for - the slider, the wallpaper's ?birds=N - and this is what the simulation spends.
+        // Under power save the wallpaper spends less of it, scaled by how big the ask was: none
+        // of it at a single bird, half of it at MAX_BIRDS, linear in between. A small flock is
+        // already cheap and losing birds from it is conspicuous; a large one sheds a third
+        // without anyone being able to tell. Nothing outside the wallpaper ever sets POWER_SAVE.
+        function birdBudget() {
+            if (!POWER_SAVE) return userBirdCount;
+            const share = Math.min(1, Math.max(0, (userBirdCount - 1) / (MAX_BIRDS - 1)));
+            return Math.max(1, userBirdCount * (1 - POWER_SAVE_MAX_BIRD_CUT * share));
+        }
 
         function updateSliderMax() {
             const birdSlider = document.getElementById('bird-slider');
@@ -8258,15 +8297,22 @@ ${DEBUG_DISTRACT ? `
                 }
             }
 
-            // On iOS if a permissions check is required, we wait for the parent to tell us it's granted
-            if (typeof window.DeviceOrientationEvent !== 'undefined' && typeof window.DeviceOrientationEvent.requestPermission === 'function') {
-                window.addEventListener('message', function(event) {
-                    if (event.data && event.data.type === 'deviceorientation_granted') {
-                        setupOrientation();
-                    }
-                });
-            } else {
-                setupOrientation();
+            // The live wallpaper never subscribes. `deviceorientation` only feeds the `tilt`
+            // uniform - a gentle drift on the flock, invisible behind a grid of icons - while the
+            // subscription keeps the accelerometer and magnetometer streaming, and a live sensor
+            // is one of the things that holds the SoC out of deep suspend with the screen off.
+            // tiltVector simply stays at zero there.
+            if (!WALLPAPER_MODE) {
+                // On iOS if a permissions check is required, we wait for the parent to tell us it's granted
+                if (typeof window.DeviceOrientationEvent !== 'undefined' && typeof window.DeviceOrientationEvent.requestPermission === 'function') {
+                    window.addEventListener('message', function(event) {
+                        if (event.data && event.data.type === 'deviceorientation_granted') {
+                            setupOrientation();
+                        }
+                    });
+                } else {
+                    setupOrientation();
+                }
             }
 
             observer.observe(container);
@@ -8348,9 +8394,15 @@ ${DEBUG_DISTRACT ? `
         }
 
         let lastHiddenTime = performance.now();
+        // Set by starlingsSetVisible() below. null = nobody is driving us and document.hidden is
+        // the truth; true/false = an embedder (the Android live wallpaper) is driving us and its
+        // word wins. Inside a WebView rendered onto a wallpaper surface document.hidden is the
+        // unreliable signal, not this one, so it must not be able to veto a native resume.
+        let nativeVisible = null;
 
         function resumeSimulation() {
-            if (!isPaused || !isIntersecting || document.hidden) return;
+            const hidden = nativeVisible !== null ? !nativeVisible : document.hidden;
+            if (!isPaused || !isIntersecting || hidden) return;
             isPaused = false;
             lastFrameTime = performance.now();
             physicsAccumulator = 0; // Reset accumulator to prevent large jumps
@@ -8368,12 +8420,13 @@ ${DEBUG_DISTRACT ? `
             animate();
         }
 
-        // Native hook for the Android live wallpaper (and any embedder): the wallpaper
-        // engine's onVisibilityChanged should call this via evaluateJavascript, because a
-        // WebView drawn onto a wallpaper surface never fires the page's own visibilitychange
-        // when an app covers the launcher or the screen locks - the loop kept running at full
-        // rate behind everything. Mirrors the visibilitychange handler below exactly.
+        // Native hook for the Android live wallpaper (and any embedder): the wallpaper engine's
+        // onVisibilityChanged calls this via evaluateJavascript, because a WebView drawn onto a
+        // wallpaper surface does not reliably fire the page's own visibilitychange when an app
+        // covers the launcher or the screen locks - the loop kept running at full rate behind
+        // everything. Does what the visibilitychange handler below does, and takes over from it.
         window.starlingsSetVisible = function (visible) {
+            nativeVisible = !!visible;
             if (!visible) {
                 lastHiddenTime = performance.now();
                 pauseSimulation();
@@ -8385,7 +8438,27 @@ ${DEBUG_DISTRACT ? `
             resumeSimulation();
         };
 
+        // Native hook: change the flock size without reloading. The wallpaper's preference
+        // listener used to loadUrl() the whole simulation to apply a new count, which re-parses
+        // the document and recompiles every shader just to move a number. Quality still needs the
+        // reload (several of its constants are baked into the GPGPU shaders at init) - which is
+        // why the in-app quality picker reloads too.
+        window.starlingsSetBirdCount = function (count) {
+            const n = Math.round(Number(count));
+            if (!Number.isFinite(n) || n <= 0) return false;
+            userBirdCount = Math.min(n, MAX_BIRDS);
+            PRETTY_MODE = false;      // an explicit count overrides the resolution-derived one
+            PERF_CAP_HIT = false;
+            PERF_CAP_BIRDS = MAX_BIRDS;
+            updateSliderMax();        // no-op where the slider isn't in the DOM (wallpaper, TV)
+            updateDynamicParameters();
+            return true;
+        };
+
         document.addEventListener('visibilitychange', () => {
+            // An embedder that drives starlingsSetVisible() owns visibility outright; a stale
+            // page-visibility event must not be able to pause a wallpaper the engine says is up.
+            if (nativeVisible !== null) return;
             if (document.hidden) {
                 lastHiddenTime = performance.now();
                 pauseSimulation();
@@ -8403,16 +8476,7 @@ ${DEBUG_DISTRACT ? `
 
         let physicsAccumulator = 0;
         let lastRenderTime = 0; // Timestamp of the last GPU render pass, for the wallpaper frame-rate cap.
-        // Use 60Hz on mobile/small screens to save performance, 120Hz on desktop for smoothness
-        // In wallpaper mode, physics steps at the wallpaper's render rate (capped at 60Hz)
-        // instead of a fixed 60Hz. The render cap used to gate only the draw half while compute
-        // ran at full rate behind it - at the Low tier that fixed sim work was 93% of all shader
-        // invocations per second, which is why quality settings barely moved wallpaper battery.
-        // uDelta scales the integration, so flock speed is unchanged; a 30Hz step integrates
-        // coarser, which a wallpaper doesn't show.
-        const PHYSICS_STEP = WALLPAPER_RENDER_FPS > 0
-            ? 1000 / Math.min(WALLPAPER_RENDER_FPS, 60)
-            : ((isMobile || MIN_FPS < 90 || window.innerWidth < 768) ? 1000 / 60 : 1000 / 120);
+
         let simulationTime = performance.now() * 0.0005;
 
         let smoothActiveBoids = 0; // Start at 0 to allow initial birds to fade in
@@ -8460,6 +8524,9 @@ ${DEBUG_DISTRACT ? `
             get drawBound()       { return sortDrawBound; },
             get fpsCapBirds()     { return activeBoids; },
             get userBirdCount()   { return userBirdCount; },
+            // What the flock is allowed to reach: userBirdCount, less the power-save cut.
+            get birdBudget()      { return Math.round(birdBudget()); },
+            get powerSave()       { return POWER_SAVE; },
             get sorting()         { return SPATIAL_SORT_ENABLED && !!sortMaterial; },
             // Full bitonic sweeps since load, and how long ago the last one was. A sweep is the
             // single most expensive thing a frame can do, so a climbing count on a settled flock
@@ -9349,7 +9416,7 @@ ${DEBUG_DISTRACT ? `
 
                     if (gpuInitialized) {
 
-                        const effectiveTarget = Math.min(activeBoids, userBirdCount);
+                        const effectiveTarget = Math.min(activeBoids, birdBudget());
 
                         // --- Rolling fade: single leading edge + trailing fade band ---
                         // smoothActiveBoids is the leading edge (uActiveBoids): birds with a
@@ -9720,7 +9787,7 @@ ${DEBUG_DISTRACT ? `
                             m.uniforms.texturePose2.value = poseRenderTarget2 ? poseRenderTarget2.texture : null;
                             m.uniforms.texturePose3.value = poseRenderTarget3 ? poseRenderTarget3.texture : null;
                             m.uniforms.time.value = birdTime;
-                            m.uniforms.uUserLimit.value = userBirdCount;
+                            m.uniforms.uUserLimit.value = birdBudget();
                             m.uniforms.uActiveBoids.value = smoothActiveBoids;
                             m.uniforms.uMaxBoids.value = material.uniforms.uMaxBoids.value;
                             m.uniforms.uGlobalFade.value = globalFade;
