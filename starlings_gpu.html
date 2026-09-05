@@ -634,7 +634,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.37.0 build 291<br />
+                    Version 0.37.0 build 292<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1323,10 +1323,10 @@
         // summed over the tracked neighbours and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 1.2;        // Test 0.4-1.2.
-        const PAIR_FORCE_EQ_WINGSPANS = 1.1;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 5.0;     // Repulsion at contact, relative to the far pull of 1.
-        const PAIR_FORCE_ATTRACT_RAMP = 1.0;  // How gradually the pull builds beyond the spacing.
+        const PAIR_FORCE_WEIGHT = 1.8;        // Test 0.4-1.2.
+        const PAIR_FORCE_EQ_WINGSPANS = 1.4;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_CORE_GAIN = 1.0;     // Repulsion at contact, relative to the far pull of 1.
+        const PAIR_FORCE_ATTRACT_RAMP = 5.0;  // How gradually the pull builds beyond the spacing.
 
         // Under random sampling the distance to the tracked nearest neighbours is roughly
         // COUNT-INDEPENDENT in absolute units (it depends on flock volume / MAX_CHECKS, not N),
@@ -1438,14 +1438,14 @@
         // how cohesion reels a straggler back in, keeps the full budget, so flock tightness and
         // the tuned look are preserved. Measured against the current build this removes ~99% of
         // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
-        const LIFT_LIMITED_TURNS = 0.1; // 0.7. 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
+        const LIFT_LIMITED_TURNS = 0.1; // 0.1 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
 
         // Vertical drag. An optional, purely vertical damping applied outside the
         // steering budget, so sustained climbs and dives cost something the way they do in life.
-        // Change 5 alone removes the loops; this is a separate taste knob for how much vertical
+        // LIFT_LIMITED_TURNS alone removes the loops; this is a separate taste knob for how much vertical
         // travel the flock does at all. It flattens the murmuration as it rises - 0.008 is a
         // gentle trim, 0.02 noticeably calms the vertical churn, 0.03+ reads as a pancake.
-        const VERTICAL_DRAG = 0.004; // 0.0 = off. This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it bleeds vertical velocity so level flight is an attractor, and the pressure then stratifies along y. Re-add with care (0.004-0.008) only if the vertical churn needs calming, and watch for banding at high counts.
+        const VERTICAL_DRAG = 0.004; // 0.004 / 0.0 = off. This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it bleeds vertical velocity so level flight is an attractor, and the pressure then stratifies along y. Re-add with care (0.004-0.008) only if the vertical churn needs calming, and watch for banding at high counts.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
         // down about once a second. Measured: every bird carries a ~0.5 Hz vertical oscillation
