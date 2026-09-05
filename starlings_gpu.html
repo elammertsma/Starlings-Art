@@ -1445,7 +1445,19 @@
         // Change 5 alone removes the loops; this is a separate taste knob for how much vertical
         // travel the flock does at all. It flattens the murmuration as it rises - 0.008 is a
         // gentle trim, 0.02 noticeably calms the vertical churn, 0.03+ reads as a pancake.
-        const VERTICAL_DRAG = 0.004; // 0.0 = off. This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it bleeds vertical velocity so level flight is an attractor, and the pressure then stratifies along y. Re-add with care (0.004-0.008) only if the vertical churn needs calming, and watch for banding at high counts.
+        // Split by direction since 0.38. Climbing is dearer than descending for a real bird - a
+        // climb adds m*g*v_climb to the power it has to find, a descent hands it back - and the
+        // flocks measured in the field are flat: Ballerini et al. (2008) give aspect ratios of
+        // 2.8:1 and 5.6:1 between the two long axes and the short one, the short one vertical.
+        // UP > DOWN leans the flock that way. Mind that an asymmetric pair is a net DOWNWARD
+        // bias - climbs bleed harder than dives, so the flock settles lower and the bowl floor
+        // is what holds it up - so keep the ratio modest (2-3x) unless that sag is wanted.
+        //
+        // This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it
+        // bleeds vertical velocity so level flight is an attractor, and the pressure then
+        // stratifies along y. Raise with care and watch for banding at high counts.
+        const VERTICAL_DRAG_UP = 0.008;   // Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.02.
+        const VERTICAL_DRAG_DOWN = 0.004; // Bleed on descending velocity. 0.0 = off. Test 0.0-0.008.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
         // down about once a second. Measured: every bird carries a ~0.5 Hz vertical oscillation
@@ -1459,7 +1471,7 @@
         // part (measured: freezing both target weights halves it; the 52s target bob is NOT the
         // driver). Alignment cannot damp it: velocity matching only removes RELATIVE motion, and
         // this is the mode where neighbours already agree. The only absolute-frame damper,
-        // VERTICAL_DRAG, gives the mode a damping ratio of ~0.03 - a ~30x shortfall from
+        // VERTICAL_DRAG_UP/DOWN, gives the mode a damping ratio of ~0.03 - a ~30x shortfall from
         // critical - and raising it is off the table (it is a per-bird rectifier: banding
         // risk, see Change 6).
         //
@@ -1469,7 +1481,7 @@
         // 0.5 Hz); a lone bird swooping through a level flock sees ~0, so individual dives,
         // climbs and the knot-relief vertical escapes keep their full budget; and slow coordinated
         // travel (following a target, the 0.1-0.3 Hz undulation) is driven far below resonance
-        // where response is damping-limited only weakly. Unlike VERTICAL_DRAG it exerts no
+        // where response is damping-limited only weakly. Unlike VERTICAL_DRAG_UP/DOWN it exerts no
         // per-bird pull toward level flight, so it adds no banding pressure.
         // Measured (1,100-bird settled captures, 40 sim-s, headless): the coherent flock-wide
         // bounce band (0.35-1.5 Hz) drops ~60% and per-bird bounce energy ~35%, while the slow
@@ -4888,7 +4900,8 @@
             const float uBoundariesOn = ${glslFloat(BOUNDARIES_ENABLED ? 1.0 : 0.0)};
             const float uUseWindow = ${glslFloat(SPATIAL_SORT_ENABLED ? 1.0 : 0.0)};
             const float uTotalTexels = ${glslFloat(WIDTH * WIDTH)};
-            const float uVerticalDrag = ${glslFloat(VERTICAL_DRAG)};
+            const float uVerticalDragUp = ${glslFloat(VERTICAL_DRAG_UP)};
+            const float uVerticalDragDown = ${glslFloat(VERTICAL_DRAG_DOWN)};
             const float uFlockVyDamp = ${glslFloat(FLOCK_VERTICAL_DAMP)};
             uniform vec3 uBoundarySoftWeight;
             uniform vec3 uBoundarySoftStart;
@@ -6086,10 +6099,11 @@ ${updateNearestCode}
                 float accLen = length(acc);
                 if (accLen > accCap) acc = (acc / accLen) * accCap;
 
-                // Vertical drag (see VERTICAL_DRAG). Applied after the cap so it is a genuine cost
-                // the bird cannot steer its way out of - sustained climbs and dives bleed away,
-                // level flight is untouched. Zero by default.
-                if (uVerticalDrag > 0.0001) acc.y -= vel.y * uVerticalDrag;
+                // Vertical drag (see VERTICAL_DRAG_UP / _DOWN). Applied after the cap so it is a
+                // genuine cost the bird cannot steer its way out of - sustained climbs and dives
+                // bleed away, level flight is untouched, and a climb bleeds harder than a dive.
+                if (vel.y > 0.0) { if (uVerticalDragUp > 0.0001) acc.y -= vel.y * uVerticalDragUp; }
+                else             { if (uVerticalDragDown > 0.0001) acc.y -= vel.y * uVerticalDragDown; }
 
                 vec3 oldVel = vel;
                 float oldVLen = length(oldVel);
