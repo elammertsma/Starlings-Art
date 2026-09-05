@@ -8371,15 +8371,22 @@ ${updateNearestCode}
                 }
             }
 
-            // On iOS if a permissions check is required, we wait for the parent to tell us it's granted
-            if (typeof window.DeviceOrientationEvent !== 'undefined' && typeof window.DeviceOrientationEvent.requestPermission === 'function') {
-                window.addEventListener('message', function(event) {
-                    if (event.data && event.data.type === 'deviceorientation_granted') {
-                        setupOrientation();
-                    }
-                });
-            } else {
-                setupOrientation();
+            // The live wallpaper never subscribes. `deviceorientation` only feeds the `tilt`
+            // uniform - a gentle drift on the flock, invisible behind a grid of icons - while the
+            // subscription keeps the accelerometer and magnetometer streaming, and a live sensor
+            // is one of the things that holds the SoC out of deep suspend with the screen off.
+            // tiltVector simply stays at zero there.
+            if (!WALLPAPER_MODE) {
+                // On iOS if a permissions check is required, we wait for the parent to tell us it's granted
+                if (typeof window.DeviceOrientationEvent !== 'undefined' && typeof window.DeviceOrientationEvent.requestPermission === 'function') {
+                    window.addEventListener('message', function(event) {
+                        if (event.data && event.data.type === 'deviceorientation_granted') {
+                            setupOrientation();
+                        }
+                    });
+                } else {
+                    setupOrientation();
+                }
             }
 
             observer.observe(container);
@@ -8460,9 +8467,15 @@ ${updateNearestCode}
         }
 
         let lastHiddenTime = performance.now();
+        // Set by starlingsSetVisible() below. null = nobody is driving us and document.hidden is
+        // the truth; true/false = an embedder (the Android live wallpaper) is driving us and its
+        // word wins. Inside a WebView rendered onto a wallpaper surface document.hidden is the
+        // unreliable signal, not this one, so it must not be able to veto a native resume.
+        let nativeVisible = null;
 
         function resumeSimulation() {
-            if (!isPaused || !isIntersecting || document.hidden) return;
+            const hidden = nativeVisible !== null ? !nativeVisible : document.hidden;
+            if (!isPaused || !isIntersecting || hidden) return;
             isPaused = false;
             lastFrameTime = performance.now();
             physicsAccumulator = 0; // Reset accumulator to prevent large jumps
@@ -8480,12 +8493,13 @@ ${updateNearestCode}
             animate();
         }
 
-        // Native hook for the Android live wallpaper (and any embedder): the wallpaper
-        // engine's onVisibilityChanged should call this via evaluateJavascript, because a
-        // WebView drawn onto a wallpaper surface never fires the page's own visibilitychange
-        // when an app covers the launcher or the screen locks - the loop kept running at full
-        // rate behind everything. Mirrors the visibilitychange handler below exactly.
+        // Native hook for the Android live wallpaper (and any embedder): the wallpaper engine's
+        // onVisibilityChanged calls this via evaluateJavascript, because a WebView drawn onto a
+        // wallpaper surface does not reliably fire the page's own visibilitychange when an app
+        // covers the launcher or the screen locks - the loop kept running at full rate behind
+        // everything. Does what the visibilitychange handler below does, and takes over from it.
         window.starlingsSetVisible = function (visible) {
+            nativeVisible = !!visible;
             if (!visible) {
                 lastHiddenTime = performance.now();
                 pauseSimulation();
@@ -8497,7 +8511,27 @@ ${updateNearestCode}
             resumeSimulation();
         };
 
+        // Native hook: change the flock size without reloading. The wallpaper's preference
+        // listener used to loadUrl() the whole simulation to apply a new count, which re-parses
+        // the document and recompiles every shader just to move a number. Quality still needs the
+        // reload (several of its constants are baked into the GPGPU shaders at init) - which is
+        // why the in-app quality picker reloads too.
+        window.starlingsSetBirdCount = function (count) {
+            const n = Math.round(Number(count));
+            if (!Number.isFinite(n) || n <= 0) return false;
+            userBirdCount = Math.min(n, MAX_BIRDS);
+            PRETTY_MODE = false;      // an explicit count overrides the resolution-derived one
+            PERF_CAP_HIT = false;
+            PERF_CAP_BIRDS = MAX_BIRDS;
+            updateSliderMax();        // no-op where the slider isn't in the DOM (wallpaper, TV)
+            updateDynamicParameters();
+            return true;
+        };
+
         document.addEventListener('visibilitychange', () => {
+            // An embedder that drives starlingsSetVisible() owns visibility outright; a stale
+            // page-visibility event must not be able to pause a wallpaper the engine says is up.
+            if (nativeVisible !== null) return;
             if (document.hidden) {
                 lastHiddenTime = performance.now();
                 pauseSimulation();
