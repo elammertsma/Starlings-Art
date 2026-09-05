@@ -634,7 +634,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.35.0 build 250<br />
+                    Version 0.36.0 build 254<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -962,10 +962,10 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.7,  bgBlur: 0.3,  dprCap: 1,   aaSamples: 1, maxChecks: 12, numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true, wallpaperFps: 30,  sortPasses: 4,  prettyScale: 0.6, waterReflection: false },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1.5, aaSamples: 1, maxChecks: 20, numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,  sortPasses: 6,  prettyScale: 0.8,  waterReflection: true  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.1,  dprCap: 2,   aaSamples: 2, maxChecks: 30, numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 50,  sortPasses: 8,  prettyScale: 1.0,  waterReflection: true  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 0.95, bgBlur: 0.0,  dprCap: 2,   aaSamples: 4, maxChecks: 42, numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  sortPasses: 12, prettyScale: 1.0,  waterReflection: true  },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.7,  waterReflection: false },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.8,  waterReflection: true  },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 0.9,  waterReflection: true  },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 80,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true  },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1031,7 +1031,16 @@
         // Physics/compute still step via the accumulator; only the (dominant) render passes throttle.
         const WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? Q.wallpaperFps : 0;
         const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
+        // Use 60Hz on mobile/small screens to save performance, 120Hz on desktop for smoothness
+        // In wallpaper mode, physics steps at the wallpaper's render rate (capped at 60Hz)
+        // instead of a fixed 60Hz. The render cap used to gate only the draw half while compute
+        // ran at full rate behind it - at the Low tier that fixed sim work was 93% of all shader
+        // invocations per second, which is why quality settings barely moved wallpaper battery.
+        // uDelta scales the integration, so flock speed is unchanged; a 30Hz step integrates
+        // coarser, which a wallpaper doesn't show.
+        const PHYSICS_STEP = 1000 / 60; // Enforces consistent behavior across devices and quality modes
 
+    
         // --- Quality --- //
         // Combining lower render scale with antialiasing produces a nice result.
         // This causes the birds to match the softness of the background photo, without much impact on FPS.
@@ -8579,16 +8588,7 @@ ${updateNearestCode}
 
         let physicsAccumulator = 0;
         let lastRenderTime = 0; // Timestamp of the last GPU render pass, for the wallpaper frame-rate cap.
-        // Use 60Hz on mobile/small screens to save performance, 120Hz on desktop for smoothness
-        // In wallpaper mode, physics steps at the wallpaper's render rate (capped at 60Hz)
-        // instead of a fixed 60Hz. The render cap used to gate only the draw half while compute
-        // ran at full rate behind it - at the Low tier that fixed sim work was 93% of all shader
-        // invocations per second, which is why quality settings barely moved wallpaper battery.
-        // uDelta scales the integration, so flock speed is unchanged; a 30Hz step integrates
-        // coarser, which a wallpaper doesn't show.
-        const PHYSICS_STEP = WALLPAPER_RENDER_FPS > 0
-            ? 1000 / Math.min(WALLPAPER_RENDER_FPS, 60)
-            : ((isMobile || MIN_FPS < 90 || window.innerWidth < 768) ? 1000 / 60 : 1000 / 120);
+
         let simulationTime = performance.now() * 0.0005;
 
         let smoothActiveBoids = 0; // Start at 0 to allow initial birds to fade in
