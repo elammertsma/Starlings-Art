@@ -2583,7 +2583,9 @@
         function sliderToBirdCount(val) {
             if (val <= 0) return 1;
             if (val >= 1000) return MAX_BIRDS;
-            return Math.round(MAX_BIRDS * (val / 1000) ** 2);
+            // Never zero: the square law rounds the first slider step (two on mobile, where
+            // MAX_BIRDS is a quarter) to 0 birds, and an empty sky is not a setting.
+            return Math.max(1, Math.round(MAX_BIRDS * (val / 1000) ** 2));
         }
 
         let scene, camera, renderer;
