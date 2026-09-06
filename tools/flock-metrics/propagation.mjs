@@ -73,7 +73,7 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
     // closing) and heading agreement, by ring of distance and by time since the kick.
     follow: [],            // per kick: rings[3] x tbins[3] of {n, radial, cos}
     followRings: [30, 60, 120],
-    followTBins: [30, 60, 120],   // frames since the kick: 0-0.5 s, 0.5-1 s, 1-2 s
+    followTBins: [9, 18, 30, 60],   // frames since the kick: 0-0.15 s, 0.15-0.3 s, 0.3-0.5 s, 0.5-1 s
   };
   window.__turnRec = rec;
 
@@ -131,7 +131,7 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
     // Follow signatures for the kick in flight, if any.
     if (rec.kicked.length) {
       const ki = rec.kicked.length - 1, kid = rec.kicked[ki], since = f - rec.kickFrames[ki];
-      const tb = since < rec.followTBins[0] ? 0 : since < rec.followTBins[1] ? 1 : since < rec.followTBins[2] ? 2 : -1;
+      let tb = -1; for (let b = 0; b < rec.followTBins.length; b++) { if (since < rec.followTBins[b]) { tb = b; break; } }
       if (kid >= 0 && tb >= 0) {
         let ip = null, iv = null;
         for (let i = 0, m = W * rows; i < m; i++) {
@@ -171,7 +171,7 @@ await page.evaluate(({ frames, track, kick, kickSecs }) => {
       }
       const got = D.distract(kickSecs * 1000, rec.kickIds[rec.kicked.length]);
       rec.kicked.push(got);
-      rec.follow.push([0, 1, 2].map(() => [0, 1, 2].map(() => ({ n: 0, radial: 0, cos: 0 }))));
+      rec.follow.push([0, 1, 2].map(() => rec.followTBins.map(() => ({ n: 0, radial: 0, cos: 0 }))));
       rec.kickFrames.push(f);
       rec.kickPos.push(Array.from(snap));
     }
@@ -387,14 +387,14 @@ if (kicks.length) {
 // Do the birds around an initiator follow it? Pooled over kicks. Radial velocity is relative
 // to the initiator, in units/s: negative means closing on it. cos is heading agreement.
 if (rec.follow && rec.follow.length) {
-  const R = rec.followRings, T = ['0-0.5s', '0.5-1s', '1-2s'];
-  const pooled = [0, 1, 2].map(() => [0, 1, 2].map(() => ({ n: 0, radial: 0, cos: 0 })));
-  for (const k of rec.follow) for (let r = 0; r < 3; r++) for (let t = 0; t < 3; t++) { pooled[r][t].n += k[r][t].n; pooled[r][t].radial += k[r][t].radial; pooled[r][t].cos += k[r][t].cos; }
+  const R = rec.followRings, T = ['0-.15s', '.15-.3s', '.3-.5s', '.5-1s'], NT = T.length;
+  const pooled = [0, 1, 2].map(() => T.map(() => ({ n: 0, radial: 0, cos: 0 })));
+  for (const k of rec.follow) for (let r = 0; r < 3; r++) for (let t = 0; t < NT; t++) { pooled[r][t].n += k[r][t].n; pooled[r][t].radial += k[r][t].radial; pooled[r][t].cos += k[r][t].cos; }
   console.log(`  following the initiator (${rec.follow.length} kicks pooled): ring / time since kick`);
   console.log('    ring'.padEnd(14) + T.map(t => (t + ' n').padStart(11) + 'radial'.padStart(8) + 'cos'.padStart(7)).join(''));
   for (let r = 0; r < 3; r++) {
     const name = `${r === 0 ? 0 : R[r - 1]}-${R[r]}`;
-    console.log('    ' + name.padEnd(10) + [0, 1, 2].map(t => { const c = pooled[r][t]; const n = Math.max(1, c.n);
+    console.log('    ' + name.padEnd(10) + T.map((_, t) => { const c = pooled[r][t]; const n = Math.max(1, c.n);
       return String(Math.round(c.n / Math.max(1, rec.follow.length))).padStart(11) + (c.radial / n * 60).toFixed(2).padStart(8) + (c.cos / n).toFixed(2).padStart(7); }).join(''));
   }
   result.follow = pooled.map((ring, r) => ring.map((c, t) => ({ ring: r, tbin: t, n: c.n, radialPerSec: c.n ? c.radial / c.n * 60 : null, cos: c.n ? c.cos / c.n : null })));

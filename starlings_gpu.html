@@ -1791,6 +1791,30 @@
         const DISTRACT_FOLLOW_WEIGHT = 4.0;     // Pull, against DISTRACT_TARGET_WEIGHT 1.4 for the initiator's own. Test 0.5-2.0.
         const DISTRACT_FOLLOW_ALIGN = 1.0;      // 0 = converge on it (pursuit), 1 = fly parallel to it. Test 0.3-0.7.
 
+        // -- Reaction time -- //
+        // How long a bird's move takes to reach the next bird. A turn travels the flock on two
+        // channels, timed differently:
+        //   - neighbour to neighbour (alignment, roll coupling): the roll has to BUILD before the
+        //     heading moves, so every hop already carries the BANK_ROLL_IN_TIME (100 ms) lag.
+        //     That is a first-order lag, not a dead time - the next bird starts at once, slowly.
+        //   - initiator to follower (DISTRACT_FOLLOW_*): as first built, every bird inside the
+        //     follow radius read the initiator's CURRENT state on the same step, so the whole
+        //     radius moved as one - the "everyone bobs in unison" look. Now a follower at
+        //     distance d reads the initiator's state from (d / hop) x REACTION_TIME_MS ago. The
+        //     move spreads outward as a front, one hop per reaction time, and a bird two hops
+        //     out sees nothing until the front reaches it.
+        // Literature: turns cross a real flock at 20-40 m/s (Attanasi 2014), 25-50 ms per
+        // neighbour spacing, and dunlin manoeuvres at ~15 ms per bird (Potts 1984) - faster than
+        // any startle response, because birds anticipate the wave. 100 ms is slow by that
+        // measure but reads at murmuration scale; 40 is nearer the field value. 0 = instant.
+        const REACTION_TIME_MS = 100;        // per hop. Test 30-200.
+        const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in the count-shaped wingspan: the typical
+                                             // nearest-neighbour spacing (measured 1.4-1.6). Test 1.0-2.5.
+        // Rows of initiator history the state texture keeps: the far edge of the follow radius
+        // plus two steps of slack, bounded so a wild setting cannot ask for a huge texture.
+        const DISTRACT_HISTORY = Math.max(2, Math.min(64,
+            Math.ceil(DISTRACT_FOLLOW_WINGSPANS / REACTION_HOP_WINGSPANS * REACTION_TIME_MS / PHYSICS_STEP) + 2));
+
         // -- Attention to manoeuvring neighbours -- //
         // Birds watch a neighbour that is HAULING ITS WINGS OVER far more closely than one holding
         // station. Without this every neighbour is weighted by distance alone, so a bird throwing a
@@ -4034,6 +4058,7 @@
         let distractMarkers = null, distractLocTarget = null;
         let distractLocScene = null, distractLocPoints = null, distractLocMaterial = null;
         const distractLocBuf = new Float32Array(DISTRACT_MAX * 2 * 4);   // pixel 2i position, 2i+1 velocity
+        let distractStateRow = 0;   // which history row the state pass wrote last (see REACTION_TIME_MS)
         let debugSun;
 
         // Where each target currently sits on its orbit, in radians. This is the targets' only
@@ -5004,6 +5029,7 @@
             #define DISTRACT_FOLLOW_WEIGHT ${DISTRACT_FOLLOW_WEIGHT.toFixed(2)}
             #define DISTRACT_FOLLOW_ALIGN ${DISTRACT_FOLLOW_ALIGN.toFixed(3)}
             #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
+            #define DISTRACT_HISTORY ${DISTRACT_HISTORY.toFixed(1)}
             #define NEIGHBOR_SALIENCE ${NEIGHBOR_SALIENCE.toFixed(2)}
             #define SALIENCE_START ${(SALIENCE_START_DEG * Math.PI / 180).toFixed(4)}
             #define SALIENCE_FULL ${(SALIENCE_FULL_DEG * Math.PI / 180).toFixed(4)}
@@ -5046,6 +5072,9 @@
             // ...and where each of them is: pixel 2i holds slot i's position, 2i+1 its velocity,
             // .w = 1 where written this step (see distractEnsureState). Read only for live slots.
             uniform sampler2D uDistractState;
+            uniform float uDistractRow;       // the history row written this step (see REACTION_TIME_MS)
+            uniform float uReactionSteps;     // physics steps per hop of reaction time
+            uniform float uReactionHop;       // one hop, in the count-scaled wingspan
             uniform float predatorActive;
             uniform float activeBoids;
             uniform mat3 turbRotationMatrix;
@@ -5794,22 +5823,36 @@ ${updateNearestCode}
                 if (distracted < 0.5 && DISTRACT_FOLLOW_WEIGHT > 0.0001) {
                     // One wingspan, the way every radius here measures it: this bird's half plus
                     // an average bird's half.
-                    float followR = uFollowWingspans * (selfWing + WINGSPAN_HALF * uBirdSize);
+                    float wingUnit = selfWing + WINGSPAN_HALF * uBirdSize;
+                    float followR = uFollowWingspans * wingUnit;
+                    float hopDist = max(uReactionHop * wingUnit, 0.001);
                     for (int i = 0; i < DISTRACT_MAX; i++) {
                         if (uDistract[i].x < 0.0) continue;                        // empty slot
-                        vec4 iPos = texture2D(uDistractState, vec2((float(i) * 2.0 + 0.5) / DISTRACT_STATE_W, 0.5));
-                        if (iPos.w < 0.5) continue;                                // not written yet this step
+                        float px = (float(i) * 2.0 + 0.5) / DISTRACT_STATE_W;
+                        // Where it is NOW decides whether this bird is in range at all...
+                        vec4 iNow = texture2D(uDistractState, vec2(px, (uDistractRow + 0.5) / DISTRACT_HISTORY));
+                        if (abs(iNow.w - 1.0 - uDistract[i].x) > 0.5) continue;   // row not written for this bird
+                        float dNow = length(iNow.xyz - pos);
+                        if (dNow > followR) continue;
+                        // ...and what it reacts to is where it WAS when the news left: one
+                        // REACTION_TIME_MS per hop of distance (see the REACTION_* block). A row
+                        // that still holds another bird, or nothing, means the front has not
+                        // reached this bird yet.
+                        float back = min(floor(dNow / hopDist * uReactionSteps + 0.5), DISTRACT_HISTORY - 1.0);
+                        float rowThen = (mod(uDistractRow - back + DISTRACT_HISTORY, DISTRACT_HISTORY) + 0.5) / DISTRACT_HISTORY;
+                        vec4 iPos = texture2D(uDistractState, vec2(px, rowThen));
+                        if (abs(iPos.w - 1.0 - uDistract[i].x) > 0.5) continue;
                         vec3 toI = iPos.xyz - pos;
                         float dI = length(toI);
-                        if (dI < 0.001 || dI > followR) continue;
-                        vec4 iVel = texture2D(uDistractState, vec2((float(i) * 2.0 + 1.5) / DISTRACT_STATE_W, 0.5));
+                        if (dI < 0.001) continue;
+                        vec4 iVel = texture2D(uDistractState, vec2((float(i) * 2.0 + 1.5) / DISTRACT_STATE_W, rowThen));
                         float iSpeed = length(iVel.xyz);
                         vec3 toDir = toI / dI;
                         vec3 iHeading = (iSpeed > 0.00001) ? iVel.xyz / iSpeed : toDir;
                         vec3 fd = mix(toDir, iHeading, DISTRACT_FOLLOW_ALIGN);
                         float fdl = length(fd);
                         vec3 followDir = (fdl > 0.0001) ? fd / fdl : toDir;
-                        float wF = 1.0 - smoothstep(followR * 0.5, followR, dI);   // full to half the radius, gone at it
+                        float wF = 1.0 - smoothstep(followR * 0.5, followR, dNow); // full to half the radius, gone at it
                         vec3 steerF = followDir * uMaxSpeed - vel;
                         float forceF = length(steerF);
                         if (forceF > MAX_FORCE) steerF = (steerF / forceF) * MAX_FORCE;
@@ -7540,6 +7583,7 @@ ${DEBUG_DISTRACT ? `
                 velocityUniforms["uCohWingspans"].value = Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) * radiusComp * countSpacing;
                 velocityUniforms["uAlignWingspans"].value = ALIGNMENT_WINGSPANS * radiusComp * countSpacing;
                 velocityUniforms["uFollowWingspans"].value = DISTRACT_FOLLOW_WINGSPANS * radiusComp * countSpacing;
+                velocityUniforms["uReactionHop"].value = REACTION_HOP_WINGSPANS * radiusComp * countSpacing;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
                 velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
             }
@@ -7614,6 +7658,9 @@ ${DEBUG_DISTRACT ? `
             // `value` is never reassigned.
             velocityUniforms["uDistract"] = { value: distractUniform };
             velocityUniforms["uDistractState"] = { value: null };   // set once the state pass exists
+            velocityUniforms["uDistractRow"] = { value: 0.0 };
+            velocityUniforms["uReactionSteps"] = { value: REACTION_TIME_MS / PHYSICS_STEP };
+            velocityUniforms["uReactionHop"] = { value: REACTION_HOP_WINGSPANS };
             if (distractLocTarget) velocityUniforms["uDistractState"].value = distractLocTarget.texture;
             velocityUniforms["activeBoids"] = { value: activeBoids };
             velocityUniforms["turbRotationMatrix"] = { value: new THREE.Matrix3() };
@@ -8610,6 +8657,8 @@ ${DEBUG_DISTRACT ? `
             get velocityUniforms() { return velocityUniforms; },
             get distractStateTarget() { return distractLocTarget; },   // pixel 2i position, 2i+1 velocity
             get distractMax()     { return DISTRACT_MAX; },
+            get distractHistory() { return DISTRACT_HISTORY; },
+            get distractStateRow() { return distractStateRow; },
             get simulatedBirds()  { return velocityUniforms ? velocityUniforms['activeBoids'].value : 0; },
             get instanceCount()   { return birdMesh ? birdMesh.geometry.instanceCount : 0; },
             get lodLevel()        { return birdLodLevel; },
@@ -9153,7 +9202,11 @@ ${DEBUG_DISTRACT ? `
         // whose spawn ID matches slot i lands on pixel 2i with its position and 2i+1 with its
         // velocity - the same trick the tap-to-inspect pick uses. It stays on the GPU, no
         // readback, so it costs one small point pass per physics step and only while a slot is
-        // live. The DEBUG_DISTRACT triangles read the same texture back, three pixels, when on.
+        // live. The DEBUG_DISTRACT triangles read the same texture back, one row, when on.
+        // The texture is DISTRACT_HISTORY rows tall and the pass writes one row per step, round
+        // robin, so a follower can read the initiator as it was some steps ago (REACTION_TIME_MS).
+        // Each pixel's .w is the bird's spawn ID + 1, so a row still holding a previous
+        // occupant of the slot - or nothing - is recognisable and ignored.
         function distractEnsureState() {
             if (distractLocTarget || !renderer) return;
             markFrameAsOutlier();   // a shader compile is not a flock problem
@@ -9174,16 +9227,19 @@ ${DEBUG_DISTRACT ? `
                 uniforms: {
                     texturePosition: { value: null },
                     textureVelocity: { value: null },
-                    uDistract: { value: distractUniform }   // the live slots, shared not copied
+                    uDistract: { value: distractUniform },  // the live slots, shared not copied
+                    uRow: { value: 0.0 }
                 },
                 vertexShader: `
                     #define DISTRACT_MAX ${DISTRACT_MAX}
                     #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
+                    #define DISTRACT_HISTORY ${DISTRACT_HISTORY.toFixed(1)}
                     attribute vec2 reference;
                     attribute float which;
                     uniform sampler2D texturePosition;
                     uniform sampler2D textureVelocity;
                     uniform vec4 uDistract[DISTRACT_MAX];
+                    uniform float uRow;
                     varying vec4 vOut;
                     void main() {
                         gl_PointSize = 1.0;
@@ -9192,11 +9248,13 @@ ${DEBUG_DISTRACT ? `
                         vec4 posData = texture2D(texturePosition, reference);
                         for (int i = 0; i < DISTRACT_MAX; i++) {
                             if (abs(posData.w - uDistract[i].x) < 0.5) {
-                                // Land on pixel 2i or 2i+1, dead centre.
+                                // Land on pixel 2i or 2i+1 of this step's row, dead centre.
                                 float px = float(i) * 2.0 + which;
-                                gl_Position = vec4(((px + 0.5) / DISTRACT_STATE_W) * 2.0 - 1.0, 0.0, 0.0, 1.0);
-                                vOut = (which < 0.5) ? vec4(posData.xyz, 1.0)
-                                                     : vec4(texture2D(textureVelocity, reference).xyz, 1.0);
+                                gl_Position = vec4(((px + 0.5) / DISTRACT_STATE_W) * 2.0 - 1.0,
+                                                   ((uRow + 0.5) / DISTRACT_HISTORY) * 2.0 - 1.0, 0.0, 1.0);
+                                float tag = posData.w + 1.0;   // spawn ID + 1: 0 means never written
+                                vOut = (which < 0.5) ? vec4(posData.xyz, tag)
+                                                     : vec4(texture2D(textureVelocity, reference).xyz, tag);
                             }
                         }
                     }
@@ -9212,11 +9270,17 @@ ${DEBUG_DISTRACT ? `
             distractLocPoints.layers.enableAll();
             distractLocScene = new THREE.Scene();
             distractLocScene.add(distractLocPoints);
-            distractLocTarget = new THREE.WebGLRenderTarget(DISTRACT_MAX * 2, 1, {
+            distractLocTarget = new THREE.WebGLRenderTarget(DISTRACT_MAX * 2, DISTRACT_HISTORY, {
                 format: THREE.RGBAFormat, type: THREE.FloatType,
                 minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
                 depthBuffer: false, stencilBuffer: false
             });
+            // Start with every row empty (tag 0), so no stale history can ever be read.
+            const prev0 = renderer.getRenderTarget();
+            renderer.setRenderTarget(distractLocTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            renderer.setRenderTarget(prev0);
             if (velocityUniforms && velocityUniforms.uDistractState) {
                 velocityUniforms.uDistractState.value = distractLocTarget.texture;
             }
@@ -9233,13 +9297,21 @@ ${DEBUG_DISTRACT ? `
             distractLocMaterial.uniforms.texturePosition.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
             distractLocMaterial.uniforms.textureVelocity.value = gpuCompute.getCurrentRenderTarget(velocityVariable).texture;
             distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
+            // Next row, round robin. Only that row is cleared and written; the others are the
+            // history the followers read back through.
+            distractStateRow = (distractStateRow + 1) % DISTRACT_HISTORY;
+            distractLocMaterial.uniforms.uRow.value = distractStateRow;
+            distractLocTarget.scissor.set(0, distractStateRow, DISTRACT_MAX * 2, 1);
+            distractLocTarget.scissorTest = true;
             const prevTarget = renderer.getRenderTarget();
             renderer.setRenderTarget(distractLocTarget);
             renderer.setClearColor(0x000000, 0);
             renderer.clear();
             renderer.render(distractLocScene, camera);
             renderer.setRenderTarget(prevTarget);
+            distractLocTarget.scissorTest = false;
             velocityUniforms.uDistractState.value = distractLocTarget.texture;
+            velocityUniforms.uDistractRow.value = distractStateRow;
         }
 
         // --- DEBUG_DISTRACT markers: one downward triangle per slot, over the bird it marks ----
@@ -9276,7 +9348,7 @@ ${DEBUG_DISTRACT ? `
                 return;
             }
             markFrameAsOutlier();   // the readback syncs the pipeline; don't let it read as low FPS
-            renderer.readRenderTargetPixels(distractLocTarget, 0, 0, DISTRACT_MAX * 2, 1, distractLocBuf);
+            renderer.readRenderTargetPixels(distractLocTarget, 0, distractStateRow, DISTRACT_MAX * 2, 1, distractLocBuf);
 
             // Size and stand-off scale with the bird, so the marker stays readable whether the
             // flock is 1,500 big birds or 22,000 small ones.
