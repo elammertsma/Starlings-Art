@@ -634,7 +634,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.37.0 build 292<br />
+                    Version 0.39.0 build 299<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -900,7 +900,7 @@
         const DEBUG_WIND = false; // Toggle to visualize wind plane and vector
         const DEBUG_TURBULENCE_BALL = false;
         const DEBUG_TARGETS = false;
-        const DEBUG_DISTRACT = true;  // log every distraction as it starts and ends
+        const DEBUG_DISTRACT = false;  // log every distraction as it starts and ends
         const DEBUG_BOUNDARIES = false;
         const DEBUG_WATER = false; // Set to true to see the water wireframe
         const DEBUG_SUN = false; // Set to true to see approximate sun location
@@ -1269,7 +1269,7 @@
         // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
         // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
         // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
-        const COHESION_WINGSPANS = 24.0;  // 24 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
+        const COHESION_WINGSPANS = 40.0;  // 24.0 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
         const SEPARATION_WEIGHT = 4.0; // 4.0 / Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
@@ -1323,8 +1323,8 @@
         // summed over the tracked neighbours and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 1.8;        // Test 0.4-1.2.
-        const PAIR_FORCE_EQ_WINGSPANS = 1.4;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_WEIGHT = 2.1;        // Test 0.4-1.2.
+        const PAIR_FORCE_EQ_WINGSPANS = 1.1;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
         const PAIR_FORCE_CORE_GAIN = 1.0;     // Repulsion at contact, relative to the far pull of 1.
         const PAIR_FORCE_ATTRACT_RAMP = 5.0;  // How gradually the pull builds beyond the spacing.
 
@@ -1338,7 +1338,7 @@
         const NEIGHBOR_RADIUS_ABSOLUTE = 1.0; // Test 0.0-1.0.
 
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
-        const NEIGHBOR_FALLOFF_POWER = 3.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
+        const NEIGHBOR_FALLOFF_POWER = 2.0; // 3.0 / Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
 
         const SEPARATION_ANISOTROPY = 2.5; // NOTE: only the LEGACY summed path implements this; with UNIFIED_NEIGHBOR_BLEND = 1.0 it is currently a dead knob.
 
@@ -1456,8 +1456,8 @@
         // This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it
         // bleeds vertical velocity so level flight is an attractor, and the pressure then
         // stratifies along y. Raise with care and watch for banding at high counts.
-        const VERTICAL_DRAG_UP = 0.008;   // Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.02.
-        const VERTICAL_DRAG_DOWN = 0.004; // Bleed on descending velocity. 0.0 = off. Test 0.0-0.008.
+        const VERTICAL_DRAG_UP = 0.150;   // 0.008 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.02.
+        const VERTICAL_DRAG_DOWN = 0.000; // 0.004 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.008.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
         // down about once a second. Measured: every bird carries a ~0.5 Hz vertical oscillation
@@ -1650,7 +1650,7 @@
         // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
         // time, while the targets still give it somewhere to go. The flip-front work on dev had
         // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
-        const TARGET_WEIGHT = 0.4; // 1.4 / 0.8. Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.04; // 0.4 / Test 0.1 - 1.4. This is the attraction to the targets
         const TARGET_SPEED_MULT = 2.5; // 2.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
         // independently reverses the direction it travels around its orbit. Both run on their own
@@ -1662,7 +1662,7 @@
         const TARGET_FLIP_HIGH = 4000;  // 4000 / 2000.
         const TARGET_REVERSE_LOW = 3000; // ms between orbit-direction reversals, per target.
         const TARGET_REVERSE_HIGH = 20000;
-        const TARGET_FLIP_FADE = 100;    // ms to cross over between attract and repel. 0 = instant.
+        const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
 
         // -- Target orbits -- //
         // Each target circles the bird box on an ellipse that hugs the box's own horizontal
@@ -1760,12 +1760,12 @@
         // Raising MEAN toward MAX does not get you MAX: slots are often busy when the next one
         // would start, and those attempts are dropped (starlingsDebug.distractions.blocked counts
         // them). Measured, MEAN 3.0 against MAX 3 delivers 1.55. Raise MAX with it.
-        const DISTRACT_MEAN_CONCURRENT = 2.0; // Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
+        const DISTRACT_MEAN_CONCURRENT = 3.0; // Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
         const DISTRACT_MAX = 5;               // Hard cap on simultaneous distractions (GLSL array size). Test 1-4.
         // How long one lasts. The floor is not free: the roll has to build before the bird's
         // heading moves at all, so a distraction much under ~0.5 s is spent rolling and barely
         // deflects. Kept at 100 anyway - the short ones read as a twitch, which is also real.
-        const DISTRACT_MS_LOW = 4000;          // Test 100-1000.
+        const DISTRACT_MS_LOW = 100;          // Test 100-1000.
         const DISTRACT_MS_HIGH = 15000;        // Test 2000-8000.
         // The initiator's own pull, against TARGET_WEIGHT for everyone else. This is the ratio
         // that matters: at 4x the flock's weight the initiator commits visibly while the flock
@@ -1784,12 +1784,12 @@
         // bird, which is the ripple this whole block exists for.
         // Position and heading reach the shader through a tiny state texture (see
         // distractEnsureState), not a readback: at most 2 fetches per live slot per bird.
-        const DISTRACT_FOLLOW_WINGSPANS = 6.0;  // Radius, in wingspans - the same count-shaped wingspan
+        const DISTRACT_FOLLOW_WINGSPANS = 15.0;  // Radius, in wingspans - the same count-shaped wingspan
                                                 // SEPARATION/ALIGNMENT_WINGSPANS use, so it tracks them
                                                 // at every bird count (~60 units at 1,200 birds, ~5
                                                 // neighbour spacings; alignment reaches ~5). 0 = off. Test 3-12.
-        const DISTRACT_FOLLOW_WEIGHT = 1.0;     // Pull, against DISTRACT_TARGET_WEIGHT 1.4 for the initiator's own. Test 0.5-2.0.
-        const DISTRACT_FOLLOW_ALIGN = 0.5;      // 0 = converge on it (pursuit), 1 = fly parallel to it. Test 0.3-0.7.
+        const DISTRACT_FOLLOW_WEIGHT = 4.0;     // Pull, against DISTRACT_TARGET_WEIGHT 1.4 for the initiator's own. Test 0.5-2.0.
+        const DISTRACT_FOLLOW_ALIGN = 1.0;      // 0 = converge on it (pursuit), 1 = fly parallel to it. Test 0.3-0.7.
 
         // -- Reaction time -- //
         // How long a bird's move takes to reach the next bird. A turn travels the flock on two
@@ -1861,10 +1861,10 @@
 
         // -- Turbulence -- //
 
-        const BASE_TURBULENCE_WEIGHT = 0.06; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
+        const BASE_TURBULENCE_WEIGHT = 0.09; // 0.06. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
-        const TURBULENCE_SPEED = 0.5; // 0.4. Speed of the turbulence undulation
-        const TURBULENCE_FREQUENCY = 0.009; // 0.007. Frequency of the turbulence field (spatial scale)
+        const TURBULENCE_SPEED = 0.3; // 0.5. Speed of the turbulence undulation
+        const TURBULENCE_FREQUENCY = 0.005; // 0.009. Frequency of the turbulence field (spatial scale)
 
 
 
@@ -2040,12 +2040,12 @@
         // How hard a bird copies its neighbours' roll, 0 = not at all. This is the coupling the
         // turn travels along, so it is the main knob for how far an initiator's turn reaches. Too
         // high and a banked flock never levels: it agrees with itself and circles.
-        const BANK_COUPLING = 0.3;     // Test 0.2-0.6.
+        const BANK_COUPLING = 0.6;     // Test 0.2-0.6.
         // Roll in fast, out slow. The asymmetry is the memory: a bird that has stopped asking for
         // a turn still holds bank for BANK_ROLL_OUT_TIME, so its heading keeps changing and its
         // neighbours keep seeing a reason to follow. Equal times gives the old memoryless feel.
-        const BANK_ROLL_IN_TIME  = 0.10; // 0.07. Seconds for the roll to build. Test 0.07-0.15.
-        const BANK_ROLL_OUT_TIME = 0.28; // Seconds for it to come off. Test 0.15-0.40.
+        const BANK_ROLL_IN_TIME  = 0.35; // 0.10 / Seconds for the roll to build. Test 0.07-0.15.
+        const BANK_ROLL_OUT_TIME = 0.15; // 0.28 / Seconds for it to come off. Test 0.15-0.40.
         // -- Physical bank mapping --
         // Coordinated-turn relation: tan(bank) = v * omega / g, with one calibration constant,
         // g_eff, chosen so a real starling reference point holds: a 60 deg bank corresponds to a
