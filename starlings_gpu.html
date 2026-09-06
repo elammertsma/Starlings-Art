@@ -4510,6 +4510,42 @@
         
         const fpsCounterEl = document.getElementById('fps-counter');
 
+        // --- The FPS / Birds readout -----------------------------------------------------------
+        // The two numbers on this line move at completely different rates, and writing both from
+        // the same place is what made the bird count look stuck. The FPS number NEEDS the 500ms
+        // controller window - a trimmed mean has nothing to average until the window closes - but
+        // the bird count is a per-frame value: it is the leading edge of the flock, slewing at
+        // BIRD_SLIDER_DELTA towards its target. Painting it twice a second meant most ramps were
+        // never drawn at all. A controller nudge (2.5% of the flock) or a small slider step
+        // finishes in ~0.1-0.6s, i.e. inside one window, so the counter jumped straight from the
+        // old number to the new one; and a window whose frames were ALL flagged as outliers
+        // (sampledFps() returns 0, e.g. across a full sort re-seed) skipped the write entirely,
+        // leaving the line frozen for as long as that kept happening.
+        //
+        // So: remember the last FPS number, and repaint the line every rendered frame. The text is
+        // compared before it is written, so a settled flock still costs nothing - the DOM is only
+        // touched on the frames where one of the numbers actually changed.
+        let displayedFps = null;    // null until the first usable sample; keeps the "--" placeholder
+        let displayedCounterText = '';
+
+        function refreshFpsCounter() {
+            if (!fpsCounterEl || displayedFps === null) return;
+            const text = `FPS: ${displayedFps} <br />Birds: ${Math.round(smoothActiveBoids)}`;
+            if (text === displayedCounterText) return;
+            displayedCounterText = text;
+            fpsCounterEl.innerHTML = text;
+        }
+
+        // Hand the readout over to a status message (context loss, render crash). Dropping the
+        // remembered FPS keeps the message up - stale numbers would be a lie while the sim is
+        // down - until the next usable sample writes live values back over it.
+        function showFpsCounterMessage(text) {
+            displayedFps = null;
+            displayedCounterText = '';
+            const el = document.getElementById('fps-counter');
+            if (el) el.innerText = text;
+        }
+
         let mainSceneRenderTarget, birdCompositeMaterial;
 
         // --- Spatial sort shaders ---
@@ -7972,7 +8008,7 @@ ${DEBUG_DISTRACT ? `
                 event.preventDefault();
                 isPaused = true;
                 gpuInitialized = false;
-                document.getElementById('fps-counter').innerText = "WebGL Context Lost. Attempting to restore...";
+                showFpsCounterMessage("WebGL Context Lost. Attempting to restore...");
                 console.warn("WebGL Context Lost");
             }, false);
 
@@ -9952,6 +9988,9 @@ ${DEBUG_DISTRACT ? `
                 // Per-frame cost, before the window check - see the frame-time sampling block.
                 recordFrameTime(currentFpsTime - lastFpsFrameTime);
                 lastFpsFrameTime = currentFpsTime;
+                // Every frame, so the bird count animates with the flock instead of stepping
+                // once per controller window (see refreshFpsCounter).
+                refreshFpsCounter();
                 if (currentFpsTime - lastTime >= FPS_SAMPLE_MS) {
                     // A window with no usable samples (every frame flagged an outlier) tells us
                     // nothing, so let it roll into the next one rather than acting on noise.
@@ -10032,7 +10071,8 @@ ${DEBUG_DISTRACT ? `
                             }
                         }
                         
-                        fpsCounterEl.innerHTML = `FPS: ${fps} <br />Birds: ${Math.round(smoothActiveBoids)}`;
+                        displayedFps = fps;
+                        refreshFpsCounter();
                     }
                     frames = 0;
                     resetFrameSamples();
@@ -10040,7 +10080,7 @@ ${DEBUG_DISTRACT ? `
                 }
             } catch (e) {
                 console.error(e);
-                document.getElementById('fps-counter').innerText = "Render Crash: " + e.message;
+                showFpsCounterMessage("Render Crash: " + e.message);
             }
         }
 
@@ -10330,7 +10370,7 @@ ${DEBUG_DISTRACT ? `
             animate();
         } catch (e) {
             console.error(e);
-            document.getElementById('fps-counter').innerText = "Crash: " + e.message;
+            showFpsCounterMessage("Crash: " + e.message);
         }
 
     </script>
