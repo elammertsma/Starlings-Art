@@ -1456,8 +1456,8 @@
         // This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it
         // bleeds vertical velocity so level flight is an attractor, and the pressure then
         // stratifies along y. Raise with care and watch for banding at high counts.
-        const VERTICAL_DRAG_UP = 0.150;   // 0.008 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.02.
-        const VERTICAL_DRAG_DOWN = 0.000; // 0.004 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.008.
+        const VERTICAL_DRAG_UP = 0.100;   // 0.008 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.02.
+        const VERTICAL_DRAG_DOWN = 0.004; // 0.004 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.008.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
         // down about once a second. Measured: every bird carries a ~0.5 Hz vertical oscillation
