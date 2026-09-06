@@ -634,7 +634,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.37.0 build 292<br />
+                    Version 0.40.0 build 307<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1269,7 +1269,7 @@
         // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
         // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
         // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
-        const COHESION_WINGSPANS = 24.0;  // 24 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
+        const COHESION_WINGSPANS = 40.0;  // 24.0 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
         const SEPARATION_WEIGHT = 4.0; // 4.0 / Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
@@ -1323,10 +1323,14 @@
         // summed over the tracked neighbours and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 1.8;        // Test 0.4-1.2.
-        const PAIR_FORCE_EQ_WINGSPANS = 1.4;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 1.0;     // Repulsion at contact, relative to the far pull of 1.
+        const PAIR_FORCE_WEIGHT = 1.0;        // Test 0.4-1.2.
+        const PAIR_FORCE_EQ_WINGSPANS = 1.5;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_CORE_GAIN = 1.5;     // Repulsion at contact, relative to the far pull of 1.
         const PAIR_FORCE_ATTRACT_RAMP = 5.0;  // How gradually the pull builds beyond the spacing.
+
+
+
+
 
         // Under random sampling the distance to the tracked nearest neighbours is roughly
         // COUNT-INDEPENDENT in absolute units (it depends on flock volume / MAX_CHECKS, not N),
@@ -1335,10 +1339,10 @@
         // effective radii from fully wingspan-proportional (0.0) to fully absolute-at-reference
         // (1.0). The per-pair collision floor (coreDist) stays wingspan-based regardless - only
         // the outer radii are compensated.
-        const NEIGHBOR_RADIUS_ABSOLUTE = 1.0; // Test 0.0-1.0.
+        const NEIGHBOR_RADIUS_ABSOLUTE = 1.0; // 1.0 / Test 0.0-1.0.
 
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
-        const NEIGHBOR_FALLOFF_POWER = 3.0; // 3.0. Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
+        const NEIGHBOR_FALLOFF_POWER = 2.0; // 3.0 / Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
 
         const SEPARATION_ANISOTROPY = 2.5; // NOTE: only the LEGACY summed path implements this; with UNIFIED_NEIGHBOR_BLEND = 1.0 it is currently a dead knob.
 
@@ -1445,7 +1449,19 @@
         // LIFT_LIMITED_TURNS alone removes the loops; this is a separate taste knob for how much vertical
         // travel the flock does at all. It flattens the murmuration as it rises - 0.008 is a
         // gentle trim, 0.02 noticeably calms the vertical churn, 0.03+ reads as a pancake.
-        const VERTICAL_DRAG = 0.004; // 0.004 / 0.0 = off. This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it bleeds vertical velocity so level flight is an attractor, and the pressure then stratifies along y. Re-add with care (0.004-0.008) only if the vertical churn needs calming, and watch for banding at high counts.
+        // Split by direction since 0.38. Climbing is dearer than descending for a real bird - a
+        // climb adds m*g*v_climb to the power it has to find, a descent hands it back - and the
+        // flocks measured in the field are flat: Ballerini et al. (2008) give aspect ratios of
+        // 2.8:1 and 5.6:1 between the two long axes and the short one, the short one vertical.
+        // UP > DOWN leans the flock that way. Mind that an asymmetric pair is a net DOWNWARD
+        // bias - climbs bleed harder than dives, so the flock settles lower and the bowl floor
+        // is what holds it up - so keep the ratio modest (2-3x) unless that sag is wanted.
+        //
+        // This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it
+        // bleeds vertical velocity so level flight is an attractor, and the pressure then
+        // stratifies along y. Raise with care and watch for banding at high counts.
+        const VERTICAL_DRAG_UP = 0.040;   // 0.008 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.02.
+        const VERTICAL_DRAG_DOWN = 0.004; // 0.004 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.008.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
         // down about once a second. Measured: every bird carries a ~0.5 Hz vertical oscillation
@@ -1459,7 +1475,7 @@
         // part (measured: freezing both target weights halves it; the 52s target bob is NOT the
         // driver). Alignment cannot damp it: velocity matching only removes RELATIVE motion, and
         // this is the mode where neighbours already agree. The only absolute-frame damper,
-        // VERTICAL_DRAG, gives the mode a damping ratio of ~0.03 - a ~30x shortfall from
+        // VERTICAL_DRAG_UP/DOWN, gives the mode a damping ratio of ~0.03 - a ~30x shortfall from
         // critical - and raising it is off the table (it is a per-bird rectifier: banding
         // risk, see Change 6).
         //
@@ -1469,7 +1485,7 @@
         // 0.5 Hz); a lone bird swooping through a level flock sees ~0, so individual dives,
         // climbs and the knot-relief vertical escapes keep their full budget; and slow coordinated
         // travel (following a target, the 0.1-0.3 Hz undulation) is driven far below resonance
-        // where response is damping-limited only weakly. Unlike VERTICAL_DRAG it exerts no
+        // where response is damping-limited only weakly. Unlike VERTICAL_DRAG_UP/DOWN it exerts no
         // per-bird pull toward level flight, so it adds no banding pressure.
         // Measured (1,100-bird settled captures, 40 sim-s, headless): the coherent flock-wide
         // bounce band (0.35-1.5 Hz) drops ~60% and per-bird bounce energy ~35%, while the slow
@@ -1580,16 +1596,16 @@
         // count. Expect AT_MAX to bite through the middle of the range and fade out at the very
         // top. Also watch for banding as you raise it: separation range is pressure, and a
         // pressurised dense flock is what stratifies into horizontal sheets.
-        const COUNT_TUNING_SPACING_AT_ONE = 0.25; // 0.55 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
-        const COUNT_TUNING_SPACING_AT_MAX = 1.00; // 1.50 / Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
+        const COUNT_TUNING_SPACING_AT_ONE = 0.15; // 0.25 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
+        const COUNT_TUNING_SPACING_AT_MAX = 1.00; // 1.00 / Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
         // COHESION - biases the pull-together share of the blend. With UNIFIED_NEIGHBOR_BLEND = 1.0
         // the three weights are RATIOS, not magnitudes, so this trades cohesion against separation
         // and alignment rather than adding force. Real authority at the low end, where neighbours
         // sit in the cohesion envelope; little at the top, where they are all inside SEP and
         // cohesion is switched off by construction - it only starts to matter up there once
         // COUNT_TUNING_SPACING_AT_MAX has widened the envelope enough to let neighbours back in.
-        const COUNT_TUNING_COHESION_AT_ONE = 1.00; // 1.60 / Test 1.0-2.5.
-        const COUNT_TUNING_COHESION_AT_MAX = 0.50; // 0.70 / Test 0.5-1.0.
+        const COUNT_TUNING_COHESION_AT_ONE = 1.00; // 1.00 / Test 1.0-2.5.
+        const COUNT_TUNING_COHESION_AT_MAX = 0.50; // 0.50 / Test 0.5-1.0.
         // TURBULENCE - wander, which reads directly as looseness. This multiplies the existing
         // count ramp (BASE + 0.05 * (1 - numBirdFactor)), and that ramp already pushes the WRONG
         // way for this goal: it hands a small flock ~47% more turbulence than a large one, so a
@@ -1638,7 +1654,7 @@
         // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
         // time, while the targets still give it somewhere to go. The flip-front work on dev had
         // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
-        const TARGET_WEIGHT = 0.4; // 1.4 / 0.8. Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.04; // 0.4 / Test 0.1 - 1.4. This is the attraction to the targets
         const TARGET_SPEED_MULT = 2.5; // 2.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
         // independently reverses the direction it travels around its orbit. Both run on their own
@@ -1650,7 +1666,7 @@
         const TARGET_FLIP_HIGH = 4000;  // 4000 / 2000.
         const TARGET_REVERSE_LOW = 3000; // ms between orbit-direction reversals, per target.
         const TARGET_REVERSE_HIGH = 20000;
-        const TARGET_FLIP_FADE = 100;    // ms to cross over between attract and repel. 0 = instant.
+        const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
 
         // -- Target orbits -- //
         // Each target circles the bird box on an ellipse that hugs the box's own horizontal
@@ -1753,12 +1769,55 @@
         // How long one lasts. The floor is not free: the roll has to build before the bird's
         // heading moves at all, so a distraction much under ~0.5 s is spent rolling and barely
         // deflects. Kept at 100 anyway - the short ones read as a twitch, which is also real.
-        const DISTRACT_MS_LOW = 4000;          // Test 100-1000.
-        const DISTRACT_MS_HIGH = 15000;        // Test 2000-8000.
+        const DISTRACT_MS_LOW = 100;          // 100 / Test 100-1000.
+        const DISTRACT_MS_HIGH = 2000;        // 15000 / Test 2000-8000.
         // The initiator's own pull, against TARGET_WEIGHT for everyone else. This is the ratio
         // that matters: at 4x the flock's weight the initiator commits visibly while the flock
         // keeps only a gentle lean toward the attractors.
         const DISTRACT_TARGET_WEIGHT = 1.4;   // Test 0.4-1.4.
+
+        // How the flock follows one. Through the neighbour rules alone it barely can: an
+        // initiator is seen only by the ~7 birds that count it among their nearest, only inside
+        // the alignment radius (~5 wingspans, tapering from 2.5), never from its rear blind cone,
+        // and the attention rule keyed on its roll - which is nothing once it has turned and is
+        // flying straight at what it wants. So an initiator is also a short-range attractor:
+        // every bird within DISTRACT_FOLLOW_WINGSPANS of it is pulled toward where it is AND
+        // along the way it is going, in wingspans so it scales with the flock like every other
+        // radius here. Separation and the pair force stay on, so followers fall in beside it
+        // rather than onto it. Beyond that radius the turn travels the ordinary way, bird to
+        // bird, which is the ripple this whole block exists for.
+        // Position and heading reach the shader through a tiny state texture (see
+        // distractEnsureState), not a readback: at most 2 fetches per live slot per bird.
+        const DISTRACT_FOLLOW_WINGSPANS = 15.0;  // Radius, in wingspans - the same count-shaped wingspan
+                                                // SEPARATION/ALIGNMENT_WINGSPANS use, so it tracks them
+                                                // at every bird count (~60 units at 1,200 birds, ~5
+                                                // neighbour spacings; alignment reaches ~5). 0 = off. Test 3-12.
+        const DISTRACT_FOLLOW_WEIGHT = 4.0;     // Pull, against DISTRACT_TARGET_WEIGHT 1.4 for the initiator's own. Test 0.5-2.0.
+        const DISTRACT_FOLLOW_ALIGN = 1.0;      // 0 = converge on it (pursuit), 1 = fly parallel to it. Test 0.3-0.7.
+
+        // -- Reaction time -- //
+        // How long a bird's move takes to reach the next bird. A turn travels the flock on two
+        // channels, timed differently:
+        //   - neighbour to neighbour (alignment, roll coupling): the roll has to BUILD before the
+        //     heading moves, so every hop already carries the BANK_ROLL_IN_TIME (100 ms) lag.
+        //     That is a first-order lag, not a dead time - the next bird starts at once, slowly.
+        //   - initiator to follower (DISTRACT_FOLLOW_*): as first built, every bird inside the
+        //     follow radius read the initiator's CURRENT state on the same step, so the whole
+        //     radius moved as one - the "everyone bobs in unison" look. Now a follower at
+        //     distance d reads the initiator's state from (d / hop) x REACTION_TIME_MS ago. The
+        //     move spreads outward as a front, one hop per reaction time, and a bird two hops
+        //     out sees nothing until the front reaches it.
+        // Literature: turns cross a real flock at 20-40 m/s (Attanasi 2014), 25-50 ms per
+        // neighbour spacing, and dunlin manoeuvres at ~15 ms per bird (Potts 1984) - faster than
+        // any startle response, because birds anticipate the wave. 100 ms is slow by that
+        // measure but reads at murmuration scale; 40 is nearer the field value. 0 = instant.
+        const REACTION_TIME_MS = 100;        // per hop. Test 30-200.
+        const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in the count-shaped wingspan: the typical
+                                             // nearest-neighbour spacing (measured 1.4-1.6). Test 1.0-2.5.
+        // Rows of initiator history the state texture keeps: the far edge of the follow radius
+        // plus two steps of slack, bounded so a wild setting cannot ask for a huge texture.
+        const DISTRACT_HISTORY = Math.max(2, Math.min(64,
+            Math.ceil(DISTRACT_FOLLOW_WINGSPANS / REACTION_HOP_WINGSPANS * REACTION_TIME_MS / PHYSICS_STEP) + 2));
 
         // -- Attention to manoeuvring neighbours -- //
         // Birds watch a neighbour that is HAULING ITS WINGS OVER far more closely than one holding
@@ -1790,7 +1849,9 @@
         // thousand birds is not news. It will also fire on the flock's own top decile, which is
         // wanted: those are the birds that seed a turn without being told to.
         // 0.0 = off, every neighbour weighted by distance alone.
-        const NEIGHBOR_SALIENCE = 0.0;          // Extra weight at full salience. Test 0.0-8.0.
+        // Off since 0.38: measured (3 seeds, 1,200 birds) it bought no reach for an initiator and
+        // cost coherence, and DISTRACT_FOLLOW_* does the job it was for. Kept for comparison.
+        const NEIGHBOR_SALIENCE = 0.0;          // Extra weight at full salience. 0 = off. Test 0.0-8.0.
         const SALIENCE_START_DEG = 35.0;        // Divergence from the others that starts to count as
                                                 // news. Set at the flock oddity p90 (~43), not its
                                                 // p50 (~27): at 30 the rule fired on a large
@@ -1804,10 +1865,10 @@
 
         // -- Turbulence -- //
 
-        const BASE_TURBULENCE_WEIGHT = 0.06; // 0.04. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
+        const BASE_TURBULENCE_WEIGHT = 0.06; // 0.06. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
         let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
-        const TURBULENCE_SPEED = 0.5; // 0.4. Speed of the turbulence undulation
-        const TURBULENCE_FREQUENCY = 0.009; // 0.007. Frequency of the turbulence field (spatial scale)
+        const TURBULENCE_SPEED = 0.3; // 0.5. Speed of the turbulence undulation
+        const TURBULENCE_FREQUENCY = 0.005; // 0.009. Frequency of the turbulence field (spatial scale)
 
 
 
@@ -1886,6 +1947,16 @@
         // the slow arm covers roughly the slowest quarter, full below p10.
         const FLAP_SLOW_START   = 0.25; // extra demand begins below this fraction of the speed band
         const FLAP_SLOW_FULL    = 0.08; // ...and reaches full by this fraction
+        // The RIGHT arm of the same U. It used to rise linearly from the speed floor, which put
+        // the U's valley at the slow arm's edge (~0.25) - and with the flock measured at p50
+        // 0.3-0.8 of its band, the median bird sat at demand 0.3-0.8: near-continuous, near-full
+        // beats, half of every one an upstroke with the wing swept to 68 deg. That is the
+        // "everyone is flapping hard" look. Tobalske 1995 puts the minimum of percent-time-
+        // flapping at the minimum-power speed - which is where a murmuration cruises - with
+        // bursts and open-winged glides between. So the arm now starts at the flock's own
+        // cruise and reaches full demand only at the cap: the valley spans ~0.25-0.65.
+        const FLAP_FAST_START   = 0.65; // fast-cruise demand begins above this fraction of the band. 0.0 = the old ramp from the floor.
+        const FLAP_FAST_FULL    = 1.00; // ...and is full at the cap
         // Unpowered descent starts far shallower than the old 9-40 deg ramp: a starling's
         // whole-body glide slope is ~5-17 deg and real flock dives average -6 deg, so the beat
         // fades over roughly -2 to -8 deg of descent - unless the bird is actively gaining speed
@@ -1973,12 +2044,12 @@
         // How hard a bird copies its neighbours' roll, 0 = not at all. This is the coupling the
         // turn travels along, so it is the main knob for how far an initiator's turn reaches. Too
         // high and a banked flock never levels: it agrees with itself and circles.
-        const BANK_COUPLING = 0.3;     // Test 0.2-0.6.
+        const BANK_COUPLING = 0.6;     // Test 0.2-0.6.
         // Roll in fast, out slow. The asymmetry is the memory: a bird that has stopped asking for
         // a turn still holds bank for BANK_ROLL_OUT_TIME, so its heading keeps changing and its
         // neighbours keep seeing a reason to follow. Equal times gives the old memoryless feel.
-        const BANK_ROLL_IN_TIME  = 0.10; // 0.07. Seconds for the roll to build. Test 0.07-0.15.
-        const BANK_ROLL_OUT_TIME = 0.28; // Seconds for it to come off. Test 0.15-0.40.
+        const BANK_ROLL_IN_TIME  = 0.35; // 0.10 / Seconds for the roll to build. Test 0.07-0.15.
+        const BANK_ROLL_OUT_TIME = 0.15; // 0.28 / Seconds for it to come off. Test 0.15-0.40.
         // -- Physical bank mapping --
         // Coordinated-turn relation: tan(bank) = v * omega / g, with one calibration constant,
         // g_eff, chosen so a real starling reference point holds: a 60 deg bank corresponds to a
@@ -2021,8 +2092,24 @@
         // FOLD - fast glide through dive tuck. Driven by AIRSPEED, not dive angle: a gliding
         // jackdaw's span tracks speed with no significant dependence on glide angle (p = 0.53).
         // Targets: span 1.0 -> 0.72 b, hand sweep to ~45 deg, tail furled to a spike.
-        const MORPH_FOLD_START  = 0.55;  // normalised speed where folding starts (~live p60)
-        const MORPH_FOLD_FULL   = 0.92;  // ...full dive tuck by ~the live p95, so the fast tail
+        // Where in the speed band the wing starts to fold, and where the fold is complete.
+        // Literature: the fold is the FAST end of flight. A gliding jackdaw runs span 0.90 b at
+        // best-glide speed down to 0.75 b at the top of its envelope, linearly (KleinHeerenbrink
+        // 2016); a gliding falcon and pigeon reduce span linearly with airspeed from full span at
+        // minimum-sink (Tucker 1970, Pennycuick 1968); and a starling closes its wings (bounds)
+        // only toward 18 m/s, gliding open-winged at every speed below (Tobalske 1995). A
+        // murmuration cruises near minimum-power speed - open wings.
+        // Calibration: measured on this build (1,200 birds) speedNorm swings with the flock's
+        // manoeuvres - p50 anywhere from 0.3 to 0.8 across runs, p90 0.85-1.00, 4-10% at the
+        // cap - so the top of the band is always populated. Under the old 0.55 start (set when
+        // p50 was 0.47) 21% of the flock sat past a quarter-fold at any instant and 10% in the
+        // deep tuck, which read as a flock of diving birds. At 0.70 that is 13% and 6% - the
+        // speed-capped tail, which is the bounding end Tobalske describes. The 0.30 of band the fold now spans is also what
+        // slows its onset: speed is rate-limited (SPEED_ACCEL_PER_SEC 0.6 band/s), so a bird
+        // needs ~0.5 s of flat-out acceleration to reach the full tuck and ~0.2 s to open again,
+        // and a brief speed spike only gets it part way. No per-bird state needed for that.
+        const MORPH_FOLD_START  = 0.70;  // normalised speed where folding starts (was 0.55). Test 0.6-0.85.
+        const MORPH_FOLD_FULL   = 1.00;  // ...full dive tuck at the speed cap (was 0.92).
                                          // folds visibly and the median bird stays spread. Tuned
                                          // against the LIVE percentiles in the FLAP_UCURVE note.
         const MORPH_FOLD_HAND   = 45.0;
@@ -2550,7 +2637,9 @@
         function sliderToBirdCount(val) {
             if (val <= 0) return 1;
             if (val >= 1000) return MAX_BIRDS;
-            return Math.round(MAX_BIRDS * (val / 1000) ** 2);
+            // Never zero: the square law rounds the first slider step (two on mobile, where
+            // MAX_BIRDS is a quarter) to 0 birds, and an empty sky is not a setting.
+            return Math.max(1, Math.round(MAX_BIRDS * (val / 1000) ** 2));
         }
 
         let scene, camera, renderer;
@@ -3972,7 +4061,8 @@
         // does, with a one-point-per-bird pass into a tiny target.
         let distractMarkers = null, distractLocTarget = null;
         let distractLocScene = null, distractLocPoints = null, distractLocMaterial = null;
-        const distractLocBuf = new Float32Array(DISTRACT_MAX * 4);
+        const distractLocBuf = new Float32Array(DISTRACT_MAX * 2 * 4);   // pixel 2i position, 2i+1 velocity
+        let distractStateRow = 0;   // which history row the state pass wrote last (see REACTION_TIME_MS)
         let debugSun;
 
         // Where each target currently sits on its orbit, in radians. This is the targets' only
@@ -4878,6 +4968,7 @@
             uniform float uBirdSize;
             uniform float uCohWingspans;
             uniform float uAlignWingspans;
+            uniform float uFollowWingspans;   // DISTRACT_FOLLOW_WINGSPANS, count-scaled like the three above
             // Every knob declared const float from here on is baked into the shader source
             // rather than passed as a uniform. Each one is set once at start-up from a
             // module-level constant and never written again, so as a uniform it was opaque to the
@@ -4924,7 +5015,8 @@
             const float uBoundariesOn = ${glslFloat(BOUNDARIES_ENABLED ? 1.0 : 0.0)};
             const float uUseWindow = ${glslFloat(SPATIAL_SORT_ENABLED ? 1.0 : 0.0)};
             const float uTotalTexels = ${glslFloat(WIDTH * WIDTH)};
-            const float uVerticalDrag = ${glslFloat(VERTICAL_DRAG)};
+            const float uVerticalDragUp = ${glslFloat(VERTICAL_DRAG_UP)};
+            const float uVerticalDragDown = ${glslFloat(VERTICAL_DRAG_DOWN)};
             const float uFlockVyDamp = ${glslFloat(FLOCK_VERTICAL_DAMP)};
             uniform vec3 uBoundarySoftWeight;
             uniform vec3 uBoundarySoftStart;
@@ -4974,6 +5066,10 @@
             #define TARGET_WEIGHT ${TARGET_WEIGHT.toFixed(2)}
             #define DISTRACT_MAX ${DISTRACT_MAX}
             #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
+            #define DISTRACT_FOLLOW_WEIGHT ${DISTRACT_FOLLOW_WEIGHT.toFixed(2)}
+            #define DISTRACT_FOLLOW_ALIGN ${DISTRACT_FOLLOW_ALIGN.toFixed(3)}
+            #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
+            #define DISTRACT_HISTORY ${DISTRACT_HISTORY.toFixed(1)}
             #define NEIGHBOR_SALIENCE ${NEIGHBOR_SALIENCE.toFixed(2)}
             #define SALIENCE_START ${(SALIENCE_START_DEG * Math.PI / 180).toFixed(4)}
             #define SALIENCE_FULL ${(SALIENCE_FULL_DEG * Math.PI / 180).toFixed(4)}
@@ -5013,6 +5109,12 @@
             // The birds that are currently distracted (see the DISTRACT_* block): per slot,
             // (spawnId, and the unit heading it has fixated on). An empty slot holds -1.
             uniform vec4 uDistract[DISTRACT_MAX];
+            // ...and where each of them is: pixel 2i holds slot i's position, 2i+1 its velocity,
+            // .w = 1 where written this step (see distractEnsureState). Read only for live slots.
+            uniform sampler2D uDistractState;
+            uniform float uDistractRow;       // the history row written this step (see REACTION_TIME_MS)
+            uniform float uReactionSteps;     // physics steps per hop of reaction time
+            uniform float uReactionHop;       // one hop, in the count-scaled wingspan
             uniform float predatorActive;
             uniform float activeBoids;
             uniform mat3 turbRotationMatrix;
@@ -5753,6 +5855,51 @@ ${updateNearestCode}
                     acc += steerD * DISTRACT_TARGET_WEIGHT;
                 }
 
+                // Everyone else: follow an initiator that is near enough to see (see
+                // DISTRACT_FOLLOW_*). The pull is toward WHERE it is blended with the way it is
+                // GOING - attraction alone is a pursuit curve that piles followers up behind it,
+                // heading alone puts them on a parallel track that never closes. No blind cone: a
+                // bird breaking from the flock is the one thing every bird around it sees.
+                if (distracted < 0.5 && DISTRACT_FOLLOW_WEIGHT > 0.0001) {
+                    // One wingspan, the way every radius here measures it: this bird's half plus
+                    // an average bird's half.
+                    float wingUnit = selfWing + WINGSPAN_HALF * uBirdSize;
+                    float followR = uFollowWingspans * wingUnit;
+                    float hopDist = max(uReactionHop * wingUnit, 0.001);
+                    for (int i = 0; i < DISTRACT_MAX; i++) {
+                        if (uDistract[i].x < 0.0) continue;                        // empty slot
+                        float px = (float(i) * 2.0 + 0.5) / DISTRACT_STATE_W;
+                        // Where it is NOW decides whether this bird is in range at all...
+                        vec4 iNow = texture2D(uDistractState, vec2(px, (uDistractRow + 0.5) / DISTRACT_HISTORY));
+                        if (abs(iNow.w - 1.0 - uDistract[i].x) > 0.5) continue;   // row not written for this bird
+                        float dNow = length(iNow.xyz - pos);
+                        if (dNow > followR) continue;
+                        // ...and what it reacts to is where it WAS when the news left: one
+                        // REACTION_TIME_MS per hop of distance (see the REACTION_* block). A row
+                        // that still holds another bird, or nothing, means the front has not
+                        // reached this bird yet.
+                        float back = min(floor(dNow / hopDist * uReactionSteps + 0.5), DISTRACT_HISTORY - 1.0);
+                        float rowThen = (mod(uDistractRow - back + DISTRACT_HISTORY, DISTRACT_HISTORY) + 0.5) / DISTRACT_HISTORY;
+                        vec4 iPos = texture2D(uDistractState, vec2(px, rowThen));
+                        if (abs(iPos.w - 1.0 - uDistract[i].x) > 0.5) continue;
+                        vec3 toI = iPos.xyz - pos;
+                        float dI = length(toI);
+                        if (dI < 0.001) continue;
+                        vec4 iVel = texture2D(uDistractState, vec2((float(i) * 2.0 + 1.5) / DISTRACT_STATE_W, rowThen));
+                        float iSpeed = length(iVel.xyz);
+                        vec3 toDir = toI / dI;
+                        vec3 iHeading = (iSpeed > 0.00001) ? iVel.xyz / iSpeed : toDir;
+                        vec3 fd = mix(toDir, iHeading, DISTRACT_FOLLOW_ALIGN);
+                        float fdl = length(fd);
+                        vec3 followDir = (fdl > 0.0001) ? fd / fdl : toDir;
+                        float wF = 1.0 - smoothstep(followR * 0.5, followR, dNow); // full to half the radius, gone at it
+                        vec3 steerF = followDir * uMaxSpeed - vel;
+                        float forceF = length(steerF);
+                        if (forceF > MAX_FORCE) steerF = (steerF / forceF) * MAX_FORCE;
+                        acc += steerF * DISTRACT_FOLLOW_WEIGHT * wF;
+                    }
+                }
+
                 // Deliberate, behaviour-driven steering only - neighbours, targets and (below)
                 // the predator - captured BEFORE turbulence and the boundary push are added.
                 // The flare pose keys off deceleration a bird CHOSE, and without this split a
@@ -6122,10 +6269,11 @@ ${updateNearestCode}
                 float accLen = length(acc);
                 if (accLen > accCap) acc = (acc / accLen) * accCap;
 
-                // Vertical drag (see VERTICAL_DRAG). Applied after the cap so it is a genuine cost
-                // the bird cannot steer its way out of - sustained climbs and dives bleed away,
-                // level flight is untouched. Zero by default.
-                if (uVerticalDrag > 0.0001) acc.y -= vel.y * uVerticalDrag;
+                // Vertical drag (see VERTICAL_DRAG_UP / _DOWN). Applied after the cap so it is a
+                // genuine cost the bird cannot steer its way out of - sustained climbs and dives
+                // bleed away, level flight is untouched, and a climb bleeds harder than a dive.
+                if (vel.y > 0.0) { if (uVerticalDragUp > 0.0001) acc.y -= vel.y * uVerticalDragUp; }
+                else             { if (uVerticalDragDown > 0.0001) acc.y -= vel.y * uVerticalDragDown; }
 
                 vec3 oldVel = vel;
                 float oldVLen = length(oldVel);
@@ -6259,6 +6407,8 @@ ${updateNearestCode}
         const BIRD_SHADER_DEFINES = `
             #define FLAP_UCURVE ${FLAP_UCURVE.toFixed(2)}
             #define FLAP_SLOW_START ${FLAP_SLOW_START.toFixed(3)}
+            #define FLAP_FAST_START ${FLAP_FAST_START.toFixed(3)}
+            #define FLAP_FAST_FULL ${FLAP_FAST_FULL.toFixed(3)}
             #define FLAP_SLOW_FULL ${FLAP_SLOW_FULL.toFixed(3)}
             #define FLAP_DIVE_START_SIN ${FLAP_DIVE_START_SIN.toFixed(3)}
             #define FLAP_DIVE_FULL_SIN ${FLAP_DIVE_FULL_SIN.toFixed(3)}
@@ -6452,7 +6602,7 @@ ${updateNearestCode}
                 // Cruising fast costs more than cruising slow, but only while roughly level:
                 // speed picked up in a dive is free, so it must not read as effort.
                 float levelness = 1.0 - smoothstep(0.2, 0.6, abs(climbSin));
-                float cruiseDemand = speedNorm * levelness;
+                float cruiseDemand = smoothstep(FLAP_FAST_START, FLAP_FAST_FULL, speedNorm) * levelness;
                 // ...and cruising SLOW costs even more: percent-time-flapping is U-shaped in
                 // speed with its minimum at the middle of the band (the minimum-power speed)
                 // and its maximum at the slow end. This is the left arm of that U; cruiseDemand
@@ -7472,6 +7622,8 @@ ${DEBUG_DISTRACT ? `
                 velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
                 velocityUniforms["uCohWingspans"].value = Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) * radiusComp * countSpacing;
                 velocityUniforms["uAlignWingspans"].value = ALIGNMENT_WINGSPANS * radiusComp * countSpacing;
+                velocityUniforms["uFollowWingspans"].value = DISTRACT_FOLLOW_WINGSPANS * radiusComp * countSpacing;
+                velocityUniforms["uReactionHop"].value = REACTION_HOP_WINGSPANS * radiusComp * countSpacing;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
                 velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
             }
@@ -7545,6 +7697,11 @@ ${DEBUG_DISTRACT ? `
             // through Vector4.toArray on every upload, so the entries are mutated in place and
             // `value` is never reassigned.
             velocityUniforms["uDistract"] = { value: distractUniform };
+            velocityUniforms["uDistractState"] = { value: null };   // set once the state pass exists
+            velocityUniforms["uDistractRow"] = { value: 0.0 };
+            velocityUniforms["uReactionSteps"] = { value: REACTION_TIME_MS / PHYSICS_STEP };
+            velocityUniforms["uReactionHop"] = { value: REACTION_HOP_WINGSPANS };
+            if (distractLocTarget) velocityUniforms["uDistractState"].value = distractLocTarget.texture;
             velocityUniforms["activeBoids"] = { value: activeBoids };
             velocityUniforms["turbRotationMatrix"] = { value: new THREE.Matrix3() };
             velocityUniforms["uMinSpeed"] = { value: MIN_SPEED };
@@ -7554,6 +7711,7 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uBirdSize"] = { value: BIRD_SIZE * BIRD_SIZE_FACTOR };
             velocityUniforms["uCohWingspans"] = { value: Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) };
             velocityUniforms["uAlignWingspans"] = { value: ALIGNMENT_WINGSPANS };
+            velocityUniforms["uFollowWingspans"] = { value: DISTRACT_FOLLOW_WINGSPANS };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
             velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
             velocityUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
@@ -8536,6 +8694,11 @@ ${DEBUG_DISTRACT ? `
             get positionVariable(){ return positionVariable; },
             get velocityVariable(){ return velocityVariable; },
             get shownBirds()      { return smoothActiveBoids; },
+            get velocityUniforms() { return velocityUniforms; },
+            get distractStateTarget() { return distractLocTarget; },   // pixel 2i position, 2i+1 velocity
+            get distractMax()     { return DISTRACT_MAX; },
+            get distractHistory() { return DISTRACT_HISTORY; },
+            get distractStateRow() { return distractStateRow; },
             get simulatedBirds()  { return velocityUniforms ? velocityUniforms['activeBoids'].value : 0; },
             get instanceCount()   { return birdMesh ? birdMesh.geometry.instanceCount : 0; },
             get lodLevel()        { return birdLodLevel; },
@@ -9072,16 +9235,26 @@ ${DEBUG_DISTRACT ? `
         }
 
         // Shared uniform setup for both point-pass modes.
-        // --- DEBUG_DISTRACT markers ------------------------------------------------------------
-        // Where is the bird in slot i right now? One point per bird, and the one whose spawn ID
-        // matches slot i writes its world position to pixel i - the same trick the tap-to-inspect
-        // pick uses to find a bird without scanning a quarter of a million texels on the CPU.
-        function distractEnsureMarkers() {
-            if (!DEBUG_DISTRACT || distractMarkers || !renderer || !gpuInitialized || !birdMesh) return;
+        // --- Where the initiators are: a state texture the velocity shader reads -------------
+        // The followers (DISTRACT_FOLLOW_*) need each initiator's position and heading, and the
+        // sort scrambles which texel a bird lives in every pass, so nothing on the CPU knows
+        // where to look. One point per bird instead: every bird reads its own texel, and the one
+        // whose spawn ID matches slot i lands on pixel 2i with its position and 2i+1 with its
+        // velocity - the same trick the tap-to-inspect pick uses. It stays on the GPU, no
+        // readback, so it costs one small point pass per physics step and only while a slot is
+        // live. The DEBUG_DISTRACT triangles read the same texture back, one row, when on.
+        // The texture is DISTRACT_HISTORY rows tall and the pass writes one row per step, round
+        // robin, so a follower can read the initiator as it was some steps ago (REACTION_TIME_MS).
+        // Each pixel's .w is the bird's spawn ID + 1, so a row still holding a previous
+        // occupant of the slot - or nothing - is recognisable and ignored.
+        function distractEnsureState() {
+            if (distractLocTarget || !renderer) return;
             markFrameAsOutlier();   // a shader compile is not a flock problem
 
             const geo = new THREE.InstancedBufferGeometry();
-            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+            // Two vertices per bird: which=0 writes its position, which=1 its velocity.
+            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+            geo.setAttribute('which', new THREE.BufferAttribute(new Float32Array([0, 1]), 1));
             const refs = new Float32Array(MAX_BIRDS * 2);
             for (let i = 0; i < MAX_BIRDS; i++) {
                 refs[i * 2] = ((i % WIDTH) + 0.5) / WIDTH;
@@ -9093,14 +9266,20 @@ ${DEBUG_DISTRACT ? `
             distractLocMaterial = new THREE.ShaderMaterial({
                 uniforms: {
                     texturePosition: { value: null },
-                    uDistract: { value: distractUniform }   // the live slots, shared not copied
+                    textureVelocity: { value: null },
+                    uDistract: { value: distractUniform },  // the live slots, shared not copied
+                    uRow: { value: 0.0 }
                 },
                 vertexShader: `
                     #define DISTRACT_MAX ${DISTRACT_MAX}
-                    #define DISTRACT_MAX_F ${DISTRACT_MAX}.0
+                    #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
+                    #define DISTRACT_HISTORY ${DISTRACT_HISTORY.toFixed(1)}
                     attribute vec2 reference;
+                    attribute float which;
                     uniform sampler2D texturePosition;
+                    uniform sampler2D textureVelocity;
                     uniform vec4 uDistract[DISTRACT_MAX];
+                    uniform float uRow;
                     varying vec4 vOut;
                     void main() {
                         gl_PointSize = 1.0;
@@ -9109,9 +9288,13 @@ ${DEBUG_DISTRACT ? `
                         vec4 posData = texture2D(texturePosition, reference);
                         for (int i = 0; i < DISTRACT_MAX; i++) {
                             if (abs(posData.w - uDistract[i].x) < 0.5) {
-                                // Land on pixel i, dead centre.
-                                gl_Position = vec4(((float(i) + 0.5) / DISTRACT_MAX_F) * 2.0 - 1.0, 0.0, 0.0, 1.0);
-                                vOut = vec4(posData.xyz, 1.0);
+                                // Land on pixel 2i or 2i+1 of this step's row, dead centre.
+                                float px = float(i) * 2.0 + which;
+                                gl_Position = vec4(((px + 0.5) / DISTRACT_STATE_W) * 2.0 - 1.0,
+                                                   ((uRow + 0.5) / DISTRACT_HISTORY) * 2.0 - 1.0, 0.0, 1.0);
+                                float tag = posData.w + 1.0;   // spawn ID + 1: 0 means never written
+                                vOut = (which < 0.5) ? vec4(posData.xyz, tag)
+                                                     : vec4(texture2D(textureVelocity, reference).xyz, tag);
                             }
                         }
                     }
@@ -9127,14 +9310,56 @@ ${DEBUG_DISTRACT ? `
             distractLocPoints.layers.enableAll();
             distractLocScene = new THREE.Scene();
             distractLocScene.add(distractLocPoints);
-            distractLocTarget = new THREE.WebGLRenderTarget(DISTRACT_MAX, 1, {
+            distractLocTarget = new THREE.WebGLRenderTarget(DISTRACT_MAX * 2, DISTRACT_HISTORY, {
                 format: THREE.RGBAFormat, type: THREE.FloatType,
                 minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
                 depthBuffer: false, stencilBuffer: false
             });
+            // Start with every row empty (tag 0), so no stale history can ever be read.
+            const prev0 = renderer.getRenderTarget();
+            renderer.setRenderTarget(distractLocTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            renderer.setRenderTarget(prev0);
+            if (velocityUniforms && velocityUniforms.uDistractState) {
+                velocityUniforms.uDistractState.value = distractLocTarget.texture;
+            }
+        }
 
-            // The marker itself: a triangle with its apex at the origin pointing DOWN, so the
-            // mesh sits at the point it indicates and the body hangs above it.
+        // Per physics step, before the velocity pass that reads it. Skipped while nothing is
+        // distracted: the shader tests the slot uniform before it samples, so a stale texture is
+        // never read.
+        function updateDistractState() {
+            if (DISTRACT_FOLLOW_WEIGHT <= 0.0 && !DEBUG_DISTRACT) return;
+            if (!renderer || !gpuInitialized || !birdMesh) return;
+            if (!distractSlots.some(d => d.id >= 0)) return;
+            distractEnsureState();
+            distractLocMaterial.uniforms.texturePosition.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
+            distractLocMaterial.uniforms.textureVelocity.value = gpuCompute.getCurrentRenderTarget(velocityVariable).texture;
+            distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
+            // Next row, round robin. Only that row is cleared and written; the others are the
+            // history the followers read back through.
+            distractStateRow = (distractStateRow + 1) % DISTRACT_HISTORY;
+            distractLocMaterial.uniforms.uRow.value = distractStateRow;
+            distractLocTarget.scissor.set(0, distractStateRow, DISTRACT_MAX * 2, 1);
+            distractLocTarget.scissorTest = true;
+            const prevTarget = renderer.getRenderTarget();
+            renderer.setRenderTarget(distractLocTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            renderer.render(distractLocScene, camera);
+            renderer.setRenderTarget(prevTarget);
+            distractLocTarget.scissorTest = false;
+            velocityUniforms.uDistractState.value = distractLocTarget.texture;
+            velocityUniforms.uDistractRow.value = distractStateRow;
+        }
+
+        // --- DEBUG_DISTRACT markers: one downward triangle per slot, over the bird it marks ----
+        function distractEnsureMarkers() {
+            if (!DEBUG_DISTRACT || distractMarkers || !renderer || !gpuInitialized || !birdMesh) return;
+            distractEnsureState();
+            // A triangle with its apex at the origin pointing DOWN, so the mesh sits at the point
+            // it indicates and the body hangs above it.
             const tri = new THREE.BufferGeometry();
             tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
                 0.0, 0.0, 0.0,   -0.5, 1.0, 0.0,   0.5, 1.0, 0.0,
@@ -9151,28 +9376,19 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
-        // Per rendered frame: find the marked birds and hang a triangle over each. The readback
-        // is three pixels and only happens while something is actually distracted.
+        // Per rendered frame: read the state texture back (the positions the last physics step
+        // wrote) and hang a triangle over each marked bird. Only while something is distracted.
         function updateDistractMarkers() {
             if (!DEBUG_DISTRACT) return;
             distractEnsureMarkers();
             if (!distractMarkers) return;
             const anyLive = distractSlots.some(d => d.id >= 0);
-            if (!anyLive) {
+            if (!anyLive || !distractLocTarget) {
                 for (const m of distractMarkers) m.visible = false;
                 return;
             }
             markFrameAsOutlier();   // the readback syncs the pipeline; don't let it read as low FPS
-            distractLocMaterial.uniforms.texturePosition.value =
-                gpuCompute.getCurrentRenderTarget(positionVariable).texture;
-            distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
-            const prevTarget = renderer.getRenderTarget();
-            renderer.setRenderTarget(distractLocTarget);
-            renderer.setClearColor(0x000000, 0);
-            renderer.clear();
-            renderer.render(distractLocScene, camera);
-            renderer.readRenderTargetPixels(distractLocTarget, 0, 0, DISTRACT_MAX, 1, distractLocBuf);
-            renderer.setRenderTarget(prevTarget);
+            renderer.readRenderTargetPixels(distractLocTarget, 0, distractStateRow, DISTRACT_MAX * 2, 1, distractLocBuf);
 
             // Size and stand-off scale with the bird, so the marker stays readable whether the
             // flock is 1,500 big birds or 22,000 small ones.
@@ -9181,10 +9397,11 @@ ${DEBUG_DISTRACT ? `
             const gap = Math.max(wingspan * 1.5, 4.0);
             for (let i = 0; i < DISTRACT_MAX; i++) {
                 const m = distractMarkers[i];
-                const found = distractLocBuf[i * 4 + 3] > 0.5;
+                const o = (i * 2) * 4;                     // the position pixel of slot i
+                const found = distractLocBuf[o + 3] > 0.5;
                 m.visible = found;
                 if (!found) continue;
-                m.position.set(distractLocBuf[i * 4], distractLocBuf[i * 4 + 1] + gap, distractLocBuf[i * 4 + 2]);
+                m.position.set(distractLocBuf[o], distractLocBuf[o + 1] + gap, distractLocBuf[o + 2]);
                 m.scale.setScalar(size);
                 m.quaternion.copy(camera.quaternion);   // billboard: always face the viewer
             }
@@ -9665,8 +9882,10 @@ ${DEBUG_DISTRACT ? `
                         velocityUniforms["uTargetAWeight"].value = targetAWeight;
                         velocityUniforms["uTargetBWeight"].value = targetBWeight;
 
-                        // Who is chasing something of their own this step (see the DISTRACT_* block).
+                        // Who is chasing something of their own this step (see the DISTRACT_* block),
+                        // and where they are, for the birds that will follow them.
                         stepDistractions(PHYSICS_STEP);
+                        updateDistractState();
 
                         // Wind logic
                         if (!ENABLE_WIND) {}
