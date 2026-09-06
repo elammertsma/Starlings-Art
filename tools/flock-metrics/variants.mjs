@@ -107,6 +107,10 @@ export const VARIANTS = {
   kickroom_sal4: { patches: [K('DISTRACT_MAX', '8'), SALIENCE('4.0')] },
   kickroom_r16: { patches: [K('DISTRACT_MAX', '8'), FOLLOW_R('16.0')] },
   kickroom_w2: { patches: [K('DISTRACT_MAX', '8'), FOLLOW('2.0')] },
+  // Reaction time (REACTION_TIME_MS): the control, and a field-speed setting.
+  kickroom_react0: { patches: [K('DISTRACT_MAX', '8'), K('REACTION_TIME_MS', '0')] },
+  kickroom_react40: { patches: [K('DISTRACT_MAX', '8'), K('REACTION_TIME_MS', '40')] },
+  react0: { patches: [K('REACTION_TIME_MS', '0')] },
   // Selectivity sweep on the contrast band. The shipped 45/70 sits at the flock oddity p90, where
   // only a real outlier trips it; _lo drops it to just above the p50 (~27), which fires on a large
   // minority of neighbours and behaves like a general alignment boost.
