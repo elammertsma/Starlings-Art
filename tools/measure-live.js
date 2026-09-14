@@ -13,7 +13,9 @@
  *               percent, the jittery build measured 29%
  *   bank        mean and p90 |bank| angle
  *   brake       mean and p95 of the deliberate-deceleration signal (drives the flare pose)
- *   speedNorm   p10/p50/p90 of where the flock sits in its own speed band
+ *   speedNorm   p10/p50/p90 of where the flock sits in its own speed band (clamped at 1)
+ *   burst%      share of birds above the CRUISE cap - the burst ceiling being spent
+ *   mph         measured airspeed, mean / p99 / max, via the sim's own metresPerUnit()
  *
  * >>> Runs a VISIBLE browser on purpose. A hidden or headless page stops compositing,
  * >>> rAF stalls, and you measure a frozen flock. Do not "fix" that by faking the clock:
@@ -53,7 +55,8 @@ const spec = args.variants
   };
   const f = (v, n = 2) => Number.isFinite(v) ? v.toFixed(n) : '—';
 
-  console.log('\nvariant        buckets  fps   flip%   bank°  p90°   brake  p95    sn p10/p50/p90');
+  console.log('\nvariant        buckets  fps   flip%   bank°  p90°   brake  p95    sn p10/p50/p90' +
+              '   burst%  mph mean/p99/max');
   runs.forEach((r, i) => {
     const bs = (r.b || []).filter(b => b.flipShare != null);
     const label = (spec[i].label || spec[i].name).slice(0, 13).padEnd(13);
@@ -63,7 +66,9 @@ const spec = args.variants
       `${f(avg(bs, 'flipShare'), 1).padStart(5)}  ${f(avg(bs, 'bankMeanDeg'), 1).padStart(5)}  ` +
       `${f(avg(bs, 'bankP90Deg'), 1).padStart(5)}  ${f(avg(bs, 'brakeMean')).padStart(5)}  ` +
       `${f(avg(bs, 'brakeP95')).padStart(5)}  ` +
-      `${f(avg(bs, 'snP10')).padStart(4)}/${f(avg(bs, 'snP50'))}/${f(avg(bs, 'snP90'))}`);
+      `${f(avg(bs, 'snP10')).padStart(4)}/${f(avg(bs, 'snP50'))}/${f(avg(bs, 'snP90'))}   ` +
+      `${f(avg(bs, 'burstPct'), 2).padStart(5)}   ` +
+      `${f(avg(bs, 'mphMean'), 1)}/${f(avg(bs, 'mphP99'), 1)}/${f(avg(bs, 'mphMax'), 1)}`);
   });
 
   if (runs.errors && runs.errors.length) {

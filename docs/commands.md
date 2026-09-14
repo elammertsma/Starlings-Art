@@ -199,3 +199,16 @@ without secrets), the release build falls back to debug signing instead of faili
 
 `tools:shot` and `tools:measure` need `npm run web` running in another terminal. Full guide,
 including how to extend them: **[TESTING.md](TESTING.md)**.
+
+### URL parameters
+
+Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
+
+| Parameter | Effect |
+|---|---|
+| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: bird size, neighbour radii, the live speed band, and the flock's speed in mph with the world scale it is derived from. Hidden without this — it is a development readout, not part of the piece. |
+| `?birds=N` | Start with N birds instead of the size-derived default |
+| `?quality=low\|high\|ultra` | Force a rendering tier |
+| `?mp` | Start with the secret monogram revealed |
+| `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
+| `?wallpaper`, `?powersave` | Set by the Android wallpaper engine; not meant to be typed by hand |

@@ -93,7 +93,14 @@ textures back per frame. Reports, per 5-second bucket:
 | `flip%` | share of samples where a bird **reversed** its turn direction — smooth flight is a few percent; the jittery build measured 29% |
 | `bank°`, `p90°` | mean and 90th-percentile bank angle |
 | `brake`, `p95` | the deliberate-deceleration signal that drives the flare pose |
-| `sn p10/p50/p90` | where the flock sits within its own speed band |
+| `sn p10/p50/p90` | where the flock sits within its own speed band (clamped at 1, so it cannot see a burst) |
+| `burst%` | share of birds above the **cruise** cap — the `BURST_CEILING` being spent |
+| `mph mean/p99/max` | measured airspeed in real units, via the sim's own `metresPerUnit()` |
+
+`mph` is a real measurement, not the model readout in the debug panel: it converts each
+sampled bird's speed through the scale the bank calibration fixes (see `metresPerUnit()` in
+the sim). Use it to check that a change to the speed model moved what you meant it to —
+a burst ceiling should move `burst%` and `mph max` and leave `mph mean` alone.
 
 A variants file (see [`tools/variants.example.js`](../tools/variants.example.js)) turns this into
 an A/B rig: each entry is a patch applied to a scratch copy of the sim. **Change one knob per
@@ -102,6 +109,20 @@ for nearly all of it — only visible because they were isolated.
 
 Give it enough time. Short runs are dominated by the flock's growth phase, when the bird count
 is still ramping and the numbers are worse than the settled state.
+
+**If Chrome will not start**, pass its flags through `STARLINGS_CHROME_FLAGS` rather than
+editing the tool — a container running as root needs `--no-sandbox`, a machine with no GPU
+needs the SwiftShader trio:
+
+```bash
+CHROME_PATH=/path/to/chrome \
+STARLINGS_CHROME_FLAGS='--no-sandbox --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader' \
+npm run tools:measure
+```
+
+Software rendering is a last resort for this tool specifically: it runs the flock at a few
+frames a second, which is the slow-clock regime rule 2 below warns about. Treat what it
+prints as an A/B between two builds, never as an absolute number.
 
 ---
 

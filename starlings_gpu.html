@@ -545,6 +545,9 @@
                 <div>MIN_SPEED: <span id="val-min-speed">--</span></div>
                 <div>MAX_SPEED: <span id="val-max-speed">--</span></div>
                 <div>MAX_TURN: <span id="val-max-turn">--</span></div>
+                <div>SPEED_MPH: <span id="val-speed-mph">--</span></div>
+                <div>BURST_MPH: <span id="val-burst-mph">--</span></div>
+                <div>SCALE: <span id="val-world-scale">--</span></div>
             </div>
         </div>
 
@@ -926,6 +929,10 @@
         // Shareable reveal link: ?mp presets the secret monogram on from the first frame,
         // no long-press needed. The long-press still toggles it off (and back) as usual.
         const SECRET_PRESET = STARLINGS_PARAMS.has('mp');
+        // Dynamic-parameter panel. The toggle button is display:none in the stylesheet - it is a
+        // development readout, not part of the piece - so ?debug is what puts it on screen. The
+        // button then opens and closes the panel as usual.
+        const DEBUG_UI = STARLINGS_PARAMS.has('debug');
 
         // How long the sim can be hidden/off-screen before we re-seed the flock on return.
         // Under this, we pause and seamlessly continue; over it, birds start fresh (with a gentle fade-in).
@@ -1170,6 +1177,35 @@
             const omegaRef = (BANK_TURN_RATE_REF_DEG * Math.PI / 180) / 60;  // rad per 60fps frame
             return (vMid * omegaRef) / Math.tan(BANK_AT_REF_DEG * Math.PI / 180);
         }
+        // -- World scale (metres per world unit) --
+        // The simulation has no built-in unit of length. The only thing that fixes one is the
+        // bank mapping above: g_eff is chosen so a real starling reference holds (60 deg of bank
+        // at a sustained 81 deg/s turn, which is the coordinated-turn relation at 12 m/s under
+        // real gravity), so equating that g_eff to 9.81 m/s^2 IS a statement of scale. Two
+        // independent properties of the flock agree with the scale it gives: the minimum turn
+        // radius at the speed cap comes out at 7.8-10.3 m against the 8.5 m the bank reference
+        // was derived from, and a 1,200-bird flock measures ~50 m across against the 20-80 m of
+        // Ballerini et al. (2008). The DRAWN bird does not agree - the mesh spans ~1.15 m where a
+        // starling spans 0.40 m - but that oversize is deliberate (a life-size bird is invisible
+        // at flock distance) and it is the mesh that is stylised, not the flight model.
+        //
+        // Consequence worth knowing before reaching for SPEED_MULT: scaling the whole speed band
+        // by k scales vMid by k, hence g_eff by k, hence metres-per-unit by 1/k - so the flock's
+        // speed in mph is EXACTLY unchanged. SPEED_MULT does not make the birds fly faster; it
+        // makes the world smaller, while multiplying every turn radius (v^2 / MAX_FORCE) by k^2.
+        const GRAVITY_MS2 = 9.80665;
+        const MPS_TO_MPH = 2.2369363;
+        // Re-derived on demand: bankGEff() tracks the live speed band, which moves with flock size.
+        function metresPerUnit() {
+            return GRAVITY_MS2 / (bankGEff() * 3600.0); // g_eff is units per (1/60 s)^2
+        }
+        // A speed in units per 60fps frame - the unit MIN_SPEED/MAX_SPEED are in - as mph.
+        function speedToMph(v) {
+            return v * 60.0 * metresPerUnit() * MPS_TO_MPH;
+        }
+        // Where the flock actually sits in its band, measured live (the speedNorm p50 in the
+        // FLAP_UCURVE calibration note). Debug readout only - nothing flies to it.
+        const SPEED_MEDIAN_NORM = 0.47;
         const BIRD_SIZE_VARIANCE = 0.1 // 0.2. Per-bird random size spread. 0.2 = birds spawn up to 20% larger or smaller.
         const BIRD_WINGSPAN_HALF = 4.0 // Half-wingspan in unit-geometry space (wing tips sit at x = ±4.0). Must match the bird geometry.
 
@@ -1197,6 +1233,61 @@
         const SPEED_ACCEL_PER_SEC = 0.6;  // speed-up cap as a fraction of the (MAX-MIN) speed range, per second
         const SPEED_DECEL_PER_SEC = 1.5;  // slow-down cap, same units (faster than accel = flaring to brake)
         const SPEED_SLOPE_BIAS    = 0.8;  // diving eases accel / climbing tightens it (0 = none, 1 = strong)
+
+        // Change 2: burst overspeed. A second, event-gated ceiling ABOVE the cruise band, so a
+        // dash is exceptional rather than a wider everyday envelope. The cruise band, and with it
+        // every number derived from it, is untouched.
+        //
+        // Why not simply raise MAX_SPEED: the flock fills whatever band it is given - measured
+        // speedNorm percentiles are p10 0.08 / p50 0.47 / p90 0.85 (see FLAP_UCURVE) - so
+        // mean-over-max is pinned near 0.70 wherever the limits are put. A starling cruises
+        // ~12 m/s and dashes past 22 m/s, a ratio of 0.54, and solving for that out of a
+        // uniformly-filled band needs MIN/MAX ~ 0.075: a 13:1 band with a floor below stall,
+        // and every band-normalised threshold in this file (FLAP_SLOW/FAST, MORPH_FOLD, the
+        // per-second speed caps, qDyn) re-tuned around it. A separate ceiling costs none of that.
+        //
+        // The number: metresPerUnit() puts the cruise cap at ~37 mph at every flock size, so
+        // 1.33x is 50 mph (22.4 m/s). It is deliberately a multiple of MAX_SPEED rather than an
+        // absolute speed, so it tracks the band as the flock size moves it.
+        const BURST_CEILING = 1.33;  // burst ceiling, as a multiple of MAX_SPEED. 1.0 = off (neutral).
+        // Opening the ceiling is permission, not a reason: every steering force builds its
+        // desired velocity from uMaxSpeed, so the along-track pull vanishes exactly as a bird
+        // reaches the cruise cap. This is the dash itself. Applied outside the steering budget
+        // for the same reason vertical drag is - the budget is saturated ~96% of the time.
+        const BURST_THRUST = 0.5;    // along-track thrust while bursting, as a fraction of MAX_FORCE.
+        // The gates, each 0-1; a bird's burst weight is the strongest of them. Keep the total
+        // duty cycle low: a bird at the ceiling is ~0.9 units/frame above the median, so ~1% of
+        // the flock bursting at once moves the flock mean by ~1%.
+        const BURST_ON_PREDATOR = 1.0;   // fleeing the pointer, ramped by how close it is
+        const BURST_ON_DISTRACT = 1.0;   // a distraction initiator (DISTRACT_MEAN_CONCURRENT at a time)
+        const BURST_ON_DIVE     = 0.7;   // steep descent. The broadest gate, hence the shortest leash.
+        const BURST_DIVE_START_SIN = 0.34; // sin(20 deg) - descent at which the dive gate opens
+        const BURST_DIVE_FULL_SIN  = 0.71; // sin(45 deg) - ...and is fully open
+        // Nothing else is needed to keep a burst brief: at SPEED_ACCEL_PER_SEC the climb from
+        // the median to the ceiling takes ~1.8 s level and ~1.0 s in a full dive (the slope bias
+        // pays for the rest), and the bleed back takes ~0.75 s at SPEED_DECEL_PER_SEC. A gate
+        // that flickers never cashes out, so the rate limiter is the timer.
+        //
+        // Note the gates are weights, so only a gate of 1.0 reaches the full ceiling: a predator
+        // flee and a distraction initiator get the whole 50 mph, while a dive at 0.7 tops out at
+        // mix(1, 1.33, 0.7) = 1.23x the cruise cap, about 47 mph. That is deliberate - a stoop is
+        // fast, an escape is faster - and it is also the safety margin on the broadest gate.
+        //
+        // Measured (measure-live's burst%/mph columns, ceiling off vs on, one knob, ~170k
+        // per-bird samples each): mean airspeed 25.86 -> 26.01 mph, i.e. the flock mean moves
+        // 0.6%; peak observed 38.3 -> 47.0 mph, which is the dive gate's own ceiling to within
+        // the velocity noise - so a dashing bird does traverse the full ~1 s acceleration ramp
+        // rather than stalling part way up it; duty cycle 0.00% -> 1.17%, and the tail thins the
+        // whole way up (0.33% past 1.05x the cruise cap, 0.10% past 1.20x) rather than piling up
+        // against the ceiling. There was no pointer in that run and distractions are ~2 birds at
+        // a time, so essentially all of that 1.17% is the dive gate - which is the one to watch.
+        // CAVEAT: 250 birds on a software renderer at a few fps, which is not the shipping
+        // regime. Re-measure on a GPU before trusting the duty cycle, since the dive gate scales
+        // with how much vertical the flock is actually doing.
+        //
+        // Every one of these is a no-op at burstGate 0, which is what makes this safe to add to
+        // a tuned build: the ceiling, the thrust, the qDyn denominator and the spRange all fall
+        // back to exactly their old values, and the measured baseline duty of 0.00% confirms it.
 
 
 
@@ -3759,6 +3850,8 @@
             }
 
             if (debugToggle && debugPanel) {
+                // The stylesheet hides the button; ?debug is what puts it on screen.
+                if (DEBUG_UI) debugToggle.style.display = 'flex';
                 debugToggle.addEventListener('click', () => {
                     const isHidden = window.getComputedStyle(debugPanel).display === 'none';
                     debugPanel.style.display = isHidden ? 'block' : 'none';
@@ -5003,6 +5096,13 @@
             const float uSpeedAccelPerSec = ${glslFloat(SPEED_ACCEL_PER_SEC)};
             const float uSpeedDecelPerSec = ${glslFloat(SPEED_DECEL_PER_SEC)};
             const float uSpeedSlopeBias = ${glslFloat(SPEED_SLOPE_BIAS)};
+            const float uBurstCeiling = ${glslFloat(BURST_CEILING)};
+            const float uBurstThrust = ${glslFloat(BURST_THRUST)};
+            const float uBurstOnPredator = ${glslFloat(BURST_ON_PREDATOR)};
+            const float uBurstOnDistract = ${glslFloat(BURST_ON_DISTRACT)};
+            const float uBurstOnDive = ${glslFloat(BURST_ON_DIVE)};
+            const float uBurstDiveStartSin = ${glslFloat(BURST_DIVE_START_SIN)};
+            const float uBurstDiveFullSin = ${glslFloat(BURST_DIVE_FULL_SIN)};
             const float uEffortThreshold = ${glslFloat(FLAP_EFFORT_THRESHOLD)};
             uniform float uBankGEff;
             const float uVisionBlindCos = ${glslFloat(Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180))};
@@ -5249,6 +5349,9 @@
                 // uniform array may only be indexed by a constant expression or a loop counter.
                 float distracted = 0.0;
                 vec3 dDir = vec3(0.0, 0.0, 1.0);
+                // How hard this bird is dashing (see BURST_CEILING). Accumulated as the reasons
+                // to dash are found, strongest wins, and cashed in at the speed limits below.
+                float burstGate = 0.0;
                 for (int i = 0; i < DISTRACT_MAX; i++) {
                     if (abs(spawnId - uDistract[i].x) < 0.5) {
                         distracted = 1.0;
@@ -6051,6 +6154,9 @@ ${updateNearestCode}
                     if (pdSq > 0.0001 && pdSq < 22500.0) {
                         float pLen = sqrt(pdSq);
                         float pushWeight = (1.0 - (pLen / 150.0)) * PREDATOR_WEIGHT;
+                        // A bird with something on its tail may spend the burst ceiling. Ramped
+                        // on the same proximity term as the push, so it fades with the threat.
+                        burstGate = max(burstGate, uBurstOnPredator * (1.0 - (pLen / 150.0)));
                         vec3 flee = vec3(pd.x, pd.y, 0.0); // Flee mostly in XY plane
                         float fLen = length(flee);
                         if (fLen > 0.0001) {
@@ -6161,7 +6267,16 @@ ${updateNearestCode}
                 float sizeMul = birdSizeMul(spawnId);
                 float accelMul = mix(1.0, 1.0 / max(sizeMul, 0.2), uMassSpread);
                 float birdMinSpeed = uMinSpeed;
-                float birdMaxSpeed = uMaxSpeed;
+                // The rest of the burst gates (see BURST_CEILING). A distraction initiator is
+                // already the sim's "quick manoeuvre" event, and a steep descent is the one a
+                // real starling actually reaches its top speed in.
+                burstGate = max(burstGate, uBurstOnDistract * distracted);
+                burstGate = max(burstGate, uBurstOnDive *
+                    smoothstep(uBurstDiveStartSin, uBurstDiveFullSin, -visHeading.y));
+                burstGate = clamp(burstGate, 0.0, 1.0);
+                // The ceiling is the ONLY thing the gate moves. The band itself - and every
+                // threshold normalised against it - stays exactly where it was tuned.
+                float birdMaxSpeed = uMaxSpeed * mix(1.0, uBurstCeiling, burstGate);
 
                 // --- The bank IS the turn (see BANK_COUPLING / BANK_ROLL_*) -----------------------
                 // Everything above decided where this bird WANTS to go. Turning it is a separate
@@ -6248,7 +6363,10 @@ ${updateNearestCode}
                 float latCap = MAX_FORCE * accelMul;
                 if (uLiftLimitedTurns > 0.0001) {
                     float curSpeed = length(vel);
-                    float qDyn = clamp((curSpeed * curSpeed) / max(birdMaxSpeed * birdMaxSpeed, 1e-5), 0.0, 1.0);
+                    // Against uMaxSpeed, not birdMaxSpeed: a burst must not inflate the
+                    // denominator and quietly cut the lateral budget of the bird using it. The
+                    // clamp means a bird above the cruise cap simply gets the full budget.
+                    float qDyn = clamp((curSpeed * curSpeed) / max(uMaxSpeed * uMaxSpeed, 1e-5), 0.0, 1.0);
                     latCap = MAX_FORCE * accelMul * mix(1.0, qDyn, clamp(uLiftLimitedTurns, 0.0, 1.0));
 
                     float along = dot(acc, visHeading);
@@ -6268,6 +6386,13 @@ ${updateNearestCode}
                 float accCap = length(vec2(latCap, MAX_FORCE));
                 float accLen = length(acc);
                 if (accLen > accCap) acc = (acc / accLen) * accCap;
+
+                // Burst thrust (see BURST_THRUST). Outside the steering budget, like the drag
+                // below and for the mirror-image reason: the along-track budget is saturated
+                // almost all the time, and every steering force aims at uMaxSpeed anyway, so a
+                // dash asked for through the budget would be clipped to nothing. This is the
+                // bird spending itself, not asking to be steered.
+                if (burstGate > 0.0001) acc += visHeading * (MAX_FORCE * uBurstThrust * burstGate);
 
                 // Vertical drag (see VERTICAL_DRAG_UP / _DOWN). Applied after the cap so it is a
                 // genuine cost the bird cannot steer its way out of - sustained climbs and dives
@@ -6332,7 +6457,11 @@ ${updateNearestCode}
                     float desiredSpeed = clamp(vLen, birdMinSpeed, birdMaxSpeed);
                     float oldSpeed = (oldVLen > 0.0001) ? oldVLen : desiredSpeed;
                     float stepScale = uDelta / 60.0;                     // frame-rate consistent
-                    float spRange   = max(birdMaxSpeed - birdMinSpeed, 0.001); // flock-size consistent
+                    // The CRUISE band, not the bird's current ceiling: a burst must extend how
+                    // far a bird may go, never how hard it may accelerate. Taking birdMaxSpeed
+                    // here would widen spRange by the burst factor and hand the bursting bird
+                    // 33% more acceleration than the tuning gives everyone else.
+                    float spRange   = max(uMaxSpeed - uMinSpeed, 0.001); // flock-size consistent
                     float slope     = clamp(-dir.y, -1.0, 1.0);          // >0 when descending (diving)
                     // Longitudinal inertia: a heavy bird is slow to change SPEED too, not just
                     // heading. This is the part the old agility knob could not express, and unlike a
@@ -6341,7 +6470,14 @@ ${updateNearestCode}
                     float accelCap  = uSpeedAccelPerSec * spRange * stepScale * max(1.0 + uSpeedSlopeBias * slope, 0.05) * accelMul;
                     float decelCap  = uSpeedDecelPerSec * spRange * stepScale * accelMul;
                     float newSpeed  = oldSpeed + clamp(desiredSpeed - oldSpeed, -decelCap, accelCap);
-                    newSpeed = clamp(newSpeed, birdMinSpeed, birdMaxSpeed);
+                    // The ceiling falls at the deceleration cap, never instantly. Gates close
+                    // abruptly (the pointer is released, a distraction expires), and a hard
+                    // clamp straight back to uMaxSpeed would snap the bird's speed down by a
+                    // third in one step - precisely the instant "X-wing" change SPEED_MOMENTUM
+                    // exists to prevent. No-op while a bird is inside the cruise band, which is
+                    // always true when BURST_CEILING is 1.0.
+                    float speedCeiling = max(birdMaxSpeed, oldSpeed - decelCap);
+                    newSpeed = clamp(newSpeed, birdMinSpeed, speedCeiling);
                     vel = dir * mix(desiredSpeed, newSpeed, clamp(uSpeedMomentum, 0.0, 1.0));
                 }
                 vLen = length(vel);
@@ -7648,6 +7784,9 @@ ${DEBUG_DISTRACT ? `
                 const minSpeedEl = document.getElementById('val-min-speed');
                 const maxSpeedEl = document.getElementById('val-max-speed');
                 const maxTurnEl = document.getElementById('val-max-turn');
+                const speedMphEl = document.getElementById('val-speed-mph');
+                const burstMphEl = document.getElementById('val-burst-mph');
+                const worldScaleEl = document.getElementById('val-world-scale');
 
                 if (birdSizeEl) birdSizeEl.textContent = BIRD_SIZE.toFixed(3);
                 if (sepDistEl) sepDistEl.textContent = SEPARATION_DIST_SQ.toFixed(1);
@@ -7660,6 +7799,17 @@ ${DEBUG_DISTRACT ? `
                 if (minSpeedEl) minSpeedEl.textContent = MIN_SPEED.toFixed(3);
                 if (maxSpeedEl) maxSpeedEl.textContent = MAX_SPEED.toFixed(3);
                 if (maxTurnEl) maxTurnEl.textContent = MAX_TURN_ANGLE.toFixed(3);
+                // Real-world speeds, via metresPerUnit() - see the comment there for where the
+                // scale comes from. These are what the MODEL flies to (the band, and the p50 the
+                // flock was measured to sit at within it), not a per-frame measurement of the
+                // GPU's velocity texture, which would cost a readback every frame.
+                if (speedMphEl) speedMphEl.textContent =
+                    speedToMph(MIN_SPEED + SPEED_MEDIAN_NORM * (MAX_SPEED - MIN_SPEED)).toFixed(1) +
+                    ' avg / ' + speedToMph(MAX_SPEED).toFixed(1) + ' cap';
+                if (burstMphEl) burstMphEl.textContent = BURST_CEILING > 1.0
+                    ? speedToMph(MAX_SPEED * BURST_CEILING).toFixed(1) + ' (x' + BURST_CEILING.toFixed(2) + ')'
+                    : 'off';
+                if (worldScaleEl) worldScaleEl.textContent = metresPerUnit().toFixed(3) + ' m/unit';
             }
         }
 
