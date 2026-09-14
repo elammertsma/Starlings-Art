@@ -9,7 +9,7 @@
          This file IS the site root (served as index.html on starlingsart.com), so the
          crawlable page content and these tags live here. Keep the primary keywords —
          "starling", "starlings", "murmuration", "murmurations" — present and natural. -->
-    <meta name="description" content="Watch a real-time, GPU-powered 3D starling murmuration — tens of thousands of starlings swirling at sunset over the windmills of Kinderdijk. Add birds, chase the flock, and discover how the murmuration simulation works.">
+    <meta name="description" content="Watch a real-time, 3D starling murmuration — tens of thousands of starlings swirling at sunset over the windmills of Kinderdijk. Add birds, chase the flock, and discover how the murmuration simulation works.">
     <meta name="keywords" content="starling, starlings, murmuration, murmurations, starling murmuration, starling murmurations, flocking simulation, boids, bird flocking, Kinderdijk, sunset, WebGL, generative art, live wallpaper">
     <meta name="author" content="Eric Lammertsma">
     <meta name="robots" content="index, follow, max-image-preview:large">
@@ -634,7 +634,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.40.0 build 308<br />
+                    Version 0.40.2 build 314<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1323,10 +1323,10 @@
         // summed over the tracked neighbours and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 1.0;        // Test 0.4-1.2.
-        const PAIR_FORCE_EQ_WINGSPANS = 1.5;  // Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 1.5;     // Repulsion at contact, relative to the far pull of 1.
-        const PAIR_FORCE_ATTRACT_RAMP = 5.0;  // How gradually the pull builds beyond the spacing.
+        const PAIR_FORCE_WEIGHT = 1.0;        // 1.0 / Test 0.4-1.2.
+        const PAIR_FORCE_EQ_WINGSPANS = 1.3;  // 1.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_CORE_GAIN = 1.5;     // 1.5 / Repulsion at contact, relative to the far pull of 1.
+        const PAIR_FORCE_ATTRACT_RAMP = 5.0;  // 5.0 / How gradually the pull builds beyond the spacing.
 
 
 
@@ -1460,7 +1460,7 @@
         // This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it
         // bleeds vertical velocity so level flight is an attractor, and the pressure then
         // stratifies along y. Raise with care and watch for banding at high counts.
-        const VERTICAL_DRAG_UP = 0.030;   // 0.008 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.02.
+        const VERTICAL_DRAG_UP = 0.010;   // 0.008 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.02.
         const VERTICAL_DRAG_DOWN = 0.004; // 0.004 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.008.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
