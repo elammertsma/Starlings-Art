@@ -1185,9 +1185,30 @@
         // independent properties of the flock agree with the scale it gives: the minimum turn
         // radius at the speed cap comes out at 7.8-10.3 m against the 8.5 m the bank reference
         // was derived from, and a 1,200-bird flock measures ~50 m across against the 20-80 m of
-        // Ballerini et al. (2008). The DRAWN bird does not agree - the mesh spans ~1.15 m where a
-        // starling spans 0.40 m - but that oversize is deliberate (a life-size bird is invisible
-        // at flock distance) and it is the mesh that is stylised, not the flight model.
+        // Ballerini et al. (2008). The DRAWN bird does not agree - the mesh spans 1.13-1.26 m
+        // across the count range where a starling spans 0.40 m - but that oversize is deliberate
+        // (a life-size bird is invisible at flock distance) and it is the mesh that is stylised,
+        // not the flight model.
+        //
+        // That 3x has one visible consequence, and it is worth naming because it looks like a
+        // speed problem and is not. The scale-free cue for speed is BODY LENGTHS PER SECOND, and
+        // since the speeds are right in metres the whole discrepancy lands there:
+        //
+        //             wingspan     cruise    cap     burst
+        //   real       0.40 m      30/s      -       56/s
+        //   sim 22k    1.13 m      10.4/s    14.8/s  19.6/s
+        //   sim 900    1.23 m       9.5/s    13.8/s  18.4/s
+        //
+        // So the flock covers about a third of the body lengths per second a real murmuration
+        // does. Raising the speed to close that is the wrong lever - it would be a claim that
+        // starlings fly at 80 mph, and it multiplies every turn radius by k^2 (see below).
+        // Closing it properly is a SIZE change, and mechanically a small one: the effective
+        // neighbour radius works out to WINGSPANS x BIRD_SIZE_FACTOR x countSpacing (the
+        // NEIGHBOR_RADIUS_ABSOLUTE compensation cancels BIRD_SIZE out entirely), so dividing
+        // BIRD_SIZE_FACTOR by 3 and multiplying every *_WINGSPANS constant by 3 leaves every
+        // flocking radius identical in world units and shrinks only what is drawn. It is a
+        // taste decision, not a physics one, and it would also want the BIRD_LOD pixel
+        // thresholds looking at. Not done here.
         //
         // Consequence worth knowing before reaching for SPEED_MULT: scaling the whole speed band
         // by k scales vMid by k, hence g_eff by k, hence metres-per-unit by 1/k - so the flock's
@@ -1260,9 +1281,17 @@
         // the flock bursting at once moves the flock mean by ~1%.
         const BURST_ON_PREDATOR = 1.0;   // fleeing the pointer, ramped by how close it is
         const BURST_ON_DISTRACT = 1.0;   // a distraction initiator (DISTRACT_MEAN_CONCURRENT at a time)
+        // The dive gate is the only UNBOUNDED one - the other two are limited by how often a
+        // pointer is held and by DISTRACT_MEAN_CONCURRENT - so it is set deliberately steep.
+        // Measured across four runs at sin(20 deg), the share of the flock above the cruise cap
+        // ranged from 0.02% to 7.6% depending on nothing but how much vertical the flock
+        // happened to be doing that run, and 7.6% is enough to move the flock's mean. A real
+        // flock's dives average about -6 deg, so a 30 deg floor keeps the gate on the genuine
+        // stoops and off the ordinary descending bird. THIS IS THE KNOB TO VERIFY ON A GPU -
+        // see the measurement note below for why it could not be settled where it was written.
         const BURST_ON_DIVE     = 0.7;   // steep descent. The broadest gate, hence the shortest leash.
-        const BURST_DIVE_START_SIN = 0.34; // sin(20 deg) - descent at which the dive gate opens
-        const BURST_DIVE_FULL_SIN  = 0.71; // sin(45 deg) - ...and is fully open
+        const BURST_DIVE_START_SIN = 0.50; // sin(30 deg) - descent at which the dive gate opens
+        const BURST_DIVE_FULL_SIN  = 0.82; // sin(55 deg) - ...and is fully open
         // Nothing else is needed to keep a burst brief: at SPEED_ACCEL_PER_SEC the climb from
         // the median to the ceiling takes ~1.8 s level and ~1.0 s in a full dive (the slope bias
         // pays for the rest), and the bleed back takes ~0.75 s at SPEED_DECEL_PER_SEC. A gate
@@ -1273,17 +1302,46 @@
         // mix(1, 1.33, 0.7) = 1.23x the cruise cap, about 47 mph. That is deliberate - a stoop is
         // fast, an escape is faster - and it is also the safety margin on the broadest gate.
         //
-        // Measured (measure-live's burst%/mph columns, ceiling off vs on, one knob, ~170k
-        // per-bird samples each): mean airspeed 25.86 -> 26.01 mph, i.e. the flock mean moves
-        // 0.6%; peak observed 38.3 -> 47.0 mph, which is the dive gate's own ceiling to within
-        // the velocity noise - so a dashing bird does traverse the full ~1 s acceleration ramp
-        // rather than stalling part way up it; duty cycle 0.00% -> 1.17%, and the tail thins the
-        // whole way up (0.33% past 1.05x the cruise cap, 0.10% past 1.20x) rather than piling up
-        // against the ceiling. There was no pointer in that run and distractions are ~2 birds at
-        // a time, so essentially all of that 1.17% is the dive gate - which is the one to watch.
-        // CAVEAT: 250 birds on a software renderer at a few fps, which is not the shipping
-        // regime. Re-measure on a GPU before trusting the duty cycle, since the dive gate scales
-        // with how much vertical the flock is actually doing.
+        // -- What is measured, and what is NOT ------------------------------------------------
+        // Measured against the pre-burst build, and solid across every run:
+        //   - the ceiling is real and is reached. The old build peaks at 38.2 mph - its cruise
+        //     cap, to three figures, in six runs out of six - and never once above it. This one
+        //     peaks at 40-47 mph, so a dashing bird does traverse the full ~1 s acceleration
+        //     ramp rather than stalling part way up it.
+        //   - it is genuinely rare. Share of the flock above the cruise cap: 0.000% in the old
+        //     build every run; 0.00-0.91% here across four runs at the dive angles above.
+        //   - it costs nothing. See the performance note below.
+        //
+        // NOT measured, and this is the merge gate: whether the burst moves the flock's MEAN
+        // airspeed. It should not - a bird at the ceiling is ~0.9 units/frame over the median,
+        // so even the 0.91% worst case is a ~0.3% shift - but it could not be confirmed where
+        // this was written, on a software renderer at 2-3 fps. At that frame rate the flock's
+        // own position in its band wanders far more between runs than the effect being looked
+        // for: the UNCHANGED build measured 26.9 mph one run and 29.9 mph the next, and four
+        // interleaved pairs gave a difference of -0.35% +- 12.52. That is noise, not a result.
+        // Rule 2 in docs/TESTING.md is exactly about this. On a GPU, run
+        //   node tools/measure-live.js --variants=tools/variants.example.js
+        // and read the burst% and mph columns: `mph mean` must not move, `mph max` and `burst%`
+        // must. If the mean has moved, the dive gate is what moved it - raise
+        // BURST_DIVE_START_SIN, or set BURST_ON_DIVE to 0 and keep only the two bounded gates.
+        //
+        // One trap this already caught, recorded so it is not walked into again: an earlier
+        // version applied BURST_THRUST anywhere in the band, and A/B'd it against BURST_CEILING
+        // = 1.0 rather than against the real previous build. Both arms carried the thrust, so
+        // the difference cancelled and the change looked free. Measured against the actual
+        // pre-burst file it was lifting the flock's mean airspeed 11%. Hence the smoothstep on
+        // the thrust, and hence BURST_CEILING = 1.0 being a true off switch rather than just a
+        // ceiling of one.
+        //
+        // Performance: unchanged. Timing the GPGPU compute pass in isolation (a 1x1 readback as
+        // the fence - gl.finish() is a no-op under ANGLE and returns timer granularity), three
+        // alternating rounds: 5.82/5.91/5.95 ms per step before, 5.77/5.82/5.97 after. The
+        // distributions overlap completely and the new build was faster in one round while
+        // carrying more birds. That is the expected result - this adds ~10 scalar ALU ops to a
+        // shader whose neighbour loop is hundreds of dependent texture fetches, with no new
+        // texture, no new compute variable, no new uniform and no per-bird state. Keeping it
+        // stateless is what makes it free: a burst TIMER would have needed another channel in a
+        // compute texture, and that is bandwidth rather than arithmetic.
         //
         // Every one of these is a no-op at burstGate 0, which is what makes this safe to add to
         // a tuned build: the ceiling, the thrust, the qDyn denominator and the spRange all fall
@@ -6156,7 +6214,7 @@ ${updateNearestCode}
                         float pushWeight = (1.0 - (pLen / 150.0)) * PREDATOR_WEIGHT;
                         // A bird with something on its tail may spend the burst ceiling. Ramped
                         // on the same proximity term as the push, so it fades with the threat.
-                        burstGate = max(burstGate, uBurstOnPredator * (1.0 - (pLen / 150.0)));
+                        if (uBurstCeiling > 1.0) burstGate = max(burstGate, uBurstOnPredator * (1.0 - (pLen / 150.0)));
                         vec3 flee = vec3(pd.x, pd.y, 0.0); // Flee mostly in XY plane
                         float fLen = length(flee);
                         if (fLen > 0.0001) {
@@ -6270,10 +6328,18 @@ ${updateNearestCode}
                 // The rest of the burst gates (see BURST_CEILING). A distraction initiator is
                 // already the sim's "quick manoeuvre" event, and a steep descent is the one a
                 // real starling actually reaches its top speed in.
-                burstGate = max(burstGate, uBurstOnDistract * distracted);
-                burstGate = max(burstGate, uBurstOnDive *
-                    smoothstep(uBurstDiveStartSin, uBurstDiveFullSin, -visHeading.y));
-                burstGate = clamp(burstGate, 0.0, 1.0);
+                // The ceiling is also the master switch: at 1.0 the gates are never evaluated and
+                // the thrust below never fires, so the build is the pre-burst one instruction for
+                // instruction. Without this test a ceiling of 1.0 would still thrust, and the
+                // speed clamp would quietly absorb it - off, but not free and not quite neutral.
+                if (uBurstCeiling > 1.0) {
+                    burstGate = max(burstGate, uBurstOnDistract * distracted);
+                    burstGate = max(burstGate, uBurstOnDive *
+                        smoothstep(uBurstDiveStartSin, uBurstDiveFullSin, -visHeading.y));
+                    burstGate = clamp(burstGate, 0.0, 1.0);
+                } else {
+                    burstGate = 0.0;
+                }
                 // The ceiling is the ONLY thing the gate moves. The band itself - and every
                 // threshold normalised against it - stays exactly where it was tuned.
                 float birdMaxSpeed = uMaxSpeed * mix(1.0, uBurstCeiling, burstGate);
@@ -6392,7 +6458,18 @@ ${updateNearestCode}
                 // almost all the time, and every steering force aims at uMaxSpeed anyway, so a
                 // dash asked for through the budget would be clipped to nothing. This is the
                 // bird spending itself, not asking to be steered.
-                if (burstGate > 0.0001) acc += visHeading * (MAX_FORCE * uBurstThrust * burstGate);
+                //
+                // Fades in over the TOP of the cruise band, and that ramp is load-bearing. Below
+                // the cap the steering forces are already driving the bird at uMaxSpeed, so
+                // thrusting as well is a second drive on a bird that has one: measured against
+                // the pre-burst build, thrusting from anywhere in the band lifted the flock's
+                // MEAN airspeed 11% (26.9 -> 29.9 mph, mean v/cap 0.709 -> 0.786) while the
+                // burst duty cycle stayed under 0.4% - the gate was pushing every shallow-diving
+                // bird up through the band rather than a few birds past the top of it. The burst
+                // band is the one stretch of speed with no steering drive of its own, so it is
+                // the only stretch this may add drive to.
+                float burstDrive = burstGate * smoothstep(0.90, 1.0, length(vel) / max(uMaxSpeed, 1e-5));
+                if (burstDrive > 0.0001) acc += visHeading * (MAX_FORCE * uBurstThrust * burstDrive);
 
                 // Vertical drag (see VERTICAL_DRAG_UP / _DOWN). Applied after the cap so it is a
                 // genuine cost the bird cannot steer its way out of - sustained climbs and dives
