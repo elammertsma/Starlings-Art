@@ -1302,9 +1302,34 @@
         // about a body length at the current speeds; treat it as a look knob, not a physical one.
         const MOTION_TRAIL_FRAMES = 3.0;   // ?traillen=N
         const MOTION_TRAIL_COPIES_DEFAULT = 0;  // 0 = off. 2-4 is the useful range.
-        const MOTION_TRAIL_LOD = 2;      // which BIRD_LOD_MESHES level the ghosts use, 1-5. See the LOD table.
-        const MOTION_TRAIL_FALLOFF = 1.5; // how the tail thins. 1 = linear, higher = fades sooner.
-        const MOTION_TRAIL_STRENGTH = 0.6; // overall opacity of the ghosts, before the falloff.
+        // L3 is the FLOOR, not a taste setting: L1 and L2 have no body and no tail (see the LOD
+        // table - "still no body", noTail: true), so a trail built from them is a string of
+        // disembodied wings with a gap where the bird should be. L3 is the cheapest level that
+        // is a whole bird - 24 triangles against L5's 76.
+        const MOTION_TRAIL_LOD = 3;      // which BIRD_LOD_MESHES level the ghosts use, 3-5.
+        // How the ghosts are weighted along the streak, and this is worth being exact about
+        // because the intuitive answer is not the physical one.
+        //
+        // 0.0 = EQUAL weights, which is what real motion blur is. An object moving at constant
+        // speed spends the same time at every point on its path, so the shutter deposits the
+        // same light everywhere along it: a genuinely blurred bird is a streak of UNIFORM
+        // density, not a comet. It also has no sharp leading edge - that is a game convention,
+        // not something a camera does.
+        // 1.0 = a linear RAMP, 1.0 at the bird falling to 0 at the tail. Reads as a comet or a
+        // speed-line. Not what film looks like, but it is what people draw when they draw
+        // motion, and it makes the direction of travel much easier to read at a glance.
+        const MOTION_TRAIL_WEIGHTING = 0.0; // 0 = physical (uniform), 1 = stylised comet.
+        // How much ink the trail adds IN TOTAL, as a fraction of one opaque bird, after the
+        // weights above are normalised. This is the "too dark" knob: the previous formulation
+        // multiplied each ghost by a strength and let them stack, so the total depended on the
+        // copy count and every extra copy made the flock darker. Now the copies always sum to
+        // this much however many there are.
+        const MOTION_TRAIL_STRENGTH = 0.6;
+        // 0 = flat body colour (cheap - see the fragment shader note below). 1 = the full bird
+        // shader, so the ghosts get the same lighting, rim and iridescence the birds do. The
+        // flat version is much cheaper but visibly unlit next to a bird, which reads as the
+        // trail missing the glow the flock has.
+        const MOTION_TRAIL_LIT = 0.0;
         const MOTION_TRAIL_COPIES = (() => {
             const raw = parseInt(STARLINGS_PARAMS.get('trail'), 10);
             if (!Number.isFinite(raw) || raw < 0) return MOTION_TRAIL_COPIES_DEFAULT;
@@ -1314,6 +1339,30 @@
             const raw = parseFloat(STARLINGS_PARAMS.get('traillen'));
             if (!Number.isFinite(raw) || raw < 0) return MOTION_TRAIL_FRAMES;
             return Math.min(20.0, raw);
+        })();
+        // Sum of the raw ghost weights, so the shader can normalise them to MOTION_TRAIL_STRENGTH
+        // regardless of copy count or weighting shape.
+        // URL overrides, so the shape of the trail can be A/B'd without a rebuild.
+        //   ?trailweight=0..1  physical uniform smear .. stylised comet
+        //   ?trailstrength=0..1 total ink the trail adds, as a fraction of one bird
+        //   ?traillit=0|1      flat body colour (cheap) .. the full lit bird shader
+        //   ?traillod=3..5     which whole-bird LOD the ghosts use
+        const numParam = (name, def, lo, hi) => {
+            const raw = parseFloat(STARLINGS_PARAMS.get(name));
+            return (!Number.isFinite(raw)) ? def : Math.min(hi, Math.max(lo, raw));
+        };
+        const MOTION_TRAIL_WEIGHT_LIVE = numParam('trailweight', MOTION_TRAIL_WEIGHTING, 0, 1);
+        const MOTION_TRAIL_STRENGTH_LIVE = numParam('trailstrength', MOTION_TRAIL_STRENGTH, 0, 2);
+        const MOTION_TRAIL_LIT_LIVE = numParam('traillit', MOTION_TRAIL_LIT, 0, 1);
+        const MOTION_TRAIL_LOD_LIVE = Math.round(numParam('traillod', MOTION_TRAIL_LOD, 1, 5));
+        const MOTION_TRAIL_NORM = (() => {
+            if (MOTION_TRAIL_COPIES <= 0) return 1.0;
+            let sum = 0;
+            for (let i = 0; i < MOTION_TRAIL_COPIES; i++) {
+                const g = (i + 1) / (MOTION_TRAIL_COPIES + 1);
+                sum += 1.0 + (1.0 - g - 1.0) * MOTION_TRAIL_WEIGHT_LIVE; // mix(1, 1-g, weighting)
+            }
+            return sum > 1e-6 ? 1.0 / sum : 1.0;
         })();
         const MOTION_TRAIL_LAYER = 3;   // its own layer: the sun and inspect cameras both use 1.
 
@@ -7406,7 +7455,8 @@ ${updateNearestCode}
             // the whole copy shares one alpha and the silhouette stays a silhouette.
             attribute float aGhost;
             uniform float uGhostCount;
-            uniform float uTrailFalloff;
+            uniform float uTrailWeighting;
+            uniform float uTrailNorm;
             uniform float uTrailStrength;
             uniform float uTrailFrames;
 #endif
@@ -7776,10 +7826,10 @@ ${DEBUG_DISTRACT ? `
                 // to the stretch's shutter meant ?blur=0 put every copy exactly on top of the
                 // bird - four coincident silhouettes, which is darker and fatter and not a blur.
                 worldPos -= rawVel * uTimeScale * uTrailFrames * gOff;
-                // Thinning with distance is what reads as a fading tail rather than a string of
-                // birds. pow() rather than a straight ramp so the last copy can be made to
-                // disappear into the sky instead of ending abruptly.
-                vAlpha *= pow(max(1.0 - gOff, 0.0), uTrailFalloff) * uTrailStrength;
+                // Equal weights are what a shutter actually does; the ramp is the stylised comet.
+                // uTrailNorm makes the copies sum to uTrailStrength either way, so changing the
+                // copy count changes the SMOOTHNESS of the smear and not how dark the flock is.
+                vAlpha *= mix(1.0, max(1.0 - gOff, 0.0), uTrailWeighting) * uTrailNorm * uTrailStrength;
 #endif
 
                 vec4 mvPosition = modelViewMatrix * vec4(worldPos, 1.0);
@@ -8975,7 +9025,7 @@ ${DEBUG_DISTRACT ? `
             // draw call each and the same geometry uploaded N times.
             if (MOTION_TRAIL_COPIES > 0) {
                 const L = BIRD_LOD_MESHES[Math.max(0, Math.min(BIRD_LOD_MESHES.length - 1,
-                                                               MOTION_TRAIL_LOD - 1))];
+                                                               MOTION_TRAIL_LOD_LIVE - 1))];
                 const m = buildBirdMeshData(MORPH_HAND_LO, MORPH_HAND_HI, L.ringSegments, L.opts);
                 const vN = m.positions.length / 3, iN = m.indices.length, K = MOTION_TRAIL_COPIES;
                 const pos = new Float32Array(vN * 3 * K), nrm = new Float32Array(vN * 3 * K);
@@ -9179,8 +9229,9 @@ ${DEBUG_DISTRACT ? `
                 // separate objects. (This is the pattern bindPoseUniforms already uses.)
                 birdTrailMaterial.uniforms = Object.assign({}, material.uniforms, {
                     uGhostCount: { value: MOTION_TRAIL_COPIES },
-                    uTrailFalloff: { value: MOTION_TRAIL_FALLOFF },
-                    uTrailStrength: { value: MOTION_TRAIL_STRENGTH },
+                    uTrailWeighting: { value: MOTION_TRAIL_WEIGHT_LIVE },
+                    uTrailNorm: { value: MOTION_TRAIL_NORM },
+                    uTrailStrength: { value: MOTION_TRAIL_STRENGTH_LIVE },
                     uTrailFrames: { value: MOTION_TRAIL_LENGTH },
                 });
                 // The ghosts are a smear, not solid birds: they must not occlude each other or
@@ -9193,7 +9244,7 @@ ${DEBUG_DISTRACT ? `
                 // bound, not vertex bound. A motion-blurred bird is a smear of its own average
                 // colour, so a flat silhouette at the body colour is both far cheaper and closer
                 // to right than a fully lit copy would be.
-                birdTrailMaterial.fragmentShader = `
+                if (MOTION_TRAIL_LIT_LIVE < 0.5) birdTrailMaterial.fragmentShader = `
                     precision highp float;
                     varying float vAlpha;
                     varying float vFresnel;
