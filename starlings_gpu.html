@@ -151,7 +151,7 @@
             pointer-events: none;
         }
         /* Unified icon-button styling shared by every overlay button */
-        #bird-toggle, #pretty-toggle, #wallpaper-toggle, #info-toggle, #info-close {
+        #bird-toggle, #speed-toggle, #pretty-toggle, #wallpaper-toggle, #info-toggle, #info-close {
             border: none;
             background: none;
             cursor: pointer;
@@ -163,7 +163,12 @@
         #bird-toggle, #info-toggle {
             display: flex;
         }
-        #bird-toggle:hover, #pretty-toggle:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
+        /* The gauge appears with the bird slider, not on its own - see the speed slider block. */
+        #speed-row {
+            display: none;
+            align-items: center;
+        }
+        #bird-toggle:hover, #speed-toggle:hover, #pretty-toggle:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
             opacity: 1;
         }
         /* The info icon doubles as the secret-mode switch (press and hold): keep the browser's
@@ -183,19 +188,19 @@
             35% { transform: scale(1.22); }
             100% { transform: scale(1); }
         }
-        #slider-container {
+        #slider-container, #speed-slider-container {
             z-index: 20;
             display: none;
             align-items: center;
         }
         /* Unified translucent panel styling shared by the slider container and the info modal */
-        #slider-background, #info-modal {
+        #slider-background, #speed-slider-background, #info-modal {
             background: rgba(255, 216, 184, 0.2);
             backdrop-filter: blur(4px);
             -webkit-backdrop-filter: blur(4px);
             border: 1px solid rgba(255, 216, 184, 0.3);
         }
-        #slider-background {
+        #slider-background, #speed-slider-background {
             padding: 8px 12px;
             align-items: center;
         }
@@ -380,7 +385,7 @@
             white-space: nowrap;
             border: 0;
         }
-        #bird-slider {
+        #bird-slider, #speed-slider {
             width: 120px;
             cursor: pointer;
             accent-color: rgba(255, 216, 184, 0.8);
@@ -545,6 +550,12 @@
                 <div>MIN_SPEED: <span id="val-min-speed">--</span></div>
                 <div>MAX_SPEED: <span id="val-max-speed">--</span></div>
                 <div>MAX_TURN: <span id="val-max-turn">--</span></div>
+                <div>SPANS/S: <span id="val-spans">--</span></div>
+                <div>MPH bird: <span id="val-speed-mph">--</span></div>
+                <div>MPH grav: <span id="val-burst-mph">--</span></div>
+                <div>SCALE: <span id="val-world-scale">--</span></div>
+                <div>TIMESCALE: <span id="val-timescale">--</span></div>
+                <div>CLOCK: <span id="val-clock">--</span></div>
             </div>
         </div>
 
@@ -568,6 +579,20 @@
         <div id="ui-bottom-left" class="relative z-20 pointer-events-auto flex flex-col items-start justify-start text-left group">
             <div class="flex flex-col gap-2 justify-start text-left items-left w-fit">
                 <div id="fps-counter" class="hidden group-hover:block">FPS: -- <br />Birds: -- </div>
+                <div id="speed-row" class="flex flex-row gap-2 justify-start items-center">
+                    <button id="speed-toggle" class="pr-0 rounded-lg" title="Adjust Speed">
+                        <div class="flex flex-wrap overflow-hidden gap-2 items-center">
+                            <i data-lucide="gauge" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                        </div>
+                    </button>
+
+                    <div id="speed-slider-container" class="flex flex-row gap-2">
+                        <div id="speed-slider-background" class="flex rounded-lg h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+                            <input type="range" id="speed-slider">
+                        </div>
+                    </div>
+                </div>
+
                 <div class="flex flex-row gap-2 justify-start items-center">
                     <button id="bird-toggle" class="pr-0 rounded-lg" title="Adjust Bird Count">
                         <div class="flex flex-wrap overflow-hidden gap-2 items-center">
@@ -634,7 +659,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.40.2 build 314<br />
+                    Version 0.49.0 build 330<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -926,6 +951,10 @@
         // Shareable reveal link: ?mp presets the secret monogram on from the first frame,
         // no long-press needed. The long-press still toggles it off (and back) as usual.
         const SECRET_PRESET = STARLINGS_PARAMS.has('mp');
+        // Dynamic-parameter panel. The toggle button is display:none in the stylesheet - it is a
+        // development readout, not part of the piece - so ?debug is what puts it on screen. The
+        // button then opens and closes the panel as usual.
+        const DEBUG_UI = STARLINGS_PARAMS.has('debug');
 
         // How long the sim can be hidden/off-screen before we re-seed the flock on return.
         // Under this, we pause and seamlessly continue; over it, birds start fresh (with a gentle fade-in).
@@ -963,10 +992,10 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.7,  waterReflection: false },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.8,  waterReflection: true  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 0.9,  waterReflection: true  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 80,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true  },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.7,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.8,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 0.9,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 80,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1039,7 +1068,171 @@
         // invocations per second, which is why quality settings barely moved wallpaper battery.
         // uDelta scales the integration, so flock speed is unchanged; a 30Hz step integrates
         // coarser, which a wallpaper doesn't show.
-        const PHYSICS_STEP = 1000 / 60; // Enforces consistent behavior across devices and quality modes
+        // ==== SIMULATION TIME SCALE ====
+        // How fast the flock runs in wall-clock, WITHOUT touching a single force, radius or
+        // weight. 1.0 is the shipped behaviour, exactly - every derived value below collapses
+        // to the constant it replaced, so the build is bit-identical at 1.0.
+        //
+        // Why this is the lever and SPEED_MULT is not. Scaling the speed band multiplies
+        // velocity by k and leaves acceleration alone, so the minimum turn radius (v^2 /
+        // MAX_FORCE) goes as k^2: at k = 2.9 that is 8.4x wider turns inside a boundary box
+        // that did not grow, and birds sail straight through it. Scaling TIME gives velocity
+        // x k AND acceleration x k^2, which is the similarity transform - every trajectory is
+        // identical in space, just traversed k times faster. Nothing geometric moves, so
+        // nothing geometric needs retuning.
+        //
+        // What it is for: the drawn bird is ~2.8x the size of a real starling (deliberately -
+        // see metresPerUnit()), and the flock covers ~10.4 wingspans per second where a real
+        // murmuration covers ~30. The sim is, in effect, a one-third-speed replay. A second,
+        // independent signal says the same thing: FLAP_RATE_HZ is 3.0 where the file's own
+        // literature note puts a real starling at 12-13 Hz. Both point at the clock, not the
+        // forces, and the wingbeat rides `time` so it scales with this dial for free.
+        //
+        // The honest cost, and why the dial is split in two below. Raising TIME_SCALE can be
+        // paid for in either of two currencies:
+        //   uDelta   - integrate further per step. Free, but coarser: measured travel per
+        //              step is 0.28 wingspans today, 0.36 at 1.5, 0.54 at 2.0, 0.86 at 2.9,
+        //              and the pair-force collision core is one wingspan while a CLOSING pair
+        //              covers it twice as fast. Past ~1.5 birds start passing through things.
+        //   step rate- take more steps per second. Exact, no tunnelling, but the compute pass
+        //              is the dominant GPU cost, so this is close to linear in frame time.
+        // So TIME_SCALE buys uDelta first, up to TIME_SCALE_MAX_UDELTA, and pays for the rest
+        // in steps. Lower the cap for safety, raise it to trade accuracy for frame rate.
+        //
+        // Try it live with ?timescale=2 before committing to a number - this changes how the
+        // whole murmuration reads, and that is a judgement for the eye, not the spreadsheet.
+        const TIME_SCALE_DEFAULT = 2.2;   // 1.0 = shipped behaviour. Nothing changes until this does.
+        const TIME_SCALE_MAX_UDELTA = 1.5; // how coarse the integration may get before extra steps pay
+        // TIME_SCALE_BASE is what "1.0x" on the speed slider means - the URL value or the
+        // default above. The slider multiplies it, so the live TIME_SCALE is base x slider.
+        const TIME_SCALE_BASE = (() => {
+            const raw = parseFloat(STARLINGS_PARAMS.get('timescale'));
+            if (!Number.isFinite(raw) || raw <= 0) return TIME_SCALE_DEFAULT;
+            return Math.min(4.0, Math.max(0.25, raw));
+        })();
+        // The speed slider's range, as a multiple of TIME_SCALE_BASE. 1.0 is the base.
+        const SPEED_SLIDER_MIN = 0.5;
+        const SPEED_SLIDER_MAX = 1.5;
+        // ?speed=N presets the slider, and is what the Android wallpaper engine appends so a
+        // wallpaper opens at the speed it was set with (see LiveWallpaperModule.kt).
+        const SPEED_URL_DEFAULT = (() => {
+            const raw = parseFloat(STARLINGS_PARAMS.get('speed'));
+            if (!Number.isFinite(raw) || raw <= 0) return 1.0;
+            return Math.min(SPEED_SLIDER_MAX, Math.max(SPEED_SLIDER_MIN, raw));
+        })();
+        let speedMultiplier = SPEED_URL_DEFAULT;
+
+        // Live, because the slider moves them. Every one collapses to the constant it replaced
+        // when TIME_SCALE is 1 and the slider is at 1.0.
+        let TIME_SCALE = TIME_SCALE_BASE;
+        let SIM_STEP_SCALE = 1.0;  // -> uDelta
+        let STEP_RATE_MULT = 1.0;  // >= 1, extra physics steps per second
+        // REAL milliseconds between physics steps. This is what the accumulator counts, what
+        // the frame budget pays for, and the ONLY one of the two that is wall-clock.
+        let PHYSICS_STEP = 1000 / 60; // Enforces consistent behavior across devices and quality modes
+        // SIMULATED milliseconds one step is worth. Everything that moves the flock is measured
+        // in these: the integration step, the sim clock, reaction delay, target orbits, wind,
+        // turbulence, distraction lifetimes. Frame rate, fades and the bird-count governor are
+        // NOT - those stay on PHYSICS_STEP, because a viewer's eye does not speed up.
+        let SIM_STEP_MS = 1000 / 60;
+
+        // -- What follows the clock, and what does not --
+        // Scaling EVERY rate by k is the definition of playing footage at k x, so a uniformly
+        // scaled flock cannot help but read as fast-forward. What separates a fast bird from
+        // fast footage is that in life, translation speeds up while other things do not.
+        //
+        // Each channel is the exponent the clock is raised to: 1.0 follows the sim clock
+        // completely (uniform scaling, what a pure similarity transform asks for), 0.0 pins the
+        // channel to wall-clock. Both are 1.0-neutral, so at TIME_SCALE = 1 every value below
+        // is exactly 1.0 and nothing is touched whatever these are set to.
+        //
+        // FLAP is pinned because the file's own literature note says so: wingbeat frequency is
+        // nearly constant (12-13 Hz, +-20%) across every context measured, so it is close to
+        // INDEPENDENT of airspeed and has no business tracking the clock. It also aliases -
+        // FLAP_RATE_HZ 3.0 scaled to 2.9x is 8.7 Hz, which at a 60 Hz display is 6.9 frames per
+        // beat, near Nyquist. Blurred, strobing wings are the visual signature of an insect,
+        // which is most of why a high TIME_SCALE reads as a swarm rather than a flock.
+        //
+        // ROLL is pinned because a starling takes ~250 ms to roll into a bank at any speed;
+        // uniform scaling cuts that to 121 ms at 2.9, and something that banks in 121 ms is an
+        // insect. It is worth being precise about what this does and does not fix. Lateral
+        // acceleration goes as the SQUARE of the clock - ~1.0 g at TIME_SCALE 1.0, 3.9 g at
+        // 2.0, 8.3 g at 2.9, against 1-3 g for a bird and 10-20 g for a fly - and a bird that
+        // rolls more slowly holds less bank through a manoeuvre, so it should carve a wider arc
+        // and pull less g. It does, but only a little: measured at 2.9 over ~50k per-bird
+        // samples, pinning the roll takes mean |bank| from 23.8 to 20.8 degrees and the lateral
+        // acceleration proxy (mean |tan bank|) down 15.8%, which is 8.3 g to about 7.0 g. Still
+        // an insect. The reason is that the flock is force-saturated, so the bank reaches its
+        // commanded value either way and a longer time constant only bites during transients.
+        //
+        // So: this channel buys the LOOK of bird-paced attitude, not relief from the k^2 g
+        // problem. That problem is not solvable from the clock at all - it needs a wider turn
+        // radius, i.e. a lower MAX_FORCE, which is a flocking change and deliberately not made
+        // here. The sim's minimum turn radius is 8.8 wingspans where a real starling's HARDEST
+        // 60-degree bank is 21, and the file's own note has birds sitting at the force cap ~96%
+        // of the time - permanently at their tightest. Until that moves, keep TIME_SCALE at or
+        // under about 2.2, where the peak stays near 4.8 g.
+        //
+        // Not done here, but the obvious next channel: REACTION_TIME_MS. A bird's reaction time
+        // is fixed too, so the turn wave arguably should not track the clock either - left
+        // scaling for now because the wave's speed RELATIVE to the flock is what reads as
+        // coherence, and that ratio is preserved by scaling it.
+        const TIME_SCALE_FLAP = 0.0; // 0 = wingbeat pinned to wall-clock. 1 = follows the sim clock.
+        const TIME_SCALE_ROLL = 0.0; // 0 = roll/bank timing pinned to wall-clock. 1 = follows.
+        // Multiplies uFlapRate: beats per SIM second, so pinning to wall-clock means dividing
+        // by the clock. Multiplies the roll time constant, which is read in sim seconds, so
+        // pinning means multiplying. Both are 1.0 at TIME_SCALE 1.
+        let FLAP_CLOCK = 1.0;
+        let ROLL_CLOCK = 1.0;
+        // Flipped once the compute textures and the bird mesh exist; until then applyTimeScale
+        // only updates the JS side, which is all the load-time call needs.
+        let timeScaleLive = false;
+
+        // Recomputes the whole clock from the slider and pushes the handful of live values at
+        // the GPU. Everything here is a pure function of (TIME_SCALE_BASE, speedMultiplier), so
+        // it is safe to call at any time; the uniform writes are skipped until the GPU exists.
+        function applyTimeScale(mult) {
+            speedMultiplier = Math.min(SPEED_SLIDER_MAX, Math.max(SPEED_SLIDER_MIN,
+                Number.isFinite(mult) ? mult : 1.0));
+            TIME_SCALE = TIME_SCALE_BASE * speedMultiplier;
+            SIM_STEP_SCALE = Math.min(TIME_SCALE, TIME_SCALE_MAX_UDELTA);
+            STEP_RATE_MULT = TIME_SCALE / SIM_STEP_SCALE;
+            PHYSICS_STEP = (1000 / 60) / STEP_RATE_MULT;
+            SIM_STEP_MS = PHYSICS_STEP * TIME_SCALE;
+            FLAP_CLOCK = Math.pow(TIME_SCALE, TIME_SCALE_FLAP - 1.0);
+            ROLL_CLOCK = Math.pow(TIME_SCALE, 1.0 - TIME_SCALE_ROLL);
+            // Guarded by a flag declared right here rather than by testing gpuInitialized:
+            // that is a `let` declared thousands of lines below, and `typeof` on a let in its
+            // temporal dead zone THROWS rather than returning 'undefined'. The load-time call
+            // below would have died on it.
+            if (timeScaleLive) {
+                const uD = SIM_STEP_MS / (1000 / 60);
+                velocityUniforms["uDelta"].value = uD;
+                positionUniforms["uDelta"].value = uD;
+                velocityUniforms["uRollClock"].value = ROLL_CLOCK;
+                // Clamped to what the history texture actually holds: the row count is sized
+                // once, for the slowest the slider goes (see DISTRACT_HISTORY), so a slower
+                // setting asking for more rows than exist would read past the end.
+                velocityUniforms["uReactionSteps"].value =
+                    Math.min(DISTRACT_HISTORY - 2, REACTION_TIME_MS / SIM_STEP_MS);
+            }
+            // Same TDZ trap as above - birdMesh is a `let` declared far below, so `typeof` on
+            // it throws rather than returning 'undefined'. The flag covers both.
+            if (timeScaleLive && birdMesh && birdMesh.material.uniforms.uFlapRate) {
+                birdMesh.material.uniforms.uFlapRate.value = FLAP_RATE_HZ * 4.0 * Math.PI * FLAP_CLOCK;
+                birdMesh.material.uniforms.uTimeScale.value = TIME_SCALE;
+            }
+        }
+        applyTimeScale(SPEED_URL_DEFAULT);
+        // The SHORTEST a step can be, which is what the reaction history has to be sized for: a
+        // slower clock means MORE rows between a bird's move and its neighbour's echo of it.
+        // Sized once, at load, for the slowest the slider goes, so the texture never has to
+        // resize and applyTimeScale only has to clamp against it.
+        const SIM_STEP_MS_MIN = (() => {
+            const tsMin = TIME_SCALE_BASE * SPEED_SLIDER_MIN;
+            const stepRate = tsMin / Math.min(tsMin, TIME_SCALE_MAX_UDELTA);
+            return ((1000 / 60) / stepRate) * tsMin;
+        })();
 
     
         // --- Quality --- //
@@ -1063,7 +1256,120 @@
         // -- Bird blur settings -- //
         // Despite the above, a small amount of gaussian blur on the birds themselves still helps them blend in with the background, especially at higher resolutions where the render scale reduction is less effective.
         const BIRD_BLUR = 0.15; // 0.1 - 0.2 seems to match the background image's unsharpness.
-        const MOTION_BLUR_SIZE = 0; // 0. It was ugly and doesn't seem to work at all at the moment. Failed experiment worth revisiting later to add "cinematic" motion blur.
+        // Velocity smear - the shutter fraction, 0-1, or -1 for auto. See the MOTION_BLUR block
+        // in birdVS. This used to be a flat 0 marked "ugly and doesn't seem to work", and the
+        // reason it did not work is in the shader: the streak length was a hard-coded 0.05 of a
+        // frame's travel, so it had no relationship to how fast anything was actually moving and
+        // had to be dialled by eye against a quantity it was not measuring. It is now the real
+        // distance a bird covers while the shutter is open, which is what a shutter does.
+        //
+        // Why it matters here: at TIME_SCALE 2.9 a bird crosses 0.71 of its own wingspan per
+        // DISPLAYED frame with perfectly sharp edges. Real footage of a bird at the same 0.50
+        // spans per frame is smeared by the camera's shutter, and that mismatch - fast motion
+        // with no blur - is exactly the temporal aliasing the eye reads as "sped-up video".
+        //
+        // AUTO ramps the shutter in as TIME_SCALE rises, so it is 0 at 1.0 (the shipped look,
+        // untouched, and the whole block compiles out) and fully open by 2.0. Override with
+        // ?blur=N to test a fixed shutter at any clock, including ?blur=0 to switch it off.
+        // NOTE re-enabling this makes vAlpha per-VERTEX, which brings back the fragment discards
+        // and costs early-Z rejection - see the note in birdVS. That cost is real, and it is why
+        // the default stays compiled out at TIME_SCALE 1.
+        // Against the BASE, not the live clock: this decides whether the smear block is
+        // COMPILED IN, and the speed slider must not trigger a shader rebuild mid-flight. The
+        // streak length still tracks the live clock, through the uTimeScale uniform.
+        // -- Accumulation smear (the ghost trail) ------------------------------------------
+        // The stretch below can only ever produce a SHARP smear: one stretched triangle has hard
+        // edges however far it stretches, which is why it reads as "transparent but crisp"
+        // rather than blurred. Real motion blur is an integral over the shutter, and the honest
+        // cheap version of that is to draw the bird several times along the path it flew while
+        // the shutter was open, each copy at a fraction of the light. Many partial copies is
+        // what actually integrates to a soft edge.
+        //
+        // The saving is that only the GEOMETRY is duplicated. A true accumulation buffer would
+        // re-run the whole bird pass - shadows, density, lighting - N times; this adds one draw
+        // call of a LOW-POLY bird and nothing else. At the default L2 that is 8 triangles a copy
+        // against L5's 76, so three ghosts cost 24 triangles per bird - less than a third of one
+        // full bird, for a trail three times its length.
+        //
+        // 0 = off, and off is bit-identical: no geometry is built, no material is cloned, no
+        // draw call is issued and the shader keeps the attribute and the whole block out.
+        // How long the streak is, measured in DISPLAYED FRAMES of travel. This is the knob that
+        // was missing, and without it the trail could not be seen at all: one frame of travel at
+        // 60 Hz is about 0.3 of a wingspan, so four copies spread over it sit 0.09 body lengths
+        // apart and read as one slightly longer, blacker bird rather than as a smear. A real
+        // shutter is that short - which is why film shot at 1/50 s only looks blurred when
+        // things move fast - so a trail you can actually SEE has to span several frames. 3 is
+        // about a body length at the current speeds; treat it as a look knob, not a physical one.
+        // Per quality tier (see the Q table): the trail is off below High, because it is a
+        // second pass over the same pixels and the tiers that need the frames are exactly the
+        // ones that cannot spare them. ?traillen=N overrides.
+        const MOTION_TRAIL_FRAMES = Q.trailFrames;
+        // Per quality tier: 0 below High, 1 on High, 2 on Ultra. ?trail=N overrides.
+        const MOTION_TRAIL_COPIES_DEFAULT = Q.trailCopies;
+        // L3 is the FLOOR, not a taste setting: L1 and L2 have no body and no tail (see the LOD
+        // table - "still no body", noTail: true), so a trail built from them is a string of
+        // disembodied wings with a gap where the bird should be. L3 is the cheapest level that
+        // is a whole bird - 24 triangles against L5's 76.
+        const MOTION_TRAIL_LOD = 3;      // which BIRD_LOD_MESHES level the ghosts use, 3-5.
+        // The ghosts are weighted EQUALLY along the streak, because that is what a shutter
+        // does: an object moving at constant speed spends the same time at every point on its
+        // path, so the exposure deposits the same light all along it. A genuinely blurred bird
+        // is a streak of UNIFORM density, and it has no sharp leading edge - that is a game
+        // convention, not something a camera does. (A ramp from the bird to the tail reads as a
+        // comet or a speed-line. It was tried and removed: it is what people DRAW when they draw
+        // motion, but it is not what motion looks like, and having both invited tuning the wrong
+        // one.)
+        //
+        // How much ink the trail adds IN TOTAL, as a fraction of one opaque bird, after the
+        // equal weights are normalised. This is the "too dark" knob: the previous formulation
+        // multiplied each ghost by a strength and let them stack, so the total depended on the
+        // copy count and every extra copy made the flock darker. Now the copies always sum to
+        // this much however many there are.
+        const MOTION_TRAIL_STRENGTH = 0.6;
+        // 0 = flat body colour (cheap - see the fragment shader note below). 1 = the full bird
+        // shader, so the ghosts get the same lighting, rim and iridescence the birds do. The
+        // flat version is much cheaper but visibly unlit next to a bird, which reads as the
+        // trail missing the glow the flock has.
+        const MOTION_TRAIL_LIT = 0.0;
+        const MOTION_TRAIL_COPIES = (() => {
+            const raw = parseInt(STARLINGS_PARAMS.get('trail'), 10);
+            if (!Number.isFinite(raw) || raw < 0) return MOTION_TRAIL_COPIES_DEFAULT;
+            return Math.min(8, raw);
+        })();
+        const MOTION_TRAIL_LENGTH = (() => {
+            const raw = parseFloat(STARLINGS_PARAMS.get('traillen'));
+            if (!Number.isFinite(raw) || raw < 0) return MOTION_TRAIL_FRAMES;
+            return Math.min(20.0, raw);
+        })();
+        // Sum of the raw ghost weights, so the shader can normalise them to MOTION_TRAIL_STRENGTH
+        // regardless of copy count or weighting shape.
+        // URL overrides, so the shape of the trail can be A/B'd without a rebuild.
+        //   ?trailstrength=0..1 total ink the trail adds, as a fraction of one bird
+        //   ?traillit=0|1      flat body colour (cheap) .. the full lit bird shader
+        //   ?traillod=3..5     which whole-bird LOD the ghosts use
+        const numParam = (name, def, lo, hi) => {
+            const raw = parseFloat(STARLINGS_PARAMS.get(name));
+            return (!Number.isFinite(raw)) ? def : Math.min(hi, Math.max(lo, raw));
+        };
+        const MOTION_TRAIL_STRENGTH_LIVE = numParam('trailstrength', MOTION_TRAIL_STRENGTH, 0, 2);
+        const MOTION_TRAIL_LIT_LIVE = numParam('traillit', MOTION_TRAIL_LIT, 0, 1);
+        const MOTION_TRAIL_LOD_LIVE = Math.round(numParam('traillod', MOTION_TRAIL_LOD, 1, 5));
+        // Equal weights, so the normaliser is simply 1/N: the copies always sum to
+        // MOTION_TRAIL_STRENGTH however many of them there are, and the count changes only how
+        // SMOOTH the smear is.
+        const MOTION_TRAIL_NORM = MOTION_TRAIL_COPIES > 0 ? 1.0 / MOTION_TRAIL_COPIES : 1.0;
+        const MOTION_TRAIL_LAYER = 3;   // its own layer: the sun and inspect cameras both use 1.
+
+        // Per quality tier, falling back to the clock-derived ramp where a tier has no opinion
+        // (blurShutter -1). Ultra pins it fully open; the rest ramp in with TIME_SCALE.
+        const MOTION_BLUR_AUTO = Q.blurShutter >= 0
+            ? Q.blurShutter
+            : Math.min(1.0, Math.max(0.0, TIME_SCALE_BASE - 1.0));
+        const MOTION_BLUR_SIZE = (() => {
+            const raw = parseFloat(STARLINGS_PARAMS.get('blur'));
+            if (!Number.isFinite(raw) || raw < 0) return MOTION_BLUR_AUTO;
+            return Math.min(1.0, raw);
+        })();
 
         // -- Background blur settings -- //
         // The background photo and the water render into their own offscreen buffer and are
@@ -1090,10 +1396,10 @@
         // We set a low starting number for a smooth FPS and then quickly ramp up to the PRETTY_BIRDS count,
         // stopping if the FPS drops too much and scaling back down in smaller steps to a smooth FPS.
         const MAX_BIRDS = isMobile ? 262144 / 4 : 262144 // 262144. (512x512 max capacity)
-        const STARTING_BIRDS = MAX_BIRDS / 6;
+        const STARTING_BIRDS = MAX_BIRDS / 10; // 6.0
         const STARTING_BIRDS_RADIUS = STARTING_BIRDS / 500; // 70. How large the sphere of birds is at the start.
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
-        const PRETTY_NUMBER = 22000; // The target number of birds that looks good at large resolutions.
+        const PRETTY_NUMBER = 35000; // 22000 / The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
         // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
@@ -1157,7 +1463,20 @@
         // == Bird Properties == //
         // -- Bird size -- //
         let BIRD_SIZE = 1.0;
-        const BIRD_SIZE_FACTOR = 1.3 // 1.3 Multiplier for the bird size
+        const BIRD_SIZE_FACTOR = 1.0 // 1.3 / Multiplier for the bird size
+        // How far the drawn bird moves either side of BIRD_SIZE_FACTOR as the flock grows, as a
+        // multiple of it. The curve is anchored at three points: MAX at a single bird, exactly
+        // 1.0 at PRETTY_BIRDS, and MIN at BIRD_SIZE_MAX_COUNT.
+        //
+        // The top anchor is an ABSOLUTE bird count, not the device's MAX_BIRDS, and that is the
+        // point of it. The old curve normalised against the device cap, so a phone (cap 65,536)
+        // and a desktop (cap 262,144) drew the same 8,000-bird flock at different sizes - the
+        // phone's birds were bigger because 8,000 is a larger fraction of its cap. Against a
+        // fixed count, a given flock size looks the same everywhere and only the reachable
+        // range differs.
+        const MIN_BIRD_SIZE = 0.5; // at BIRD_SIZE_MAX_COUNT birds
+        const MAX_BIRD_SIZE = 2.0; // at one bird
+        const BIRD_SIZE_MAX_COUNT = 262144; // 512 x 512 - the desktop cap, used on every device
         // The bird size the neighbour weights were tuned against. NEIGHBOR_SCALE_BY_SIZE measures
         // against this, so scaling is a no-op here and only takes effect as the drawn size moves.
         const NEIGHBOR_REFERENCE_BIRD_SIZE = BIRD_SIZE * BIRD_SIZE_FACTOR;
@@ -1170,7 +1489,86 @@
             const omegaRef = (BANK_TURN_RATE_REF_DEG * Math.PI / 180) / 60;  // rad per 60fps frame
             return (vMid * omegaRef) / Math.tan(BANK_AT_REF_DEG * Math.PI / 180);
         }
-        const BIRD_SIZE_VARIANCE = 0.1 // 0.2. Per-bird random size spread. 0.2 = birds spawn up to 20% larger or smaller.
+        // -- World scale (metres per world unit) --
+        // The simulation has no built-in unit of length. The only thing that fixes one is the
+        // bank mapping above: g_eff is chosen so a real starling reference holds (60 deg of bank
+        // at a sustained 81 deg/s turn, which is the coordinated-turn relation at 12 m/s under
+        // real gravity), so equating that g_eff to 9.81 m/s^2 IS a statement of scale. Two
+        // independent properties of the flock agree with the scale it gives: the minimum turn
+        // radius at the speed cap comes out at 7.8-10.3 m against the 8.5 m the bank reference
+        // was derived from, and a 1,200-bird flock measures ~50 m across against the 20-80 m of
+        // Ballerini et al. (2008). The DRAWN bird does not agree - the mesh spans 1.13-1.26 m
+        // across the count range where a starling spans 0.40 m - but that oversize is deliberate
+        // (a life-size bird is invisible at flock distance) and it is the mesh that is stylised,
+        // not the flight model.
+        //
+        // That 3x has one visible consequence, and it is worth naming because it looks like a
+        // speed problem and is not. The scale-free cue for speed is BODY LENGTHS PER SECOND, and
+        // since the speeds are right in metres the whole discrepancy lands there:
+        //
+        //             wingspan     cruise    cap     burst
+        //   real       0.40 m      30/s      -       56/s
+        //   sim 22k    1.13 m      10.4/s    14.8/s  19.6/s
+        //   sim 900    1.23 m       9.5/s    13.8/s  18.4/s
+        //
+        // So the flock covers about a third of the body lengths per second a real murmuration
+        // does. Raising the speed to close that is the wrong lever - it would be a claim that
+        // starlings fly at 80 mph, and it multiplies every turn radius by k^2 (see below).
+        // Closing it properly is a SIZE change, and mechanically a small one: the effective
+        // neighbour radius works out to WINGSPANS x BIRD_SIZE_FACTOR x countSpacing (the
+        // NEIGHBOR_RADIUS_ABSOLUTE compensation cancels BIRD_SIZE out entirely), so dividing
+        // BIRD_SIZE_FACTOR by 3 and multiplying every *_WINGSPANS constant by 3 leaves every
+        // flocking radius identical in world units and shrinks only what is drawn. It is a
+        // taste decision, not a physics one, and it would also want the BIRD_LOD pixel
+        // thresholds looking at. Not done here.
+        //
+        // Consequence worth knowing before reaching for SPEED_MULT: scaling the whole speed band
+        // by k scales vMid by k, hence g_eff by k, hence metres-per-unit by 1/k - so the flock's
+        // speed in mph is EXACTLY unchanged. SPEED_MULT does not make the birds fly faster; it
+        // makes the world smaller, while multiplying every turn radius (v^2 / MAX_FORCE) by k^2.
+        const GRAVITY_MS2 = 9.80665;
+        const MPS_TO_MPH = 2.2369363;
+        // Re-derived on demand: bankGEff() tracks the live speed band, which moves with flock size.
+        // The TIME_SCALE^2 is not cosmetic. g_eff is an acceleration, so running the clock k
+        // times faster makes it k^2 larger per REAL second, and holding it to real gravity then
+        // implies a world k^2 smaller. Which is the honest statement of the trade: you cannot
+        // have a life-size bird, a real starling's airspeed AND one g all at once, because that
+        // is three constraints on two free parameters (a length scale and a time scale). The
+        // sim currently spends its freedom on gravity and pays with a 2.8x bird; TIME_SCALE
+        // spends it the other way. Watch SPANS/S rather than mph while dialling - it is a pure
+        // ratio of world quantities and so is the one number no choice of anchor can argue with.
+        function metresPerUnit() {
+            return GRAVITY_MS2 / (bankGEff() * 3600.0 * TIME_SCALE * TIME_SCALE);
+        }
+        // A speed in units per 60fps frame - the unit MIN_SPEED/MAX_SPEED are in - as mph.
+        function speedToMph(v) {
+            return v * 60.0 * TIME_SCALE * metresPerUnit() * MPS_TO_MPH;
+        }
+        // The bird's own drawn wingspan, in world units.
+        function wingspanUnits() {
+            return 2.0 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
+        }
+        // Body lengths per second - anchor-free, and what the eye actually reads as speed.
+        // A real starling cruises at about 30 and dashes near 56.
+        function spansPerSecond(v) {
+            return (v * 60.0 * TIME_SCALE) / Math.max(wingspanUnits(), 1e-6);
+        }
+        const REAL_STARLING_SPANS_PER_SEC = 30;
+        // A real starling's wingspan. The OTHER anchor: take the drawn bird at face value and
+        // ask how fast it would be flying if it were a starling. This is the reading that
+        // behaves the way intuition expects - it RISES with TIME_SCALE and arrives at ~27 mph
+        // exactly when SPANS/S arrives at 30 - whereas the gravity-anchored reading falls,
+        // because holding g_eff to one g while speeding the clock up implies a smaller world.
+        // Neither is wrong. They are the two horns of the same over-constrained problem, and
+        // the panel shows both side by side rather than picking a winner.
+        const REAL_STARLING_WINGSPAN_M = 0.40;
+        function speedToMphBird(v) {
+            return spansPerSecond(v) * REAL_STARLING_WINGSPAN_M * MPS_TO_MPH;
+        }
+        // Where the flock actually sits in its band, measured live (the speedNorm p50 in the
+        // FLAP_UCURVE calibration note). Debug readout only - nothing flies to it.
+        const SPEED_MEDIAN_NORM = 0.47;
+        const BIRD_SIZE_VARIANCE = 0.2 // 0.2. Per-bird random size spread. 0.2 = birds spawn up to 20% larger or smaller.
         const BIRD_WINGSPAN_HALF = 4.0 // Half-wingspan in unit-geometry space (wing tips sit at x = ±4.0). Must match the bird geometry.
 
         
@@ -1198,6 +1596,98 @@
         const SPEED_DECEL_PER_SEC = 1.5;  // slow-down cap, same units (faster than accel = flaring to brake)
         const SPEED_SLOPE_BIAS    = 0.8;  // diving eases accel / climbing tightens it (0 = none, 1 = strong)
 
+        // Change 2: burst overspeed. A second, event-gated ceiling ABOVE the cruise band, so a
+        // dash is exceptional rather than a wider everyday envelope. The cruise band, and with it
+        // every number derived from it, is untouched.
+        //
+        // Why not simply raise MAX_SPEED: the flock fills whatever band it is given - measured
+        // speedNorm percentiles are p10 0.08 / p50 0.47 / p90 0.85 (see FLAP_UCURVE) - so
+        // mean-over-max is pinned near 0.70 wherever the limits are put. A starling cruises
+        // ~12 m/s and dashes past 22 m/s, a ratio of 0.54, and solving for that out of a
+        // uniformly-filled band needs MIN/MAX ~ 0.075: a 13:1 band with a floor below stall,
+        // and every band-normalised threshold in this file (FLAP_SLOW/FAST, MORPH_FOLD, the
+        // per-second speed caps, qDyn) re-tuned around it. A separate ceiling costs none of that.
+        //
+        // The number: metresPerUnit() puts the cruise cap at ~37 mph at every flock size, so
+        // 1.33x is 50 mph (22.4 m/s). It is deliberately a multiple of MAX_SPEED rather than an
+        // absolute speed, so it tracks the band as the flock size moves it.
+        const BURST_CEILING = 1.33;  // burst ceiling, as a multiple of MAX_SPEED. 1.0 = off (neutral).
+        // Opening the ceiling is permission, not a reason: every steering force builds its
+        // desired velocity from uMaxSpeed, so the along-track pull vanishes exactly as a bird
+        // reaches the cruise cap. This is the dash itself. Applied outside the steering budget
+        // for the same reason vertical drag is - the budget is saturated ~96% of the time.
+        const BURST_THRUST = 0.5;    // along-track thrust while bursting, as a fraction of MAX_FORCE.
+        // The gates, each 0-1; a bird's burst weight is the strongest of them. Keep the total
+        // duty cycle low: a bird at the ceiling is ~0.9 units/frame above the median, so ~1% of
+        // the flock bursting at once moves the flock mean by ~1%.
+        const BURST_ON_PREDATOR = 1.0;   // fleeing the pointer, ramped by how close it is
+        const BURST_ON_DISTRACT = 1.0;   // a distraction initiator (DISTRACT_MEAN_CONCURRENT at a time)
+        // The dive gate is the only UNBOUNDED one - the other two are limited by how often a
+        // pointer is held and by DISTRACT_MEAN_CONCURRENT - so it is set deliberately steep.
+        // Measured across four runs at sin(20 deg), the share of the flock above the cruise cap
+        // ranged from 0.02% to 7.6% depending on nothing but how much vertical the flock
+        // happened to be doing that run, and 7.6% is enough to move the flock's mean. A real
+        // flock's dives average about -6 deg, so a 30 deg floor keeps the gate on the genuine
+        // stoops and off the ordinary descending bird. THIS IS THE KNOB TO VERIFY ON A GPU -
+        // see the measurement note below for why it could not be settled where it was written.
+        const BURST_ON_DIVE     = 0.7;   // steep descent. The broadest gate, hence the shortest leash.
+        const BURST_DIVE_START_SIN = 0.50; // sin(30 deg) - descent at which the dive gate opens
+        const BURST_DIVE_FULL_SIN  = 0.82; // sin(55 deg) - ...and is fully open
+        // Nothing else is needed to keep a burst brief: at SPEED_ACCEL_PER_SEC the climb from
+        // the median to the ceiling takes ~1.8 s level and ~1.0 s in a full dive (the slope bias
+        // pays for the rest), and the bleed back takes ~0.75 s at SPEED_DECEL_PER_SEC. A gate
+        // that flickers never cashes out, so the rate limiter is the timer.
+        //
+        // Note the gates are weights, so only a gate of 1.0 reaches the full ceiling: a predator
+        // flee and a distraction initiator get the whole 50 mph, while a dive at 0.7 tops out at
+        // mix(1, 1.33, 0.7) = 1.23x the cruise cap, about 47 mph. That is deliberate - a stoop is
+        // fast, an escape is faster - and it is also the safety margin on the broadest gate.
+        //
+        // -- What is measured, and what is NOT ------------------------------------------------
+        // Measured against the pre-burst build, and solid across every run:
+        //   - the ceiling is real and is reached. The old build peaks at 38.2 mph - its cruise
+        //     cap, to three figures, in six runs out of six - and never once above it. This one
+        //     peaks at 40-47 mph, so a dashing bird does traverse the full ~1 s acceleration
+        //     ramp rather than stalling part way up it.
+        //   - it is genuinely rare. Share of the flock above the cruise cap: 0.000% in the old
+        //     build every run; 0.00-0.91% here across four runs at the dive angles above.
+        //   - it costs nothing. See the performance note below.
+        //
+        // NOT measured, and this is the merge gate: whether the burst moves the flock's MEAN
+        // airspeed. It should not - a bird at the ceiling is ~0.9 units/frame over the median,
+        // so even the 0.91% worst case is a ~0.3% shift - but it could not be confirmed where
+        // this was written, on a software renderer at 2-3 fps. At that frame rate the flock's
+        // own position in its band wanders far more between runs than the effect being looked
+        // for: the UNCHANGED build measured 26.9 mph one run and 29.9 mph the next, and four
+        // interleaved pairs gave a difference of -0.35% +- 12.52. That is noise, not a result.
+        // Rule 2 in docs/TESTING.md is exactly about this. On a GPU, run
+        //   node tools/measure-live.js --variants=tools/variants.example.js
+        // and read the burst% and mph columns: `mph mean` must not move, `mph max` and `burst%`
+        // must. If the mean has moved, the dive gate is what moved it - raise
+        // BURST_DIVE_START_SIN, or set BURST_ON_DIVE to 0 and keep only the two bounded gates.
+        //
+        // One trap this already caught, recorded so it is not walked into again: an earlier
+        // version applied BURST_THRUST anywhere in the band, and A/B'd it against BURST_CEILING
+        // = 1.0 rather than against the real previous build. Both arms carried the thrust, so
+        // the difference cancelled and the change looked free. Measured against the actual
+        // pre-burst file it was lifting the flock's mean airspeed 11%. Hence the smoothstep on
+        // the thrust, and hence BURST_CEILING = 1.0 being a true off switch rather than just a
+        // ceiling of one.
+        //
+        // Performance: unchanged. Timing the GPGPU compute pass in isolation (a 1x1 readback as
+        // the fence - gl.finish() is a no-op under ANGLE and returns timer granularity), three
+        // alternating rounds: 5.82/5.91/5.95 ms per step before, 5.77/5.82/5.97 after. The
+        // distributions overlap completely and the new build was faster in one round while
+        // carrying more birds. That is the expected result - this adds ~10 scalar ALU ops to a
+        // shader whose neighbour loop is hundreds of dependent texture fetches, with no new
+        // texture, no new compute variable, no new uniform and no per-bird state. Keeping it
+        // stateless is what makes it free: a burst TIMER would have needed another channel in a
+        // compute texture, and that is bandwidth rather than arithmetic.
+        //
+        // Every one of these is a no-op at burstGate 0, which is what makes this safe to add to
+        // a tuned build: the ceiling, the thrust, the qDyn denominator and the spRange all fall
+        // back to exactly their old values, and the measured baseline duty of 0.00% confirms it.
+
 
 
 
@@ -1211,7 +1701,7 @@
         // weight was mix(gate, soft, uTopological) and uTopological is 1.0, so the gate was thrown
         // away. For reference, the last value it held (1000) is about 5.3 wingspans at
         // PRETTY_NUMBER birds, if you want to reproduce what it would have done.
-        const ALIGNMENT_WINGSPANS = 4.0; // 4.0 / Test 4.0-16.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 10.0; // 8.0 / Test 4.0-16.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -1254,7 +1744,7 @@
         // cut the banding index from 48-86 to 3.3-6.1 and restored the vertical spread from 8% of
         // horizontal to 62-68%. Keep this near the actual spacing (2-4); it resolves collisions
         // without long-range pressure.
-        const SEPARATION_WINGSPANS = 2.0; // 2.5 / Spacing birds hold, in wingspans. Test 2.0-4.5.
+        const SEPARATION_WINGSPANS = 2.0; // 1.0 / Spacing birds hold, in wingspans. Test 2.0-4.5.
         // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
         // envelope has no restoring force once a bird's neighbours drift past the outer radius:
         // spread -> less cohesion -> more spread. Poorer sampling puts neighbours further out to
@@ -1269,8 +1759,8 @@
         // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
         // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
         // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
-        const COHESION_WINGSPANS = 40.0;  // 24.0 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
-        const SEPARATION_WEIGHT = 4.0; // 4.0 / Higher value than others to give priority and prevent clumping
+        const COHESION_WINGSPANS = 200.0;  // 40.0 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
+        const SEPARATION_WEIGHT = 0.0; // 4.0 / Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
         // COHESION_WEIGHT: high at 1 bird, low at max birds.
@@ -1284,7 +1774,7 @@
         // exactly as SEP_COH_DIST_MIN = 0 switched separation off at the bottom.
         // 1.18 is what the old ramp produced at PRETTY_NUMBER birds, where the flock was tuned.
         // To restore the old behaviour: COHESION_WEIGHT = 0.0 + 3.0 * (1 - numBirdFactor).
-        const COHESION_WEIGHT_BASE = 4.0; // 4.0 / Causes clumping if too high, scatters if too low. Test 0.4-3.0.
+        const COHESION_WEIGHT_BASE = 0.0; // 2.0 / Causes clumping if too high, scatters if too low. Test 0.4-3.0.
 
 
 
@@ -1323,10 +1813,10 @@
         // summed over the tracked neighbours and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 1.0;        // 1.0 / Test 0.4-1.2.
-        const PAIR_FORCE_EQ_WINGSPANS = 1.3;  // 1.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 1.5;     // 1.5 / Repulsion at contact, relative to the far pull of 1.
-        const PAIR_FORCE_ATTRACT_RAMP = 5.0;  // 5.0 / How gradually the pull builds beyond the spacing.
+        const PAIR_FORCE_WEIGHT = 0.8;        // 0.7 / Test 0.4-1.2.
+        const PAIR_FORCE_EQ_WINGSPANS = 3.0;  // 1.3 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_CORE_GAIN = 5.0;     // 1.5 / Repulsion at contact, relative to the far pull of 1.
+        const PAIR_FORCE_ATTRACT_RAMP = 20.0;  // 5.0 / How gradually the pull builds beyond the spacing. Shapens edges between 1 - 20.
 
 
 
@@ -1342,7 +1832,7 @@
         const NEIGHBOR_RADIUS_ABSOLUTE = 1.0; // 1.0 / Test 0.0-1.0.
 
         const NEIGHBOR_TOPOLOGICAL = 1.0;   // 0.0 = old absolute ALIGNMENT/COHESION_DIST_SQ cutoffs (neutral); 1.0 = relative falloff. Test 0.0-1.0.
-        const NEIGHBOR_FALLOFF_POWER = 2.0; // 3.0 / Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
+        const NEIGHBOR_FALLOFF_POWER = 0.8; // 2.0 / Sharpness: w = 0.5 at the mean neighbour distance. Test 2.0-6.0; higher = only the very closest matter.
 
         const SEPARATION_ANISOTROPY = 2.5; // NOTE: only the LEGACY summed path implements this; with UNIFIED_NEIGHBOR_BLEND = 1.0 it is currently a dead knob.
 
@@ -1539,7 +2029,7 @@
         // alignment is switched off for most of the flock most of the time (measured
         // polarisation 0.45-0.6 against 0.96+ in real flocks; see docs/FLOCK_EDGES.md). Raise it
         // toward 0.85 to keep the override for genuine collisions only.
-        const SEPARATION_OVERRIDE_START = 0.45; // 0.55 / Test 0.55-0.9.
+        const SEPARATION_OVERRIDE_START = 0.70; // 0.55 / Test 0.55-0.9.
 
 
 
@@ -1647,14 +2137,20 @@
         // stream into itself - the few-seconds-then-burst cadence.
         // 250 -> 80 with the calmer drivers (docs/FLOCK_EDGES.md): at 250 each bird aimed up to 125
         // units from the target, which by itself spread the flock over a 250-unit cloud.
-        const TARGET_JITTER_SPREAD = 50.0; // 250.0. Test 60-250. Bigger = broader, softer streams.
+        const TARGET_JITTER_SPREAD = 250.0; // 50.0 / Test 60-250. Bigger = broader, softer streams.
         // 0.8 -> 0.3 (docs/FLOCK_EDGES.md, section 4.2): measured at 10,000 birds, the attractors
         // and bowl were setting the flock's silhouette outright - every flip sprayed the flock
         // across the box. At 0.3 with slower flips the silhouette is crisper and much steadier
         // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
         // time, while the targets still give it somewhere to go. The flip-front work on dev had
         // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
-        const TARGET_WEIGHT = 0.04; // 0.4 / Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.06; // 0.4 / Test 0.1 - 1.4. This is the attraction to the targets
+        // Target B's share of TARGET_WEIGHT. 1.0 = both lures pull equally (the shipped
+        // behaviour); 0.0 = target B is off entirely and the flock chases a single lure, which
+        // is the simplest way to see what the second one contributes. The A/B affinity split
+        // still applies, so at 0.0 the birds with affinity toward B simply have no lure of
+        // their own rather than being reassigned to A.
+        const TARGET_B_WEIGHT_MULT = 0.1; // 1.0 / Test 0.0-1.5. 0 = one target.
         const TARGET_SPEED_MULT = 2.5; // 2.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
         // independently reverses the direction it travels around its orbit. Both run on their own
@@ -1663,7 +2159,7 @@
         // 100-2000 -> 2000-8000: a flip every 0.1-2 s (0.1-4 s on dev) was the spray cadence
         // (see TARGET_WEIGHT).
         const TARGET_FLIP_LOW = 100;   // 100. ms between attraction/repulsion flips, per target.
-        const TARGET_FLIP_HIGH = 4000;  // 4000 / 2000.
+        const TARGET_FLIP_HIGH = 8000;  // 4000 / 2000.
         const TARGET_REVERSE_LOW = 3000; // ms between orbit-direction reversals, per target.
         const TARGET_REVERSE_HIGH = 20000;
         const TARGET_FLIP_FADE = 0;    // ms to cross over between attract and repel. 0 = instant.
@@ -1717,16 +2213,16 @@
         // orbit ends up wider than the box in proportion, but that is forced by how far birds stray,
         // and "close" is bounded by that, not by taste.
         // Orbit pace in world units per second, held CONSTANT along the ellipse (see advanceOrbit).
-        // The ellipse is ~6500 units around, so this sets the lap time (~2 minutes) rather than an
+        // The ellipse is ~6500 units around, so this sets the lap time (26 = ~2 minutes) rather than an
         // angular rate, and it sits under the birds' own cruise so the flock can stream after a
         // target along the long sides instead of being left behind. Note the depth wander and the
         // vertical bob add to this, so the target's total speed runs somewhat above the orbital part.
-        const TARGET_ORBIT_SPEED = 26.0;
+        const TARGET_ORBIT_SPEED = 100.0; // 26.0 / 26.0 = ~2 minutes per lap.
         // The orbit's depth (Z) semi-axis breathes in and out semi-randomly, so the targets don't
         // trace the same closed loop every lap. Built from incommensurate sinusoids: smooth by
         // construction, with no period short enough to read as repetition. Expressed as a fraction
         // of the depth semi-axis and applied OUTWARD only, so it can never eat into the clearance.
-        const TARGET_ORBIT_Z_WANDER = 0.4;
+        const TARGET_ORBIT_Z_WANDER = 0.0; // 0.4
         // B laps slightly faster than A, so the pair drift in and out of phase over minutes: the
         // flock alternates between chasing one lure together and being stretched between two.
         const TARGET_B_ORBIT_SPEED_MULT = 1.35;
@@ -1737,7 +2233,7 @@
         // around the tight ends of the ellipse and slowly along the flanks, which would make an
         // angle-driven bob lurch. Kept slow - a fast vertical lure drives the flock into the steep
         // climb-and-dive churn that closed vertical loops in the first place.
-        const TARGET_ORBIT_Y_AMPLITUDE = 0.75;
+        const TARGET_ORBIT_Y_AMPLITUDE = 0.50; // 0.75
         const TARGET_ORBIT_Y_PERIOD = 52.0;
 
 
@@ -1811,13 +2307,13 @@
         // neighbour spacing, and dunlin manoeuvres at ~15 ms per bird (Potts 1984) - faster than
         // any startle response, because birds anticipate the wave. 100 ms is slow by that
         // measure but reads at murmuration scale; 40 is nearer the field value. 0 = instant.
-        const REACTION_TIME_MS = 100;        // per hop. Test 30-200.
+        const REACTION_TIME_MS = 50;        // per hop. Test 30-200.
         const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in the count-shaped wingspan: the typical
                                              // nearest-neighbour spacing (measured 1.4-1.6). Test 1.0-2.5.
         // Rows of initiator history the state texture keeps: the far edge of the follow radius
         // plus two steps of slack, bounded so a wild setting cannot ask for a huge texture.
         const DISTRACT_HISTORY = Math.max(2, Math.min(64,
-            Math.ceil(DISTRACT_FOLLOW_WINGSPANS / REACTION_HOP_WINGSPANS * REACTION_TIME_MS / PHYSICS_STEP) + 2));
+            Math.ceil(DISTRACT_FOLLOW_WINGSPANS / REACTION_HOP_WINGSPANS * REACTION_TIME_MS / SIM_STEP_MS_MIN) + 2));
 
         // -- Attention to manoeuvring neighbours -- //
         // Birds watch a neighbour that is HAULING ITS WINGS OVER far more closely than one holding
@@ -1865,10 +2361,40 @@
 
         // -- Turbulence -- //
 
-        const BASE_TURBULENCE_WEIGHT = 0.06; // 0.06. Base turbulence weight, before being scaled by the number of birds. Lower at more birds because they're smaller.
-        let TURBULENCE_WEIGHT = 0.0; // Dynamically updated based on number of birds. 0.12 - 0.18 = nice balance of undulations. Anything more causes chaos.
-        const TURBULENCE_SPEED = 0.3; // 0.5. Speed of the turbulence undulation
-        const TURBULENCE_FREQUENCY = 0.005; // 0.009. Frequency of the turbulence field (spatial scale)
+        // -- Turbulence, split horizontal from vertical ------------------------------------
+        // One field used to drive all three axes with one weight, one speed and one frequency,
+        // which meant the undulation that makes the flock ripple sideways was the same
+        // undulation that made it rise and fall. They are different things to look at and they
+        // want different settings, so each axis group now has its own field.
+        //
+        // Every value below reproduces the single-field behaviour exactly: the two groups start
+        // identical, and the height profile below starts at the 1.2 + 0.3 * height the shader
+        // used to hard-code. Nothing moves until one of them is changed.
+        //
+        // The two fields are only evaluated separately when their SPEED or FREQUENCY differ -
+        // see TURB_TWO_FIELDS - so leaving them matched costs nothing.
+        const TURBULENCE_XZ_WEIGHT = 0.20; // 0.06. Horizontal turbulence, before the bird-count scaling.
+        const TURBULENCE_XZ_SPEED = 0.3;   // 0.3. How fast the horizontal undulation travels.
+        const TURBULENCE_XZ_FREQUENCY = 0.005; // 0.005. Spatial scale: lower = broader, slower swells.
+        const TURBULENCE_Y_WEIGHT = 0.01;  // 0.06. Vertical turbulence - the rise and fall.
+        const TURBULENCE_Y_SPEED = 0.2;    // 0.3.
+        const TURBULENCE_Y_FREQUENCY = 0.004; // 0.005.
+        // How much of each group is applied at the FLOOR and at the CEILING of the box, as a
+        // multiplier on its weight, interpolated linearly with height. The shipped shader used
+        // 1.2 at the bottom rising to 1.5 at the top for both, to stop the flock flattening out
+        // near the ceiling; these reproduce that and let the two axes diverge.
+        const TURBULENCE_XZ_AT_BOTTOM = 1.2; // 1.2
+        const TURBULENCE_XZ_AT_TOP = 1.5;    // 1.5
+        const TURBULENCE_Y_AT_BOTTOM = 0.7;  // 1.2
+        const TURBULENCE_Y_AT_TOP = 1.5;     // 1.5
+        // Live values, rescaled by flock size in updateDynamicParameters() exactly as the single
+        // TURBULENCE_WEIGHT was. 0.12 - 0.18 is a nice balance of undulations; more is chaos.
+        let TURBULENCE_XZ_WEIGHT_LIVE = 0.0;
+        let TURBULENCE_Y_WEIGHT_LIVE = 0.0;
+        // Evaluating one noise field is 3 sin/cos; two is 6. Only pay for the second when the
+        // two groups actually describe different fields.
+        const TURB_TWO_FIELDS = (TURBULENCE_Y_SPEED !== TURBULENCE_XZ_SPEED) ||
+                                (TURBULENCE_Y_FREQUENCY !== TURBULENCE_XZ_FREQUENCY);
 
 
 
@@ -2199,8 +2725,8 @@
         const BOUNDARIES_ENABLED = true; // true = normal. false = no bowl and no wall (diagnostic).
         // To configure how far the birds fly horizontally, adjust these multipliers.
         // BOUNDARY_X is calculated dynamically based on screen size using these values.
-        const BOUNDARY_WEIGHT = 0.04; // 0.05. Keeps birds in bounds without being too jarring.
-        const BOUNDARY_STRICTNESS = 0.04; // 0.05. Exponential growth factor for boundary force
+        const BOUNDARY_WEIGHT = 0.03; // 0.04. Keeps birds in bounds without being too jarring.
+        const BOUNDARY_STRICTNESS = 0.03; // 0.04. Exponential growth factor for boundary force
         // Soft containment "bowl" (new): a gentle center-facing nudge that begins INSIDE the box, so
         // birds drift back toward the middle instead of cruising to the wall and bouncing hard off the
         // exponential force above. Split per axis so each direction can be tuned independently.
@@ -2210,14 +2736,14 @@
         // Halved (8/6/6 -> 4/3/3) with the calmer attractors, docs/FLOCK_EDGES.md: at 8 the bowl
         // out-muscled the neighbour blend (3) and compressed a 10,000-bird flock to inside
         // wing-tip contact. Still well above the blend, so containment is unchanged in kind.
-        const BOUNDARY_SOFT_WEIGHT_X = 4.0; // 8.0 / 7.0. horizontal centering strength - the main knob.
-        const BOUNDARY_SOFT_WEIGHT_Y = 6.0; // 6.0 / 5.0. vertical centering strength - lowered so birds can dip toward the horizon.
-        const BOUNDARY_SOFT_WEIGHT_Z = 3.0; // 6.0 / 4.0. depth centering strength.
+        const BOUNDARY_SOFT_WEIGHT_X = 4.0; // 4.0 / horizontal centering strength - the main knob.
+        const BOUNDARY_SOFT_WEIGHT_Y = 6.0; // 6.0 / vertical centering strength - lowered so birds can dip toward the horizon.
+        const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // 4.0 / depth centering strength.
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
-        const BOUNDARY_SOFT_START_Y = 0.8;   // 0.999. vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.4;   // 0.9. depth free-zone fraction.
-        const BOUNDARY_Z_MIN = -450; // -450 / Furthest
-        const BOUNDARY_Z_MAX = 65; // 30 / Closest
+        const BOUNDARY_SOFT_START_Y = 0.6;   // 0.6. vertical free-zone fraction.
+        const BOUNDARY_SOFT_START_Z = 0.3;   // 0.3. depth free-zone fraction.
+        const BOUNDARY_Z_MIN = -550; // -550 / Furthest
+        const BOUNDARY_Z_MAX = -100; // 0 / Closest
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
@@ -3030,6 +3556,9 @@
                                                    // ~ the camera at z = 180 to the containment box centre at z = -192.
 
         let birdLodGeometries = null;   // built once at load; all five share one reference attribute
+        let birdTrailGeometry = null;   // MOTION_TRAIL_COPIES copies of one low LOD, in one buffer
+        let birdTrailMaterial = null;
+        let birdTrailMesh = null;
         let birdLodLevel = BIRD_LOD_MESHES.length;   // 1..5
         let birdLodForced = -1;         // >= 1 pins a level; starlingsDebug.forceLod() sets it
         let birdLodPixels = 0;          // last apparent wingspan estimate, for the debug surface
@@ -3711,6 +4240,17 @@
             const birdChase = document.getElementById('bird-chase');
             const debugToggle = document.getElementById('debug-toggle');
             const debugPanel = document.getElementById('debug-panel');
+            // Speed slider (see TIME_SCALE / applyTimeScale). Declared here with the rest
+            // because the bird toggle and the reset button both drive it.
+            const speedToggleEl = document.getElementById('speed-toggle');
+            const speedRowEl = document.getElementById('speed-row');
+            const speedSliderEl = document.getElementById('speed-slider');
+            const speedSliderContainerEl = document.getElementById('speed-slider-container');
+            const setSpeedRowVisible = (show) => {
+                if (speedRowEl) speedRowEl.style.display = show ? 'flex' : 'none';
+                if (speedSliderContainerEl) speedSliderContainerEl.style.display = show ? 'flex' : 'none';
+                if (show && speedSliderEl) speedSliderEl.value = speedMultiplier;
+            };
 
             if (isMobile && birdChase) {
                 birdChase.innerHTML = 'Tap here for more birds<br />or chase them with your finger!'
@@ -3719,6 +4259,10 @@
             if (birdToggle && sliderContainer && birdSlider && birdChase) {
                 birdToggle.addEventListener('click', () => {
                     const isHidden = window.getComputedStyle(sliderContainer).display === 'none';
+                    // The speed row rides with the bird slider rather than having its own
+                    // toggle: two separate disclosure controls for one panel of settings is a
+                    // control the user has to discover, and there is nothing to discover.
+                    setSpeedRowVisible(isHidden);
                     if (isHidden) {
                         // Opening slider, closing help text
                         sliderContainer.style.display = 'flex';
@@ -3751,14 +4295,37 @@
                     const isClickInsideSlider = sliderContainer.contains(event.target);
                     const isClickOnToggle = birdToggle.contains(event.target);
                     
-                    if (!isClickInsideSlider && !isClickOnToggle) {
+                    const isClickOnSpeed = speedRowEl && speedRowEl.contains(event.target);
+                    if (!isClickInsideSlider && !isClickOnToggle && !isClickOnSpeed) {
                         sliderContainer.style.display = 'none';
                         birdChase.style.display = 'flex';
+                        setSpeedRowVisible(false);
                     }
                 });
             }
 
+            // -- Speed slider (see TIME_SCALE / applyTimeScale) --
+            // 1.0 is TIME_SCALE_BASE, whatever that is set to, so the slider is a multiplier on
+            // the tuned speed rather than an absolute. Opens and closes like the bird slider.
+            if (speedToggleEl && speedSliderEl) {
+                speedSliderEl.min = SPEED_SLIDER_MIN;
+                speedSliderEl.max = SPEED_SLIDER_MAX;
+                speedSliderEl.step = 0.01;
+                speedSliderEl.value = speedMultiplier;
+                const syncSpeedTitle = () => {
+                    speedToggleEl.title = 'Speed ' + speedMultiplier.toFixed(2) + 'x';
+                };
+                syncSpeedTitle();
+                speedSliderEl.addEventListener('input', () => {
+                    applyTimeScale(parseFloat(speedSliderEl.value));
+                    syncSpeedTitle();
+                    updateDynamicParameters(); // the speed band readouts hang off the clock
+                });
+            }
+
             if (debugToggle && debugPanel) {
+                // The stylesheet hides the button; ?debug is what puts it on screen.
+                if (DEBUG_UI) debugToggle.style.display = 'flex';
                 debugToggle.addEventListener('click', () => {
                     const isHidden = window.getComputedStyle(debugPanel).display === 'none';
                     debugPanel.style.display = isHidden ? 'block' : 'none';
@@ -3769,6 +4336,12 @@
 
             if (prettyToggle) {
                 prettyToggle.addEventListener('click', () => {
+                    // Resets the SPEED too - it is the "put it back how it was" control, and
+                    // leaving one of the two sliders where the user dragged it makes it a
+                    // partial reset that has to be explained.
+                    applyTimeScale(1.0);
+                    if (speedSliderEl) speedSliderEl.value = speedMultiplier;
+                    if (speedToggleEl) speedToggleEl.title = 'Speed ' + speedMultiplier.toFixed(2) + 'x';
                     PRETTY_MODE = true;
                     PERF_CAP_HIT = false; // Reset on pretty mode
                     PERF_CAP_BIRDS = MAX_BIRDS;
@@ -3795,7 +4368,8 @@
                         window.ReactNativeWebView.postMessage(JSON.stringify({
                             type: 'setLiveWallpaper',
                             birdCount: Math.round(userBirdCount),
-                            quality: QUALITY // the wallpaper opens with the currently selected mode
+                            quality: QUALITY, // the wallpaper opens with the currently selected mode
+                            speed: speedMultiplier // ...and at the speed the slider is set to
                         }));
                     }
                 });
@@ -4996,13 +5570,22 @@
             const float uPairCoreGain = ${glslFloat(PAIR_FORCE_CORE_GAIN)};
             const float uPairAttractRamp = ${glslFloat(PAIR_FORCE_ATTRACT_RAMP)};
             uniform float uCohesionWeight;
-            uniform float uTurbulenceWeight;
+            uniform float uTurbulenceWeightXZ;
+            uniform float uTurbulenceWeightY;
 
             // -- Flight realism (new) -- //
             const float uSpeedMomentum = ${glslFloat(SPEED_MOMENTUM)};
             const float uSpeedAccelPerSec = ${glslFloat(SPEED_ACCEL_PER_SEC)};
             const float uSpeedDecelPerSec = ${glslFloat(SPEED_DECEL_PER_SEC)};
             const float uSpeedSlopeBias = ${glslFloat(SPEED_SLOPE_BIAS)};
+            uniform float uRollClock;
+            const float uBurstCeiling = ${glslFloat(BURST_CEILING)};
+            const float uBurstThrust = ${glslFloat(BURST_THRUST)};
+            const float uBurstOnPredator = ${glslFloat(BURST_ON_PREDATOR)};
+            const float uBurstOnDistract = ${glslFloat(BURST_ON_DISTRACT)};
+            const float uBurstOnDive = ${glslFloat(BURST_ON_DIVE)};
+            const float uBurstDiveStartSin = ${glslFloat(BURST_DIVE_START_SIN)};
+            const float uBurstDiveFullSin = ${glslFloat(BURST_DIVE_FULL_SIN)};
             const float uEffortThreshold = ${glslFloat(FLAP_EFFORT_THRESHOLD)};
             uniform float uBankGEff;
             const float uVisionBlindCos = ${glslFloat(Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180))};
@@ -5073,9 +5656,15 @@
             #define NEIGHBOR_SALIENCE ${NEIGHBOR_SALIENCE.toFixed(2)}
             #define SALIENCE_START ${(SALIENCE_START_DEG * Math.PI / 180).toFixed(4)}
             #define SALIENCE_FULL ${(SALIENCE_FULL_DEG * Math.PI / 180).toFixed(4)}
-            #define TURBULENCE_WEIGHT ${TURBULENCE_WEIGHT.toFixed(2)}
-            #define TURBULENCE_SPEED ${TURBULENCE_SPEED.toFixed(2)}
-            #define TURBULENCE_FREQUENCY ${TURBULENCE_FREQUENCY.toFixed(4)}
+            #define TURB_TWO_FIELDS ${TURB_TWO_FIELDS ? 1 : 0}
+            #define TURB_XZ_SPEED ${TURBULENCE_XZ_SPEED.toFixed(4)}
+            #define TURB_XZ_FREQ ${TURBULENCE_XZ_FREQUENCY.toFixed(6)}
+            #define TURB_Y_SPEED ${TURBULENCE_Y_SPEED.toFixed(4)}
+            #define TURB_Y_FREQ ${TURBULENCE_Y_FREQUENCY.toFixed(6)}
+            const float uTurbXZBottom = ${glslFloat(TURBULENCE_XZ_AT_BOTTOM)};
+            const float uTurbXZTop = ${glslFloat(TURBULENCE_XZ_AT_TOP)};
+            const float uTurbYBottom = ${glslFloat(TURBULENCE_Y_AT_BOTTOM)};
+            const float uTurbYTop = ${glslFloat(TURBULENCE_Y_AT_TOP)};
             #define PREDATOR_WEIGHT ${PREDATOR_WEIGHT.toFixed(2)}
             #define SUN_BRIGHTNESS ${SUN_BRIGHTNESS.toFixed(2)}
             #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
@@ -5106,6 +5695,7 @@
             // random timer - see TARGET_FLIP_LOW/HIGH.
             uniform float uTargetAWeight;
             uniform float uTargetBWeight;
+            const float uTargetBMult = ${glslFloat(TARGET_B_WEIGHT_MULT)};
             // The birds that are currently distracted (see the DISTRACT_* block): per slot,
             // (spawnId, and the unit heading it has fixated on). An empty slot holds -1.
             uniform vec4 uDistract[DISTRACT_MAX];
@@ -5249,6 +5839,9 @@
                 // uniform array may only be indexed by a constant expression or a loop counter.
                 float distracted = 0.0;
                 vec3 dDir = vec3(0.0, 0.0, 1.0);
+                // How hard this bird is dashing (see BURST_CEILING). Accumulated as the reasons
+                // to dash are found, strongest wins, and cashed in at the speed limits below.
+                float burstGate = 0.0;
                 for (int i = 0; i < DISTRACT_MAX; i++) {
                     if (abs(spawnId - uDistract[i].x) < 0.5) {
                         distracted = 1.0;
@@ -5835,7 +6428,7 @@ ${updateNearestCode}
                     vec3 steerB = (desB / desBLen) * uMaxSpeed - vel;
                     float forceB = length(steerB);
                     if (forceB > MAX_FORCE) steerB = (steerB / forceB) * MAX_FORCE;
-                    acc += steerB * uTargetBWeight * TARGET_WEIGHT * affinity * flockShare;
+                    acc += steerB * uTargetBWeight * TARGET_WEIGHT * uTargetBMult * affinity * flockShare;
                 }
 
                 // The initiator's own fixation: a direction of its own, at its own weight, and the
@@ -5925,18 +6518,29 @@ ${updateNearestCode}
                 // By adding an offset based on the boundary height, we shift the phase of the sine waves.
                 vec3 tPos = boxLocalPos * turbRotationMatrix;
                 vec3 turb = vec3(0.0);
-                float tTime = time * TURBULENCE_SPEED;
-                float tFreq = TURBULENCE_FREQUENCY;
-                
                 // Ensure turbulence is present at the top by using coordinates that don't zero out there
                 float yCoord = tPos.y - boundsData.y; // Height from bottom
-                
+
+                // The horizontal field. Same three waves as before, just named.
+                float tTime = time * TURB_XZ_SPEED;
+                float tFreq = TURB_XZ_FREQ;
                 turb.x = sin(yCoord * tFreq + tTime) * cos(tPos.z * tFreq * 1.1 + tTime * 0.7);
                 turb.y = cos(tPos.x * tFreq * 0.9 + tTime * 1.2) * sin(tPos.z * tFreq + tTime * 0.8);
                 turb.z = sin(tPos.x * tFreq * 1.2 + tTime * 0.9) * cos(yCoord * tFreq * 0.8 + tTime * 1.1);
-                
-                // Rotate turb back to box space
                 turb = turbRotationMatrix * turb;
+
+                // The vertical field. Only a separate evaluation when its speed or frequency
+                // actually differs (see TURB_TWO_FIELDS) - otherwise it IS the same field and
+                // the compiler never sees the second copy.
+#if TURB_TWO_FIELDS
+                vec3 turbY;
+                float tTimeY = time * TURB_Y_SPEED;
+                float tFreqY = TURB_Y_FREQ;
+                turbY.x = sin(yCoord * tFreqY + tTimeY) * cos(tPos.z * tFreqY * 1.1 + tTimeY * 0.7);
+                turbY.y = cos(tPos.x * tFreqY * 0.9 + tTimeY * 1.2) * sin(tPos.z * tFreqY + tTimeY * 0.8);
+                turbY.z = sin(tPos.x * tFreqY * 1.2 + tTimeY * 0.9) * cos(yCoord * tFreqY * 0.8 + tTimeY * 1.1);
+                turbY = turbRotationMatrix * turbY;
+#endif
                 
                 // Rotate turb back to world space
                 float cosT_inv = cos(boundsTiltAngle);
@@ -5945,14 +6549,30 @@ ${updateNearestCode}
                 float turbWorldZ = turb.y * sinT_inv + turb.z * cosT_inv;
                 turb.y = turbWorldY;
                 turb.z = turbWorldZ;
+#if TURB_TWO_FIELDS
+                float turbYWorldY = turbY.y * cosT_inv - turbY.z * sinT_inv;
+                float turbYWorldZ = turbY.y * sinT_inv + turbY.z * cosT_inv;
+                turbY.y = turbYWorldY;
+                turbY.z = turbYWorldZ;
+#else
+                // AFTER the tilt correction, not before: with one field turbY IS turb, and
+                // taking the copy earlier would have handed the vertical term the box-space y
+                // while the horizontal terms used the world-space one - a silent behaviour
+                // change on the default path, which is meant to be bit-identical.
+                vec3 turbY = turb;
+#endif
                 
-                // Ensure turbulence is present and slightly more intense at the top to prevent "flattening"
+                // Turbulence is kept present, and slightly more intense at the top, to prevent
+                // "flattening" - now per axis group, so the horizontal ripple and the vertical
+                // rise-and-fall can be profiled with height independently.
                 float heightFactor = clamp((yCoord / (boundsData.z - boundsData.y)), 0.0, 1.0);
+                float wTurbXZ = uTurbulenceWeightXZ * mix(uTurbXZBottom, uTurbXZTop, heightFactor);
+                float wTurbY  = uTurbulenceWeightY  * mix(uTurbYBottom,  uTurbYTop,  heightFactor);
                 // Distracted birds fly through the gusts. Turbulence is a shared field, so it
                 // pushes an initiator the same way it pushes everyone around it - which blurs
                 // exactly the signal the flock is supposed to read off it. Without it the
                 // initiator's line is its own.
-                acc += turb * uTurbulenceWeight * (1.2 + heightFactor * 0.3) * (1.0 - distracted);
+                acc += vec3(turb.x * wTurbXZ, turbY.y * wTurbY, turb.z * wTurbXZ) * (1.0 - distracted);
 
                 // Soft containment "bowl": a gentle center-facing nudge that is zero in the central
                 // region (within uBoundarySoftStart of center, per axis) and ramps up toward each wall,
@@ -6051,6 +6671,9 @@ ${updateNearestCode}
                     if (pdSq > 0.0001 && pdSq < 22500.0) {
                         float pLen = sqrt(pdSq);
                         float pushWeight = (1.0 - (pLen / 150.0)) * PREDATOR_WEIGHT;
+                        // A bird with something on its tail may spend the burst ceiling. Ramped
+                        // on the same proximity term as the push, so it fades with the threat.
+                        if (uBurstCeiling > 1.0) burstGate = max(burstGate, uBurstOnPredator * (1.0 - (pLen / 150.0)));
                         vec3 flee = vec3(pd.x, pd.y, 0.0); // Flee mostly in XY plane
                         float fLen = length(flee);
                         if (fLen > 0.0001) {
@@ -6161,7 +6784,24 @@ ${updateNearestCode}
                 float sizeMul = birdSizeMul(spawnId);
                 float accelMul = mix(1.0, 1.0 / max(sizeMul, 0.2), uMassSpread);
                 float birdMinSpeed = uMinSpeed;
-                float birdMaxSpeed = uMaxSpeed;
+                // The rest of the burst gates (see BURST_CEILING). A distraction initiator is
+                // already the sim's "quick manoeuvre" event, and a steep descent is the one a
+                // real starling actually reaches its top speed in.
+                // The ceiling is also the master switch: at 1.0 the gates are never evaluated and
+                // the thrust below never fires, so the build is the pre-burst one instruction for
+                // instruction. Without this test a ceiling of 1.0 would still thrust, and the
+                // speed clamp would quietly absorb it - off, but not free and not quite neutral.
+                if (uBurstCeiling > 1.0) {
+                    burstGate = max(burstGate, uBurstOnDistract * distracted);
+                    burstGate = max(burstGate, uBurstOnDive *
+                        smoothstep(uBurstDiveStartSin, uBurstDiveFullSin, -visHeading.y));
+                    burstGate = clamp(burstGate, 0.0, 1.0);
+                } else {
+                    burstGate = 0.0;
+                }
+                // The ceiling is the ONLY thing the gate moves. The band itself - and every
+                // threshold normalised against it - stays exactly where it was tuned.
+                float birdMaxSpeed = uMaxSpeed * mix(1.0, uBurstCeiling, burstGate);
 
                 // --- The bank IS the turn (see BANK_COUPLING / BANK_ROLL_*) -----------------------
                 // Everything above decided where this bird WANTS to go. Turning it is a separate
@@ -6234,7 +6874,10 @@ ${updateNearestCode}
                 // Roll in fast, out slow - see BANK_ROLL_IN_TIME / BANK_ROLL_OUT_TIME. The slow
                 // half is the bird's angular momentum: with the reason gone it is still banked, so
                 // it is still turning, and its neighbours can still see why.
-                float rollTau = (abs(bankCmd) >= abs(currentBanking)) ? BANK_ROLL_IN_TIME : BANK_ROLL_OUT_TIME;
+                // x uRollClock: the roll time constant is read in SIM seconds, so pinning it to
+                // wall-clock means stretching it by the clock (see TIME_SCALE_ROLL). 1.0 at
+                // TIME_SCALE 1, so this is a no-op on the shipped build.
+                float rollTau = ((abs(bankCmd) >= abs(currentBanking)) ? BANK_ROLL_IN_TIME : BANK_ROLL_OUT_TIME) * uRollClock;
                 float bankLerp = 1.0 - exp(-uDelta / (60.0 * max(rollTau, 0.001)));
                 float newBanking = clamp(currentBanking + (bankCmd - currentBanking) * bankLerp,
                                          -BANK_PHYS_MAX, BANK_PHYS_MAX);
@@ -6248,7 +6891,10 @@ ${updateNearestCode}
                 float latCap = MAX_FORCE * accelMul;
                 if (uLiftLimitedTurns > 0.0001) {
                     float curSpeed = length(vel);
-                    float qDyn = clamp((curSpeed * curSpeed) / max(birdMaxSpeed * birdMaxSpeed, 1e-5), 0.0, 1.0);
+                    // Against uMaxSpeed, not birdMaxSpeed: a burst must not inflate the
+                    // denominator and quietly cut the lateral budget of the bird using it. The
+                    // clamp means a bird above the cruise cap simply gets the full budget.
+                    float qDyn = clamp((curSpeed * curSpeed) / max(uMaxSpeed * uMaxSpeed, 1e-5), 0.0, 1.0);
                     latCap = MAX_FORCE * accelMul * mix(1.0, qDyn, clamp(uLiftLimitedTurns, 0.0, 1.0));
 
                     float along = dot(acc, visHeading);
@@ -6268,6 +6914,24 @@ ${updateNearestCode}
                 float accCap = length(vec2(latCap, MAX_FORCE));
                 float accLen = length(acc);
                 if (accLen > accCap) acc = (acc / accLen) * accCap;
+
+                // Burst thrust (see BURST_THRUST). Outside the steering budget, like the drag
+                // below and for the mirror-image reason: the along-track budget is saturated
+                // almost all the time, and every steering force aims at uMaxSpeed anyway, so a
+                // dash asked for through the budget would be clipped to nothing. This is the
+                // bird spending itself, not asking to be steered.
+                //
+                // Fades in over the TOP of the cruise band, and that ramp is load-bearing. Below
+                // the cap the steering forces are already driving the bird at uMaxSpeed, so
+                // thrusting as well is a second drive on a bird that has one: measured against
+                // the pre-burst build, thrusting from anywhere in the band lifted the flock's
+                // MEAN airspeed 11% (26.9 -> 29.9 mph, mean v/cap 0.709 -> 0.786) while the
+                // burst duty cycle stayed under 0.4% - the gate was pushing every shallow-diving
+                // bird up through the band rather than a few birds past the top of it. The burst
+                // band is the one stretch of speed with no steering drive of its own, so it is
+                // the only stretch this may add drive to.
+                float burstDrive = burstGate * smoothstep(0.90, 1.0, length(vel) / max(uMaxSpeed, 1e-5));
+                if (burstDrive > 0.0001) acc += visHeading * (MAX_FORCE * uBurstThrust * burstDrive);
 
                 // Vertical drag (see VERTICAL_DRAG_UP / _DOWN). Applied after the cap so it is a
                 // genuine cost the bird cannot steer its way out of - sustained climbs and dives
@@ -6332,7 +6996,11 @@ ${updateNearestCode}
                     float desiredSpeed = clamp(vLen, birdMinSpeed, birdMaxSpeed);
                     float oldSpeed = (oldVLen > 0.0001) ? oldVLen : desiredSpeed;
                     float stepScale = uDelta / 60.0;                     // frame-rate consistent
-                    float spRange   = max(birdMaxSpeed - birdMinSpeed, 0.001); // flock-size consistent
+                    // The CRUISE band, not the bird's current ceiling: a burst must extend how
+                    // far a bird may go, never how hard it may accelerate. Taking birdMaxSpeed
+                    // here would widen spRange by the burst factor and hand the bursting bird
+                    // 33% more acceleration than the tuning gives everyone else.
+                    float spRange   = max(uMaxSpeed - uMinSpeed, 0.001); // flock-size consistent
                     float slope     = clamp(-dir.y, -1.0, 1.0);          // >0 when descending (diving)
                     // Longitudinal inertia: a heavy bird is slow to change SPEED too, not just
                     // heading. This is the part the old agility knob could not express, and unlike a
@@ -6341,7 +7009,14 @@ ${updateNearestCode}
                     float accelCap  = uSpeedAccelPerSec * spRange * stepScale * max(1.0 + uSpeedSlopeBias * slope, 0.05) * accelMul;
                     float decelCap  = uSpeedDecelPerSec * spRange * stepScale * accelMul;
                     float newSpeed  = oldSpeed + clamp(desiredSpeed - oldSpeed, -decelCap, accelCap);
-                    newSpeed = clamp(newSpeed, birdMinSpeed, birdMaxSpeed);
+                    // The ceiling falls at the deceleration cap, never instantly. Gates close
+                    // abruptly (the pointer is released, a distraction expires), and a hard
+                    // clamp straight back to uMaxSpeed would snap the bird's speed down by a
+                    // third in one step - precisely the instant "X-wing" change SPEED_MOMENTUM
+                    // exists to prevent. No-op while a bird is inside the cruise band, which is
+                    // always true when BURST_CEILING is 1.0.
+                    float speedCeiling = max(birdMaxSpeed, oldSpeed - decelCap);
+                    newSpeed = clamp(newSpeed, birdMinSpeed, speedCeiling);
                     vel = dir * mix(desiredSpeed, newSpeed, clamp(uSpeedMomentum, 0.0, 1.0));
                 }
                 vLen = length(vel);
@@ -6685,7 +7360,24 @@ ${updateNearestCode}
                 // demand would jump the wings every time the bird's state moved. Effort therefore
                 // shows through amplitude, duty cycle, and a phase warp that sharpens the
                 // downstroke under load - all of which leave the beat rate itself untouched.
-                float wavePhase = time * flapSpeed + hash * 6.28;
+#ifdef GHOST_TRAIL
+                // How far back along the shutter this copy sits: 0 is just behind the bird,
+                // nearly 1 is the oldest ghost. Computed here rather than at the offset below
+                // because the WINGS need it too.
+                float gFrac = (aGhost + 1.0) / (uGhostCount + 1.0);
+                // Back-date the beat by the same fraction of the shutter, so the wings smear
+                // along their own stroke arc instead of the trail being N frozen copies of one
+                // pose - which is what would otherwise leave a blurred body with razor-sharp
+                // wings. The sim clock advances 0.5 per real second times TIME_SCALE, and the
+                // shutter is a fraction of one 60 fps displayed frame - hence the conversion.
+                // NOTE only the sinusoidal beat can be back-dated: the morph poses come from
+                // texturePose1-3, which the pose pass writes once per frame for the CURRENT
+                // time, so fold, flare and flex are shared across the copies.
+                float gTime = time - gFrac * uTrailFrames * (0.5 * uTimeScale / 60.0);
+#else
+                float gTime = time;
+#endif
+                float wavePhase = gTime * flapSpeed + hash * 6.28;
                 // theta is the warped stroke phase; wave = sin(theta) is what the mesh's beat
                 // follows, and the flex and the wrist hinge read the SAME phase so all three
                 // stay in step through the sharpened downstroke.
@@ -6755,6 +7447,16 @@ ${updateNearestCode}
             uniform vec2 resolution;
             uniform float uBirdBlur;
             uniform float uMotionBlurSize;
+            uniform float uTimeScale;
+#ifdef GHOST_TRAIL
+            // Which copy this vertex belongs to, 0 .. uGhostCount-1. Constant across a copy, so
+            // the whole copy shares one alpha and the silhouette stays a silhouette.
+            attribute float aGhost;
+            uniform float uGhostCount;
+            uniform float uTrailNorm;
+            uniform float uTrailStrength;
+            uniform float uTrailFrames;
+#endif
             uniform vec2 uScreenResolution;
             uniform float uBlockReflections;
             uniform float uBirdShadows;
@@ -7106,38 +7808,67 @@ ${DEBUG_DISTRACT ? `
                 birdPos.y += (flap + bounce) * birdSize;
 
                 vec3 worldPos = rot * birdPos + pos;
-                
+
+#ifdef GHOST_TRAIL
+                // Slide this copy back along the path the bird flew during the shutter. The
+                // leading copy is the REAL bird drawn by the other material, so the ghosts start
+                // one fraction back and the front edge stays crisp - nothing is ever drawn ahead
+                // of where the bird actually is.
+                // Recomputed rather than reusing the one above: that one is declared inside the
+                // flapping block, so it is out of scope here. Two ALU ops is cheaper than
+                // hoisting a variable through code this hot.
+                float gOff = (aGhost + 1.0) / (uGhostCount + 1.0);
+                // uTrailFrames, not uMotionBlurSize: the trail is its own effect with its own
+                // length and must not vanish when the geometric stretch is turned off. Tying it
+                // to the stretch's shutter meant ?blur=0 put every copy exactly on top of the
+                // bird - four coincident silhouettes, which is darker and fatter and not a blur.
+                worldPos -= rawVel * uTimeScale * uTrailFrames * gOff;
+                // Equal weights - what a shutter actually does. uTrailNorm makes the copies sum
+                // to uTrailStrength however many there are, so changing the copy count changes
+                // the SMOOTHNESS of the smear and not how dark the flock is.
+                vAlpha *= uTrailNorm * uTrailStrength;
+#endif
+
                 vec4 mvPosition = modelViewMatrix * vec4(worldPos, 1.0);
                 gl_Position = projectionMatrix * mvPosition;
                 
                 vSunPos = uSunMatrix * vec4(worldPos, 1.0);
                 
 #if MOTION_BLUR
-                // Motion Blur (Stretch). Against the live top speed, so the blur actually tracks
-                // how fast a bird is going - the stale MAX_SPEED 0.7 pinned this at 1.0 for every
-                // bird, blurring the whole flock as if it were permanently flat out.
+                // Against the live top speed, so it tracks how fast a bird is going - the stale
+                // MAX_SPEED 0.7 once pinned this at 1.0 for every bird, blurring the whole flock
+                // as if it were permanently flat out. Still used by the Fresnel softening below.
                 float motionFactor = clamp(speed / max(uMaxSpeed, 0.0001), 0.0, 1.0);
                 if (uMotionBlurSize > 0.0) {
-                    // Project velocity to screen space
-                    // Using a larger dt for more visible streak length
-                    vec4 posPrev = projectionMatrix * modelViewMatrix * vec4(worldPos - rawVel * 0.05, 1.0);
+                    // VELOCITY SMEAR. The streak is the distance the bird actually covers while
+                    // the shutter is open: rawVel is units per 60fps SIM frame, the sim clock runs
+                    // uTimeScale faster, and uMotionBlurSize is the fraction of the frame interval
+                    // the shutter stays open. The previous version used a hard-coded 0.05 of a
+                    // frame's travel here, which is why the streak had no relationship to the
+                    // bird's actual motion and had to be dialled by eye against a quantity it was
+                    // not measuring.
+                    vec3 travel = rawVel * uTimeScale * uMotionBlurSize;
+                    vec4 posPrev = projectionMatrix * modelViewMatrix * vec4(worldPos - travel, 1.0);
                     vec2 screenMotion = (gl_Position.xy / gl_Position.w - posPrev.xy / posPrev.w);
-                    
-                    // Stretch weight: more stretch for the tail (position.z < 0). Tied to the
-                    // mesh's own z extent, which the starling re-proportioning moved to
-                    // [-2.40, +2.00]: the ramp starts a third of the way back from the bill and
-                    // reaches ~0.89 at the tail tip, the same profile the old [-2.0, +1.7] mesh had.
-                    float stretchWeight = clamp((0.6 - mPos.z) / 3.36, 0.0, 1.0);
-                    
-                    // Apply stretch backwards along the motion vector
-                    gl_Position.xy -= screenMotion * stretchWeight * uMotionBlurSize * 2.0 * gl_Position.w;
 
-                    // Fade out the tail of the stretch to simulate blur
-                    vAlpha *= (1.0 - stretchWeight * 0.8 * motionFactor);
-                    
-                    // Add a bit of lateral expansion to simulate "fat" blur
-                    vec2 perpMotion = vec2(-screenMotion.y, screenMotion.x);
-                    gl_Position.xy += perpMotion * (stretchWeight - 0.5) * uMotionBlurSize * 0.15 * gl_Position.w;
+                    // Smear BACKWARDS from the body, tail-weighted, the way a shutter does: the
+                    // ramp starts a third of the way back from the bill and reaches ~0.89 at the
+                    // tail tip. The nose stays put, so the bird does not appear to lurch forward.
+                    float stretchWeight = clamp((0.6 - mPos.z) / 3.36, 0.0, 1.0);
+                    gl_Position.xy -= screenMotion * stretchWeight * gl_Position.w;
+
+                    // Energy conserving, and this is what makes a smear read as blur rather than
+                    // as a rubber band. The same bird now covers (1 + streak/body) times as many
+                    // pixels, so each of them receives that fraction of the light - which is what
+                    // a longer exposure does to a small dark object against a bright sky. The old
+                    // code faded the tail by up to 80% on a term that did not track the stretch at
+                    // all, so a bird thinned out whether or not it had actually smeared. 4.4 is
+                    // the mesh's own z extent, [-2.40, +2.00].
+                    vAlpha /= 1.0 + length(travel) / max(4.4 * birdSize, 1e-4);
+
+                    // The lateral "fat blur" that used to live here is gone on purpose: it pushed
+                    // vertices ahead of the midpoint one way and those behind it the other, which
+                    // shears the silhouette rather than blurring it. That was the ugly part.
                 }
 #endif
                 
@@ -7517,12 +8248,26 @@ ${DEBUG_DISTRACT ? `
             // scaleFactor of 0.5 is square root.
             const scaleFactor = 0.5 * 0.35;
 
-            // BIRD_SIZE: 0.1 to 1.0, SQRT relationship, largest at 1 bird.
-            // t = (effectiveBoids - 1) / (MAX_BIRDS - 1)
-            // BIRD_SIZE = 1.0 - (1.0 - 0.2) * sqrt(t)
             const effectiveBoids = Math.min(MAX_BIRDS, Math.max(1, smoothActiveBoids));
             const t = Math.max(0, Math.min(1, (effectiveBoids - 1) / (MAX_BIRDS - 1)));
-            BIRD_SIZE = 1.0 - (1.0 - 0.3) * (t ** scaleFactor); // Bird size is between 0.3 and 1.0
+
+            // BIRD_SIZE: MAX_BIRD_SIZE at one bird, exactly 1.0 at PRETTY_BIRDS, MIN_BIRD_SIZE
+            // at BIRD_SIZE_MAX_COUNT. Geometric interpolation on a LOG count axis either side of
+            // the pivot, which is the same shape the COUNT_TUNING_* factors use - bird count is
+            // a quantity you perceive logarithmically, so a linear axis spends almost all of its
+            // resolution on flocks nobody runs.
+            //
+            // Being exactly 1.0 at the pivot is worth having: NEIGHBOR_REFERENCE_BIRD_SIZE is
+            // BIRD_SIZE_FACTOR (it reads BIRD_SIZE at its initial 1.0), so the neighbour radii
+            // are now referenced against precisely the size the flock is drawn at where it was
+            // tuned, instead of against a value the old curve happened to pass through.
+            const sizePivot = PRETTY_BIRDS > 0 ? PRETTY_BIRDS : PRETTY_NUMBER;
+            const sizeOffset = Math.log(effectiveBoids / sizePivot);
+            const sizeU = Math.max(-1, Math.min(1, sizeOffset / (sizeOffset < 0
+                ? Math.max(Math.log(sizePivot), 1e-6)
+                : Math.max(Math.log(BIRD_SIZE_MAX_COUNT / sizePivot), 1e-6))));
+            BIRD_SIZE = sizeU < 0 ? Math.pow(Math.max(MAX_BIRD_SIZE, 1e-4), -sizeU)
+                                  : Math.pow(Math.max(MIN_BIRD_SIZE, 1e-4), sizeU);
 
             // Mesh detail follows how big a bird actually is on screen. See the BIRD_LOD block.
             if (BIRD_LOD_ENABLED) {
@@ -7533,7 +8278,14 @@ ${DEBUG_DISTRACT ? `
             
             // Set factors for bird params based on size and number of birds
             const numBirdFactor = t ** scaleFactor;
-            const birdSizeFactor = (BIRD_SIZE - 0.3) / 0.7;
+            // Normalised position of BIRD_SIZE in its own range: 1.0 at a single bird, 0.0 at
+            // BIRD_SIZE_MAX_COUNT. Same meaning and same endpoints the old (BIRD_SIZE - 0.3)/0.7
+            // had, so everything downstream of it - the speed band, MAX_TURN_ANGLE, the
+            // volumetric shadow depth - keeps reading the value it was tuned against. Only the
+            // SHAPE of the curve between the endpoints has moved, from a power of the linear
+            // count to a geometric interpolation on the log count.
+            const birdSizeFactor = Math.max(0, Math.min(1,
+                (BIRD_SIZE - MIN_BIRD_SIZE) / Math.max(MAX_BIRD_SIZE - MIN_BIRD_SIZE, 1e-6)));
 
             // -- The PRETTY_BIRDS pivot (see the COUNT_TUNING_* block) --
             // Signed, normalised position of the current flock on a LOG count axis, measured from
@@ -7605,7 +8357,10 @@ ${DEBUG_DISTRACT ? `
             MAX_TURN_ANGLE = 0.1 - MAX_TURN_ANGLE_BASE * birdSizeFactor;
 
             // Turbulence weight: less turbulence for larger murmurations (smaller birds)
-            TURBULENCE_WEIGHT = (BASE_TURBULENCE_WEIGHT + 0.05 * (1 - numBirdFactor)) * countTurbulence;
+            // Same bird-count rescale the single weight had, applied to each group.
+            const turbCountScale = (w) => (w + 0.05 * (1 - numBirdFactor)) * countTurbulence;
+            TURBULENCE_XZ_WEIGHT_LIVE = turbCountScale(TURBULENCE_XZ_WEIGHT);
+            TURBULENCE_Y_WEIGHT_LIVE = turbCountScale(TURBULENCE_Y_WEIGHT);
 
             // Update uniforms if initialized
             if (gpuInitialized) {
@@ -7625,7 +8380,8 @@ ${DEBUG_DISTRACT ? `
                 velocityUniforms["uFollowWingspans"].value = DISTRACT_FOLLOW_WINGSPANS * radiusComp * countSpacing;
                 velocityUniforms["uReactionHop"].value = REACTION_HOP_WINGSPANS * radiusComp * countSpacing;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
-                velocityUniforms["uTurbulenceWeight"].value = TURBULENCE_WEIGHT;
+                velocityUniforms["uTurbulenceWeightXZ"].value = TURBULENCE_XZ_WEIGHT_LIVE;
+                velocityUniforms["uTurbulenceWeightY"].value = TURBULENCE_Y_WEIGHT_LIVE;
             }
             if (birdMesh) {
                 birdMesh.material.uniforms.uBirdSize.value = BIRD_SIZE * BIRD_SIZE_FACTOR;
@@ -7648,6 +8404,12 @@ ${DEBUG_DISTRACT ? `
                 const minSpeedEl = document.getElementById('val-min-speed');
                 const maxSpeedEl = document.getElementById('val-max-speed');
                 const maxTurnEl = document.getElementById('val-max-turn');
+                const speedMphEl = document.getElementById('val-speed-mph');
+                const burstMphEl = document.getElementById('val-burst-mph');
+                const worldScaleEl = document.getElementById('val-world-scale');
+                const spansEl = document.getElementById('val-spans');
+                const timeScaleEl = document.getElementById('val-timescale');
+                const clockEl = document.getElementById('val-clock');
 
                 if (birdSizeEl) birdSizeEl.textContent = BIRD_SIZE.toFixed(3);
                 if (sepDistEl) sepDistEl.textContent = SEPARATION_DIST_SQ.toFixed(1);
@@ -7660,6 +8422,32 @@ ${DEBUG_DISTRACT ? `
                 if (minSpeedEl) minSpeedEl.textContent = MIN_SPEED.toFixed(3);
                 if (maxSpeedEl) maxSpeedEl.textContent = MAX_SPEED.toFixed(3);
                 if (maxTurnEl) maxTurnEl.textContent = MAX_TURN_ANGLE.toFixed(3);
+                // Three parallel rows, all avg / cap / burst, so the two scale anchors can be
+                // read against each other and against the anchor-free one. These are what the
+                // MODEL flies to (the band, and the p50 the flock was measured to sit at within
+                // it), not a per-frame readback of the GPU's velocity texture - that would cost
+                // a pipeline stall every frame. For measured speeds use tools/measure-live.js.
+                const vAvg = MIN_SPEED + SPEED_MEDIAN_NORM * (MAX_SPEED - MIN_SPEED);
+                const vBurst = MAX_SPEED * BURST_CEILING;
+                const triple = (f, unit) => f(vAvg).toFixed(1) + ' / ' + f(MAX_SPEED).toFixed(1) +
+                    ' / ' + f(vBurst).toFixed(1) + (unit || '');
+                // SPANS/S is the one to dial TIME_SCALE against: a pure ratio of world
+                // quantities, so no choice of scale anchor can argue with it.
+                if (spansEl) spansEl.textContent = triple(spansPerSecond) +
+                    '  (real ~' + REAL_STARLING_SPANS_PER_SEC + ')';
+                if (speedMphEl) speedMphEl.textContent = triple(speedToMphBird);
+                if (burstMphEl) burstMphEl.textContent = triple(speedToMph);
+                if (worldScaleEl) worldScaleEl.textContent =
+                    (REAL_STARLING_WINGSPAN_M / Math.max(wingspanUnits(), 1e-6)).toFixed(3) +
+                    ' bird / ' + metresPerUnit().toFixed(3) + ' grav  m/u';
+                if (timeScaleEl) timeScaleEl.textContent = TIME_SCALE.toFixed(2) + 'x  (' +
+                    Math.round(1000 / PHYSICS_STEP) + 'Hz, uDelta ' + SIM_STEP_SCALE.toFixed(2) + ')';
+                // The channels that do NOT follow the clock, in wall-clock terms - which is the
+                // only frame in which "is that a bird or an insect" can be judged.
+                if (clockEl) clockEl.textContent =
+                    'flap ' + (FLAP_RATE_HZ * TIME_SCALE * FLAP_CLOCK).toFixed(1) + 'Hz / roll ' +
+                    Math.round(BANK_ROLL_IN_TIME * ROLL_CLOCK / TIME_SCALE * 1000) + 'ms / smear ' +
+                    MOTION_BLUR_SIZE.toFixed(2);
             }
         }
 
@@ -7699,7 +8487,11 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uDistract"] = { value: distractUniform };
             velocityUniforms["uDistractState"] = { value: null };   // set once the state pass exists
             velocityUniforms["uDistractRow"] = { value: 0.0 };
-            velocityUniforms["uReactionSteps"] = { value: REACTION_TIME_MS / PHYSICS_STEP };
+            // SIM ms, so REACTION_TIME_MS keeps its meaning as a bird's reaction time and the
+            // turn wave scales with the flock automatically - the wave's hop per reaction stays
+            // the same distance, which is what makes it look the same at any TIME_SCALE.
+            velocityUniforms["uReactionSteps"] = { value: Math.min(DISTRACT_HISTORY - 2, REACTION_TIME_MS / SIM_STEP_MS) };
+            velocityUniforms["uRollClock"] = { value: ROLL_CLOCK };
             velocityUniforms["uReactionHop"] = { value: REACTION_HOP_WINGSPANS };
             if (distractLocTarget) velocityUniforms["uDistractState"].value = distractLocTarget.texture;
             velocityUniforms["activeBoids"] = { value: activeBoids };
@@ -7713,8 +8505,9 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uAlignWingspans"] = { value: ALIGNMENT_WINGSPANS };
             velocityUniforms["uFollowWingspans"] = { value: DISTRACT_FOLLOW_WINGSPANS };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
-            velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
-            velocityUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
+            velocityUniforms["uTurbulenceWeightXZ"] = { value: TURBULENCE_XZ_WEIGHT_LIVE };
+            velocityUniforms["uTurbulenceWeightY"] = { value: TURBULENCE_Y_WEIGHT_LIVE };
+            velocityUniforms["uDelta"] = { value: SIM_STEP_MS / (1000 / 60) };
             // -- Flight realism (new) -- //
             velocityUniforms["uBankGEff"] = { value: bankGEff() };
             // Window sampling is only valid once the array is actually sorted.
@@ -7733,7 +8526,7 @@ ${DEBUG_DISTRACT ? `
             positionUniforms = positionVariable.material.uniforms;
             positionUniforms["time"] = { value: 0.0 };
             positionUniforms["activeBoids"] = { value: activeBoids };
-            positionUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
+            positionUniforms["uDelta"] = { value: SIM_STEP_MS / (1000 / 60) };
             
             positionUniforms["windData1"] = { value: new THREE.Vector4() };
             positionUniforms["windData2"] = { value: new THREE.Vector4() };
@@ -7753,6 +8546,7 @@ ${DEBUG_DISTRACT ? `
                 throw new Error("GPGPU Error: " + error);
             } else {
                 gpuInitialized = true;
+                timeScaleLive = true;   // applyTimeScale may now push uniforms
                 initSpatialSort();
                 initBirdPose();
                 birdFadeInAfter = performance.now() + BIRD_FADE_IN_DELAY;
@@ -8222,6 +9016,39 @@ ${DEBUG_DISTRACT ? `
                 g.instanceCount = activeBoids;
                 return g;
             });
+            // The ghost trail: MOTION_TRAIL_COPIES copies of ONE low-poly level, concatenated
+            // into a single buffer and tagged per vertex with which copy they are. One buffer and
+            // one draw call for the whole trail - the alternative, a mesh per copy, would be a
+            // draw call each and the same geometry uploaded N times.
+            if (MOTION_TRAIL_COPIES > 0) {
+                const L = BIRD_LOD_MESHES[Math.max(0, Math.min(BIRD_LOD_MESHES.length - 1,
+                                                               MOTION_TRAIL_LOD_LIVE - 1))];
+                const m = buildBirdMeshData(MORPH_HAND_LO, MORPH_HAND_HI, L.ringSegments, L.opts);
+                const vN = m.positions.length / 3, iN = m.indices.length, K = MOTION_TRAIL_COPIES;
+                const pos = new Float32Array(vN * 3 * K), nrm = new Float32Array(vN * 3 * K);
+                const rig = new Float32Array(vN * 3 * K), gho = new Float32Array(vN * K);
+                // 32-bit indices: K copies push the vertex count past what 16 bits holds as soon
+                // as a finer level or a long trail is asked for, and a silent wrap there would
+                // draw garbage rather than fail.
+                const idx = new Uint32Array(iN * K);
+                for (let c = 0; c < K; c++) {
+                    pos.set(m.positions, c * vN * 3);
+                    nrm.set(m.normals, c * vN * 3);
+                    rig.set(m.rigs, c * vN * 3);
+                    for (let v = 0; v < vN; v++) gho[c * vN + v] = c;
+                    for (let i = 0; i < iN; i++) idx[c * iN + i] = m.indices[i] + c * vN;
+                }
+                birdTrailGeometry = new THREE.InstancedBufferGeometry();
+                birdTrailGeometry.name = 'bird-trail-' + L.name + 'x' + K;
+                birdTrailGeometry.setIndex(new THREE.BufferAttribute(idx, 1));
+                birdTrailGeometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+                birdTrailGeometry.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+                birdTrailGeometry.setAttribute('aRig', new THREE.BufferAttribute(rig, 3));
+                birdTrailGeometry.setAttribute('aGhost', new THREE.BufferAttribute(gho, 1));
+                birdTrailGeometry.setAttribute('reference', referenceAttr);
+                birdTrailGeometry.instanceCount = activeBoids;
+            }
+
             birdLodLevel = BIRD_LOD_MESHES.length;
             const instancedGeometry = birdLodGeometries[birdLodLevel - 1];
 
@@ -8257,7 +9084,17 @@ ${DEBUG_DISTRACT ? `
                     uFlapSizeFreq: { value: FLAP_SIZE_FREQUENCY },
                     // Hz -> phase units. `time` advances at 0.5 per second and the wave is
                     // sin(time * flapSpeed), so one cycle per second needs flapSpeed = 2*PI/0.5.
-                    uFlapRate: { value: FLAP_RATE_HZ * 4.0 * Math.PI },
+                    // Per SIMULATED second, so the beat rides TIME_SCALE with everything else
+                    // and comes out at FLAP_RATE_HZ * TIME_SCALE in wall-clock. That is the
+                    // right direction - 3.0 Hz against a real starling's 12-13 - but mind the
+                    // note on FLAP_RATE_HZ: past ~6 Hz the wings need motion blur to read as
+                    // wings rather than flicker, so a high TIME_SCALE may want this trimmed.
+                    // x FLAP_CLOCK pins the beat to wall-clock (see TIME_SCALE_FLAP): the phase
+                    // rides `time`, which runs TIME_SCALE faster, so dividing the rate by the
+                    // clock holds the beat at FLAP_RATE_HZ in wall-clock at any speed. 1.0 at
+                    // TIME_SCALE 1. Real wingbeat frequency is near enough speed-independent,
+                    // and at 60 Hz anything past ~6 Hz aliases into an insect buzz.
+                    uFlapRate: { value: FLAP_RATE_HZ * 4.0 * Math.PI * FLAP_CLOCK },
                     uFlapRateVar: { value: FLAP_RATE_VARIANCE },
                     uIs2D: { value: 0.0 },
                     uFadeWindow: { value: 0.001 },
@@ -8277,6 +9114,7 @@ ${DEBUG_DISTRACT ? `
                     uWingBottomReflectStrength: { value: WING_BOTTOM_REFLECT_STRENGTH },
                     uBirdBlur: { value: BIRD_BLUR },
                     uMotionBlurSize: { value: MOTION_BLUR_SIZE },
+                    uTimeScale: { value: TIME_SCALE },
                     uScreenResolution: { value: new THREE.Vector2(rtWidth, rtHeight) },
                     uBlockReflections: { value: BIRDS_BLOCK_REFLECTIONS ? 1.0 : 0.0 },
                     // Gates the VOLUMETRIC swarm shadow lookup in birdFS, which samples
@@ -8365,6 +9203,69 @@ ${DEBUG_DISTRACT ? `
             birdMesh.geometry.instanceCount = MAX_BIRDS; // Always draw max, shader handles visibility
             birdMesh.layers.set(1);
             scene.add(birdMesh);
+
+            if (birdTrailGeometry) {
+                // Same clone-and-re-share dance the sun passes do: material.clone() deep-copies
+                // uniform VALUES, so the textures have to be pointed back at the live ones (the
+                // per-frame loop does that) and uDistract at the live array.
+                birdTrailMaterial = material.clone();
+                birdTrailMaterial.defines = Object.assign({}, material.defines || {}, { GHOST_TRAIL: 1 });
+                // SHARE the uniform objects with the main material rather than keeping what
+                // clone() left behind. clone() deep-copies uniform VALUES, and the per-frame loop
+                // only re-shares the handful it knows about - everything written straight to
+                // birdMesh.material.uniforms stayed frozen at clone time on this copy. uBirdSize
+                // is the one that showed: it tracks the flock size, so the ghosts were drawn at
+                // whatever size the flock happened to be during init while the real bird shrank
+                // away from them, which is the ~2x oversized translucent copy. uMinSpeed,
+                // uMaxSpeed, uFlapRate and uTimeScale were stale the same way, so the speed
+                // slider never reached the trail either.
+                //
+                // Sharing the objects rather than enumerating names fixes it permanently: three
+                // reads .value at draw time, so every future uniform is shared by construction
+                // and nothing has to be added to a sync list. Only the trail's OWN uniforms are
+                // separate objects. (This is the pattern bindPoseUniforms already uses.)
+                birdTrailMaterial.uniforms = Object.assign({}, material.uniforms, {
+                    uGhostCount: { value: MOTION_TRAIL_COPIES },
+                    uTrailNorm: { value: MOTION_TRAIL_NORM },
+                    uTrailStrength: { value: MOTION_TRAIL_STRENGTH_LIVE },
+                    uTrailFrames: { value: MOTION_TRAIL_LENGTH },
+                });
+                // The ghosts are a smear, not solid birds: they must not occlude each other or
+                // the real bird, or the trail reads as a stack of cut-outs instead of a blur.
+                // A FLAT fragment shader, and this is where the cost went. The ghosts sit almost
+                // on top of the bird, so they cover the same pixels; running the full bird shader
+                // - lighting, fresnel, iridescence, the volumetric shadow lookup - N extra times
+                // over those pixels is why four copies of an 8-triangle mesh cost 4x the frame
+                // rather than the 40% the extra geometry accounts for. This pass is fragment
+                // bound, not vertex bound. A motion-blurred bird is a smear of its own average
+                // colour, so a flat silhouette at the body colour is both far cheaper and closer
+                // to right than a fully lit copy would be.
+                if (MOTION_TRAIL_LIT_LIVE < 0.5) birdTrailMaterial.fragmentShader = `
+                    precision highp float;
+                    varying float vAlpha;
+                    varying float vFresnel;
+                    void main() {
+                        if (vAlpha <= 0.001) discard;
+                        // vFresnel is what softens a bird's outline - birdFS multiplies the same
+                        // term into its alpha, and dropping it is what made the ghosts read as
+                        // hard-edged cut-outs rather than smears. It costs nothing here: the
+                        // vertex shader already computes and interpolates it either way.
+                        gl_FragColor = vec4(vec3(${BODY_COLOR.map(v => v.toFixed(3)).join(', ')}),
+                                            vAlpha * mix(1.0, vFresnel, 0.2));
+                    }
+                `;
+                birdTrailMaterial.depthWrite = false;
+                birdTrailMaterial.needsUpdate = true;
+                birdTrailMesh = new THREE.Mesh(birdTrailGeometry, birdTrailMaterial);
+                birdTrailMesh.frustumCulled = false;
+                birdTrailMesh.geometry.instanceCount = MAX_BIRDS;
+                // Its OWN layer, not the birds' layer 1: the sun-shadow camera and the inspect
+                // panel camera both render layer 1, and a ghost has no business casting a shadow
+                // or being counted by the volumetric density pass - it is the same bird twice.
+                birdTrailMesh.layers.set(MOTION_TRAIL_LAYER);
+                birdTrailMesh.renderOrder = -1; // behind the real bird, so the crisp edge wins
+                scene.add(birdTrailMesh);
+            }
 
             // Gaussian Blur Setup
             // Use higher resolution and MSAA for birds to prevent aliasing
@@ -8731,7 +9632,13 @@ ${DEBUG_DISTRACT ? `
             // single most expensive thing a frame can do, so a climbing count on a settled flock
             // is the signature of the once-a-second stutter returning.
             get sortReseeds()     { return sortReseedCount; },
+            // Two clocks since the TIME_SCALE split: physicsStepMs is REAL ms between steps
+            // (what a propagation measurement in wall time needs), simStepMs is how much
+            // SIMULATED time each step is worth. Equal, and both 1000/60, at TIME_SCALE 1.
             get physicsStepMs()   { return PHYSICS_STEP; },
+            get simStepMs()       { return SIM_STEP_MS; },
+            get timeScale()       { return { scale: TIME_SCALE, uDelta: SIM_STEP_SCALE,
+                                             stepHz: 1000 / PHYSICS_STEP }; },
             // Which way each attractor is currently pulling: positive attracts, negative repels.
             get targetWeights()   { return { A: targetAWeight, B: targetBWeight }; },
             // Who is currently chasing something of their own, and whether the rate is holding
@@ -9664,7 +10571,7 @@ ${DEBUG_DISTRACT ? `
                 let didCompute = false;
                 while (physicsAccumulator >= PHYSICS_STEP) {
                     physicsAccumulator -= PHYSICS_STEP;
-                    simulationTime += (PHYSICS_STEP / 1000.0) * 0.5; // Scale to match the previous 0.0005 multiplier
+                    simulationTime += (SIM_STEP_MS / 1000.0) * 0.5; // Scale to match the previous 0.0005 multiplier
                     const time = simulationTime;
 
                     if (gpuInitialized) {
@@ -9686,6 +10593,9 @@ ${DEBUG_DISTRACT ? `
                         // the clip exactly as the soft edge reaches it (alpha ~0), instead of
                         // appearing/vanishing at the instantaneous target.
                         const edgeDist = effectiveTarget - smoothActiveBoids; // signed
+                        // WALL time, deliberately: the bird-count ramp and its fade band are
+                        // things the viewer watches, not things the flock does. TIME_SCALE must
+                        // not make birds fade in faster. Same for SECRET_FADE_SECONDS below.
                         const dt = PHYSICS_STEP / 1000.0;
 
                         window.isSpawningState = edgeDist > 0;
@@ -9758,14 +10668,14 @@ ${DEBUG_DISTRACT ? `
 
                         // Fade predator factor for smooth transitions
                         const predatorTarget = predatorActive ? 1.0 : 0.0;
-                        const predatorStep = 0.5 * (PHYSICS_STEP / 1000.0); // Fade over 0.2s
+                        const predatorStep = 0.5 * (SIM_STEP_MS / 1000.0); // Fade over 0.2s of sim time
                         if (Math.abs(predatorTarget - predatorFactor) < predatorStep) predatorFactor = predatorTarget;
                         else predatorFactor += Math.sign(predatorTarget - predatorFactor) * predatorStep;
 
                         // Secret mode fade: one eased factor drives both the keep-out force and
                         // the artwork's opacity, so the bubble inflates as the ink appears.
                         const secretTarget = secretMode ? 1.0 : 0.0;
-                        const secretStep = (PHYSICS_STEP / 1000.0) / SECRET_FADE_SECONDS;
+                        const secretStep = (PHYSICS_STEP / 1000.0) / SECRET_FADE_SECONDS; // WALL time - a reveal, not flight
                         if (Math.abs(secretTarget - secretFactor) <= secretStep) secretFactor = secretTarget;
                         else secretFactor += Math.sign(secretTarget - secretFactor) * secretStep;
                         velocityUniforms["uSecretActive"].value = secretFactor;
@@ -9795,12 +10705,12 @@ ${DEBUG_DISTRACT ? `
                         // Direction reversals are INSTANT by design - the sudden change of the
                         // attractor's travel is the whole point, and the target itself is invisible
                         // so nothing is seen to snap. The flock's own inertia smooths the response.
-                        targetAReverseTimer -= PHYSICS_STEP;
+                        targetAReverseTimer -= SIM_STEP_MS;
                         if (targetAReverseTimer <= 0) {
                             targetADir = -targetADir;
                             targetAReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
                         }
-                        targetBReverseTimer -= PHYSICS_STEP;
+                        targetBReverseTimer -= SIM_STEP_MS;
                         if (targetBReverseTimer <= 0) {
                             targetBDir = -targetBDir;
                             targetBReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
@@ -9818,7 +10728,7 @@ ${DEBUG_DISTRACT ? `
 
                         // Orbit geometry, re-derived each step so the paths resize with the window.
                         const orbitAx = orbitSemiAxisX(halfX);
-                        const orbitDt = PHYSICS_STEP / 1000.0;
+                        const orbitDt = SIM_STEP_MS / 1000.0;
                         const orbitSpeed = TARGET_ORBIT_SPEED * TARGET_SPEED_MULT;
                         // simulationTime advances at 0.5 units per second, so double it for seconds.
                         const orbitTimeSec = time * 2.0;
@@ -9841,7 +10751,7 @@ ${DEBUG_DISTRACT ? `
                         // Per target, on independent random timers, so A and B are never in step.
                         // The magnitude is re-rolled on each flip as well as the sign, so the flock
                         // does not settle into a predictable two-beat.
-                        targetAFlipTimer -= PHYSICS_STEP;
+                        targetAFlipTimer -= SIM_STEP_MS;
                         if (targetAFlipTimer <= 0) {
                             targetAWeightStart = targetAWeight;
                             const sign = targetAWeightTarget >= 0 ? -1.0 : 1.0;   // always flip
@@ -9849,7 +10759,7 @@ ${DEBUG_DISTRACT ? `
                             targetATransition = TARGET_FLIP_FADE;
                             targetAFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
                         }
-                        targetBFlipTimer -= PHYSICS_STEP;
+                        targetBFlipTimer -= SIM_STEP_MS;
                         if (targetBFlipTimer <= 0) {
                             targetBWeightStart = targetBWeight;
                             const sign = targetBWeightTarget >= 0 ? -1.0 : 1.0;
@@ -9865,13 +10775,13 @@ ${DEBUG_DISTRACT ? `
                             return start + (end - start) * smoothT;
                         };
                         if (targetATransition > 0) {
-                            targetATransition -= PHYSICS_STEP;
+                            targetATransition -= SIM_STEP_MS;
                             targetAWeight = crossFade(targetATransition, targetAWeightStart, targetAWeightTarget);
                         } else {
                             targetAWeight = targetAWeightTarget;
                         }
                         if (targetBTransition > 0) {
-                            targetBTransition -= PHYSICS_STEP;
+                            targetBTransition -= SIM_STEP_MS;
                             targetBWeight = crossFade(targetBTransition, targetBWeightStart, targetBWeightTarget);
                         } else {
                             targetBWeight = targetBWeightTarget;
@@ -9884,13 +10794,13 @@ ${DEBUG_DISTRACT ? `
 
                         // Who is chasing something of their own this step (see the DISTRACT_* block),
                         // and where they are, for the birds that will follow them.
-                        stepDistractions(PHYSICS_STEP);
+                        stepDistractions(SIM_STEP_MS);
                         updateDistractState();
 
                         // Wind logic
                         if (!ENABLE_WIND) {}
                         else if (!windActive) {
-                            windTimer -= PHYSICS_STEP;
+                            windTimer -= SIM_STEP_MS;
                             if (windTimer <= 0) {
                                 windActive = true;
                                 let angle = Math.random() * Math.PI * 2;
@@ -9925,7 +10835,7 @@ ${DEBUG_DISTRACT ? `
                                 }
                             }
                         } else {
-                            windPlanePoint.addScaledVector(windVector, windSpeed * (PHYSICS_STEP / 1000.0));
+                            windPlanePoint.addScaledVector(windVector, windSpeed * (SIM_STEP_MS / 1000.0));
                             
                             if (DEBUG_WIND) {
                                 windDebugPlane.position.copy(windPlanePoint);
@@ -9963,7 +10873,7 @@ ${DEBUG_DISTRACT ? `
                         turbAngularVel.add(_scratchVec3_1);
 
                         _scratchVec3_1.copy(turbAngularVel).normalize();
-                        _scratchQuat.setFromAxisAngle(_scratchVec3_1, turbAngularVel.length() * (PHYSICS_STEP / 1000.0));
+                        _scratchQuat.setFromAxisAngle(_scratchVec3_1, turbAngularVel.length() * (SIM_STEP_MS / 1000.0));
                         turbRotation.multiply(_scratchQuat);
                         turbRotation.normalize();
 
@@ -10033,6 +10943,9 @@ ${DEBUG_DISTRACT ? `
 
                     // Update all materials (the two inspection materials are null until the
                     // first tap builds them)
+                    // birdTrailMaterial is deliberately absent from both lists: it shares the
+                    // main material's uniform OBJECTS, so writing them here would be writing the
+                    // same objects twice.
                     [material, sunDepthMaterial, sunDensityMaterial,
                      inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
                         if (m && m.uniforms.texturePosition) {
@@ -10098,6 +11011,9 @@ ${DEBUG_DISTRACT ? `
                         .multiplyMatrices(sunCamera.projectionMatrix, sunCamera.matrixWorldInverse);
                     
                     // Update uSunMatrix for ALL materials that use it
+                    // birdTrailMaterial is deliberately absent from both lists: it shares the
+                    // main material's uniform OBJECTS, so writing them here would be writing the
+                    // same objects twice.
                     [material, sunDepthMaterial, sunDensityMaterial,
                      inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
                         if (!m) return;
@@ -10156,6 +11072,9 @@ ${DEBUG_DISTRACT ? `
                 renderer.setClearColor(0x000000, 0);
                 renderer.clear();
                 camera.layers.set(1);
+                // The trail rides along only here. Every other pass that touches layer 1 - the
+                // sun depth and density passes, the inspect panel - leaves it out by construction.
+                if (birdTrailMesh) camera.layers.enable(MOTION_TRAIL_LAYER);
                 renderer.render(scene, camera);
                 scene.background = oldBackground;
                 

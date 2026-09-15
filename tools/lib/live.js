@@ -33,7 +33,8 @@ const RECORDER = `
           let cur = null, curStart = 0, frame = 0;
           const t0 = performance.now();
           const newBucket = t => ({ t0: t, flips: 0, flipN: 0, yawSum: 0, yawN: 0,
-                                    banks: [], spds: [], brs: [], thrs: [], sns: [], birds: 0 });
+                                    banks: [], spds: [], brs: [], thrs: [], sns: [], mphs: [],
+                                    bursts: 0, burstN: 0, birds: 0 });
           const q = (A, p) => A.length ? A.slice().sort((a, b) => a - b)[Math.floor(p * (A.length - 1))] : null;
           const mean = A => A.length ? A.reduce((s, x) => s + x, 0) / A.length : null;
           const r3 = v => v == null ? null : +v.toFixed(3);
@@ -52,6 +53,12 @@ const RECORDER = `
               thrustMean: r3(mean(cur.thrs)),
               snP10: r3(q(cur.sns, 0.1)), snP50: r3(q(cur.sns, 0.5)), snP90: r3(q(cur.sns, 0.9)),
               meanSpeed: r3(mean(cur.spds)),
+              // Airspeed in real units (see metresPerUnit() in the sim), and how much of the
+              // flock is above the CRUISE cap - i.e. spending the burst ceiling. speedNorm
+              // above is clamped to 1, so it cannot see a burst at all; this is what can.
+              burstPct: cur.burstN ? +(cur.bursts / cur.burstN * 100).toFixed(2) : null,
+              mphMean: r3(mean(cur.mphs)), mphP99: r3(q(cur.mphs, 0.99)),
+              mphMax: cur.mphs.length ? r3(Math.max.apply(null, cur.mphs)) : null,
               birdCount: Math.round(typeof smoothActiveBoids === 'number' ? smoothActiveBoids : 0),
               secs: +secs.toFixed(1),
             });
@@ -76,6 +83,13 @@ const RECORDER = `
               const sp = Math.hypot(vx, vy, vz);
               if (!isFinite(sp) || sp < 0.01) continue;
               sampled++;
+              // Counted over every sampled bird, not the 1-in-4 subsample below: a burst is
+              // meant to be rare, and a rare event needs every sample it can get.
+              cur.burstN++;
+              // 1.02, not a hair over 1.0: the symmetry-breaking noise (+-0.005 u/frame) is
+              // added AFTER the speed clamp, so a few percent of birds read just above the cap
+              // at all times even with the burst ceiling off. This threshold clears that floor.
+              if (sp > MAX_SPEED * 1.02) cur.bursts++;
               // velocity.w packing: banking in the sub-5 residue, flags above it.
               const w = velBuf[i * 4 + 3], a = Math.abs(w), k = Math.floor(a / 5);
               const bank = Math.abs((a - k * 5) * Math.sign(w));
@@ -96,6 +110,7 @@ const RECORDER = `
                   cur.banks.push(bank); cur.spds.push(sp);
                   cur.brs.push(Math.max(sLong, 0)); cur.thrs.push(Math.max(-sLong, 0));
                   cur.sns.push(Math.min(1, Math.max(0, (sp - MIN_SPEED) / Math.max(MAX_SPEED - MIN_SPEED, 1e-4))));
+                  if (typeof speedToMph === 'function') cur.mphs.push(speedToMph(sp));
                 }
               }
               if (prev) { prev.yaw = yaw; prev.t = now; } else seen.set(id, { yaw, sign: 0, t: now });
@@ -173,8 +188,16 @@ async function connect(port) {
 
 function launchChrome(port, { headless = false } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'starlings-measure-'));
+  // Extra flags for environments Chrome will not start in unmodified - a container running
+  // as root needs --no-sandbox, a machine with no GPU needs the SwiftShader trio. Passed in
+  // rather than hard-coded so the default stays a normal browser on a normal desktop:
+  //   STARLINGS_CHROME_FLAGS='--no-sandbox --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader'
+  // Note SwiftShader runs the GPGPU path at a few frames a second. That is fine for a still
+  // (shoot.js) but it is NOT a valid speed measurement: the flock needs real time to settle.
+  const extra = (process.env.STARLINGS_CHROME_FLAGS || '').split(/\s+/).filter(Boolean);
   const args = [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-    '--no-first-run', '--no-default-browser-check', '--window-size=900,620', 'about:blank'];
+    '--no-first-run', '--no-default-browser-check', ...extra,
+    '--window-size=900,620', 'about:blank'];
   // Headless is fine for a smoke test but NOT for measurement: a hidden or throttled
   // page does not composite, rAF stalls, and the recorder samples a frozen flock.
   if (headless) args.unshift('--headless=new');

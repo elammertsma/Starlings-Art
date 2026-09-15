@@ -96,8 +96,10 @@ class StarlingsWallpaperService : WallpaperService() {
 
         // (Strong field reference required: SharedPreferences holds the listener only weakly.)
         private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key != KEY_BIRDS && key != KEY_QUALITY) return@OnSharedPreferenceChangeListener
-            if (key == KEY_QUALITY) pendingQualityReload = true
+            if (key != KEY_BIRDS && key != KEY_QUALITY && key != KEY_SPEED) return@OnSharedPreferenceChangeListener
+            // Quality and speed both bake into the page at load - quality compiles the shaders,
+            // speed sets the physics cadence - so both need the full reload, not a JS call.
+            if (key == KEY_QUALITY || key == KEY_SPEED) pendingQualityReload = true
             // Both keys are written in one commit, which notifies once per changed key. Coalesce,
             // so setting the wallpaper again is one reload rather than a reload plus a stray call.
             mainHandler.removeCallbacks(applyPrefs)
@@ -346,12 +348,14 @@ class StarlingsWallpaperService : WallpaperService() {
         private fun buildUrl(): String {
             val birds = prefs.getInt(KEY_BIRDS, 0)
             val quality = prefs.getString(KEY_QUALITY, null)
+            val speed = prefs.getFloat(KEY_SPEED, 0f)
             val birdsParam = if (birds > 0) "&birds=$birds" else ""
             val qualityParam = if (!quality.isNullOrEmpty()) "&quality=$quality" else ""
+            val speedParam = if (speed > 0f) "&speed=$speed" else ""
             loadedPowerSave = powerSaveActive()
             val powerSaveParam = if (loadedPowerSave) "&powersave=1" else ""
             return "file:///android_asset/starlings_gpu.html" +
-                "?wallpaper=1$birdsParam$qualityParam$powerSaveParam"
+                "?wallpaper=1$birdsParam$qualityParam$speedParam$powerSaveParam"
         }
 
         // Guarded so they are harmless on a document that has not defined them yet (about:blank
@@ -384,6 +388,9 @@ class StarlingsWallpaperService : WallpaperService() {
         const val PREFS = "starlings_wallpaper"
         const val KEY_BIRDS = "bird_count"
         const val KEY_QUALITY = "quality_mode"
+        // The speed slider's multiplier. 0 (or absent) means the user never set one, so the
+        // page is left to its own TIME_SCALE_DEFAULT rather than being pinned to 1.0x.
+        const val KEY_SPEED = "speed_mult"
 
         /** Every engine alive in this process. See [StarlingsEngine.evictSurplusPipelines]. */
         private val engines = CopyOnWriteArrayList<StarlingsEngine>()

@@ -23,4 +23,9 @@ module.exports = [
 
   { name: 'e', label: 'no wing morph',
     edits: [['const MORPH_ENABLE      = 1.0;', 'const MORPH_ENABLE      = 0.0;']] },
+
+  // The burst ceiling, off vs shipped. Watch the burst% and mph columns: the point of the
+  // change is that `mph mean` does NOT move while `mph max` and `burst%` do.
+  { name: 'f', label: 'no burst',
+    edits: [['const BURST_CEILING = 1.33;', 'const BURST_CEILING = 1.00;']] },
 ];
