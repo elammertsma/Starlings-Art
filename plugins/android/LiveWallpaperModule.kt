@@ -25,13 +25,14 @@ class LiveWallpaperModule(private val reactContext: ReactApplicationContext) :
         mapOf("isSupported" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q))
 
     @ReactMethod
-    fun openChooser(birdCount: Int, quality: String) {
-        // Persist the count + quality mode the wallpaper engine should open with.
+    fun openChooser(birdCount: Int, quality: String, speed: Double) {
+        // Persist the count + quality mode + speed the wallpaper engine should open with.
         reactContext
             .getSharedPreferences(StarlingsWallpaperService.PREFS, Context.MODE_PRIVATE)
             .edit()
             .putInt(StarlingsWallpaperService.KEY_BIRDS, birdCount)
             .putString(StarlingsWallpaperService.KEY_QUALITY, quality)
+            .putFloat(StarlingsWallpaperService.KEY_SPEED, speed.toFloat())
             .apply()
 
         val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {

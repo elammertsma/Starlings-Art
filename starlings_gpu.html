@@ -151,7 +151,7 @@
             pointer-events: none;
         }
         /* Unified icon-button styling shared by every overlay button */
-        #bird-toggle, #pretty-toggle, #wallpaper-toggle, #info-toggle, #info-close {
+        #bird-toggle, #speed-toggle, #pretty-toggle, #wallpaper-toggle, #info-toggle, #info-close {
             border: none;
             background: none;
             cursor: pointer;
@@ -163,7 +163,12 @@
         #bird-toggle, #info-toggle {
             display: flex;
         }
-        #bird-toggle:hover, #pretty-toggle:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
+        /* The gauge appears with the bird slider, not on its own - see the speed slider block. */
+        #speed-row {
+            display: none;
+            align-items: center;
+        }
+        #bird-toggle:hover, #speed-toggle:hover, #pretty-toggle:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
             opacity: 1;
         }
         /* The info icon doubles as the secret-mode switch (press and hold): keep the browser's
@@ -574,7 +579,7 @@
         <div id="ui-bottom-left" class="relative z-20 pointer-events-auto flex flex-col items-start justify-start text-left group">
             <div class="flex flex-col gap-2 justify-start text-left items-left w-fit">
                 <div id="fps-counter" class="hidden group-hover:block">FPS: -- <br />Birds: -- </div>
-                <div class="flex flex-row gap-2 justify-start items-center">
+                <div id="speed-row" class="flex flex-row gap-2 justify-start items-center">
                     <button id="speed-toggle" class="pr-0 rounded-lg" title="Adjust Speed">
                         <div class="flex flex-wrap overflow-hidden gap-2 items-center">
                             <i data-lucide="gauge" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
@@ -1107,8 +1112,15 @@
         })();
         // The speed slider's range, as a multiple of TIME_SCALE_BASE. 1.0 is the base.
         const SPEED_SLIDER_MIN = 0.5;
-        const SPEED_SLIDER_MAX = 1.2;
-        let speedMultiplier = 1.0;
+        const SPEED_SLIDER_MAX = 2.0;
+        // ?speed=N presets the slider, and is what the Android wallpaper engine appends so a
+        // wallpaper opens at the speed it was set with (see LiveWallpaperModule.kt).
+        const SPEED_URL_DEFAULT = (() => {
+            const raw = parseFloat(STARLINGS_PARAMS.get('speed'));
+            if (!Number.isFinite(raw) || raw <= 0) return 1.0;
+            return Math.min(SPEED_SLIDER_MAX, Math.max(SPEED_SLIDER_MIN, raw));
+        })();
+        let speedMultiplier = SPEED_URL_DEFAULT;
 
         // Live, because the slider moves them. Every one collapses to the constant it replaced
         // when TIME_SCALE is 1 and the slider is at 1.0.
@@ -1211,7 +1223,7 @@
                 birdMesh.material.uniforms.uTimeScale.value = TIME_SCALE;
             }
         }
-        applyTimeScale(1.0);
+        applyTimeScale(SPEED_URL_DEFAULT);
         // The SHORTEST a step can be, which is what the reaction history has to be sized for: a
         // slower clock means MORE rows between a bird's move and its neighbour's echo of it.
         // Sized once, at load, for the slowest the slider goes, so the texture never has to
@@ -1281,6 +1293,14 @@
         //
         // 0 = off, and off is bit-identical: no geometry is built, no material is cloned, no
         // draw call is issued and the shader keeps the attribute and the whole block out.
+        // How long the streak is, measured in DISPLAYED FRAMES of travel. This is the knob that
+        // was missing, and without it the trail could not be seen at all: one frame of travel at
+        // 60 Hz is about 0.3 of a wingspan, so four copies spread over it sit 0.09 body lengths
+        // apart and read as one slightly longer, blacker bird rather than as a smear. A real
+        // shutter is that short - which is why film shot at 1/50 s only looks blurred when
+        // things move fast - so a trail you can actually SEE has to span several frames. 3 is
+        // about a body length at the current speeds; treat it as a look knob, not a physical one.
+        const MOTION_TRAIL_FRAMES = 3.0;   // ?traillen=N
         const MOTION_TRAIL_COPIES_DEFAULT = 0;  // 0 = off. 2-4 is the useful range.
         const MOTION_TRAIL_LOD = 2;      // which BIRD_LOD_MESHES level the ghosts use, 1-5. See the LOD table.
         const MOTION_TRAIL_FALLOFF = 1.5; // how the tail thins. 1 = linear, higher = fades sooner.
@@ -1290,9 +1310,11 @@
             if (!Number.isFinite(raw) || raw < 0) return MOTION_TRAIL_COPIES_DEFAULT;
             return Math.min(8, raw);
         })();
-        // The ghosts ride the same shutter as the stretch, so a trail needs a shutter to be
-        // measured against. With ?blur=0 the streak length is zero and the ghosts sit on top of
-        // the bird, which is why this floors it rather than letting the trail silently vanish.
+        const MOTION_TRAIL_LENGTH = (() => {
+            const raw = parseFloat(STARLINGS_PARAMS.get('traillen'));
+            if (!Number.isFinite(raw) || raw < 0) return MOTION_TRAIL_FRAMES;
+            return Math.min(20.0, raw);
+        })();
         const MOTION_TRAIL_LAYER = 3;   // its own layer: the sun and inspect cameras both use 1.
 
         const MOTION_BLUR_AUTO = Math.min(1.0, Math.max(0.0, TIME_SCALE_BASE - 1.0));
@@ -4171,6 +4193,17 @@
             const birdChase = document.getElementById('bird-chase');
             const debugToggle = document.getElementById('debug-toggle');
             const debugPanel = document.getElementById('debug-panel');
+            // Speed slider (see TIME_SCALE / applyTimeScale). Declared here with the rest
+            // because the bird toggle and the reset button both drive it.
+            const speedToggleEl = document.getElementById('speed-toggle');
+            const speedRowEl = document.getElementById('speed-row');
+            const speedSliderEl = document.getElementById('speed-slider');
+            const speedSliderContainerEl = document.getElementById('speed-slider-container');
+            const setSpeedRowVisible = (show) => {
+                if (speedRowEl) speedRowEl.style.display = show ? 'flex' : 'none';
+                if (speedSliderContainerEl) speedSliderContainerEl.style.display = show ? 'flex' : 'none';
+                if (show && speedSliderEl) speedSliderEl.value = speedMultiplier;
+            };
 
             if (isMobile && birdChase) {
                 birdChase.innerHTML = 'Tap here for more birds<br />or chase them with your finger!'
@@ -4179,6 +4212,10 @@
             if (birdToggle && sliderContainer && birdSlider && birdChase) {
                 birdToggle.addEventListener('click', () => {
                     const isHidden = window.getComputedStyle(sliderContainer).display === 'none';
+                    // The speed row rides with the bird slider rather than having its own
+                    // toggle: two separate disclosure controls for one panel of settings is a
+                    // control the user has to discover, and there is nothing to discover.
+                    setSpeedRowVisible(isHidden);
                     if (isHidden) {
                         // Opening slider, closing help text
                         sliderContainer.style.display = 'flex';
@@ -4211,9 +4248,11 @@
                     const isClickInsideSlider = sliderContainer.contains(event.target);
                     const isClickOnToggle = birdToggle.contains(event.target);
                     
-                    if (!isClickInsideSlider && !isClickOnToggle) {
+                    const isClickOnSpeed = speedRowEl && speedRowEl.contains(event.target);
+                    if (!isClickInsideSlider && !isClickOnToggle && !isClickOnSpeed) {
                         sliderContainer.style.display = 'none';
                         birdChase.style.display = 'flex';
+                        setSpeedRowVisible(false);
                     }
                 });
             }
@@ -4221,36 +4260,19 @@
             // -- Speed slider (see TIME_SCALE / applyTimeScale) --
             // 1.0 is TIME_SCALE_BASE, whatever that is set to, so the slider is a multiplier on
             // the tuned speed rather than an absolute. Opens and closes like the bird slider.
-            const speedToggle = document.getElementById('speed-toggle');
-            const speedSliderContainer = document.getElementById('speed-slider-container');
-            const speedSlider = document.getElementById('speed-slider');
-            if (speedToggle && speedSliderContainer && speedSlider) {
-                speedSlider.min = SPEED_SLIDER_MIN;
-                speedSlider.max = SPEED_SLIDER_MAX;
-                speedSlider.step = 0.01;
-                speedSlider.value = speedMultiplier;
+            if (speedToggleEl && speedSliderEl) {
+                speedSliderEl.min = SPEED_SLIDER_MIN;
+                speedSliderEl.max = SPEED_SLIDER_MAX;
+                speedSliderEl.step = 0.01;
+                speedSliderEl.value = speedMultiplier;
                 const syncSpeedTitle = () => {
-                    speedToggle.title = 'Speed ' + speedMultiplier.toFixed(2) + 'x';
+                    speedToggleEl.title = 'Speed ' + speedMultiplier.toFixed(2) + 'x';
                 };
                 syncSpeedTitle();
-
-                speedToggle.addEventListener('click', () => {
-                    const isHidden = window.getComputedStyle(speedSliderContainer).display === 'none';
-                    speedSliderContainer.style.display = isHidden ? 'flex' : 'none';
-                    if (isHidden) speedSlider.value = speedMultiplier;
-                });
-
-                speedSlider.addEventListener('input', () => {
-                    applyTimeScale(parseFloat(speedSlider.value));
+                speedSliderEl.addEventListener('input', () => {
+                    applyTimeScale(parseFloat(speedSliderEl.value));
                     syncSpeedTitle();
                     updateDynamicParameters(); // the speed band readouts hang off the clock
-                });
-
-                // Same click-outside dismissal the bird slider uses.
-                document.addEventListener('click', (event) => {
-                    if (!speedSliderContainer.contains(event.target) && !speedToggle.contains(event.target)) {
-                        speedSliderContainer.style.display = 'none';
-                    }
                 });
             }
 
@@ -4267,6 +4289,12 @@
 
             if (prettyToggle) {
                 prettyToggle.addEventListener('click', () => {
+                    // Resets the SPEED too - it is the "put it back how it was" control, and
+                    // leaving one of the two sliders where the user dragged it makes it a
+                    // partial reset that has to be explained.
+                    applyTimeScale(1.0);
+                    if (speedSliderEl) speedSliderEl.value = speedMultiplier;
+                    if (speedToggleEl) speedToggleEl.title = 'Speed ' + speedMultiplier.toFixed(2) + 'x';
                     PRETTY_MODE = true;
                     PERF_CAP_HIT = false; // Reset on pretty mode
                     PERF_CAP_BIRDS = MAX_BIRDS;
@@ -4293,7 +4321,8 @@
                         window.ReactNativeWebView.postMessage(JSON.stringify({
                             type: 'setLiveWallpaper',
                             birdCount: Math.round(userBirdCount),
-                            quality: QUALITY // the wallpaper opens with the currently selected mode
+                            quality: QUALITY, // the wallpaper opens with the currently selected mode
+                            speed: speedMultiplier // ...and at the speed the slider is set to
                         }));
                     }
                 });
@@ -7297,7 +7326,7 @@ ${updateNearestCode}
                 // NOTE only the sinusoidal beat can be back-dated: the morph poses come from
                 // texturePose1-3, which the pose pass writes once per frame for the CURRENT
                 // time, so fold, flare and flex are shared across the copies.
-                float gTime = time - gFrac * uMotionBlurSize * (0.5 * uTimeScale / 60.0);
+                float gTime = time - gFrac * uTrailFrames * (0.5 * uTimeScale / 60.0);
 #else
                 float gTime = time;
 #endif
@@ -7379,6 +7408,7 @@ ${updateNearestCode}
             uniform float uGhostCount;
             uniform float uTrailFalloff;
             uniform float uTrailStrength;
+            uniform float uTrailFrames;
 #endif
             uniform vec2 uScreenResolution;
             uniform float uBlockReflections;
@@ -7741,7 +7771,11 @@ ${DEBUG_DISTRACT ? `
                 // flapping block, so it is out of scope here. Two ALU ops is cheaper than
                 // hoisting a variable through code this hot.
                 float gOff = (aGhost + 1.0) / (uGhostCount + 1.0);
-                worldPos -= rawVel * uTimeScale * uMotionBlurSize * gOff;
+                // uTrailFrames, not uMotionBlurSize: the trail is its own effect with its own
+                // length and must not vanish when the geometric stretch is turned off. Tying it
+                // to the stretch's shutter meant ?blur=0 put every copy exactly on top of the
+                // bird - four coincident silhouettes, which is darker and fatter and not a blur.
+                worldPos -= rawVel * uTimeScale * uTrailFrames * gOff;
                 // Thinning with distance is what reads as a fading tail rather than a string of
                 // birds. pow() rather than a straight ramp so the last copy can be made to
                 // disappear into the sky instead of ending abruptly.
@@ -9133,8 +9167,25 @@ ${DEBUG_DISTRACT ? `
                 birdTrailMaterial.uniforms.uGhostCount = { value: MOTION_TRAIL_COPIES };
                 birdTrailMaterial.uniforms.uTrailFalloff = { value: MOTION_TRAIL_FALLOFF };
                 birdTrailMaterial.uniforms.uTrailStrength = { value: MOTION_TRAIL_STRENGTH };
+                birdTrailMaterial.uniforms.uTrailFrames = { value: MOTION_TRAIL_LENGTH };
                 // The ghosts are a smear, not solid birds: they must not occlude each other or
                 // the real bird, or the trail reads as a stack of cut-outs instead of a blur.
+                // A FLAT fragment shader, and this is where the cost went. The ghosts sit almost
+                // on top of the bird, so they cover the same pixels; running the full bird shader
+                // - lighting, fresnel, iridescence, the volumetric shadow lookup - N extra times
+                // over those pixels is why four copies of an 8-triangle mesh cost 4x the frame
+                // rather than the 40% the extra geometry accounts for. This pass is fragment
+                // bound, not vertex bound. A motion-blurred bird is a smear of its own average
+                // colour, so a flat silhouette at the body colour is both far cheaper and closer
+                // to right than a fully lit copy would be.
+                birdTrailMaterial.fragmentShader = `
+                    precision highp float;
+                    varying float vAlpha;
+                    void main() {
+                        if (vAlpha <= 0.001) discard;
+                        gl_FragColor = vec4(vec3(${BODY_COLOR.map(v => v.toFixed(3)).join(', ')}), vAlpha);
+                    }
+                `;
                 birdTrailMaterial.depthWrite = false;
                 birdTrailMaterial.needsUpdate = true;
                 birdTrailMesh = new THREE.Mesh(birdTrailGeometry, birdTrailMaterial);
