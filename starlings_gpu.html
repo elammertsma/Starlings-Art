@@ -992,10 +992,10 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.7,  waterReflection: false },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.8,  waterReflection: true  },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 0.9,  waterReflection: true  },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 80,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true  },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.7,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.8,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 0.9,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 80,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1300,27 +1300,28 @@
         // shutter is that short - which is why film shot at 1/50 s only looks blurred when
         // things move fast - so a trail you can actually SEE has to span several frames. 3 is
         // about a body length at the current speeds; treat it as a look knob, not a physical one.
-        const MOTION_TRAIL_FRAMES = 3.0;   // ?traillen=N
-        const MOTION_TRAIL_COPIES_DEFAULT = 0;  // 0 = off. 2-4 is the useful range.
+        // Per quality tier (see the Q table): the trail is off below High, because it is a
+        // second pass over the same pixels and the tiers that need the frames are exactly the
+        // ones that cannot spare them. ?traillen=N overrides.
+        const MOTION_TRAIL_FRAMES = Q.trailFrames;
+        // Per quality tier: 0 below High, 1 on High, 2 on Ultra. ?trail=N overrides.
+        const MOTION_TRAIL_COPIES_DEFAULT = Q.trailCopies;
         // L3 is the FLOOR, not a taste setting: L1 and L2 have no body and no tail (see the LOD
         // table - "still no body", noTail: true), so a trail built from them is a string of
         // disembodied wings with a gap where the bird should be. L3 is the cheapest level that
         // is a whole bird - 24 triangles against L5's 76.
         const MOTION_TRAIL_LOD = 3;      // which BIRD_LOD_MESHES level the ghosts use, 3-5.
-        // How the ghosts are weighted along the streak, and this is worth being exact about
-        // because the intuitive answer is not the physical one.
+        // The ghosts are weighted EQUALLY along the streak, because that is what a shutter
+        // does: an object moving at constant speed spends the same time at every point on its
+        // path, so the exposure deposits the same light all along it. A genuinely blurred bird
+        // is a streak of UNIFORM density, and it has no sharp leading edge - that is a game
+        // convention, not something a camera does. (A ramp from the bird to the tail reads as a
+        // comet or a speed-line. It was tried and removed: it is what people DRAW when they draw
+        // motion, but it is not what motion looks like, and having both invited tuning the wrong
+        // one.)
         //
-        // 0.0 = EQUAL weights, which is what real motion blur is. An object moving at constant
-        // speed spends the same time at every point on its path, so the shutter deposits the
-        // same light everywhere along it: a genuinely blurred bird is a streak of UNIFORM
-        // density, not a comet. It also has no sharp leading edge - that is a game convention,
-        // not something a camera does.
-        // 1.0 = a linear RAMP, 1.0 at the bird falling to 0 at the tail. Reads as a comet or a
-        // speed-line. Not what film looks like, but it is what people draw when they draw
-        // motion, and it makes the direction of travel much easier to read at a glance.
-        const MOTION_TRAIL_WEIGHTING = 0.0; // 0 = physical (uniform), 1 = stylised comet.
         // How much ink the trail adds IN TOTAL, as a fraction of one opaque bird, after the
-        // weights above are normalised. This is the "too dark" knob: the previous formulation
+        // equal weights are normalised. This is the "too dark" knob: the previous formulation
         // multiplied each ghost by a strength and let them stack, so the total depended on the
         // copy count and every extra copy made the flock darker. Now the copies always sum to
         // this much however many there are.
@@ -1343,7 +1344,6 @@
         // Sum of the raw ghost weights, so the shader can normalise them to MOTION_TRAIL_STRENGTH
         // regardless of copy count or weighting shape.
         // URL overrides, so the shape of the trail can be A/B'd without a rebuild.
-        //   ?trailweight=0..1  physical uniform smear .. stylised comet
         //   ?trailstrength=0..1 total ink the trail adds, as a fraction of one bird
         //   ?traillit=0|1      flat body colour (cheap) .. the full lit bird shader
         //   ?traillod=3..5     which whole-bird LOD the ghosts use
@@ -1351,22 +1351,20 @@
             const raw = parseFloat(STARLINGS_PARAMS.get(name));
             return (!Number.isFinite(raw)) ? def : Math.min(hi, Math.max(lo, raw));
         };
-        const MOTION_TRAIL_WEIGHT_LIVE = numParam('trailweight', MOTION_TRAIL_WEIGHTING, 0, 1);
         const MOTION_TRAIL_STRENGTH_LIVE = numParam('trailstrength', MOTION_TRAIL_STRENGTH, 0, 2);
         const MOTION_TRAIL_LIT_LIVE = numParam('traillit', MOTION_TRAIL_LIT, 0, 1);
         const MOTION_TRAIL_LOD_LIVE = Math.round(numParam('traillod', MOTION_TRAIL_LOD, 1, 5));
-        const MOTION_TRAIL_NORM = (() => {
-            if (MOTION_TRAIL_COPIES <= 0) return 1.0;
-            let sum = 0;
-            for (let i = 0; i < MOTION_TRAIL_COPIES; i++) {
-                const g = (i + 1) / (MOTION_TRAIL_COPIES + 1);
-                sum += 1.0 + (1.0 - g - 1.0) * MOTION_TRAIL_WEIGHT_LIVE; // mix(1, 1-g, weighting)
-            }
-            return sum > 1e-6 ? 1.0 / sum : 1.0;
-        })();
+        // Equal weights, so the normaliser is simply 1/N: the copies always sum to
+        // MOTION_TRAIL_STRENGTH however many of them there are, and the count changes only how
+        // SMOOTH the smear is.
+        const MOTION_TRAIL_NORM = MOTION_TRAIL_COPIES > 0 ? 1.0 / MOTION_TRAIL_COPIES : 1.0;
         const MOTION_TRAIL_LAYER = 3;   // its own layer: the sun and inspect cameras both use 1.
 
-        const MOTION_BLUR_AUTO = Math.min(1.0, Math.max(0.0, TIME_SCALE_BASE - 1.0));
+        // Per quality tier, falling back to the clock-derived ramp where a tier has no opinion
+        // (blurShutter -1). Ultra pins it fully open; the rest ramp in with TIME_SCALE.
+        const MOTION_BLUR_AUTO = Q.blurShutter >= 0
+            ? Q.blurShutter
+            : Math.min(1.0, Math.max(0.0, TIME_SCALE_BASE - 1.0));
         const MOTION_BLUR_SIZE = (() => {
             const raw = parseFloat(STARLINGS_PARAMS.get('blur'));
             if (!Number.isFinite(raw) || raw < 0) return MOTION_BLUR_AUTO;
@@ -7455,7 +7453,6 @@ ${updateNearestCode}
             // the whole copy shares one alpha and the silhouette stays a silhouette.
             attribute float aGhost;
             uniform float uGhostCount;
-            uniform float uTrailWeighting;
             uniform float uTrailNorm;
             uniform float uTrailStrength;
             uniform float uTrailFrames;
@@ -7826,10 +7823,10 @@ ${DEBUG_DISTRACT ? `
                 // to the stretch's shutter meant ?blur=0 put every copy exactly on top of the
                 // bird - four coincident silhouettes, which is darker and fatter and not a blur.
                 worldPos -= rawVel * uTimeScale * uTrailFrames * gOff;
-                // Equal weights are what a shutter actually does; the ramp is the stylised comet.
-                // uTrailNorm makes the copies sum to uTrailStrength either way, so changing the
-                // copy count changes the SMOOTHNESS of the smear and not how dark the flock is.
-                vAlpha *= mix(1.0, max(1.0 - gOff, 0.0), uTrailWeighting) * uTrailNorm * uTrailStrength;
+                // Equal weights - what a shutter actually does. uTrailNorm makes the copies sum
+                // to uTrailStrength however many there are, so changing the copy count changes
+                // the SMOOTHNESS of the smear and not how dark the flock is.
+                vAlpha *= uTrailNorm * uTrailStrength;
 #endif
 
                 vec4 mvPosition = modelViewMatrix * vec4(worldPos, 1.0);
@@ -9229,7 +9226,6 @@ ${DEBUG_DISTRACT ? `
                 // separate objects. (This is the pattern bindPoseUniforms already uses.)
                 birdTrailMaterial.uniforms = Object.assign({}, material.uniforms, {
                     uGhostCount: { value: MOTION_TRAIL_COPIES },
-                    uTrailWeighting: { value: MOTION_TRAIL_WEIGHT_LIVE },
                     uTrailNorm: { value: MOTION_TRAIL_NORM },
                     uTrailStrength: { value: MOTION_TRAIL_STRENGTH_LIVE },
                     uTrailFrames: { value: MOTION_TRAIL_LENGTH },
