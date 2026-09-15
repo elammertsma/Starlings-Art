@@ -145,6 +145,12 @@ scraped from the source — but the *formulas* do not. A stale mirror does not e
 confident, wrong figures. The section comments in that file name the shader block each part
 mirrors so the two can be diffed by eye.
 
+**2a. `?timescale` changes what a second means.** Anything measured in wall-clock — propagation
+speed, reaction delay, wingbeat frequency — is multiplied by it. `window.starlingsDebug` exposes
+both clocks (`physicsStepMs` is real ms between steps, `simStepMs` is how much simulated time a
+step is worth) plus `timeScale`; pick the one your measurement means. They are equal at the
+default of 1.0.
+
 **2. Measure only in real time.** Driving the sim with a pumped or faked clock — stepping
 `animate()` by hand, or a virtual-time budget — collapses the flock onto its speed floor and
 makes every speed-dependent number look mistuned. That artifact once shipped a miscalibrated

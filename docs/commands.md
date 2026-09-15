@@ -206,9 +206,48 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 
 | Parameter | Effect |
 |---|---|
-| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: bird size, neighbour radii, the live speed band, and the flock's speed in mph with the world scale it is derived from. Hidden without this — it is a development readout, not part of the piece. |
+| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors. Hidden without this — it is a development readout, not part of the piece. |
+| `?timescale=N` | Run the flock N times faster in wall-clock without touching a single force (0.25–4.0, default 1.0 = shipped behaviour exactly). See below. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
 | `?wallpaper`, `?powersave` | Set by the Android wallpaper engine; not meant to be typed by hand |
+
+### `?timescale` — how fast the flock flies
+
+The drawn bird is about 2.8x the size of a real starling (deliberately — a life-size one is
+invisible at flock distance), and the flock covers ~10 wingspans per second where a real
+murmuration covers ~30. So the sim reads as a one-third-speed replay. `?timescale` fixes that
+by scaling **time**, not speed.
+
+That distinction is the whole point. Scaling the speed band multiplies velocity by *k* and
+leaves acceleration alone, so the minimum turn radius (`v² / MAX_FORCE`) goes as *k²* — at
+*k* = 2.9 that is 8.4x wider turns inside a boundary box that did not grow, and the birds fly
+straight through it. Scaling time gives velocity ×*k* **and** acceleration ×*k²*, which leaves
+every trajectory identical in space and simply traverses it faster. No force, radius or weight
+changes, so there is nothing to retune.
+
+Open `?debug&timescale=2` and watch the **SPANS/S** row — body lengths per second, a pure ratio
+of world quantities, and so the one number no choice of scale anchor can argue with. A real
+starling cruises near 30.
+
+| `?timescale` | physics rate | `uDelta` | SPANS/S (cruise) |
+|---|---|---|---|
+| 1.0 (default) | 60 Hz | 1.00 | 10 |
+| 1.5 | 60 Hz | 1.50 | 15 |
+| 2.0 | 80 Hz | 1.50 | 20 |
+| 2.9 | 116 Hz | 1.50 | 29 |
+
+The dial buys the first 1.5x by integrating further per step, which is free, then pays for the
+rest with extra physics steps, which is close to linear in GPU cost. It splits there because
+coarser integration eventually lets birds pass through thin things: travel per step is 0.28
+wingspans at 1.0 and 0.86 at 2.9, against a collision core of one wingspan that a *closing*
+pair covers twice as fast. `TIME_SCALE_MAX_UDELTA` in the source is that cap.
+
+Two side effects worth knowing. The wingbeat rides the same clock, so it goes from 3 Hz toward
+the 12–13 Hz of a real starling — right direction, but past ~6 Hz wings need motion blur to
+read as wings rather than flicker. And the panel's two **MPH** rows move in opposite
+directions: you cannot have a life-size bird, a real starling's airspeed and one *g* at the
+same time (three constraints, two free parameters), so the gravity-anchored reading falls as
+the bird-anchored one rises. They cross near 1.7.

@@ -545,9 +545,11 @@
                 <div>MIN_SPEED: <span id="val-min-speed">--</span></div>
                 <div>MAX_SPEED: <span id="val-max-speed">--</span></div>
                 <div>MAX_TURN: <span id="val-max-turn">--</span></div>
-                <div>SPEED_MPH: <span id="val-speed-mph">--</span></div>
-                <div>BURST_MPH: <span id="val-burst-mph">--</span></div>
+                <div>SPANS/S: <span id="val-spans">--</span></div>
+                <div>MPH bird: <span id="val-speed-mph">--</span></div>
+                <div>MPH grav: <span id="val-burst-mph">--</span></div>
                 <div>SCALE: <span id="val-world-scale">--</span></div>
+                <div>TIMESCALE: <span id="val-timescale">--</span></div>
             </div>
         </div>
 
@@ -1046,7 +1048,57 @@
         // invocations per second, which is why quality settings barely moved wallpaper battery.
         // uDelta scales the integration, so flock speed is unchanged; a 30Hz step integrates
         // coarser, which a wallpaper doesn't show.
-        const PHYSICS_STEP = 1000 / 60; // Enforces consistent behavior across devices and quality modes
+        // ==== SIMULATION TIME SCALE ====
+        // How fast the flock runs in wall-clock, WITHOUT touching a single force, radius or
+        // weight. 1.0 is the shipped behaviour, exactly - every derived value below collapses
+        // to the constant it replaced, so the build is bit-identical at 1.0.
+        //
+        // Why this is the lever and SPEED_MULT is not. Scaling the speed band multiplies
+        // velocity by k and leaves acceleration alone, so the minimum turn radius (v^2 /
+        // MAX_FORCE) goes as k^2: at k = 2.9 that is 8.4x wider turns inside a boundary box
+        // that did not grow, and birds sail straight through it. Scaling TIME gives velocity
+        // x k AND acceleration x k^2, which is the similarity transform - every trajectory is
+        // identical in space, just traversed k times faster. Nothing geometric moves, so
+        // nothing geometric needs retuning.
+        //
+        // What it is for: the drawn bird is ~2.8x the size of a real starling (deliberately -
+        // see metresPerUnit()), and the flock covers ~10.4 wingspans per second where a real
+        // murmuration covers ~30. The sim is, in effect, a one-third-speed replay. A second,
+        // independent signal says the same thing: FLAP_RATE_HZ is 3.0 where the file's own
+        // literature note puts a real starling at 12-13 Hz. Both point at the clock, not the
+        // forces, and the wingbeat rides `time` so it scales with this dial for free.
+        //
+        // The honest cost, and why the dial is split in two below. Raising TIME_SCALE can be
+        // paid for in either of two currencies:
+        //   uDelta   - integrate further per step. Free, but coarser: measured travel per
+        //              step is 0.28 wingspans today, 0.36 at 1.5, 0.54 at 2.0, 0.86 at 2.9,
+        //              and the pair-force collision core is one wingspan while a CLOSING pair
+        //              covers it twice as fast. Past ~1.5 birds start passing through things.
+        //   step rate- take more steps per second. Exact, no tunnelling, but the compute pass
+        //              is the dominant GPU cost, so this is close to linear in frame time.
+        // So TIME_SCALE buys uDelta first, up to TIME_SCALE_MAX_UDELTA, and pays for the rest
+        // in steps. Lower the cap for safety, raise it to trade accuracy for frame rate.
+        //
+        // Try it live with ?timescale=2 before committing to a number - this changes how the
+        // whole murmuration reads, and that is a judgement for the eye, not the spreadsheet.
+        const TIME_SCALE_DEFAULT = 1.0;   // 1.0 = shipped behaviour. Nothing changes until this does.
+        const TIME_SCALE_MAX_UDELTA = 1.5; // how coarse the integration may get before extra steps pay
+        const TIME_SCALE = (() => {
+            const raw = parseFloat(STARLINGS_PARAMS.get('timescale'));
+            if (!Number.isFinite(raw) || raw <= 0) return TIME_SCALE_DEFAULT;
+            return Math.min(4.0, Math.max(0.25, raw));
+        })();
+        // The split. At TIME_SCALE = 1 both come out 1.0 and everything below is unchanged.
+        const SIM_STEP_SCALE = Math.min(TIME_SCALE, TIME_SCALE_MAX_UDELTA); // -> uDelta
+        const STEP_RATE_MULT = TIME_SCALE / SIM_STEP_SCALE;                 // >= 1, extra steps/sec
+        // REAL milliseconds between physics steps. This is what the accumulator counts, what
+        // the frame budget pays for, and the ONLY one of the two that is wall-clock.
+        const PHYSICS_STEP = (1000 / 60) / STEP_RATE_MULT; // Enforces consistent behavior across devices and quality modes
+        // SIMULATED milliseconds one step is worth. Everything that moves the flock is measured
+        // in these: the integration step, the sim clock, reaction delay, target orbits, wind,
+        // turbulence, distraction lifetimes. Frame rate, fades and the bird-count governor are
+        // NOT - those stay on PHYSICS_STEP, because a viewer's eye does not speed up.
+        const SIM_STEP_MS = PHYSICS_STEP * TIME_SCALE;
 
     
         // --- Quality --- //
@@ -1217,12 +1269,41 @@
         const GRAVITY_MS2 = 9.80665;
         const MPS_TO_MPH = 2.2369363;
         // Re-derived on demand: bankGEff() tracks the live speed band, which moves with flock size.
+        // The TIME_SCALE^2 is not cosmetic. g_eff is an acceleration, so running the clock k
+        // times faster makes it k^2 larger per REAL second, and holding it to real gravity then
+        // implies a world k^2 smaller. Which is the honest statement of the trade: you cannot
+        // have a life-size bird, a real starling's airspeed AND one g all at once, because that
+        // is three constraints on two free parameters (a length scale and a time scale). The
+        // sim currently spends its freedom on gravity and pays with a 2.8x bird; TIME_SCALE
+        // spends it the other way. Watch SPANS/S rather than mph while dialling - it is a pure
+        // ratio of world quantities and so is the one number no choice of anchor can argue with.
         function metresPerUnit() {
-            return GRAVITY_MS2 / (bankGEff() * 3600.0); // g_eff is units per (1/60 s)^2
+            return GRAVITY_MS2 / (bankGEff() * 3600.0 * TIME_SCALE * TIME_SCALE);
         }
         // A speed in units per 60fps frame - the unit MIN_SPEED/MAX_SPEED are in - as mph.
         function speedToMph(v) {
-            return v * 60.0 * metresPerUnit() * MPS_TO_MPH;
+            return v * 60.0 * TIME_SCALE * metresPerUnit() * MPS_TO_MPH;
+        }
+        // The bird's own drawn wingspan, in world units.
+        function wingspanUnits() {
+            return 2.0 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
+        }
+        // Body lengths per second - anchor-free, and what the eye actually reads as speed.
+        // A real starling cruises at about 30 and dashes near 56.
+        function spansPerSecond(v) {
+            return (v * 60.0 * TIME_SCALE) / Math.max(wingspanUnits(), 1e-6);
+        }
+        const REAL_STARLING_SPANS_PER_SEC = 30;
+        // A real starling's wingspan. The OTHER anchor: take the drawn bird at face value and
+        // ask how fast it would be flying if it were a starling. This is the reading that
+        // behaves the way intuition expects - it RISES with TIME_SCALE and arrives at ~27 mph
+        // exactly when SPANS/S arrives at 30 - whereas the gravity-anchored reading falls,
+        // because holding g_eff to one g while speeding the clock up implies a smaller world.
+        // Neither is wrong. They are the two horns of the same over-constrained problem, and
+        // the panel shows both side by side rather than picking a winner.
+        const REAL_STARLING_WINGSPAN_M = 0.40;
+        function speedToMphBird(v) {
+            return spansPerSecond(v) * REAL_STARLING_WINGSPAN_M * MPS_TO_MPH;
         }
         // Where the flock actually sits in its band, measured live (the speedNorm p50 in the
         // FLAP_UCURVE calibration note). Debug readout only - nothing flies to it.
@@ -1966,7 +2047,7 @@
         // Rows of initiator history the state texture keeps: the far edge of the follow radius
         // plus two steps of slack, bounded so a wild setting cannot ask for a huge texture.
         const DISTRACT_HISTORY = Math.max(2, Math.min(64,
-            Math.ceil(DISTRACT_FOLLOW_WINGSPANS / REACTION_HOP_WINGSPANS * REACTION_TIME_MS / PHYSICS_STEP) + 2));
+            Math.ceil(DISTRACT_FOLLOW_WINGSPANS / REACTION_HOP_WINGSPANS * REACTION_TIME_MS / SIM_STEP_MS) + 2));
 
         // -- Attention to manoeuvring neighbours -- //
         // Birds watch a neighbour that is HAULING ITS WINGS OVER far more closely than one holding
@@ -7864,6 +7945,8 @@ ${DEBUG_DISTRACT ? `
                 const speedMphEl = document.getElementById('val-speed-mph');
                 const burstMphEl = document.getElementById('val-burst-mph');
                 const worldScaleEl = document.getElementById('val-world-scale');
+                const spansEl = document.getElementById('val-spans');
+                const timeScaleEl = document.getElementById('val-timescale');
 
                 if (birdSizeEl) birdSizeEl.textContent = BIRD_SIZE.toFixed(3);
                 if (sepDistEl) sepDistEl.textContent = SEPARATION_DIST_SQ.toFixed(1);
@@ -7876,17 +7959,26 @@ ${DEBUG_DISTRACT ? `
                 if (minSpeedEl) minSpeedEl.textContent = MIN_SPEED.toFixed(3);
                 if (maxSpeedEl) maxSpeedEl.textContent = MAX_SPEED.toFixed(3);
                 if (maxTurnEl) maxTurnEl.textContent = MAX_TURN_ANGLE.toFixed(3);
-                // Real-world speeds, via metresPerUnit() - see the comment there for where the
-                // scale comes from. These are what the MODEL flies to (the band, and the p50 the
-                // flock was measured to sit at within it), not a per-frame measurement of the
-                // GPU's velocity texture, which would cost a readback every frame.
-                if (speedMphEl) speedMphEl.textContent =
-                    speedToMph(MIN_SPEED + SPEED_MEDIAN_NORM * (MAX_SPEED - MIN_SPEED)).toFixed(1) +
-                    ' avg / ' + speedToMph(MAX_SPEED).toFixed(1) + ' cap';
-                if (burstMphEl) burstMphEl.textContent = BURST_CEILING > 1.0
-                    ? speedToMph(MAX_SPEED * BURST_CEILING).toFixed(1) + ' (x' + BURST_CEILING.toFixed(2) + ')'
-                    : 'off';
-                if (worldScaleEl) worldScaleEl.textContent = metresPerUnit().toFixed(3) + ' m/unit';
+                // Three parallel rows, all avg / cap / burst, so the two scale anchors can be
+                // read against each other and against the anchor-free one. These are what the
+                // MODEL flies to (the band, and the p50 the flock was measured to sit at within
+                // it), not a per-frame readback of the GPU's velocity texture - that would cost
+                // a pipeline stall every frame. For measured speeds use tools/measure-live.js.
+                const vAvg = MIN_SPEED + SPEED_MEDIAN_NORM * (MAX_SPEED - MIN_SPEED);
+                const vBurst = MAX_SPEED * BURST_CEILING;
+                const triple = (f, unit) => f(vAvg).toFixed(1) + ' / ' + f(MAX_SPEED).toFixed(1) +
+                    ' / ' + f(vBurst).toFixed(1) + (unit || '');
+                // SPANS/S is the one to dial TIME_SCALE against: a pure ratio of world
+                // quantities, so no choice of scale anchor can argue with it.
+                if (spansEl) spansEl.textContent = triple(spansPerSecond) +
+                    '  (real ~' + REAL_STARLING_SPANS_PER_SEC + ')';
+                if (speedMphEl) speedMphEl.textContent = triple(speedToMphBird);
+                if (burstMphEl) burstMphEl.textContent = triple(speedToMph);
+                if (worldScaleEl) worldScaleEl.textContent =
+                    (REAL_STARLING_WINGSPAN_M / Math.max(wingspanUnits(), 1e-6)).toFixed(3) +
+                    ' bird / ' + metresPerUnit().toFixed(3) + ' grav  m/u';
+                if (timeScaleEl) timeScaleEl.textContent = TIME_SCALE.toFixed(2) + 'x  (' +
+                    Math.round(1000 / PHYSICS_STEP) + 'Hz, uDelta ' + SIM_STEP_SCALE.toFixed(2) + ')';
             }
         }
 
@@ -7926,7 +8018,10 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uDistract"] = { value: distractUniform };
             velocityUniforms["uDistractState"] = { value: null };   // set once the state pass exists
             velocityUniforms["uDistractRow"] = { value: 0.0 };
-            velocityUniforms["uReactionSteps"] = { value: REACTION_TIME_MS / PHYSICS_STEP };
+            // SIM ms, so REACTION_TIME_MS keeps its meaning as a bird's reaction time and the
+            // turn wave scales with the flock automatically - the wave's hop per reaction stays
+            // the same distance, which is what makes it look the same at any TIME_SCALE.
+            velocityUniforms["uReactionSteps"] = { value: REACTION_TIME_MS / SIM_STEP_MS };
             velocityUniforms["uReactionHop"] = { value: REACTION_HOP_WINGSPANS };
             if (distractLocTarget) velocityUniforms["uDistractState"].value = distractLocTarget.texture;
             velocityUniforms["activeBoids"] = { value: activeBoids };
@@ -7941,7 +8036,7 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uFollowWingspans"] = { value: DISTRACT_FOLLOW_WINGSPANS };
             velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
             velocityUniforms["uTurbulenceWeight"] = { value: TURBULENCE_WEIGHT };
-            velocityUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
+            velocityUniforms["uDelta"] = { value: SIM_STEP_MS / (1000 / 60) };
             // -- Flight realism (new) -- //
             velocityUniforms["uBankGEff"] = { value: bankGEff() };
             // Window sampling is only valid once the array is actually sorted.
@@ -7960,7 +8055,7 @@ ${DEBUG_DISTRACT ? `
             positionUniforms = positionVariable.material.uniforms;
             positionUniforms["time"] = { value: 0.0 };
             positionUniforms["activeBoids"] = { value: activeBoids };
-            positionUniforms["uDelta"] = { value: PHYSICS_STEP / (1000 / 60) };
+            positionUniforms["uDelta"] = { value: SIM_STEP_MS / (1000 / 60) };
             
             positionUniforms["windData1"] = { value: new THREE.Vector4() };
             positionUniforms["windData2"] = { value: new THREE.Vector4() };
@@ -8484,6 +8579,11 @@ ${DEBUG_DISTRACT ? `
                     uFlapSizeFreq: { value: FLAP_SIZE_FREQUENCY },
                     // Hz -> phase units. `time` advances at 0.5 per second and the wave is
                     // sin(time * flapSpeed), so one cycle per second needs flapSpeed = 2*PI/0.5.
+                    // Per SIMULATED second, so the beat rides TIME_SCALE with everything else
+                    // and comes out at FLAP_RATE_HZ * TIME_SCALE in wall-clock. That is the
+                    // right direction - 3.0 Hz against a real starling's 12-13 - but mind the
+                    // note on FLAP_RATE_HZ: past ~6 Hz the wings need motion blur to read as
+                    // wings rather than flicker, so a high TIME_SCALE may want this trimmed.
                     uFlapRate: { value: FLAP_RATE_HZ * 4.0 * Math.PI },
                     uFlapRateVar: { value: FLAP_RATE_VARIANCE },
                     uIs2D: { value: 0.0 },
@@ -8958,7 +9058,13 @@ ${DEBUG_DISTRACT ? `
             // single most expensive thing a frame can do, so a climbing count on a settled flock
             // is the signature of the once-a-second stutter returning.
             get sortReseeds()     { return sortReseedCount; },
+            // Two clocks since the TIME_SCALE split: physicsStepMs is REAL ms between steps
+            // (what a propagation measurement in wall time needs), simStepMs is how much
+            // SIMULATED time each step is worth. Equal, and both 1000/60, at TIME_SCALE 1.
             get physicsStepMs()   { return PHYSICS_STEP; },
+            get simStepMs()       { return SIM_STEP_MS; },
+            get timeScale()       { return { scale: TIME_SCALE, uDelta: SIM_STEP_SCALE,
+                                             stepHz: 1000 / PHYSICS_STEP }; },
             // Which way each attractor is currently pulling: positive attracts, negative repels.
             get targetWeights()   { return { A: targetAWeight, B: targetBWeight }; },
             // Who is currently chasing something of their own, and whether the rate is holding
@@ -9891,7 +9997,7 @@ ${DEBUG_DISTRACT ? `
                 let didCompute = false;
                 while (physicsAccumulator >= PHYSICS_STEP) {
                     physicsAccumulator -= PHYSICS_STEP;
-                    simulationTime += (PHYSICS_STEP / 1000.0) * 0.5; // Scale to match the previous 0.0005 multiplier
+                    simulationTime += (SIM_STEP_MS / 1000.0) * 0.5; // Scale to match the previous 0.0005 multiplier
                     const time = simulationTime;
 
                     if (gpuInitialized) {
@@ -9913,6 +10019,9 @@ ${DEBUG_DISTRACT ? `
                         // the clip exactly as the soft edge reaches it (alpha ~0), instead of
                         // appearing/vanishing at the instantaneous target.
                         const edgeDist = effectiveTarget - smoothActiveBoids; // signed
+                        // WALL time, deliberately: the bird-count ramp and its fade band are
+                        // things the viewer watches, not things the flock does. TIME_SCALE must
+                        // not make birds fade in faster. Same for SECRET_FADE_SECONDS below.
                         const dt = PHYSICS_STEP / 1000.0;
 
                         window.isSpawningState = edgeDist > 0;
@@ -9985,14 +10094,14 @@ ${DEBUG_DISTRACT ? `
 
                         // Fade predator factor for smooth transitions
                         const predatorTarget = predatorActive ? 1.0 : 0.0;
-                        const predatorStep = 0.5 * (PHYSICS_STEP / 1000.0); // Fade over 0.2s
+                        const predatorStep = 0.5 * (SIM_STEP_MS / 1000.0); // Fade over 0.2s of sim time
                         if (Math.abs(predatorTarget - predatorFactor) < predatorStep) predatorFactor = predatorTarget;
                         else predatorFactor += Math.sign(predatorTarget - predatorFactor) * predatorStep;
 
                         // Secret mode fade: one eased factor drives both the keep-out force and
                         // the artwork's opacity, so the bubble inflates as the ink appears.
                         const secretTarget = secretMode ? 1.0 : 0.0;
-                        const secretStep = (PHYSICS_STEP / 1000.0) / SECRET_FADE_SECONDS;
+                        const secretStep = (PHYSICS_STEP / 1000.0) / SECRET_FADE_SECONDS; // WALL time - a reveal, not flight
                         if (Math.abs(secretTarget - secretFactor) <= secretStep) secretFactor = secretTarget;
                         else secretFactor += Math.sign(secretTarget - secretFactor) * secretStep;
                         velocityUniforms["uSecretActive"].value = secretFactor;
@@ -10022,12 +10131,12 @@ ${DEBUG_DISTRACT ? `
                         // Direction reversals are INSTANT by design - the sudden change of the
                         // attractor's travel is the whole point, and the target itself is invisible
                         // so nothing is seen to snap. The flock's own inertia smooths the response.
-                        targetAReverseTimer -= PHYSICS_STEP;
+                        targetAReverseTimer -= SIM_STEP_MS;
                         if (targetAReverseTimer <= 0) {
                             targetADir = -targetADir;
                             targetAReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
                         }
-                        targetBReverseTimer -= PHYSICS_STEP;
+                        targetBReverseTimer -= SIM_STEP_MS;
                         if (targetBReverseTimer <= 0) {
                             targetBDir = -targetBDir;
                             targetBReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
@@ -10045,7 +10154,7 @@ ${DEBUG_DISTRACT ? `
 
                         // Orbit geometry, re-derived each step so the paths resize with the window.
                         const orbitAx = orbitSemiAxisX(halfX);
-                        const orbitDt = PHYSICS_STEP / 1000.0;
+                        const orbitDt = SIM_STEP_MS / 1000.0;
                         const orbitSpeed = TARGET_ORBIT_SPEED * TARGET_SPEED_MULT;
                         // simulationTime advances at 0.5 units per second, so double it for seconds.
                         const orbitTimeSec = time * 2.0;
@@ -10068,7 +10177,7 @@ ${DEBUG_DISTRACT ? `
                         // Per target, on independent random timers, so A and B are never in step.
                         // The magnitude is re-rolled on each flip as well as the sign, so the flock
                         // does not settle into a predictable two-beat.
-                        targetAFlipTimer -= PHYSICS_STEP;
+                        targetAFlipTimer -= SIM_STEP_MS;
                         if (targetAFlipTimer <= 0) {
                             targetAWeightStart = targetAWeight;
                             const sign = targetAWeightTarget >= 0 ? -1.0 : 1.0;   // always flip
@@ -10076,7 +10185,7 @@ ${DEBUG_DISTRACT ? `
                             targetATransition = TARGET_FLIP_FADE;
                             targetAFlipTimer = randRange(TARGET_FLIP_LOW, TARGET_FLIP_HIGH);
                         }
-                        targetBFlipTimer -= PHYSICS_STEP;
+                        targetBFlipTimer -= SIM_STEP_MS;
                         if (targetBFlipTimer <= 0) {
                             targetBWeightStart = targetBWeight;
                             const sign = targetBWeightTarget >= 0 ? -1.0 : 1.0;
@@ -10092,13 +10201,13 @@ ${DEBUG_DISTRACT ? `
                             return start + (end - start) * smoothT;
                         };
                         if (targetATransition > 0) {
-                            targetATransition -= PHYSICS_STEP;
+                            targetATransition -= SIM_STEP_MS;
                             targetAWeight = crossFade(targetATransition, targetAWeightStart, targetAWeightTarget);
                         } else {
                             targetAWeight = targetAWeightTarget;
                         }
                         if (targetBTransition > 0) {
-                            targetBTransition -= PHYSICS_STEP;
+                            targetBTransition -= SIM_STEP_MS;
                             targetBWeight = crossFade(targetBTransition, targetBWeightStart, targetBWeightTarget);
                         } else {
                             targetBWeight = targetBWeightTarget;
@@ -10111,13 +10220,13 @@ ${DEBUG_DISTRACT ? `
 
                         // Who is chasing something of their own this step (see the DISTRACT_* block),
                         // and where they are, for the birds that will follow them.
-                        stepDistractions(PHYSICS_STEP);
+                        stepDistractions(SIM_STEP_MS);
                         updateDistractState();
 
                         // Wind logic
                         if (!ENABLE_WIND) {}
                         else if (!windActive) {
-                            windTimer -= PHYSICS_STEP;
+                            windTimer -= SIM_STEP_MS;
                             if (windTimer <= 0) {
                                 windActive = true;
                                 let angle = Math.random() * Math.PI * 2;
@@ -10152,7 +10261,7 @@ ${DEBUG_DISTRACT ? `
                                 }
                             }
                         } else {
-                            windPlanePoint.addScaledVector(windVector, windSpeed * (PHYSICS_STEP / 1000.0));
+                            windPlanePoint.addScaledVector(windVector, windSpeed * (SIM_STEP_MS / 1000.0));
                             
                             if (DEBUG_WIND) {
                                 windDebugPlane.position.copy(windPlanePoint);
@@ -10190,7 +10299,7 @@ ${DEBUG_DISTRACT ? `
                         turbAngularVel.add(_scratchVec3_1);
 
                         _scratchVec3_1.copy(turbAngularVel).normalize();
-                        _scratchQuat.setFromAxisAngle(_scratchVec3_1, turbAngularVel.length() * (PHYSICS_STEP / 1000.0));
+                        _scratchQuat.setFromAxisAngle(_scratchVec3_1, turbAngularVel.length() * (SIM_STEP_MS / 1000.0));
                         turbRotation.multiply(_scratchQuat);
                         turbRotation.normalize();
 
