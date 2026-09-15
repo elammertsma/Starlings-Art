@@ -659,7 +659,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.48.0 build 325<br />
+                    Version 0.49.0 build 330<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1101,7 +1101,7 @@
         //
         // Try it live with ?timescale=2 before committing to a number - this changes how the
         // whole murmuration reads, and that is a judgement for the eye, not the spreadsheet.
-        const TIME_SCALE_DEFAULT = 1.8;   // 1.0 = shipped behaviour. Nothing changes until this does.
+        const TIME_SCALE_DEFAULT = 2.2;   // 1.0 = shipped behaviour. Nothing changes until this does.
         const TIME_SCALE_MAX_UDELTA = 1.5; // how coarse the integration may get before extra steps pay
         // TIME_SCALE_BASE is what "1.0x" on the speed slider means - the URL value or the
         // default above. The slider multiplies it, so the live TIME_SCALE is base x slider.
@@ -1112,7 +1112,7 @@
         })();
         // The speed slider's range, as a multiple of TIME_SCALE_BASE. 1.0 is the base.
         const SPEED_SLIDER_MIN = 0.5;
-        const SPEED_SLIDER_MAX = 2.0;
+        const SPEED_SLIDER_MAX = 1.5;
         // ?speed=N presets the slider, and is what the Android wallpaper engine appends so a
         // wallpaper opens at the speed it was set with (see LiveWallpaperModule.kt).
         const SPEED_URL_DEFAULT = (() => {
@@ -1744,7 +1744,7 @@
         // cut the banding index from 48-86 to 3.3-6.1 and restored the vertical spread from 8% of
         // horizontal to 62-68%. Keep this near the actual spacing (2-4); it resolves collisions
         // without long-range pressure.
-        const SEPARATION_WINGSPANS = 1.0; // 1.0 / Spacing birds hold, in wingspans. Test 2.0-4.5.
+        const SEPARATION_WINGSPANS = 2.0; // 1.0 / Spacing birds hold, in wingspans. Test 2.0-4.5.
         // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
         // envelope has no restoring force once a bird's neighbours drift past the outer radius:
         // spread -> less cohesion -> more spread. Poorer sampling puts neighbours further out to
@@ -1814,8 +1814,8 @@
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
         const PAIR_FORCE_WEIGHT = 0.8;        // 0.7 / Test 0.4-1.2.
-        const PAIR_FORCE_EQ_WINGSPANS = 1.6;  // 1.3 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 1.5;     // 1.5 / Repulsion at contact, relative to the far pull of 1.
+        const PAIR_FORCE_EQ_WINGSPANS = 3.0;  // 1.3 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_CORE_GAIN = 5.0;     // 1.5 / Repulsion at contact, relative to the far pull of 1.
         const PAIR_FORCE_ATTRACT_RAMP = 20.0;  // 5.0 / How gradually the pull builds beyond the spacing. Shapens edges between 1 - 20.
 
 
@@ -2150,7 +2150,7 @@
         // is the simplest way to see what the second one contributes. The A/B affinity split
         // still applies, so at 0.0 the birds with affinity toward B simply have no lure of
         // their own rather than being reassigned to A.
-        const TARGET_B_WEIGHT_MULT = 1.0; // 1.0 / Test 0.0-1.5. 0 = one target.
+        const TARGET_B_WEIGHT_MULT = 0.1; // 1.0 / Test 0.0-1.5. 0 = one target.
         const TARGET_SPEED_MULT = 2.5; // 2.5. Controls how fast the targets move, with B going approx 2 x A.
         // Each target independently flips between ATTRACTING and REPELLING the flock, and
         // independently reverses the direction it travels around its orbit. Both run on their own
@@ -2373,19 +2373,19 @@
         //
         // The two fields are only evaluated separately when their SPEED or FREQUENCY differ -
         // see TURB_TWO_FIELDS - so leaving them matched costs nothing.
-        const TURBULENCE_XZ_WEIGHT = 0.06; // 0.06. Horizontal turbulence, before the bird-count scaling.
+        const TURBULENCE_XZ_WEIGHT = 0.20; // 0.06. Horizontal turbulence, before the bird-count scaling.
         const TURBULENCE_XZ_SPEED = 0.3;   // 0.3. How fast the horizontal undulation travels.
         const TURBULENCE_XZ_FREQUENCY = 0.005; // 0.005. Spatial scale: lower = broader, slower swells.
-        const TURBULENCE_Y_WEIGHT = 0.06;  // 0.06. Vertical turbulence - the rise and fall.
-        const TURBULENCE_Y_SPEED = 0.3;    // 0.3.
-        const TURBULENCE_Y_FREQUENCY = 0.005; // 0.005.
+        const TURBULENCE_Y_WEIGHT = 0.01;  // 0.06. Vertical turbulence - the rise and fall.
+        const TURBULENCE_Y_SPEED = 0.2;    // 0.3.
+        const TURBULENCE_Y_FREQUENCY = 0.004; // 0.005.
         // How much of each group is applied at the FLOOR and at the CEILING of the box, as a
         // multiplier on its weight, interpolated linearly with height. The shipped shader used
         // 1.2 at the bottom rising to 1.5 at the top for both, to stop the flock flattening out
         // near the ceiling; these reproduce that and let the two axes diverge.
         const TURBULENCE_XZ_AT_BOTTOM = 1.2; // 1.2
         const TURBULENCE_XZ_AT_TOP = 1.5;    // 1.5
-        const TURBULENCE_Y_AT_BOTTOM = 1.2;  // 1.2
+        const TURBULENCE_Y_AT_BOTTOM = 0.7;  // 1.2
         const TURBULENCE_Y_AT_TOP = 1.5;     // 1.5
         // Live values, rescaled by flock size in updateDynamicParameters() exactly as the single
         // TURBULENCE_WEIGHT was. 0.12 - 0.18 is a nice balance of undulations; more is chaos.
@@ -2738,12 +2738,12 @@
         // wing-tip contact. Still well above the blend, so containment is unchanged in kind.
         const BOUNDARY_SOFT_WEIGHT_X = 4.0; // 4.0 / horizontal centering strength - the main knob.
         const BOUNDARY_SOFT_WEIGHT_Y = 6.0; // 6.0 / vertical centering strength - lowered so birds can dip toward the horizon.
-        const BOUNDARY_SOFT_WEIGHT_Z = 5.0; // 4.0 / depth centering strength.
+        const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // 4.0 / depth centering strength.
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.6;   // 0.6. vertical free-zone fraction.
         const BOUNDARY_SOFT_START_Z = 0.3;   // 0.3. depth free-zone fraction.
         const BOUNDARY_Z_MIN = -550; // -550 / Furthest
-        const BOUNDARY_Z_MAX = 0; // 35 / Closest
+        const BOUNDARY_Z_MAX = -100; // 0 / Closest
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
