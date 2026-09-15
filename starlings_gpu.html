@@ -550,6 +550,7 @@
                 <div>MPH grav: <span id="val-burst-mph">--</span></div>
                 <div>SCALE: <span id="val-world-scale">--</span></div>
                 <div>TIMESCALE: <span id="val-timescale">--</span></div>
+                <div>CLOCK: <span id="val-clock">--</span></div>
             </div>
         </div>
 
@@ -1100,6 +1101,55 @@
         // NOT - those stay on PHYSICS_STEP, because a viewer's eye does not speed up.
         const SIM_STEP_MS = PHYSICS_STEP * TIME_SCALE;
 
+        // -- What follows the clock, and what does not --
+        // Scaling EVERY rate by k is the definition of playing footage at k x, so a uniformly
+        // scaled flock cannot help but read as fast-forward. What separates a fast bird from
+        // fast footage is that in life, translation speeds up while other things do not.
+        //
+        // Each channel is the exponent the clock is raised to: 1.0 follows the sim clock
+        // completely (uniform scaling, what a pure similarity transform asks for), 0.0 pins the
+        // channel to wall-clock. Both are 1.0-neutral, so at TIME_SCALE = 1 every value below
+        // is exactly 1.0 and nothing is touched whatever these are set to.
+        //
+        // FLAP is pinned because the file's own literature note says so: wingbeat frequency is
+        // nearly constant (12-13 Hz, +-20%) across every context measured, so it is close to
+        // INDEPENDENT of airspeed and has no business tracking the clock. It also aliases -
+        // FLAP_RATE_HZ 3.0 scaled to 2.9x is 8.7 Hz, which at a 60 Hz display is 6.9 frames per
+        // beat, near Nyquist. Blurred, strobing wings are the visual signature of an insect,
+        // which is most of why a high TIME_SCALE reads as a swarm rather than a flock.
+        //
+        // ROLL is pinned because a starling takes ~250 ms to roll into a bank at any speed;
+        // uniform scaling cuts that to 121 ms at 2.9, and something that banks in 121 ms is an
+        // insect. It is worth being precise about what this does and does not fix. Lateral
+        // acceleration goes as the SQUARE of the clock - ~1.0 g at TIME_SCALE 1.0, 3.9 g at
+        // 2.0, 8.3 g at 2.9, against 1-3 g for a bird and 10-20 g for a fly - and a bird that
+        // rolls more slowly holds less bank through a manoeuvre, so it should carve a wider arc
+        // and pull less g. It does, but only a little: measured at 2.9 over ~50k per-bird
+        // samples, pinning the roll takes mean |bank| from 23.8 to 20.8 degrees and the lateral
+        // acceleration proxy (mean |tan bank|) down 15.8%, which is 8.3 g to about 7.0 g. Still
+        // an insect. The reason is that the flock is force-saturated, so the bank reaches its
+        // commanded value either way and a longer time constant only bites during transients.
+        //
+        // So: this channel buys the LOOK of bird-paced attitude, not relief from the k^2 g
+        // problem. That problem is not solvable from the clock at all - it needs a wider turn
+        // radius, i.e. a lower MAX_FORCE, which is a flocking change and deliberately not made
+        // here. The sim's minimum turn radius is 8.8 wingspans where a real starling's HARDEST
+        // 60-degree bank is 21, and the file's own note has birds sitting at the force cap ~96%
+        // of the time - permanently at their tightest. Until that moves, keep TIME_SCALE at or
+        // under about 2.2, where the peak stays near 4.8 g.
+        //
+        // Not done here, but the obvious next channel: REACTION_TIME_MS. A bird's reaction time
+        // is fixed too, so the turn wave arguably should not track the clock either - left
+        // scaling for now because the wave's speed RELATIVE to the flock is what reads as
+        // coherence, and that ratio is preserved by scaling it.
+        const TIME_SCALE_FLAP = 0.0; // 0 = wingbeat pinned to wall-clock. 1 = follows the sim clock.
+        const TIME_SCALE_ROLL = 0.0; // 0 = roll/bank timing pinned to wall-clock. 1 = follows.
+        // Multiplies uFlapRate: beats per SIM second, so pinning to wall-clock means dividing
+        // by the clock. Multiplies the roll time constant, which is read in sim seconds, so
+        // pinning means multiplying. Both are 1.0 at TIME_SCALE 1.
+        const FLAP_CLOCK = Math.pow(TIME_SCALE, TIME_SCALE_FLAP - 1.0);
+        const ROLL_CLOCK = Math.pow(TIME_SCALE, 1.0 - TIME_SCALE_ROLL);
+
     
         // --- Quality --- //
         // Combining lower render scale with antialiasing produces a nice result.
@@ -1122,7 +1172,30 @@
         // -- Bird blur settings -- //
         // Despite the above, a small amount of gaussian blur on the birds themselves still helps them blend in with the background, especially at higher resolutions where the render scale reduction is less effective.
         const BIRD_BLUR = 0.15; // 0.1 - 0.2 seems to match the background image's unsharpness.
-        const MOTION_BLUR_SIZE = 0; // 0. It was ugly and doesn't seem to work at all at the moment. Failed experiment worth revisiting later to add "cinematic" motion blur.
+        // Velocity smear - the shutter fraction, 0-1, or -1 for auto. See the MOTION_BLUR block
+        // in birdVS. This used to be a flat 0 marked "ugly and doesn't seem to work", and the
+        // reason it did not work is in the shader: the streak length was a hard-coded 0.05 of a
+        // frame's travel, so it had no relationship to how fast anything was actually moving and
+        // had to be dialled by eye against a quantity it was not measuring. It is now the real
+        // distance a bird covers while the shutter is open, which is what a shutter does.
+        //
+        // Why it matters here: at TIME_SCALE 2.9 a bird crosses 0.71 of its own wingspan per
+        // DISPLAYED frame with perfectly sharp edges. Real footage of a bird at the same 0.50
+        // spans per frame is smeared by the camera's shutter, and that mismatch - fast motion
+        // with no blur - is exactly the temporal aliasing the eye reads as "sped-up video".
+        //
+        // AUTO ramps the shutter in as TIME_SCALE rises, so it is 0 at 1.0 (the shipped look,
+        // untouched, and the whole block compiles out) and fully open by 2.0. Override with
+        // ?blur=N to test a fixed shutter at any clock, including ?blur=0 to switch it off.
+        // NOTE re-enabling this makes vAlpha per-VERTEX, which brings back the fragment discards
+        // and costs early-Z rejection - see the note in birdVS. That cost is real, and it is why
+        // the default stays compiled out at TIME_SCALE 1.
+        const MOTION_BLUR_AUTO = Math.min(1.0, Math.max(0.0, TIME_SCALE - 1.0));
+        const MOTION_BLUR_SIZE = (() => {
+            const raw = parseFloat(STARLINGS_PARAMS.get('blur'));
+            if (!Number.isFinite(raw) || raw < 0) return MOTION_BLUR_AUTO;
+            return Math.min(1.0, raw);
+        })();
 
         // -- Background blur settings -- //
         // The background photo and the water render into their own offscreen buffer and are
@@ -5235,6 +5308,7 @@
             const float uSpeedAccelPerSec = ${glslFloat(SPEED_ACCEL_PER_SEC)};
             const float uSpeedDecelPerSec = ${glslFloat(SPEED_DECEL_PER_SEC)};
             const float uSpeedSlopeBias = ${glslFloat(SPEED_SLOPE_BIAS)};
+            const float uRollClock = ${glslFloat(ROLL_CLOCK)};
             const float uBurstCeiling = ${glslFloat(BURST_CEILING)};
             const float uBurstThrust = ${glslFloat(BURST_THRUST)};
             const float uBurstOnPredator = ${glslFloat(BURST_ON_PREDATOR)};
@@ -6496,7 +6570,10 @@ ${updateNearestCode}
                 // Roll in fast, out slow - see BANK_ROLL_IN_TIME / BANK_ROLL_OUT_TIME. The slow
                 // half is the bird's angular momentum: with the reason gone it is still banked, so
                 // it is still turning, and its neighbours can still see why.
-                float rollTau = (abs(bankCmd) >= abs(currentBanking)) ? BANK_ROLL_IN_TIME : BANK_ROLL_OUT_TIME;
+                // x uRollClock: the roll time constant is read in SIM seconds, so pinning it to
+                // wall-clock means stretching it by the clock (see TIME_SCALE_ROLL). 1.0 at
+                // TIME_SCALE 1, so this is a no-op on the shipped build.
+                float rollTau = ((abs(bankCmd) >= abs(currentBanking)) ? BANK_ROLL_IN_TIME : BANK_ROLL_OUT_TIME) * uRollClock;
                 float bankLerp = 1.0 - exp(-uDelta / (60.0 * max(rollTau, 0.001)));
                 float newBanking = clamp(currentBanking + (bankCmd - currentBanking) * bankLerp,
                                          -BANK_PHYS_MAX, BANK_PHYS_MAX);
@@ -7407,31 +7484,40 @@ ${DEBUG_DISTRACT ? `
                 vSunPos = uSunMatrix * vec4(worldPos, 1.0);
                 
 #if MOTION_BLUR
-                // Motion Blur (Stretch). Against the live top speed, so the blur actually tracks
-                // how fast a bird is going - the stale MAX_SPEED 0.7 pinned this at 1.0 for every
-                // bird, blurring the whole flock as if it were permanently flat out.
+                // Against the live top speed, so it tracks how fast a bird is going - the stale
+                // MAX_SPEED 0.7 once pinned this at 1.0 for every bird, blurring the whole flock
+                // as if it were permanently flat out. Still used by the Fresnel softening below.
                 float motionFactor = clamp(speed / max(uMaxSpeed, 0.0001), 0.0, 1.0);
                 if (uMotionBlurSize > 0.0) {
-                    // Project velocity to screen space
-                    // Using a larger dt for more visible streak length
-                    vec4 posPrev = projectionMatrix * modelViewMatrix * vec4(worldPos - rawVel * 0.05, 1.0);
+                    // VELOCITY SMEAR. The streak is the distance the bird actually covers while
+                    // the shutter is open: rawVel is units per 60fps SIM frame, the sim clock runs
+                    // uTimeScale faster, and uMotionBlurSize is the fraction of the frame interval
+                    // the shutter stays open. The previous version used a hard-coded 0.05 of a
+                    // frame's travel here, which is why the streak had no relationship to the
+                    // bird's actual motion and had to be dialled by eye against a quantity it was
+                    // not measuring.
+                    vec3 travel = rawVel * ${glslFloat(TIME_SCALE)} * uMotionBlurSize;
+                    vec4 posPrev = projectionMatrix * modelViewMatrix * vec4(worldPos - travel, 1.0);
                     vec2 screenMotion = (gl_Position.xy / gl_Position.w - posPrev.xy / posPrev.w);
-                    
-                    // Stretch weight: more stretch for the tail (position.z < 0). Tied to the
-                    // mesh's own z extent, which the starling re-proportioning moved to
-                    // [-2.40, +2.00]: the ramp starts a third of the way back from the bill and
-                    // reaches ~0.89 at the tail tip, the same profile the old [-2.0, +1.7] mesh had.
-                    float stretchWeight = clamp((0.6 - mPos.z) / 3.36, 0.0, 1.0);
-                    
-                    // Apply stretch backwards along the motion vector
-                    gl_Position.xy -= screenMotion * stretchWeight * uMotionBlurSize * 2.0 * gl_Position.w;
 
-                    // Fade out the tail of the stretch to simulate blur
-                    vAlpha *= (1.0 - stretchWeight * 0.8 * motionFactor);
-                    
-                    // Add a bit of lateral expansion to simulate "fat" blur
-                    vec2 perpMotion = vec2(-screenMotion.y, screenMotion.x);
-                    gl_Position.xy += perpMotion * (stretchWeight - 0.5) * uMotionBlurSize * 0.15 * gl_Position.w;
+                    // Smear BACKWARDS from the body, tail-weighted, the way a shutter does: the
+                    // ramp starts a third of the way back from the bill and reaches ~0.89 at the
+                    // tail tip. The nose stays put, so the bird does not appear to lurch forward.
+                    float stretchWeight = clamp((0.6 - mPos.z) / 3.36, 0.0, 1.0);
+                    gl_Position.xy -= screenMotion * stretchWeight * gl_Position.w;
+
+                    // Energy conserving, and this is what makes a smear read as blur rather than
+                    // as a rubber band. The same bird now covers (1 + streak/body) times as many
+                    // pixels, so each of them receives that fraction of the light - which is what
+                    // a longer exposure does to a small dark object against a bright sky. The old
+                    // code faded the tail by up to 80% on a term that did not track the stretch at
+                    // all, so a bird thinned out whether or not it had actually smeared. 4.4 is
+                    // the mesh's own z extent, [-2.40, +2.00].
+                    vAlpha /= 1.0 + length(travel) / max(4.4 * birdSize, 1e-4);
+
+                    // The lateral "fat blur" that used to live here is gone on purpose: it pushed
+                    // vertices ahead of the midpoint one way and those behind it the other, which
+                    // shears the silhouette rather than blurring it. That was the ugly part.
                 }
 #endif
                 
@@ -7947,6 +8033,7 @@ ${DEBUG_DISTRACT ? `
                 const worldScaleEl = document.getElementById('val-world-scale');
                 const spansEl = document.getElementById('val-spans');
                 const timeScaleEl = document.getElementById('val-timescale');
+                const clockEl = document.getElementById('val-clock');
 
                 if (birdSizeEl) birdSizeEl.textContent = BIRD_SIZE.toFixed(3);
                 if (sepDistEl) sepDistEl.textContent = SEPARATION_DIST_SQ.toFixed(1);
@@ -7979,6 +8066,12 @@ ${DEBUG_DISTRACT ? `
                     ' bird / ' + metresPerUnit().toFixed(3) + ' grav  m/u';
                 if (timeScaleEl) timeScaleEl.textContent = TIME_SCALE.toFixed(2) + 'x  (' +
                     Math.round(1000 / PHYSICS_STEP) + 'Hz, uDelta ' + SIM_STEP_SCALE.toFixed(2) + ')';
+                // The channels that do NOT follow the clock, in wall-clock terms - which is the
+                // only frame in which "is that a bird or an insect" can be judged.
+                if (clockEl) clockEl.textContent =
+                    'flap ' + (FLAP_RATE_HZ * TIME_SCALE * FLAP_CLOCK).toFixed(1) + 'Hz / roll ' +
+                    Math.round(BANK_ROLL_IN_TIME * ROLL_CLOCK / TIME_SCALE * 1000) + 'ms / smear ' +
+                    MOTION_BLUR_SIZE.toFixed(2);
             }
         }
 
@@ -8584,7 +8677,12 @@ ${DEBUG_DISTRACT ? `
                     // right direction - 3.0 Hz against a real starling's 12-13 - but mind the
                     // note on FLAP_RATE_HZ: past ~6 Hz the wings need motion blur to read as
                     // wings rather than flicker, so a high TIME_SCALE may want this trimmed.
-                    uFlapRate: { value: FLAP_RATE_HZ * 4.0 * Math.PI },
+                    // x FLAP_CLOCK pins the beat to wall-clock (see TIME_SCALE_FLAP): the phase
+                    // rides `time`, which runs TIME_SCALE faster, so dividing the rate by the
+                    // clock holds the beat at FLAP_RATE_HZ in wall-clock at any speed. 1.0 at
+                    // TIME_SCALE 1. Real wingbeat frequency is near enough speed-independent,
+                    // and at 60 Hz anything past ~6 Hz aliases into an insect buzz.
+                    uFlapRate: { value: FLAP_RATE_HZ * 4.0 * Math.PI * FLAP_CLOCK },
                     uFlapRateVar: { value: FLAP_RATE_VARIANCE },
                     uIs2D: { value: 0.0 },
                     uFadeWindow: { value: 0.001 },

@@ -208,6 +208,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 |---|---|
 | `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors. Hidden without this — it is a development readout, not part of the piece. |
 | `?timescale=N` | Run the flock N times faster in wall-clock without touching a single force (0.25–4.0, default 1.0 = shipped behaviour exactly). See below. |
+| `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?mp` | Start with the secret monogram revealed |
@@ -245,9 +246,30 @@ coarser integration eventually lets birds pass through thin things: travel per s
 wingspans at 1.0 and 0.86 at 2.9, against a collision core of one wingspan that a *closing*
 pair covers twice as fast. `TIME_SCALE_MAX_UDELTA` in the source is that cap.
 
-Two side effects worth knowing. The wingbeat rides the same clock, so it goes from 3 Hz toward
-the 12–13 Hz of a real starling — right direction, but past ~6 Hz wings need motion blur to
-read as wings rather than flicker. And the panel's two **MPH** rows move in opposite
-directions: you cannot have a life-size bird, a real starling's airspeed and one *g* at the
-same time (three constraints, two free parameters), so the gravity-anchored reading falls as
-the bird-anchored one rises. They cross near 1.7.
+The panel's two **MPH** rows move in opposite directions: you cannot have a life-size bird, a
+real starling's airspeed and one *g* at the same time (three constraints, two free
+parameters), so the gravity-anchored reading falls as the bird-anchored one rises. They cross
+near 1.7.
+
+### Why a high `?timescale` reads as insects
+
+Scaling every rate by *k* is the definition of playing footage at *k*×, so a uniformly scaled
+flock cannot help but look like fast-forward. Three things make it look specifically like a
+swarm, and two of them are now fixed:
+
+- **The wingbeat aliased.** 3 Hz scaled to 2.9× is 8.7 Hz, which at a 60 Hz display is 6.9
+  frames per beat — near Nyquist. Blurred, strobing wings are the visual signature of an
+  insect. `TIME_SCALE_FLAP` now pins the beat to wall-clock, which is also what the biology
+  says: wingbeat frequency is near enough independent of airspeed.
+- **Attitude snapped.** Roll-in went 350 ms → 121 ms; a starling takes ~250 ms at any speed.
+  `TIME_SCALE_ROLL` pins that too. Measured, this also drops the lateral-acceleration proxy
+  15.8% — real, but small against the problem below.
+- **Nothing was blurred.** At 2.9× a bird crosses 0.71 of its own wingspan per displayed frame
+  with perfectly sharp edges, where real footage at 0.50 spans/frame is smeared by the
+  shutter. `?blur` is that shutter.
+
+What is **not** fixed is the g-load, which goes as *k²*: ~1.0 g at 1.0, 3.9 g at 2.0, 8.3 g at
+2.9, against 1–3 g for a bird and 10–20 g for a fly. That needs a wider turn radius (a lower
+`MAX_FORCE`), which is a flocking change, not a clock one — the sim's minimum turn radius is
+8.8 wingspans where a real starling's *hardest* 60° bank is 21. Until that moves, keep
+`?timescale` at or under about 2.2.
