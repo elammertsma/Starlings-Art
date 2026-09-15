@@ -9162,12 +9162,27 @@ ${DEBUG_DISTRACT ? `
                 // uniform VALUES, so the textures have to be pointed back at the live ones (the
                 // per-frame loop does that) and uDistract at the live array.
                 birdTrailMaterial = material.clone();
-                shareDistractUniform(birdTrailMaterial);
                 birdTrailMaterial.defines = Object.assign({}, material.defines || {}, { GHOST_TRAIL: 1 });
-                birdTrailMaterial.uniforms.uGhostCount = { value: MOTION_TRAIL_COPIES };
-                birdTrailMaterial.uniforms.uTrailFalloff = { value: MOTION_TRAIL_FALLOFF };
-                birdTrailMaterial.uniforms.uTrailStrength = { value: MOTION_TRAIL_STRENGTH };
-                birdTrailMaterial.uniforms.uTrailFrames = { value: MOTION_TRAIL_LENGTH };
+                // SHARE the uniform objects with the main material rather than keeping what
+                // clone() left behind. clone() deep-copies uniform VALUES, and the per-frame loop
+                // only re-shares the handful it knows about - everything written straight to
+                // birdMesh.material.uniforms stayed frozen at clone time on this copy. uBirdSize
+                // is the one that showed: it tracks the flock size, so the ghosts were drawn at
+                // whatever size the flock happened to be during init while the real bird shrank
+                // away from them, which is the ~2x oversized translucent copy. uMinSpeed,
+                // uMaxSpeed, uFlapRate and uTimeScale were stale the same way, so the speed
+                // slider never reached the trail either.
+                //
+                // Sharing the objects rather than enumerating names fixes it permanently: three
+                // reads .value at draw time, so every future uniform is shared by construction
+                // and nothing has to be added to a sync list. Only the trail's OWN uniforms are
+                // separate objects. (This is the pattern bindPoseUniforms already uses.)
+                birdTrailMaterial.uniforms = Object.assign({}, material.uniforms, {
+                    uGhostCount: { value: MOTION_TRAIL_COPIES },
+                    uTrailFalloff: { value: MOTION_TRAIL_FALLOFF },
+                    uTrailStrength: { value: MOTION_TRAIL_STRENGTH },
+                    uTrailFrames: { value: MOTION_TRAIL_LENGTH },
+                });
                 // The ghosts are a smear, not solid birds: they must not occlude each other or
                 // the real bird, or the trail reads as a stack of cut-outs instead of a blur.
                 // A FLAT fragment shader, and this is where the cost went. The ghosts sit almost
@@ -9181,9 +9196,15 @@ ${DEBUG_DISTRACT ? `
                 birdTrailMaterial.fragmentShader = `
                     precision highp float;
                     varying float vAlpha;
+                    varying float vFresnel;
                     void main() {
                         if (vAlpha <= 0.001) discard;
-                        gl_FragColor = vec4(vec3(${BODY_COLOR.map(v => v.toFixed(3)).join(', ')}), vAlpha);
+                        // vFresnel is what softens a bird's outline - birdFS multiplies the same
+                        // term into its alpha, and dropping it is what made the ghosts read as
+                        // hard-edged cut-outs rather than smears. It costs nothing here: the
+                        // vertex shader already computes and interpolates it either way.
+                        gl_FragColor = vec4(vec3(${BODY_COLOR.map(v => v.toFixed(3)).join(', ')}),
+                                            vAlpha * mix(1.0, vFresnel, 0.2));
                     }
                 `;
                 birdTrailMaterial.depthWrite = false;
@@ -10875,7 +10896,10 @@ ${DEBUG_DISTRACT ? `
 
                     // Update all materials (the two inspection materials are null until the
                     // first tap builds them)
-                    [material, sunDepthMaterial, sunDensityMaterial, birdTrailMaterial,
+                    // birdTrailMaterial is deliberately absent from both lists: it shares the
+                    // main material's uniform OBJECTS, so writing them here would be writing the
+                    // same objects twice.
+                    [material, sunDepthMaterial, sunDensityMaterial,
                      inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
                         if (m && m.uniforms.texturePosition) {
                             m.uniforms.texturePosition.value = posRT.texture;
@@ -10940,7 +10964,10 @@ ${DEBUG_DISTRACT ? `
                         .multiplyMatrices(sunCamera.projectionMatrix, sunCamera.matrixWorldInverse);
                     
                     // Update uSunMatrix for ALL materials that use it
-                    [material, sunDepthMaterial, sunDensityMaterial, birdTrailMaterial,
+                    // birdTrailMaterial is deliberately absent from both lists: it shares the
+                    // main material's uniform OBJECTS, so writing them here would be writing the
+                    // same objects twice.
+                    [material, sunDepthMaterial, sunDensityMaterial,
                      inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
                         if (!m) return;
                         if (m.uniforms.uSunMatrix) m.uniforms.uSunMatrix.value.copy(sunMatrix);
