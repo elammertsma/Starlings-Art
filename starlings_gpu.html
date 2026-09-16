@@ -1934,6 +1934,25 @@
         // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
         const LIFT_LIMITED_TURNS = 0.1; // 0.1 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
 
+        // -- Don't command a turn you don't need (see steerToward in the velocity shader) --
+        // Every "match this desired velocity" behaviour here builds (desiredDir x maxSpeed - vel)
+        // and clamps it to MAX_FORCE. That clamp is a HARD saturation, and at this scale it is
+        // saturated essentially always: the raw vector is 2 x maxSpeed x sin(err/2) long, which
+        // exceeds MAX_FORCE for any heading error above ~2 deg. So the magnitude is discarded and
+        // only the DIRECTION survives - and that direction sits at 90 + err/2 off the nose, so its
+        // sideways share is cos(err/2), which rises to ONE as the error goes to zero.
+        // The consequence is the wrong way round: a bird already pointed where a force wants it
+        // commands the HARDEST bank. Measured on an initiator, the lateral demand at 5 deg of
+        // error is 0.0699 against a bank that saturates at 0.0685 - pinned at BANK_PHYS_MAX five
+        // degrees from its target, which is why it sails past and has to come back.
+        // The band restores the proportionality the clamp removed. It applies to the TURNING part
+        // only: the along-track part is already proportional (it is -sin(err/2), zero at zero
+        // error) and it is what accelerates a bird away from a neighbour and reels a straggler
+        // in - the same split LIFT_LIMITED_TURNS makes, and for the same reason.
+        // This is a property of flight, not of any one behaviour, so every steer gets it.
+        const STEER_HOLD_BAND_DEG = 45.0;   // Heading error below which the turn demand eases off.
+                                            // 0 = off (the old hard clamp). Test 25-70.
+
         // Vertical drag. An optional, purely vertical damping applied outside the
         // steering budget, so sustained climbs and dives cost something the way they do in life.
         // LIFT_LIMITED_TURNS alone removes the loops; this is a separate taste knob for how much vertical
@@ -2281,71 +2300,6 @@
         // keeps only a gentle lean toward the attractors.
         const DISTRACT_TARGET_WEIGHT = 1.4;   // Test 0.4-1.4.
 
-        // Committing to something DEAD ASTERN. The heading above is drawn without reference to
-        // where the bird is already going, which is the point - but the azimuth is uniform over
-        // the whole circle, so a fifth of the draws land inside the cone below, and the bank split
-        // cannot turn a bird that way. It resolves the steer in the bird's own frame: the sideways
-        // part becomes a roll, the vertical part is applied as-is. A target directly behind has NO
-        // sideways part - the whole demand projects onto the along-axis as braking - so the roll
-        // is never commanded, the bird slows instead of turning, and its pitch, the one channel
-        // with no lag, is all that moves.
-        // The degeneracy is exact - at dead astern cmdTurn is identically zero - but in practice
-        // it is also SELF-RESOLVING: the per-step symmetry-breaking noise and the flock's own
-        // jostling knock a bird off the antiparallel line within a frame or two, and the true
-        // heading then has a sideways component again. So this is a small effect, and it is worth
-        // saying so rather than overselling it. Measured (flock-metrics/distraction.mjs
-        // --azoff 170, 16 kicks, against the same page without it): the initiator's closest
-        // approach to the heading it was given improves 24.3 -> 20.3 deg and the share of the ask
-        // closed 39 -> 44%, with its pitch essentially unmoved. An earlier 10-kick run read far
-        // larger and did not reproduce - end-of-window yaw error is a noisy statistic, because a
-        // bird that carved PAST its target scores the same as one that never turned.
-        // A real bird picks a side. So does this: inside the cone the target is swung off the dead
-        // line, by a side that is fixed per bird so it cannot chatter, and the swing tapers to
-        // nothing at the cone's edge - once the bird has come round it is steering at the true
-        // heading again. Large asks are NOT the problem and are not clamped: field turns run
-        // 98-235 deg (Ling 2019, jackdaws). Only the degenerate line is.
-        const DISTRACT_ASTERN_DEG = 35.0;     // Half-angle of the astern cone. 0 = off. Test 20-50.
-        const DISTRACT_ASTERN_SWING_DEG = 40.0; // How far off the dead line to swing. Test 25-60.
-
-        // Easing off as the heading comes good. A bird DOES re-read its target every step - the
-        // steer below is recomputed from scratch each frame - so it ought to bank less and less as
-        // it comes round, and need no damping of its own. It does not, and the reason is the
-        // MAX_FORCE clamp two lines down.
-        // The steer is (target direction x maxSpeed - velocity). With a bird at cruise that vector
-        // is 2 x maxSpeed x sin(err/2) long, which is over MAX_FORCE for any error above ~2 deg -
-        // so the clamp is saturated for the whole approach and throws the MAGNITUDE away. What
-        // survives is the DIRECTION, and that direction sits at 90 + err/2 off the nose: its
-        // sideways share is cos(err/2), which goes to ONE as the error goes to zero. So the
-        // commanded bank is hardest exactly when the bird has arrived. It slams onto the heading
-        // at full bank, the roll needs BANK_ROLL_OUT_TIME to come off, and it carves past.
-        // How far past, measured AGAINST A CONTROL BIRD, because raw rotation is worthless here -
-        // a bird in this flock rotates ~115-120 deg in 2 s just going about its business, so most
-        // of an initiator's total is churn it would have done anyway. Net of the control it
-        // rotates ~116 deg to satisfy a 92 deg ask and ~214 deg for a 170: about 25% past, both
-        // times. Real, consistent, and much smaller than the raw figures suggest.
-        // Scaling the force by the error inside a band puts back the proportional control the
-        // clamp removed. The bank then falls out of it for free, because bankCmd is derived from
-        // the sideways demand: less demand, less bank, no separate damping term to tune. Outside
-        // the band nothing changes - a bird with a real turn to make still gets the full budget.
-        // What the band buys, measured: an initiator gets markedly NEARER the heading it was given
-        // (closest approach on a 170 deg ask 20.3 -> 12.0 deg). What it does not buy is less
-        // overshoot - the ~25% past is unchanged, because by the time the command eases the bird
-        // is already carrying the bank and BANK_ROLL_OUT_TIME needs ~0.3 s to bleed it at up to
-        // ~130 deg/s of turn. A P term cannot stop a lagged actuator however gently it asks.
-        // The textbook answer is rate feedback, and it is cheap here - the bird's turn rate IS its
-        // bank, read back through the same coordinated-turn relation - so the band can be fed the
-        // error the bird WILL have rather than the one it has. It is implemented below and it is
-        // switched OFF, because at 0.35 s of lead it measured worse on the metric it was meant to
-        // help (closest approach 12.0 -> 21.0 deg) and no better on rotation.
-        const DISTRACT_HOLD_BAND_DEG = 45.0;  // Error below which the pull eases off. 0 = off. Test 25-70.
-        // Off since it was measured: at 0.35 s of lead the initiator ended up FURTHER from its
-        // heading than with the plain band (closest approach on a 170 deg ask 12.0 -> 21.0 deg) and
-        // rotated no less. Kept at 0 rather than deleted, because the reasoning above is sound and
-        // the term is the right shape - it is the gain that is wrong, and the deeper cause is that
-        // an initiator's own fixation is only a small share of the force budget (see
-        // DISTRACT_TARGET_WEIGHT). Worth revisiting once that is fixed.
-        const DISTRACT_HOLD_LEAD_SEC = 0.0;   // How far ahead to read the turn. 0 = pure P. Test 0.15-0.6.
-
         // How the flock follows one. Through the neighbour rules alone it barely can: an
         // initiator is seen only by the ~7 birds that count it among their nearest, only inside
         // the alignment radius (~5 wingspans, tapering from 2.5), never from its rear blind cone,
@@ -2674,6 +2628,19 @@
         // IN whenever |bankCmd| >= |currentBanking|, so a REVERSAL at similar magnitude is
         // governed by IN, not OUT. A bird carving past its target and having to come back is
         // rolling in, not out, the whole way. Raising OUT does not damp that; only IN does.
+        // Picking a side when the demand is DEAD ASTERN. The bank split below can only turn a
+        // bird with the sideways part of its command, and a demand pointing straight backwards has
+        // none: it projects entirely onto the along-axis as braking, no roll is ever commanded, and
+        // the bird slows to a crawl instead of turning. Nothing in ordinary flocking lands exactly
+        // there - a demand summed from seven neighbours has a sideways component almost surely -
+        // so this is near enough a no-op for a bird going about its business. A bird chasing one
+        // fixed thing CAN land there, and then it is stuck.
+        // A real bird picks a side. The bias is seeded per bird so it cannot chatter, and it
+        // scales with how nearly astern the demand is, so it disappears the moment the bird has a
+        // real turn to make and hands back to the true demand.
+        const BANK_ASTERN_DEG = 35.0;   // Half-angle of the astern cone. 0 = off. Test 20-50.
+        const BANK_ASTERN_BIAS = 0.6;   // Sideways bias injected at dead astern, as a fraction of
+                                        // the demand's own length. Test 0.3-0.9.
         const BANK_ROLL_IN_TIME  = 0.10; // 0.35 / Seconds for the roll to build. Test 0.07-0.15.
         const BANK_ROLL_OUT_TIME = 0.28; // 0.15 / Seconds for it to come off. Test 0.15-0.40.
         // -- Physical bank mapping --
@@ -5751,10 +5718,9 @@
             #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
             #define DISTRACT_FOLLOW_WEIGHT ${DISTRACT_FOLLOW_WEIGHT.toFixed(2)}
             #define DISTRACT_FOLLOW_ALIGN ${DISTRACT_FOLLOW_ALIGN.toFixed(3)}
-            #define DISTRACT_ASTERN_COS ${Math.cos(DISTRACT_ASTERN_DEG * Math.PI / 180).toFixed(5)}
-            #define DISTRACT_ASTERN_SWING ${(DISTRACT_ASTERN_SWING_DEG * Math.PI / 180).toFixed(5)}
-            #define DISTRACT_HOLD_BAND ${(DISTRACT_HOLD_BAND_DEG * Math.PI / 180).toFixed(5)}
-            #define DISTRACT_HOLD_LEAD ${DISTRACT_HOLD_LEAD_SEC.toFixed(3)}
+            #define STEER_HOLD_BAND ${(STEER_HOLD_BAND_DEG * Math.PI / 180).toFixed(5)}
+            #define BANK_ASTERN_COS ${Math.cos(BANK_ASTERN_DEG * Math.PI / 180).toFixed(5)}
+            #define BANK_ASTERN_BIAS ${BANK_ASTERN_BIAS.toFixed(3)}
             #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
             #define DISTRACT_HISTORY ${DISTRACT_HISTORY.toFixed(1)}
             #define NEIGHBOR_SALIENCE ${NEIGHBOR_SALIENCE.toFixed(2)}
@@ -5888,6 +5854,23 @@
             // NEIGHBOR_SALIENCE). Leave-one-out, so a bird cannot make itself interesting by being
             // counted in its own consensus: subtract it from the running sum and average the rest.
             // With one neighbour there is no consensus to differ from, so nothing is news.
+            // Every "match this desired velocity" behaviour goes through here (see
+            // STEER_HOLD_BAND). Clamp first, exactly as before, then ease the TURNING part off as
+            // the nose comes onto the desired direction. The along-track part is untouched.
+            vec3 steerToward(vec3 desiredDir, vec3 vel, vec3 heading, float cap) {
+                vec3 steer = desiredDir * uMaxSpeed - vel;
+                float L = length(steer);
+                if (L < 0.000001) return vec3(0.0);
+                if (L > cap) steer *= cap / L;
+                if (STEER_HOLD_BAND > 0.0001) {
+                    float err = acos(clamp(dot(desiredDir, heading), -1.0, 1.0));
+                    float p = clamp(err / STEER_HOLD_BAND, 0.0, 1.0);
+                    float along = dot(steer, heading);
+                    steer = heading * along + (steer - heading * along) * p;
+                }
+                return steer;
+            }
+
             float neighborSalience(float ownBank, float bankSum, float bankCount) {
                 if (bankCount < 1.5) return 1.0;
                 float others = (bankSum - ownBank) / (bankCount - 1.0);
@@ -6329,7 +6312,7 @@ ${updateNearestCode}
                     // percentile at 0.45 - wings overlapping - against a target of 4.
                     vec3 sepSum = vec3(0.0); float sepWSum = 0.0; float sepPeak = 0.0;
                     vec3 cohSum = vec3(0.0); float cohWSum = 0.0;
-                    vec3 aliSum = vec3(0.0); float aliWSum = 0.0;
+                    vec3 aliSum = vec3(0.0); float aliWSum = 0.0; float vyWSum = 0.0;
                     float aliVySum = 0.0; // neighbours' actual vy, for the flock-scale damper
                     float hood = 0.0;
 
@@ -6380,12 +6363,24 @@ ${updateNearestCode}
                         // it is a bug.
                         cohW *= (1.0 - distracted);
                         aliW *= (1.0 - distracted);
+                        // ...but FLOCK_VERTICAL_DAMP is not a perception rule, so it keeps its own
+                        // copy of the weight, taken BEFORE that gate. It exists to damp a shared
+                        // vertical oscillation (see the constant), and a distracted bird is still
+                        // flying in the flock that is oscillating - it has stopped caring where the
+                        // flock is going, not stopped being subject to the same bounce. Gating the
+                        // damper on alignment was never a decision: aliWSum falls to zero when
+                        // alignment is switched off, so the damper silently switched off with it,
+                        // and initiators lost the one force that suppresses vertical churn.
+                        // Salience is deliberately left off it too - which neighbour is worth
+                        // WATCHING has nothing to do with which way the sheet is bouncing.
+                        float vyW = (1.0 - smoothstep(aliD * 0.5, aliD, dN)) * topo;
 
                         // Rear blind zone hides neighbours from alignment and cohesion. Separation
                         // stays omnidirectional - you avoid a collision you cannot see.
                         if (dot(visHeading, dirToward) < -uVisionBlindCos) {
                             cohW = 0.0;
                             aliW = 0.0;
+                            vyW = 0.0;
                         }
 
                         // Is this neighbour doing something the others are not? That - not how hard
@@ -6399,7 +6394,7 @@ ${updateNearestCode}
                         sepSum += (-dirToward) * sepW; sepWSum += sepW;
                         cohSum += dirToward * cohW;    cohWSum += cohW;
                         aliSum += aliDir * aliW;       aliWSum += aliW;
-                        aliVySum += nearestVels[j].y * aliW;
+                        aliVySum += nearestVels[j].y * vyW;  vyWSum += vyW;
                         sepPeak = max(sepPeak, sepW);
                         hood += max(max(sepW, cohW), aliW);
                     }
@@ -6459,10 +6454,7 @@ ${updateNearestCode}
                             latEsc = normalize(latEsc);
                             float dirT = smoothstep(0.02, 0.08, consensus);
                             vec3 dir = normalize(mix(latEsc, blended / max(consensus, 0.0001), dirT));
-                            vec3 desired = dir * uMaxSpeed;
-                            vec3 steer = desired - vel;
-                            float sl = length(steer);
-                            if (sl > MAX_FORCE) steer *= MAX_FORCE / sl;
+                            vec3 steer = steerToward(dir, vel, visHeading, MAX_FORCE);
                             float urgency = clamp(hood / max(uUrgencyRef, 0.0001), 0.0, 1.0);
                             acc += steer * uBlendWeight * drive * urgency * uUnifiedBlend;
                         }
@@ -6501,11 +6493,11 @@ ${updateNearestCode}
                     // Flock-scale vertical damping (see FLOCK_VERTICAL_DAMP): bleed vy against the
                     // neighbourhood's alignment-weighted mean vy. In-phase bounce -> that mean is
                     // the bird's own vy and the ring-down is fast; a lone swoop through a level
-                    // flock -> the mean is ~0 and the manoeuvre keeps its full budget. Alignment
-                    // weights already carry the blind zone and topological falloff, so "what the
-                    // neighbourhood is doing" is measured exactly as the bird perceives it.
-                    if (uFlockVyDamp > 0.0001 && aliWSum > 0.0001) {
-                        acc.y -= (aliVySum / aliWSum) * uFlockVyDamp * uUnifiedBlend;
+                    // flock -> the mean is ~0 and the manoeuvre keeps its full budget. The weight
+                    // carries the blind zone and topological falloff, but NOT the distraction gate
+                    // or salience - see where vyW is built for why.
+                    if (uFlockVyDamp > 0.0001 && vyWSum > 0.0001) {
+                        acc.y -= (aliVySum / vyWSum) * uFlockVyDamp * uUnifiedBlend;
                     }
                 }
 
@@ -6521,17 +6513,13 @@ ${updateNearestCode}
                 float flockShare = 1.0 - distracted;   // an initiator ignores the shared lean
                 float desALen = length(desA);
                 if (desALen > 0.0001) {
-                    vec3 steerA = (desA / desALen) * uMaxSpeed - vel;
-                    float forceA = length(steerA);
-                    if (forceA > MAX_FORCE) steerA = (steerA / forceA) * MAX_FORCE;
+                    vec3 steerA = steerToward(desA / desALen, vel, visHeading, MAX_FORCE);
                     acc += steerA * uTargetAWeight * TARGET_WEIGHT * (1.0 - affinity) * flockShare;
                 }
                 
                 float desBLen = length(desB);
                 if (desBLen > 0.0001) {
-                    vec3 steerB = (desB / desBLen) * uMaxSpeed - vel;
-                    float forceB = length(steerB);
-                    if (forceB > MAX_FORCE) steerB = (steerB / forceB) * MAX_FORCE;
+                    vec3 steerB = steerToward(desB / desBLen, vel, visHeading, MAX_FORCE);
                     acc += steerB * uTargetBWeight * TARGET_WEIGHT * uTargetBMult * affinity * flockShare;
                 }
 
@@ -6546,55 +6534,7 @@ ${updateNearestCode}
                 // heading picked without reference to where it is already going is a real
                 // manoeuvre, which is what the salience rule above lets the flock see.
                 if (distracted > 0.5) {
-                    vec3 fixDir = dDir;
-                    // Pick a side when the target is dead astern (see DISTRACT_ASTERN_DEG). The
-                    // swing is measured on the HORIZONTAL bearing and applied about world up, so
-                    // it buys a turn rather than a climb, and it tapers to nothing at the edge of
-                    // the cone - a bird that has come round is steering at the true heading again.
-                    vec2 dH = vec2(fixDir.x, fixDir.z);
-                    vec2 hH = vec2(visHeading.x, visHeading.z);
-                    float dHl = length(dH), hHl = length(hH);
-                    if (DISTRACT_ASTERN_COS < 0.99999 && dHl > 0.0001 && hHl > 0.0001) {
-                        float astern = -dot(dH / dHl, hH / hHl);       // 1 = exactly behind
-                        float tie = smoothstep(DISTRACT_ASTERN_COS, 1.0, astern);
-                        if (tie > 0.0001) {
-                            // Seeded on the spawn ID, so the side is this bird's for the whole
-                            // distraction and cannot flip frame to frame.
-                            float side = (rand(idSeed + 9.37) > 0.5) ? 1.0 : -1.0;
-                            float a = side * tie * DISTRACT_ASTERN_SWING;
-                            float ca = cos(a), sa = sin(a);
-                            fixDir = normalize(vec3(fixDir.x * ca - fixDir.z * sa,
-                                                    fixDir.y,
-                                                    fixDir.x * sa + fixDir.z * ca));
-                        }
-                    }
-                    // Proportional hold (see DISTRACT_HOLD_BAND): full pull while there is a real
-                    // turn to make, easing to nothing as the nose comes onto the target, so the
-                    // bank is already off by the time the bird arrives instead of at its hardest.
-                    float hold = 1.0;
-                    if (DISTRACT_HOLD_BAND > 0.0001) {
-                        float errAng = acos(clamp(dot(fixDir, visHeading), -1.0, 1.0));
-                        // Rate feedback: the turn the bird is ALREADY carrying, from the bank it
-                        // is already holding, through the same coordinated-turn relation the bank
-                        // split uses. Signed by which side the target is on, so it counts only
-                        // when the roll is closing the error - a bird turning the wrong way keeps
-                        // the full pull.
-                        float spNow = max(length(vel), 0.001);
-                        vec3 latAxis = cross(vec3(0.0, 1.0, 0.0), visHeading);
-                        float latLen = length(latAxis);
-                        float closing = 0.0;
-                        if (latLen > 0.0001 && DISTRACT_HOLD_LEAD > 0.0001) {
-                            latAxis /= latLen;
-                            float omega = uBankGEff * tan(currentBanking) / spNow;  // rad per frame
-                            closing = omega * 60.0 * sign(dot(fixDir, latAxis));    // rad per second
-                        }
-                        float errLead = errAng - closing * DISTRACT_HOLD_LEAD;
-                        hold = clamp(errLead / DISTRACT_HOLD_BAND, 0.0, 1.0);
-                    }
-                    vec3 steerD = fixDir * uMaxSpeed - vel;
-                    float forceD = length(steerD);
-                    if (forceD > MAX_FORCE) steerD = (steerD / forceD) * MAX_FORCE;
-                    acc += steerD * DISTRACT_TARGET_WEIGHT * hold;
+                    acc += steerToward(dDir, vel, visHeading, MAX_FORCE) * DISTRACT_TARGET_WEIGHT;
                 }
 
                 // Everyone else: follow an initiator that is near enough to see (see
@@ -6635,9 +6575,7 @@ ${updateNearestCode}
                         float fdl = length(fd);
                         vec3 followDir = (fdl > 0.0001) ? fd / fdl : toDir;
                         float wF = 1.0 - smoothstep(followR * 0.5, followR, dNow); // full to half the radius, gone at it
-                        vec3 steerF = followDir * uMaxSpeed - vel;
-                        float forceF = length(steerF);
-                        if (forceF > MAX_FORCE) steerF = (steerF / forceF) * MAX_FORCE;
+                        vec3 steerF = steerToward(followDir, vel, visHeading, MAX_FORCE);
                         acc += steerF * DISTRACT_FOLLOW_WEIGHT * wF;
                     }
                 }
@@ -6751,10 +6689,7 @@ ${updateNearestCode}
                         restoreWorld.y = restoreLocal.y * cosT_inv - restoreLocal.z * sinT_inv;
                         restoreWorld.z = restoreLocal.y * sinT_inv + restoreLocal.z * cosT_inv;
 
-                        vec3 softDesired = normalize(restoreWorld) * uMaxSpeed;
-                        vec3 softSteer = softDesired - vel;
-                        float ssLen = length(softSteer);
-                        if (ssLen > MAX_FORCE) softSteer = (softSteer / ssLen) * MAX_FORCE;
+                        vec3 softSteer = steerToward(normalize(restoreWorld), vel, visHeading, MAX_FORCE);
                         // Per-axis weight is applied component-wise in world space, so e.g. a lower
                         // .y lets birds dip vertically without affecting horizontal (.x) / depth (.z).
                         acc += softSteer * uBoundarySoftWeight * softStrength;
@@ -6784,16 +6719,12 @@ ${updateNearestCode}
                     dirToCenterWorld.y = worldY;
                     dirToCenterWorld.z = worldZ;
                     
-                    vec3 desired = normalize(dirToCenterWorld) * uMaxSpeed;
-                    vec3 steer = desired - vel;
+                    vec3 steer = steerToward(normalize(dirToCenterWorld), vel, visHeading, MAX_FORCE);
                     
                     // Exponential increase based on BOUNDARY_STRICTNESS
                     float forceMult = exp(distOutside * BOUNDARY_STRICTNESS) - 1.0;
                     // Cap forceMult to avoid floating point overflow if they get too far
                     forceMult = min(forceMult, 1000.0);
-                    
-                    float bLen = length(steer);
-                    if (bLen > MAX_FORCE) steer = (steer / bLen) * MAX_FORCE;
                     
                     acc += steer * BOUNDARY_WEIGHT * forceMult;
                 }
@@ -6826,9 +6757,7 @@ ${updateNearestCode}
                         vec3 flee = vec3(pd.x, pd.y, 0.0); // Flee mostly in XY plane
                         float fLen = length(flee);
                         if (fLen > 0.0001) {
-                            flee = (flee / fLen) * uMaxSpeed - vel;
-                            float fForce = length(flee);
-                            if (fForce > MAX_FORCE) flee = (flee / fForce) * MAX_FORCE;
+                            flee = steerToward(flee / fLen, vel, visHeading, MAX_FORCE);
                             acc += flee * pushWeight;
                             accBehav += flee * pushWeight; // fleeing is deliberate - it may flare
                         }
@@ -6878,9 +6807,7 @@ ${updateNearestCode}
                             // Caught inside at toggle-on: no walls in here - a gentle steer
                             // along the cone's gradient walks the bird out the nearest way.
                             // From outside, the volume can never be entered - only left.
-                            vec3 eSteer = outDir * uMaxSpeed - vel;
-                            float eLen = length(eSteer);
-                            if (eLen > MAX_FORCE) eSteer = (eSteer / eLen) * MAX_FORCE;
+                            vec3 eSteer = steerToward(outDir, vel, visHeading, MAX_FORCE);
                             vec3 eForce = eSteer * uSecretActive * SECRET_ESCAPE_WEIGHT;
                             acc += eForce;
                             accBehav += eForce; // leaving is deliberate too
@@ -6906,12 +6833,8 @@ ${updateNearestCode}
                             float sT = clamp((sOuter - d3) / max(SECRET_SOFTNESS, 0.001), 0.0, 1.0);
                             float sPush = sT * sT * (3.0 - 2.0 * sT); // soft approach band
                             float sHard = clamp((SECRET_CLEARANCE - d3) / max(SECRET_CLEARANCE - SECRET_HARD_FLOOR, 0.001), 0.0, 1.0);
-                            vec3 sSteer = slide * uMaxSpeed - vel;
-                            float sLen2 = length(sSteer);
-                            if (sLen2 > MAX_FORCE) sSteer = (sSteer / sLen2) * MAX_FORCE;
-                            vec3 hSteer = outDir * uMaxSpeed - vel;
-                            float hLen2 = length(hSteer);
-                            if (hLen2 > MAX_FORCE) hSteer = (hSteer / hLen2) * MAX_FORCE;
+                            vec3 sSteer = steerToward(slide, vel, visHeading, MAX_FORCE);
+                            vec3 hSteer = steerToward(outDir, vel, visHeading, MAX_FORCE);
                             vec3 sForce = (sSteer * SECRET_AVOID_WEIGHT * sPush
                                          + hSteer * SECRET_HARD_WEIGHT * sHard * sHard) * uSecretActive;
                             acc += sForce;
@@ -6991,6 +6914,18 @@ ${updateNearestCode}
                 // The roll that sideways demand is asking for. Inverting tan(bank) = lat / g_eff
                 // is what makes the two directions consistent: a bird holding this bank generates
                 // exactly the lateral acceleration that was asked for.
+                // Pick a side when the demand is dead astern (see BANK_ASTERN_DEG). Measured on
+                // the whole command, so it is a property of flight rather than of whatever put the
+                // demand there, and it fades out as soon as there is a real turn to carve.
+                float demandLen = length(acc);
+                if (BANK_ASTERN_BIAS > 0.0001 && demandLen > 0.000001) {
+                    float astern = clamp(-cmdAlong / demandLen, 0.0, 1.0);   // 1 = straight back
+                    float tie = smoothstep(BANK_ASTERN_COS, 1.0, astern);
+                    if (tie > 0.0001) {
+                        float side = (rand(idSeed + 9.37) > 0.5) ? 1.0 : -1.0;
+                        cmdTurn += side * tie * BANK_ASTERN_BIAS * demandLen;
+                    }
+                }
                 float bankCmd = clamp(atan(cmdTurn / max(uBankGEff, 1e-6)), -BANK_PHYS_MAX, BANK_PHYS_MAX);
 
                 // Copy the neighbours' roll. This is the coupling a turn travels along: bank is
