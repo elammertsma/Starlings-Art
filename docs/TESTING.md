@@ -137,6 +137,23 @@ sub-flocks and strays, with screenshots. Variants are constants-only patches in
 `summarize.mjs` tabulates it. Built for the edge-sharpness research in
 [FLOCK_EDGES.md](FLOCK_EDGES.md); see `tools/flock-metrics/README.md` for the metric definitions.
 
+`flock-metrics/distraction.mjs` answers the one question about a distracted bird that reading the
+code cannot: **does an initiator fly where it was told?** The bank split resolves a steering
+command in the bird's own frame — the sideways part becomes a roll, lagged by
+`BANK_ROLL_IN_TIME`; the vertical part is applied with no lag at all — so the two halves of a
+commanded heading are delivered at very different rates and the split has to be measured.
+
+```bash
+cd tools/flock-metrics
+node distraction.mjs --azoff 170            # the geometry with the least turn authority
+node distraction.mjs --mode flock --snaps 10   # the flock's own pitch, as the yardstick
+```
+
+**Always read an initiator against its control.** The tool tracks an undistracted bird over the
+same window for every kick, because the flock has vertical churn of its own and an initiator's
+pitch in isolation says nothing. That control is what showed the initiators were *not* pitching
+more than their neighbours — the horizontal turn was simply missing.
+
 ## Three rules that are easy to get wrong
 
 **1. `tools/lib/pose-model.js` is a hand-transcribed mirror of the shaders. Update it in the

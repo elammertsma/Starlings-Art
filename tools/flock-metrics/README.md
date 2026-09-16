@@ -33,14 +33,15 @@ at about a tenth; three parallel lanes share the cores. Every rAF is exactly one
 step (a virtual clock replaces `performance.now`), so results do not depend on wall-clock speed,
 and the same `--seed` gives the same spawn and the same attractor schedule in every variant.
 
-## The two tools
+## The three tools
 
 | Tool | Answers |
 |---|---|
 | `run.mjs` | What SHAPE is the flock? Edge sharpness, spacing, polarisation, sub-flocks. |
 | `propagation.mjs` | What do its DYNAMICS do? Do neighbours turn together, and does one bird's turn spread? |
+| `distraction.mjs` | Does an INITIATOR fly where it was told? Commanded heading vs. delivered, against a control. |
 
-Both share `boot.mjs` (patch the page, serve it, headless Chromium on SwiftShader, virtual
+All three share `boot.mjs` (patch the page, serve it, headless Chromium on SwiftShader, virtual
 clock, wait for the ramp). `PLAYWRIGHT_CHROMIUM`, or any `chromium-*` under
 `PLAYWRIGHT_BROWSERS_PATH`, is used in preference to downloading a browser.
 
@@ -71,6 +72,40 @@ readback stays in the page; only the compact per-bird series is transferred) and
   percentile: an initiator is not banking hard, it is banking DIFFERENTLY from the birds around
   it. A level test cannot separate the two in a flock where everyone banks hard; a contrast test
   can, which is what any "pay attention to that bird" rule should key off.
+
+### `distraction.mjs` — does the initiator go where it was sent?
+
+```bash
+node distraction.mjs                                   # 10 kicks, the page's own heading pick
+node distraction.mjs --azoff 170                       # force the ask dead astern
+node distraction.mjs --azoff 90 --pitch 0              # max turn authority, level command
+node distraction.mjs --rollin 0.10                     # ...against a different BANK_ROLL_IN_TIME
+node distraction.mjs --mode flock --snaps 10           # the whole flock's pitch and speed band
+STARLINGS_HTML=/path/base.html node distraction.mjs    # A/B against another copy of the page
+```
+
+`propagation.mjs` asks whether the flock FOLLOWS an initiator. This asks the prior question:
+does the initiator itself do what it was told? It kicks one bird at a time, records its velocity
+every physics step, and compares the heading it was given against the heading it reached.
+
+Two things make the numbers readable:
+
+- **A matched control.** Every kick also tracks an undistracted bird over the same window. The
+  flock carries its own vertical churn, so an initiator's pitch means nothing on its own - the
+  question is always "steeper than a bird that was NOT distracted?". Skipping this is how a
+  flock-wide effect gets mistaken for a distraction-specific one.
+- **A forced geometry.** `--azoff` pins the commanded azimuth that many degrees off the bird's
+  heading at the moment of the kick, and `--pitch` pins the commanded pitch, both as harness
+  patches over the page's random pick. The shipped pick is uniform over the whole circle, so a
+  plain run averages over geometries that behave very differently: `--azoff 170` is the case the
+  bank split cannot turn out of unaided (no sideways component to become a roll), and `--azoff 90`
+  is the one with the most turn authority available.
+
+`--mode flock` skips the kicks and reports the flock's own `|pitch|` distribution and where it
+sits in its speed band. It is the yardstick for the initiator numbers, and the regression check:
+initiators broadcast their full 3-D heading to everything inside `DISTRACT_FOLLOW_WINGSPANS`
+(at `DISTRACT_FOLLOW_ALIGN` 1.0), so an initiator that climbs takes its whole neighbourhood with
+it and the flock's pitch tail moves with the initiators'.
 
 `node turnlag.mjs --selftest` runs the estimators against synthetic flocks whose answer is known,
 including a pure-noise control. That control matters: a naive median-of-per-pair-argmax estimator
