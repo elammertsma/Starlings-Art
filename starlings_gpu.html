@@ -2275,7 +2275,7 @@
         // 25-100 ms neighbour-to-neighbour transfer measured in the field (Attanasi 2014) and
         // against this file's own REACTION_TIME_MS.
         const DISTRACT_MS_LOW = 600;          // 100 / Test 100-1000.
-        const DISTRACT_MS_HIGH = 2000;        // 15000 / Test 2000-8000.
+        const DISTRACT_MS_HIGH = 3000;        // 15000 / Test 2000-8000.
         // The initiator's own pull, against TARGET_WEIGHT for everyone else. This is the ratio
         // that matters: at 4x the flock's weight the initiator commits visibly while the flock
         // keeps only a gentle lean toward the attractors.
@@ -2362,7 +2362,7 @@
                                                 // SEPARATION/ALIGNMENT_WINGSPANS use, so it tracks them
                                                 // at every bird count (~60 units at 1,200 birds, ~5
                                                 // neighbour spacings; alignment reaches ~5). 0 = off. Test 3-12.
-        const DISTRACT_FOLLOW_WEIGHT = 4.0;     // Pull, against DISTRACT_TARGET_WEIGHT 1.4 for the initiator's own. Test 0.5-2.0.
+        const DISTRACT_FOLLOW_WEIGHT = 6.0;     // Pull, against DISTRACT_TARGET_WEIGHT 1.4 for the initiator's own. Test 0.5-2.0.
         const DISTRACT_FOLLOW_ALIGN = 1.0;      // 0 = converge on it (pursuit), 1 = fly parallel to it. Test 0.3-0.7.
 
         // -- Reaction time -- //
