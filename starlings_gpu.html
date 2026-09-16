@@ -1101,7 +1101,7 @@
         //
         // Try it live with ?timescale=2 before committing to a number - this changes how the
         // whole murmuration reads, and that is a judgement for the eye, not the spreadsheet.
-        const TIME_SCALE_DEFAULT = 2.2;   // 1.0 = shipped behaviour. Nothing changes until this does.
+        const TIME_SCALE_DEFAULT = 1.8;   // 1.0 = shipped behaviour. Nothing changes until this does.
         const TIME_SCALE_MAX_UDELTA = 1.5; // how coarse the integration may get before extra steps pay
         // TIME_SCALE_BASE is what "1.0x" on the speed slider means - the URL value or the
         // default above. The slider multiplies it, so the live TIME_SCALE is base x slider.
@@ -1177,8 +1177,8 @@
         // is fixed too, so the turn wave arguably should not track the clock either - left
         // scaling for now because the wave's speed RELATIVE to the flock is what reads as
         // coherence, and that ratio is preserved by scaling it.
-        const TIME_SCALE_FLAP = 0.0; // 0 = wingbeat pinned to wall-clock. 1 = follows the sim clock.
-        const TIME_SCALE_ROLL = 0.0; // 0 = roll/bank timing pinned to wall-clock. 1 = follows.
+        const TIME_SCALE_FLAP = 1.0; // 0 = wingbeat pinned to wall-clock. 1 = follows the sim clock.
+        const TIME_SCALE_ROLL = 1.0; // 0 = roll/bank timing pinned to wall-clock. 1 = follows.
         // Multiplies uFlapRate: beats per SIM second, so pinning to wall-clock means dividing
         // by the clock. Multiplies the roll time constant, which is read in sim seconds, so
         // pinning means multiplying. Both are 1.0 at TIME_SCALE 1.
@@ -1463,7 +1463,7 @@
         // == Bird Properties == //
         // -- Bird size -- //
         let BIRD_SIZE = 1.0;
-        const BIRD_SIZE_FACTOR = 1.0 // 1.3 / Multiplier for the bird size
+        const BIRD_SIZE_FACTOR = 0.7 // 1.0 / Multiplier for the bird size
         // How far the drawn bird moves either side of BIRD_SIZE_FACTOR as the flock grows, as a
         // multiple of it. The curve is anchored at three points: MAX at a single bird, exactly
         // 1.0 at PRETTY_BIRDS, and MIN at BIRD_SIZE_MAX_COUNT.
@@ -1476,7 +1476,7 @@
         // range differs.
         const MIN_BIRD_SIZE = 0.5; // at BIRD_SIZE_MAX_COUNT birds
         const MAX_BIRD_SIZE = 2.0; // at one bird
-        const BIRD_SIZE_MAX_COUNT = 262144; // 512 x 512 - the desktop cap, used on every device
+        const BIRD_SIZE_MAX_COUNT = 262144; // the desktop cap, used on every device
         // The bird size the neighbour weights were tuned against. NEIGHBOR_SCALE_BY_SIZE measures
         // against this, so scaling is a no-op here and only takes effect as the drawn size moves.
         const NEIGHBOR_REFERENCE_BIRD_SIZE = BIRD_SIZE * BIRD_SIZE_FACTOR;
@@ -1744,7 +1744,7 @@
         // cut the banding index from 48-86 to 3.3-6.1 and restored the vertical spread from 8% of
         // horizontal to 62-68%. Keep this near the actual spacing (2-4); it resolves collisions
         // without long-range pressure.
-        const SEPARATION_WINGSPANS = 2.0; // 1.0 / Spacing birds hold, in wingspans. Test 2.0-4.5.
+        const SEPARATION_WINGSPANS = 1.7; // 1.0 / Spacing birds hold, in wingspans. Test 2.0-4.5.
         // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
         // envelope has no restoring force once a bird's neighbours drift past the outer radius:
         // spread -> less cohesion -> more spread. Poorer sampling puts neighbours further out to
@@ -2144,7 +2144,7 @@
         // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
         // time, while the targets still give it somewhere to go. The flip-front work on dev had
         // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
-        const TARGET_WEIGHT = 0.06; // 0.4 / Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.01; // 0.6 / Test 0.1 - 1.4. This is the attraction to the targets
         // Target B's share of TARGET_WEIGHT. 1.0 = both lures pull equally (the shipped
         // behaviour); 0.0 = target B is off entirely and the flock chases a single lure, which
         // is the simplest way to see what the second one contributes. The A/B affinity split
