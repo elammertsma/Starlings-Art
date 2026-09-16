@@ -2307,6 +2307,45 @@
         const DISTRACT_ASTERN_DEG = 35.0;     // Half-angle of the astern cone. 0 = off. Test 20-50.
         const DISTRACT_ASTERN_SWING_DEG = 40.0; // How far off the dead line to swing. Test 25-60.
 
+        // Easing off as the heading comes good. A bird DOES re-read its target every step - the
+        // steer below is recomputed from scratch each frame - so it ought to bank less and less as
+        // it comes round, and need no damping of its own. It does not, and the reason is the
+        // MAX_FORCE clamp two lines down.
+        // The steer is (target direction x maxSpeed - velocity). With a bird at cruise that vector
+        // is 2 x maxSpeed x sin(err/2) long, which is over MAX_FORCE for any error above ~2 deg -
+        // so the clamp is saturated for the whole approach and throws the MAGNITUDE away. What
+        // survives is the DIRECTION, and that direction sits at 90 + err/2 off the nose: its
+        // sideways share is cos(err/2), which goes to ONE as the error goes to zero. So the
+        // commanded bank is hardest exactly when the bird has arrived. It slams onto the heading
+        // at full bank, the roll needs BANK_ROLL_OUT_TIME to come off, and it carves past.
+        // How far past, measured AGAINST A CONTROL BIRD, because raw rotation is worthless here -
+        // a bird in this flock rotates ~115-120 deg in 2 s just going about its business, so most
+        // of an initiator's total is churn it would have done anyway. Net of the control it
+        // rotates ~116 deg to satisfy a 92 deg ask and ~214 deg for a 170: about 25% past, both
+        // times. Real, consistent, and much smaller than the raw figures suggest.
+        // Scaling the force by the error inside a band puts back the proportional control the
+        // clamp removed. The bank then falls out of it for free, because bankCmd is derived from
+        // the sideways demand: less demand, less bank, no separate damping term to tune. Outside
+        // the band nothing changes - a bird with a real turn to make still gets the full budget.
+        // What the band buys, measured: an initiator gets markedly NEARER the heading it was given
+        // (closest approach on a 170 deg ask 20.3 -> 12.0 deg). What it does not buy is less
+        // overshoot - the ~25% past is unchanged, because by the time the command eases the bird
+        // is already carrying the bank and BANK_ROLL_OUT_TIME needs ~0.3 s to bleed it at up to
+        // ~130 deg/s of turn. A P term cannot stop a lagged actuator however gently it asks.
+        // The textbook answer is rate feedback, and it is cheap here - the bird's turn rate IS its
+        // bank, read back through the same coordinated-turn relation - so the band can be fed the
+        // error the bird WILL have rather than the one it has. It is implemented below and it is
+        // switched OFF, because at 0.35 s of lead it measured worse on the metric it was meant to
+        // help (closest approach 12.0 -> 21.0 deg) and no better on rotation.
+        const DISTRACT_HOLD_BAND_DEG = 45.0;  // Error below which the pull eases off. 0 = off. Test 25-70.
+        // Off since it was measured: at 0.35 s of lead the initiator ended up FURTHER from its
+        // heading than with the plain band (closest approach on a 170 deg ask 12.0 -> 21.0 deg) and
+        // rotated no less. Kept at 0 rather than deleted, because the reasoning above is sound and
+        // the term is the right shape - it is the gain that is wrong, and the deeper cause is that
+        // an initiator's own fixation is only a small share of the force budget (see
+        // DISTRACT_TARGET_WEIGHT). Worth revisiting once that is fixed.
+        const DISTRACT_HOLD_LEAD_SEC = 0.0;   // How far ahead to read the turn. 0 = pure P. Test 0.15-0.6.
+
         // How the flock follows one. Through the neighbour rules alone it barely can: an
         // initiator is seen only by the ~7 birds that count it among their nearest, only inside
         // the alignment radius (~5 wingspans, tapering from 2.5), never from its rear blind cone,
@@ -5714,6 +5753,8 @@
             #define DISTRACT_FOLLOW_ALIGN ${DISTRACT_FOLLOW_ALIGN.toFixed(3)}
             #define DISTRACT_ASTERN_COS ${Math.cos(DISTRACT_ASTERN_DEG * Math.PI / 180).toFixed(5)}
             #define DISTRACT_ASTERN_SWING ${(DISTRACT_ASTERN_SWING_DEG * Math.PI / 180).toFixed(5)}
+            #define DISTRACT_HOLD_BAND ${(DISTRACT_HOLD_BAND_DEG * Math.PI / 180).toFixed(5)}
+            #define DISTRACT_HOLD_LEAD ${DISTRACT_HOLD_LEAD_SEC.toFixed(3)}
             #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
             #define DISTRACT_HISTORY ${DISTRACT_HISTORY.toFixed(1)}
             #define NEIGHBOR_SALIENCE ${NEIGHBOR_SALIENCE.toFixed(2)}
@@ -6527,10 +6568,33 @@ ${updateNearestCode}
                                                     fixDir.x * sa + fixDir.z * ca));
                         }
                     }
+                    // Proportional hold (see DISTRACT_HOLD_BAND): full pull while there is a real
+                    // turn to make, easing to nothing as the nose comes onto the target, so the
+                    // bank is already off by the time the bird arrives instead of at its hardest.
+                    float hold = 1.0;
+                    if (DISTRACT_HOLD_BAND > 0.0001) {
+                        float errAng = acos(clamp(dot(fixDir, visHeading), -1.0, 1.0));
+                        // Rate feedback: the turn the bird is ALREADY carrying, from the bank it
+                        // is already holding, through the same coordinated-turn relation the bank
+                        // split uses. Signed by which side the target is on, so it counts only
+                        // when the roll is closing the error - a bird turning the wrong way keeps
+                        // the full pull.
+                        float spNow = max(length(vel), 0.001);
+                        vec3 latAxis = cross(vec3(0.0, 1.0, 0.0), visHeading);
+                        float latLen = length(latAxis);
+                        float closing = 0.0;
+                        if (latLen > 0.0001 && DISTRACT_HOLD_LEAD > 0.0001) {
+                            latAxis /= latLen;
+                            float omega = uBankGEff * tan(currentBanking) / spNow;  // rad per frame
+                            closing = omega * 60.0 * sign(dot(fixDir, latAxis));    // rad per second
+                        }
+                        float errLead = errAng - closing * DISTRACT_HOLD_LEAD;
+                        hold = clamp(errLead / DISTRACT_HOLD_BAND, 0.0, 1.0);
+                    }
                     vec3 steerD = fixDir * uMaxSpeed - vel;
                     float forceD = length(steerD);
                     if (forceD > MAX_FORCE) steerD = (steerD / forceD) * MAX_FORCE;
-                    acc += steerD * DISTRACT_TARGET_WEIGHT;
+                    acc += steerD * DISTRACT_TARGET_WEIGHT * hold;
                 }
 
                 // Everyone else: follow an initiator that is near enough to see (see
