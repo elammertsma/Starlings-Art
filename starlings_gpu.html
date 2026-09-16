@@ -2289,11 +2289,16 @@
         // sideways part - the whole demand projects onto the along-axis as braking - so the roll
         // is never commanded, the bird slows instead of turning, and its pitch, the one channel
         // with no lag, is all that moves.
-        // Measured (flock-metrics/distraction.mjs --azoff 170, 10 kicks): without this the
-        // initiator closed 38% of a 170 deg ask over a full 2 s and pitched to 22.5 deg mean while
-        // its matched control sat at 10.2; with it, 61% closed and 14.0 deg of pitch, the control
-        // unchanged. The vertical was never the initiator's intent - it was the only channel the
-        // steer could reach.
+        // The degeneracy is exact - at dead astern cmdTurn is identically zero - but in practice
+        // it is also SELF-RESOLVING: the per-step symmetry-breaking noise and the flock's own
+        // jostling knock a bird off the antiparallel line within a frame or two, and the true
+        // heading then has a sideways component again. So this is a small effect, and it is worth
+        // saying so rather than overselling it. Measured (flock-metrics/distraction.mjs
+        // --azoff 170, 16 kicks, against the same page without it): the initiator's closest
+        // approach to the heading it was given improves 24.3 -> 20.3 deg and the share of the ask
+        // closed 39 -> 44%, with its pitch essentially unmoved. An earlier 10-kick run read far
+        // larger and did not reproduce - end-of-window yaw error is a noisy statistic, because a
+        // bird that carved PAST its target scores the same as one that never turned.
         // A real bird picks a side. So does this: inside the cone the target is swung off the dead
         // line, by a side that is fixed per bird so it cannot chatter, and the swing tapers to
         // nothing at the cone's edge - once the bird has come round it is steering at the true
@@ -2604,8 +2609,34 @@
         // Roll in fast, out slow. The asymmetry is the memory: a bird that has stopped asking for
         // a turn still holds bank for BANK_ROLL_OUT_TIME, so its heading keeps changing and its
         // neighbours keep seeing a reason to follow. Equal times gives the old memoryless feel.
-        const BANK_ROLL_IN_TIME  = 0.35; // 0.10 / Seconds for the roll to build. Test 0.07-0.15.
-        const BANK_ROLL_OUT_TIME = 0.15; // 0.28 / Seconds for it to come off. Test 0.15-0.40.
+        //
+        // IN is the one constant that gates HORIZONTAL steering, and it has no counterpart on the
+        // vertical: the bank split resolves a command in the bird's frame and applies the pitch
+        // part verbatim on the same frame, while the sideways part is discarded and replaced by
+        // whatever the current roll delivers. So IN alone decides how long a bird needs before any
+        // horizontal demand reaches its flight path, and every vertical demand skips the queue.
+        // 0.35 was carried for a while (set in "Flattened the flock"), and against the field it
+        // does not stand up:
+        //   - Starlings answer a neighbour's manoeuvre in 25-100 ms, mean ~50 (Attanasi 2014,
+        //     turns crossing a flock at 10-20 m/s). A bird cannot answer in 50 ms with a 350 ms
+        //     roll time constant, and REACTION_TIME_MS below is set from that same literature -
+        //     the two constants were disagreeing with each other by 3.5x.
+        //   - Roll comes from asymmetric wingbeats, and a starling beats at ~10 Hz, so "get the
+        //     wings over" is granular at 100-200 ms. 0.35 is three to four beats to reach 63% of
+        //     the commanded bank. 0.10 is one beat: fast, but it is the physical unit.
+        //   - 0.35 in / 0.15 out rolled OUT faster than in, which is the reverse of the paragraph
+        //     above and of what a bird does - it holds bank through a turn and levels deliberately.
+        // Measured on the current build, the look cost of going back is nil: the flock's pitch
+        // distribution moves inside seed-to-seed variance, and an initiator gets NEARER the
+        // heading it was given (closest approach over a 2 s distraction 36.8 -> 24.5 deg; 5 of 10
+        // kicks reaching within 5 deg -> 7 of 10).
+        // What it does cost is overshoot - the initiator rotates further past its target (255 ->
+        // 302 deg for a 170 deg ask). Mind WHY, because it is not ROLL_OUT's doing: rollTau picks
+        // IN whenever |bankCmd| >= |currentBanking|, so a REVERSAL at similar magnitude is
+        // governed by IN, not OUT. A bird carving past its target and having to come back is
+        // rolling in, not out, the whole way. Raising OUT does not damp that; only IN does.
+        const BANK_ROLL_IN_TIME  = 0.10; // 0.35 / Seconds for the roll to build. Test 0.07-0.15.
+        const BANK_ROLL_OUT_TIME = 0.28; // 0.15 / Seconds for it to come off. Test 0.15-0.40.
         // -- Physical bank mapping --
         // Coordinated-turn relation: tan(bank) = v * omega / g, with one calibration constant,
         // g_eff, chosen so a real starling reference point holds: a 60 deg bank corresponds to a

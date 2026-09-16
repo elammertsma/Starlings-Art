@@ -9,7 +9,7 @@
 //   node distraction.mjs                                   # 10 kicks, shipped heading pick
 //   node distraction.mjs --azoff 170                       # force the ask dead astern
 //   node distraction.mjs --azoff 90 --pitch 0              # max turn authority, level command
-//   node distraction.mjs --rollin 0.10                     # ...against a different roll-in time
+//   node distraction.mjs --rollin 0.10 --rollout 0.28       # ...against different roll times
 //   node distraction.mjs --mode flock --snaps 10           # the flock's own pitch, for comparison
 //   STARLINGS_HTML=/path/base.html node distraction.mjs    # measure another copy of the page (A/B)
 //
@@ -33,12 +33,14 @@ const SNAPS = +(args.snaps || 10), GAP = +(args.gap || 2);     // flock mode: ho
 const AZOFF = args.azoff === undefined ? null : +args.azoff;   // deg from the bird's heading
 const PITCH = args.pitch === undefined ? null : +args.pitch;   // deg
 const ROLLIN = args.rollin;                                    // override BANK_ROLL_IN_TIME
+const ROLLOUT = args.rollout;                                  // override BANK_ROLL_OUT_TIME
 const FRAMES = Math.ceil(DUR / (1000 / 60));
 const PRE = 90;                                                // frames of before-the-kick baseline
 
 // Patches keyed on the CONSTANT, not its value, so a re-tune in the page does not strand them.
 const extraPatches = [];
 if (ROLLIN !== undefined) extraPatches.push([/const BANK_ROLL_IN_TIME\s*=\s*[^;]+;/, `const BANK_ROLL_IN_TIME = ${ROLLIN};`]);
+if (ROLLOUT !== undefined) extraPatches.push([/const BANK_ROLL_OUT_TIME\s*=\s*[^;]+;/, `const BANK_ROLL_OUT_TIME = ${ROLLOUT};`]);
 if (MODE === 'initiator') {
   // Only OUR kicks are in flight, so the bird being tracked is unambiguous.
   extraPatches.push([/const DISTRACT_MEAN_CONCURRENT\s*=\s*[^;]+;/, 'const DISTRACT_MEAN_CONCURRENT = 0.0;']);
@@ -87,7 +89,7 @@ if (MODE === 'flock') {
     const now = await page.evaluate(() => window.__vclock.now / 1000);
     await waitSim(now + GAP, `snap ${s + 1}/${SNAPS}`);
   }
-  console.log(`\n=== flock, ${BIRDS} birds, ${SNAPS} snapshots, roll-in ${ROLLIN === undefined ? 'as shipped' : ROLLIN} ===`);
+  console.log(`\n=== flock, ${BIRDS} birds, ${SNAPS} snapshots, roll ${ROLLIN === undefined ? 'as shipped' : ROLLIN}/${ROLLOUT === undefined ? 'as shipped' : ROLLOUT} ===`);
   console.log(`  |pitch| deg      mean ${mean(all.pitch).toFixed(1)}  p50 ${q(all.pitch, 50).toFixed(1)}  p90 ${q(all.pitch, 90).toFixed(1)}  p99 ${q(all.pitch, 99).toFixed(1)}   (share over 45 deg: ${(100 * all.pitch.filter(p => p > 45).length / all.pitch.length).toFixed(1)}%)`);
   console.log(`  speed band pos   p10 ${q(all.sn, 10).toFixed(2)}  p50 ${q(all.sn, 50).toFixed(2)}  p90 ${q(all.sn, 90).toFixed(2)}   (live reference p50 ~0.29-0.47; a pumped clock reads ~0.05)`);
   await close();
@@ -137,11 +139,11 @@ if (MODE === 'flock') {
     return { shown, trials: trialsOut };
   }, { trials: TRIALS, durMs: DUR, frames: FRAMES, pre: PRE, azoff: AZOFF, pitchDeg: PITCH });
 
-  const label = `azoff ${AZOFF === null ? 'as shipped' : AZOFF + ' deg'}, pitch ${PITCH === null ? 'as shipped' : PITCH + ' deg'}, roll-in ${ROLLIN === undefined ? 'as shipped' : ROLLIN}`;
+  const label = `azoff ${AZOFF === null ? 'as shipped' : AZOFF + ' deg'}, pitch ${PITCH === null ? 'as shipped' : PITCH + ' deg'}, roll ${ROLLIN === undefined ? 'as shipped' : ROLLIN}/${ROLLOUT === undefined ? 'as shipped' : ROLLOUT}`;
   console.log(`\n=== initiators: ${label}, ${DUR} ms kicks, ${BIRDS} birds ===`);
-  console.log('        |  initiator |pitch| deg  |  control bird |pitch| deg |  yaw err deg');
-  console.log('  id    |  pre   during  peak     |  pre   during  peak      |  start -> end');
-  const A = { preM: [], onM: [], onP: [], cPreM: [], cOnM: [], cOnP: [], y0: [], y1: [], cmdP: [] };
+  console.log('        |  initiator |pitch| deg  |  control bird |pitch| deg |  yaw err deg      turned');
+  console.log('  id    |  pre   during  peak     |  pre   during  peak      |  start -> end  best    deg');
+  const A = { preM: [], onM: [], onP: [], cPreM: [], cOnM: [], cOnP: [], y0: [], y1: [], best: [], turned: [], cmdP: [] };
   for (const t of out.trials) {
     if (!t.dir || t.onA.length < 20) continue;
     const pp = t.preA.map(v => Math.abs(pitchOf(v))), op = t.onA.map(v => Math.abs(pitchOf(v)));
@@ -149,15 +151,24 @@ if (MODE === 'flock') {
     const cmdAz = azOf(t.dir);
     const y0 = Math.abs(wrap(cmdAz - azOf(t.preA[t.preA.length - 1])));
     const y1 = Math.abs(wrap(cmdAz - azOf(t.onA[t.onA.length - 1])));
-    console.log(`  ${String(t.id).padStart(5)} | ${mean(pp).toFixed(1).padStart(5)} ${mean(op).toFixed(1).padStart(7)} ${Math.max(...op).toFixed(1).padStart(7)}     | ${mean(cpp).toFixed(1).padStart(5)} ${mean(cop).toFixed(1).padStart(7)} ${Math.max(...cop).toFixed(1).padStart(7)}      | ${y0.toFixed(0).padStart(5)} -> ${y1.toFixed(0).padStart(4)}`);
+    // End-of-window error alone cannot tell a bird that never turned from one that turned PAST
+    // its target: both score ~180. So also report the closest it ever came, and how far it
+    // actually rotated (unwrapped, so a bird that carves 250 deg reads as 250, not as 110 back).
+    const errs = t.onA.map(v => Math.abs(wrap(cmdAz - azOf(v))));
+    const best = Math.min(...errs);
+    let turned = 0, prev = azOf(t.preA[t.preA.length - 1]);
+    for (const v of t.onA) { const a = azOf(v); turned += Math.abs(wrap(a - prev)); prev = a; }
+    console.log(`  ${String(t.id).padStart(5)} | ${mean(pp).toFixed(1).padStart(5)} ${mean(op).toFixed(1).padStart(7)} ${Math.max(...op).toFixed(1).padStart(7)}     | ${mean(cpp).toFixed(1).padStart(5)} ${mean(cop).toFixed(1).padStart(7)} ${Math.max(...cop).toFixed(1).padStart(7)}      | ${y0.toFixed(0).padStart(5)} -> ${y1.toFixed(0).padStart(4)} ${best.toFixed(0).padStart(6)} ${turned.toFixed(0).padStart(7)}`);
     A.preM.push(mean(pp)); A.onM.push(mean(op)); A.onP.push(Math.max(...op));
     A.cPreM.push(mean(cpp)); A.cOnM.push(mean(cop)); A.cOnP.push(Math.max(...cop));
-    A.y0.push(y0); A.y1.push(y1); A.cmdP.push(Math.abs(pitchOf(t.dir)));
+    A.y0.push(y0); A.y1.push(y1); A.best.push(best); A.turned.push(turned); A.cmdP.push(Math.abs(pitchOf(t.dir)));
   }
   console.log(`\n  means over ${A.onM.length} kicks`);
   console.log(`    initiator |pitch|:  ${mean(A.preM).toFixed(1)} before -> ${mean(A.onM).toFixed(1)} during   (peak ${mean(A.onP).toFixed(1)})`);
   console.log(`    control   |pitch|:  ${mean(A.cPreM).toFixed(1)} before -> ${mean(A.cOnM).toFixed(1)} during   (peak ${mean(A.cOnP).toFixed(1)})`);
   console.log(`    commanded |pitch|:  ${mean(A.cmdP).toFixed(1)}`);
   console.log(`    yaw error:          ${mean(A.y0).toFixed(1)} -> ${mean(A.y1).toFixed(1)}   (closed ${(100 * (mean(A.y0) - mean(A.y1)) / mean(A.y0)).toFixed(0)}% of the ask)`);
+  console.log(`    closest approach:   ${mean(A.best).toFixed(1)}   (it got this near the commanded heading at some point)`);
+  console.log(`    heading rotated:    ${mean(A.turned).toFixed(1)}   (unwrapped; well over the ask = carved past it and kept going)`);
   await close();
 }
