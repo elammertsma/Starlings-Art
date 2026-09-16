@@ -2262,15 +2262,45 @@
         // them). Measured, MEAN 3.0 against MAX 3 delivers 1.55. Raise MAX with it.
         const DISTRACT_MEAN_CONCURRENT = 2.0; // Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
         const DISTRACT_MAX = 5;               // Hard cap on simultaneous distractions (GLSL array size). Test 1-4.
-        // How long one lasts. The floor is not free: the roll has to build before the bird's
-        // heading moves at all, so a distraction much under ~0.5 s is spent rolling and barely
-        // deflects. Kept at 100 anyway - the short ones read as a twitch, which is also real.
-        const DISTRACT_MS_LOW = 100;          // 100 / Test 100-1000.
+        // How long one lasts, and the floor is not free. The roll has to build before the heading
+        // moves at all, on BANK_ROLL_IN_TIME, so the first tau of every distraction buys almost no
+        // turn: modelling the bank split in isolation at the shipped 0.35 s, an initiator that
+        // starts from the bank the flock had it at has turned ~5 deg at 100 ms and ~6-18 deg at
+        // 500 ms. A distraction that expires in there never manoeuvred at all - and the one thing
+        // that DID move is its pitch, which the bank split delivers with no lag whatever (see the
+        // note there), so a short distraction reads as a bob rather than a turn.
+        // 600 gets past the worst of the roll and roughly doubles what the shortest ones deliver,
+        // while still reading as a glance rather than a commute. It is a floor, not a fix: what
+        // actually gates the turn is BANK_ROLL_IN_TIME, and at 0.35 s that is slow against the
+        // 25-100 ms neighbour-to-neighbour transfer measured in the field (Attanasi 2014) and
+        // against this file's own REACTION_TIME_MS.
+        const DISTRACT_MS_LOW = 600;          // 100 / Test 100-1000.
         const DISTRACT_MS_HIGH = 2000;        // 15000 / Test 2000-8000.
         // The initiator's own pull, against TARGET_WEIGHT for everyone else. This is the ratio
         // that matters: at 4x the flock's weight the initiator commits visibly while the flock
         // keeps only a gentle lean toward the attractors.
         const DISTRACT_TARGET_WEIGHT = 1.4;   // Test 0.4-1.4.
+
+        // Committing to something DEAD ASTERN. The heading above is drawn without reference to
+        // where the bird is already going, which is the point - but the azimuth is uniform over
+        // the whole circle, so a fifth of the draws land inside the cone below, and the bank split
+        // cannot turn a bird that way. It resolves the steer in the bird's own frame: the sideways
+        // part becomes a roll, the vertical part is applied as-is. A target directly behind has NO
+        // sideways part - the whole demand projects onto the along-axis as braking - so the roll
+        // is never commanded, the bird slows instead of turning, and its pitch, the one channel
+        // with no lag, is all that moves.
+        // Measured (flock-metrics/distraction.mjs --azoff 170, 10 kicks): without this the
+        // initiator closed 38% of a 170 deg ask over a full 2 s and pitched to 22.5 deg mean while
+        // its matched control sat at 10.2; with it, 61% closed and 14.0 deg of pitch, the control
+        // unchanged. The vertical was never the initiator's intent - it was the only channel the
+        // steer could reach.
+        // A real bird picks a side. So does this: inside the cone the target is swung off the dead
+        // line, by a side that is fixed per bird so it cannot chatter, and the swing tapers to
+        // nothing at the cone's edge - once the bird has come round it is steering at the true
+        // heading again. Large asks are NOT the problem and are not clamped: field turns run
+        // 98-235 deg (Ling 2019, jackdaws). Only the degenerate line is.
+        const DISTRACT_ASTERN_DEG = 35.0;     // Half-angle of the astern cone. 0 = off. Test 20-50.
+        const DISTRACT_ASTERN_SWING_DEG = 40.0; // How far off the dead line to swing. Test 25-60.
 
         // How the flock follows one. Through the neighbour rules alone it barely can: an
         // initiator is seen only by the ~7 birds that count it among their nearest, only inside
@@ -5651,6 +5681,8 @@
             #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
             #define DISTRACT_FOLLOW_WEIGHT ${DISTRACT_FOLLOW_WEIGHT.toFixed(2)}
             #define DISTRACT_FOLLOW_ALIGN ${DISTRACT_FOLLOW_ALIGN.toFixed(3)}
+            #define DISTRACT_ASTERN_COS ${Math.cos(DISTRACT_ASTERN_DEG * Math.PI / 180).toFixed(5)}
+            #define DISTRACT_ASTERN_SWING ${(DISTRACT_ASTERN_SWING_DEG * Math.PI / 180).toFixed(5)}
             #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
             #define DISTRACT_HISTORY ${DISTRACT_HISTORY.toFixed(1)}
             #define NEIGHBOR_SALIENCE ${NEIGHBOR_SALIENCE.toFixed(2)}
@@ -6442,7 +6474,29 @@ ${updateNearestCode}
                 // heading picked without reference to where it is already going is a real
                 // manoeuvre, which is what the salience rule above lets the flock see.
                 if (distracted > 0.5) {
-                    vec3 steerD = dDir * uMaxSpeed - vel;
+                    vec3 fixDir = dDir;
+                    // Pick a side when the target is dead astern (see DISTRACT_ASTERN_DEG). The
+                    // swing is measured on the HORIZONTAL bearing and applied about world up, so
+                    // it buys a turn rather than a climb, and it tapers to nothing at the edge of
+                    // the cone - a bird that has come round is steering at the true heading again.
+                    vec2 dH = vec2(fixDir.x, fixDir.z);
+                    vec2 hH = vec2(visHeading.x, visHeading.z);
+                    float dHl = length(dH), hHl = length(hH);
+                    if (DISTRACT_ASTERN_COS < 0.99999 && dHl > 0.0001 && hHl > 0.0001) {
+                        float astern = -dot(dH / dHl, hH / hHl);       // 1 = exactly behind
+                        float tie = smoothstep(DISTRACT_ASTERN_COS, 1.0, astern);
+                        if (tie > 0.0001) {
+                            // Seeded on the spawn ID, so the side is this bird's for the whole
+                            // distraction and cannot flip frame to frame.
+                            float side = (rand(idSeed + 9.37) > 0.5) ? 1.0 : -1.0;
+                            float a = side * tie * DISTRACT_ASTERN_SWING;
+                            float ca = cos(a), sa = sin(a);
+                            fixDir = normalize(vec3(fixDir.x * ca - fixDir.z * sa,
+                                                    fixDir.y,
+                                                    fixDir.x * sa + fixDir.z * ca));
+                        }
+                    }
+                    vec3 steerD = fixDir * uMaxSpeed - vel;
                     float forceD = length(steerD);
                     if (forceD > MAX_FORCE) steerD = (steerD / forceD) * MAX_FORCE;
                     acc += steerD * DISTRACT_TARGET_WEIGHT;
