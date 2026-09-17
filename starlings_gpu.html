@@ -659,7 +659,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.50.0 build 339<br />
+                    Version 0.50.0 build 342<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -1759,7 +1759,7 @@
         // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
         // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
         // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
-        const COHESION_WINGSPANS = 200.0;  // 40.0 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
+        const COHESION_WINGSPANS = 40.0;  // 40.0 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
         const SEPARATION_WEIGHT = 0.0; // 4.0 / Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
@@ -2402,11 +2402,11 @@
         // The two fields are only evaluated separately when their SPEED or FREQUENCY differ -
         // see TURB_TWO_FIELDS - so leaving them matched costs nothing.
         const TURBULENCE_XZ_WEIGHT = 0.01; // 0.20. Horizontal turbulence, before the bird-count scaling.
-        const TURBULENCE_XZ_SPEED = 0.3;   // 0.3. How fast the horizontal undulation travels.
-        const TURBULENCE_XZ_FREQUENCY = 0.005; // 0.005. Spatial scale: lower = broader, slower swells.
-        const TURBULENCE_Y_WEIGHT = 0.001;  // 0.01. Vertical turbulence - the rise and fall.
-        const TURBULENCE_Y_SPEED = 0.2;    // 0.2.
-        const TURBULENCE_Y_FREQUENCY = 0.004; // 0.005.
+        const TURBULENCE_XZ_SPEED = 0.2;   // 0.3. How fast the horizontal undulation travels.
+        const TURBULENCE_XZ_FREQUENCY = 0.003; // 0.005. Spatial scale: lower = broader, slower swells.
+        const TURBULENCE_Y_WEIGHT = 0.002;  // 0.01. Vertical turbulence - the rise and fall.
+        const TURBULENCE_Y_SPEED = 0.1;    // 0.2.
+        const TURBULENCE_Y_FREQUENCY = 0.002; // 0.005.
         // How much of each group is applied at the FLOOR and at the CEILING of the box, as a
         // multiplier on its weight, interpolated linearly with height. The shipped shader used
         // 1.2 at the bottom rising to 1.5 at the top for both, to stop the flock flattening out
@@ -2810,7 +2810,7 @@
         const BOUNDARY_SOFT_START_Y = 0.6;   // 0.6. vertical free-zone fraction.
         const BOUNDARY_SOFT_START_Z = 0.3;   // 0.3. depth free-zone fraction.
         const BOUNDARY_Z_MIN = -550; // -550 / Furthest
-        const BOUNDARY_Z_MAX = -100; // 0 / Closest
+        const BOUNDARY_Z_MAX = 150; // -100 / Closest
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
