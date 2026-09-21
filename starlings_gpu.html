@@ -126,6 +126,45 @@
             background-position: center;
             background-repeat: no-repeat;
         }
+        /* Warm-up indicator (see bootWarmUp). It animates `transform` and `opacity` and
+           nothing else, so the compositor owns it: it keeps sweeping even if the main
+           thread stalls, which is precisely when a loading indicator has to stay
+           believable. A real progress BAR cannot work here - a percentage has to be
+           ticked by script, and script is the thing that is busy - so this is
+           deliberately indeterminate. Revealed only after BOOT_INDICATOR_DELAY_MS, so a
+           machine that warms up quickly never shows it at all. */
+        #boot-progress {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 2px;
+            z-index: 30;
+            overflow: hidden;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.35s ease;
+        }
+        #boot-progress.on { opacity: 0.5; }
+        #boot-progress::after {
+            content: '';
+            display: block;
+            width: 30%;
+            height: 100%;
+            background: linear-gradient(90deg,
+                rgba(255, 216, 184, 0) 0%,
+                rgba(255, 216, 184, 0.95) 50%,
+                rgba(255, 216, 184, 0) 100%);
+            animation: boot-sweep 1.4s ease-in-out infinite;
+            will-change: transform;
+        }
+        @keyframes boot-sweep {
+            from { transform: translateX(-100%); }
+            to   { transform: translateX(433%); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #boot-progress::after { animation: none; width: 100%; opacity: 0.5; }
+        }
         #ui-container {
             position: absolute;
             top: 0;
@@ -533,6 +572,7 @@
     </header>
 
     <div id="webgl-container"></div>
+    <div id="boot-progress" role="presentation" aria-hidden="true"></div>
     
     <div id="ui-container" class="flex justify-between items-end">
         <div id="ui-top-left" class="flex pointer-events-auto">
@@ -9023,10 +9063,21 @@ ${DEBUG_DISTRACT ? `
             renderer.setSize(width, height);
             container.appendChild(renderer.domElement);
 
-            // Load background image into WebGL
-            const backgroundTexture = new THREE.TextureLoader().load('Kinderdijk.webp', (texture) => {
-                updateBackgroundCover(texture, width, height);
-            });
+            // The backdrop photo. bootBackdrop() has already fetched and decoded it - the
+            // very bytes the CSS background is painted from - so hand three.js that image
+            // instead of letting TextureLoader pull a second copy out of the cache and
+            // decode 2752x1536 all over again on the main thread. The fallback path is the
+            // original one, for the case where the decode failed or timed out.
+            let backgroundTexture;
+            if (backdropImage) {
+                backgroundTexture = new THREE.Texture(backdropImage);
+                backgroundTexture.needsUpdate = true;
+                updateBackgroundCover(backgroundTexture, width, height);
+            } else {
+                backgroundTexture = new THREE.TextureLoader().load('Kinderdijk.webp', (texture) => {
+                    updateBackgroundCover(texture, width, height);
+                });
+            }
             scene.background = backgroundTexture;
 
             if (DEBUG_BOUNDARIES) {
@@ -9502,6 +9553,8 @@ ${DEBUG_DISTRACT ? `
         let isPaused = false;
         let isIntersecting = true;
         let animationFrameId = null;
+        // True from the first warm-up tick until the warm-up hands the loop to animate().
+        let bootWarming = false;
 
         function pauseSimulation() {
             if (isPaused) return;
@@ -9580,6 +9633,10 @@ ${DEBUG_DISTRACT ? `
         let nativeVisible = null;
 
         function resumeSimulation() {
+            // The staged boot owns the frame loop until the warm-up finishes and calls
+            // this itself; an IntersectionObserver or a visibility flip in the meantime
+            // must not start a second animate() underneath it.
+            if (bootWarming) return;
             const hidden = nativeVisible !== null ? !nativeVisible : document.hidden;
             if (!isPaused || !isIntersecting || hidden) return;
             isPaused = false;
@@ -11584,16 +11641,252 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
-        try {
-            if (!isWebGLAvailable()) {
-                throw new Error("WebGL is not supported or context was lost. Please refresh the page or restart your browser.");
-            }
-            init();
-            animate();
-        } catch (e) {
-            console.error(e);
-            showFpsCounterMessage("Crash: " + e.message);
+        // ============================== Startup ==============================
+        // init() and animate() used to run back to back in one synchronous burst at the
+        // end of the parse, and that burst is where the multi-second freeze came from.
+        // init() itself is cheap - about 0.3 s of plain JS. The cost was the FIRST FRAME:
+        // three.js compiles a shader program the first time it DRAWS with it, and the
+        // first frame draws with all thirteen of them (341 KB of GLSL, the velocity
+        // shader alone 106 KB) and uploads the 2752x1536 backdrop - some 17 MB of RGBA -
+        // besides. One un-yielding task, so the tab was wedged for its whole duration,
+        // and because the main thread never came up for air the browser could not paint
+        // even the CSS backdrop it had already downloaded. Hence a black screen, and then
+        // everything appearing at once.
+        //
+        // None of that work is gone - the same programs, the same textures, the same
+        // first frame. Only its SHAPE changed: it is cut into pieces that hand control
+        // back to the browser in between.
+        //
+        //   1. bootBackdrop()  decode the photo and let one real frame carry it to the
+        //                      screen, so the scene is up before anything heavy starts.
+        //   2. init()          build the scene graph.
+        //   3. bootWarmUp()    one chunk of GPU warm-up per animation frame: the texture
+        //                      upload first, then the programs in groups. The driver is
+        //                      asked for KHR_parallel_shader_compile before any of them
+        //                      is linked, so where that exists the links run on its own
+        //                      threads and we only poll - without blocking - for the
+        //                      completion flag.
+        //   4. animate()       the real loop, whose first frame now finds everything warm.
+        //
+        // Nothing here changes what the simulation computes or how it looks.
+
+        const BOOT_BACKDROP_TIMEOUT_MS = 2000;  // a decode that never lands must not hold the boot
+        const BOOT_INDICATOR_DELAY_MS = 600;    // don't flash the sweep on a machine that is quick
+        const BOOT_WARMUP_BUDGET_MS = 8000;     // past this, stop warming and just run
+        const BOOT_TICK_FALLBACK_MS = 250;      // floor for a surface where rAF never fires
+
+        // One warm-up step per frame - but rAF alone cannot be trusted to deliver them.
+        // A tab opened in the background never fires one, and neither does a live-wallpaper
+        // surface that is not on screen; the old code did not care, because it did its work
+        // synchronously. The timer is the floor, so the boot always finishes and always
+        // hands the loop over. Finishing while nothing is visible is harmless: that is
+        // precisely the case where resumeSimulation() declines to start and waits to be
+        // woken by the visibility handler.
+        function bootNextTick(fn) {
+            let fired = false;
+            const once = () => { if (fired) return; fired = true; fn(); };
+            requestAnimationFrame(once);
+            setTimeout(once, BOOT_TICK_FALLBACK_MS);
         }
+
+        // The decoded backdrop, handed to init() so the photo is fetched, decoded and
+        // uploaded exactly once (see the scene.background block in init()).
+        let backdropImage = null;
+
+        function showBootIndicator(on) {
+            const el = document.getElementById('boot-progress');
+            if (el) el.classList.toggle('on', !!on);
+        }
+
+        // Calls next() once the backdrop is decoded AND a frame carrying it has actually
+        // been painted. Everything after that point may block without leaving a black
+        // screen behind it.
+        function bootBackdrop(next) {
+            let settled = false;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(deadline);
+                next();
+            };
+            const deadline = setTimeout(finish, BOOT_BACKDROP_TIMEOUT_MS);
+            // Two frames, not one: a callback queued now runs BEFORE the paint it belongs
+            // to, so the first rAF is still inside the frame we are waiting for. The
+            // second fires once that frame is on screen.
+            const afterPaint = () => requestAnimationFrame(() => requestAnimationFrame(finish));
+
+            const img = new Image();
+            img.decoding = 'async';
+            const ready = () => {
+                if (img.naturalWidth) backdropImage = img;
+                afterPaint();
+            };
+            img.onload = ready;
+            img.onerror = afterPaint;
+            img.src = 'Kinderdijk.webp';    // already in cache: preloaded in <head>, painted by CSS
+            // A cache hit can leave the image complete before onload is dispatched.
+            // decode() is still worth awaiting - it is what moves the 2752x1536 decode
+            // off the critical path rather than letting it land inside a paint.
+            if (img.complete && img.decode) img.decode().then(ready, ready);
+        }
+
+        // --- warm-up helpers ----------------------------------------------------------
+        // renderer.compile() creates and LINKS a program for every material it finds on
+        // a scene, without drawing anything. It walks host.children, so swapping that
+        // array in lets us warm one group per frame; the objects keep their real parent
+        // and the array goes straight back, so nothing else on the scene notices.
+        function warmScene(objects, host, cam) {
+            const list = objects.filter(Boolean);
+            if (!list.length) return;
+            const all = host.children;
+            host.children = list;
+            try { renderer.compile(host, cam); } finally { host.children = all; }
+        }
+
+        // The four bird passes share one mesh and swap materials, so warm them the way
+        // the frame loop draws them: same mesh, same geometry, one material at a time.
+        function warmBirdMaterial(mat) {
+            if (!birdMesh || !mat) return;
+            const prev = birdMesh.material;
+            birdMesh.material = mat;
+            try { warmScene([birdMesh], scene, camera); } finally { birdMesh.material = prev; }
+        }
+
+        function warmQuadMaterial(mat) {
+            if (!fullScreenQuad || !mat) return;
+            const prev = fullScreenQuad.material;
+            fullScreenQuad.material = mat;
+            try { warmScene([fullScreenQuad], quadScene, quadCamera); }
+            finally { fullScreenQuad.material = prev; }
+        }
+
+        // The GPGPU materials never live on the scene graph - GPUComputationRenderer draws
+        // them straight to a render target - so compile() cannot reach them. A one-pixel
+        // target compiles them for the price of a single fragment.
+        function warmComputeMaterial(mat, target) {
+            if (!mat || !gpuCompute || !target) return;
+            gpuCompute.doRenderTarget(mat, target);
+        }
+
+        // COMPLETION_STATUS_KHR is the one program query that does NOT wait for the link.
+        // (Asking anything else - LINK_STATUS, a uniform location, or simply drawing - is
+        // what stalls the thread, and is why the first frame used to cost what it did.)
+        function bootProgramsReady(gl, ext) {
+            const list = renderer.info.programs;
+            if (!list) return true;
+            for (const p of list) {
+                const handle = p && p.program;
+                if (!handle) continue;
+                if (!gl.getProgramParameter(handle, ext.COMPLETION_STATUS_KHR)) return false;
+            }
+            return true;
+        }
+
+        // Runs the first-frame cost one chunk per animation frame, then calls next().
+        function bootWarmUp(next) {
+            bootWarming = true;
+            isPaused = true;    // so the closing resumeSimulation() actually starts the loop
+
+            const gl = renderer.getContext();
+            // Asked for BEFORE any program is linked: with the extension present the
+            // driver links on its own threads and only blocks when asked whether it is
+            // finished, which bootProgramsReady does once a frame and cheaply.
+            const parallel = gl.getExtension('KHR_parallel_shader_compile');
+            const scratch = new THREE.WebGLRenderTarget(1, 1);
+
+            const steps = [
+                // The backdrop upload: ~17 MB plus its mip chain, on a tick of its own so
+                // it never shares a frame with a shader compile.
+                () => { if (scene.background) renderer.initTexture(scene.background); },
+                // One real compute step. compute() wires the dependency uniforms exactly
+                // as the frame loop does, so these are the real programs properly
+                // configured - and one extra simulation step, before a single bird is
+                // visible, changes nothing that can be seen.
+                () => { if (gpuInitialized) gpuCompute.compute(); },
+                () => {
+                    warmComputeMaterial(sortMaterial, scratch);
+                    warmComputeMaterial(poseMaterial, scratch);
+                },
+                // The expensive half: birdVS is 31 KB and four programs carry it.
+                () => warmScene([birdMesh], scene, camera),
+                () => warmBirdMaterial(sunDepthMaterial),
+                () => warmBirdMaterial(sunDensityMaterial),
+                () => warmScene([birdTrailMesh], scene, camera),
+                () => warmScene([waterReflector, waterWireframe, secretMesh], scene, camera),
+                () => {
+                    warmQuadMaterial(blurMaterial);
+                    warmQuadMaterial(compositeMaterial);
+                    warmQuadMaterial(birdCompositeMaterial);
+                },
+            ];
+
+            let step = 0;
+            const deadline = performance.now() + BOOT_WARMUP_BUDGET_MS;
+            const indicator = setTimeout(() => showBootIndicator(true), BOOT_INDICATOR_DELAY_MS);
+
+            const finish = () => {
+                clearTimeout(indicator);
+                showBootIndicator(false);
+                scratch.dispose();
+                bootWarming = false;
+                next();
+            };
+
+            const tick = () => {
+                // The budget is a safety valve, not a promise. If a driver is slow enough
+                // that warming up costs more than the stall it prevents, stop warming and
+                // run: whatever is left compiles on the frame that first needs it, which
+                // is exactly the old behaviour and no worse.
+                if (step >= steps.length || performance.now() > deadline) {
+                    if (parallel && performance.now() <= deadline && !bootProgramsReady(gl, parallel)) {
+                        bootNextTick(tick);   // links still in flight on the driver's threads
+                        return;
+                    }
+                    finish();
+                    return;
+                }
+                // A warm-up that throws has cost us nothing the old path would not also
+                // have hit on its first frame, so log it and carry on rather than taking
+                // the whole simulation down with it.
+                try { steps[step](); } catch (e) { console.warn('Warm-up step failed:', e); }
+                step++;
+                bootNextTick(tick);
+            };
+            bootNextTick(tick);
+        }
+
+        function bootStarlings() {
+            bootBackdrop(() => {
+                try {
+                    init();
+                } catch (e) {
+                    console.error(e);
+                    showBootIndicator(false);
+                    // isWebGLAvailable() builds a throwaway WebGL context to answer, which
+                    // is why it is asked here and not up front: on every machine that CAN
+                    // run this, that is a second context created, used once and dropped
+                    // before the real one is even made.
+                    showFpsCounterMessage(isWebGLAvailable()
+                        ? "Crash: " + e.message
+                        : "WebGL is not supported or context was lost. Please refresh the page or restart your browser.");
+                    return;
+                }
+                bootWarmUp(() => {
+                    try {
+                        // resumeSimulation() rather than animate(): it resets the frame
+                        // clock and the FPS measurement, so the warm-up's frames are not
+                        // charged to the simulation, and it declines to start at all if
+                        // the tab went hidden while we were warming up.
+                        resumeSimulation();
+                    } catch (e) {
+                        console.error(e);
+                        showFpsCounterMessage("Crash: " + e.message);
+                    }
+                });
+            });
+        }
+
+        bootStarlings();
 
     </script>
 </body>

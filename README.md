@@ -234,6 +234,31 @@ They are meant to be extended as the simulation changes — see **[docs/TESTING.
 
 On launch, Starlings spends ~3 seconds measuring your device's peak frame rate. From that it derives a target band, then **adds birds while you have headroom and sheds them the instant frames dip** — in small per-frame increments so you never see a pop. If it hits a performance ceiling it remembers it, but it keeps probing, and the moment your device proves it can do more (you closed a background tab, the scene got simpler) it lifts the cap again. The bird count is also seeded from your **screen resolution** — more pixels, more birds — so a phone and a 4K monitor each get a flock that fits.
 
+### Starting up without a freeze
+
+Building the scene is cheap — about 0.3 s of plain JavaScript. The expensive part is the
+*first frame*: Three.js compiles a shader program the first time it **draws** with it, and
+the first frame draws with all thirteen of them (341 KB of GLSL — the velocity shader alone
+is 106 KB) and uploads the 2752×1536 backdrop, some 17 MB of RGBA, besides. Run as one
+un-yielding task that wedged the tab for seconds, and because the main thread never came up
+for air the browser could not paint even the backdrop photo it had already downloaded: a
+black screen, and then everything at once.
+
+None of that work is gone. Only its shape changed — it is cut into pieces that hand control
+back to the browser in between. The photo is decoded and given a frame of its own first, so
+the scene is on screen before anything heavy starts; then the warm-up runs one chunk per
+animation frame, uploading the backdrop and creating the shader programs in groups.
+`KHR_parallel_shader_compile` is requested before the first program is linked, so where the
+driver supports it the links run on its own threads and the page only polls — without
+blocking — for the completion flag. By the time the real loop starts, everything is warm,
+and the birds fade in over the photo the way they always did.
+
+A sweep along the bottom edge marks the warm-up, but only if it takes longer than 600 ms —
+a quick machine never sees it. It animates `transform` and `opacity` alone, so the
+compositor owns it and it keeps moving even across a main-thread stall, which is exactly
+when a loading indicator has to stay believable. A *percentage* could not: a number has to
+be ticked by script, and script is the thing that is busy.
+
 ### Flocking without the impossible math
 
 A naïve flock of *N* birds where everyone checks everyone is *N²* comparisons — for 262,144 birds that's **~68 billion distance checks per frame**. Impossible on normal hardware.
