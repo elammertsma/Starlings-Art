@@ -659,7 +659,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.50.0 build 342<br />
+                    Version 0.50.0 build 345<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -992,9 +992,9 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.7,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.8,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 0.9,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
             ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 80,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
@@ -1039,7 +1039,7 @@
         const FPS_TARGET_CAP = 60;
         // Minimum gap between the two thresholds. Without it a high-refresh device lands with
         // MIN_FPS == MAX_FPS and the controller adds and removes on alternate samples.
-        const FPS_BAND_MIN_GAP = 5;
+        const FPS_BAND_MIN_GAP = 7;
 
         // Derive the add/remove thresholds from a peak measurement. Used by both the initial
         // calibration and the later "performance improved" recalibration, so the two can't drift.
@@ -1101,7 +1101,7 @@
         //
         // Try it live with ?timescale=2 before committing to a number - this changes how the
         // whole murmuration reads, and that is a judgement for the eye, not the spreadsheet.
-        const TIME_SCALE_DEFAULT = 1.8;   // 1.0 = shipped behaviour. Nothing changes until this does.
+        const TIME_SCALE_DEFAULT = 1.7;   // 1.8 / 1.0 = shipped behaviour. Nothing changes until this does.
         const TIME_SCALE_MAX_UDELTA = 1.5; // how coarse the integration may get before extra steps pay
         // TIME_SCALE_BASE is what "1.0x" on the speed slider means - the URL value or the
         // default above. The slider multiplies it, so the live TIME_SCALE is base x slider.
@@ -1399,7 +1399,7 @@
         const STARTING_BIRDS = MAX_BIRDS / 10; // 6.0
         const STARTING_BIRDS_RADIUS = STARTING_BIRDS / 500; // 70. How large the sphere of birds is at the start.
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
-        const PRETTY_NUMBER = 35000; // 22000 / The target number of birds that looks good at large resolutions.
+        const PRETTY_NUMBER = 22000; // 22000 / The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
         // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
@@ -2105,7 +2105,7 @@
         // count. Expect AT_MAX to bite through the middle of the range and fade out at the very
         // top. Also watch for banding as you raise it: separation range is pressure, and a
         // pressurised dense flock is what stratifies into horizontal sheets.
-        const COUNT_TUNING_SPACING_AT_ONE = 0.15; // 0.25 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
+        const COUNT_TUNING_SPACING_AT_ONE = 0.01; // 0.05 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
         const COUNT_TUNING_SPACING_AT_MAX = 1.00; // 1.00 / Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
         // COHESION - biases the pull-together share of the blend. With UNIFIED_NEIGHBOR_BLEND = 1.0
         // the three weights are RATIOS, not magnitudes, so this trades cohesion against separation
@@ -2401,12 +2401,12 @@
         //
         // The two fields are only evaluated separately when their SPEED or FREQUENCY differ -
         // see TURB_TWO_FIELDS - so leaving them matched costs nothing.
-        const TURBULENCE_XZ_WEIGHT = 0.01; // 0.20. Horizontal turbulence, before the bird-count scaling.
-        const TURBULENCE_XZ_SPEED = 0.2;   // 0.3. How fast the horizontal undulation travels.
+        const TURBULENCE_XZ_WEIGHT = 0.02; // 0.01. Horizontal turbulence, before the bird-count scaling.
+        const TURBULENCE_XZ_SPEED = 0.1;   // 0.2. How fast the horizontal undulation travels.
         const TURBULENCE_XZ_FREQUENCY = 0.003; // 0.005. Spatial scale: lower = broader, slower swells.
-        const TURBULENCE_Y_WEIGHT = 0.002;  // 0.01. Vertical turbulence - the rise and fall.
-        const TURBULENCE_Y_SPEED = 0.1;    // 0.2.
-        const TURBULENCE_Y_FREQUENCY = 0.002; // 0.005.
+        const TURBULENCE_Y_WEIGHT = 0.004;  // 0.002. Vertical turbulence - the rise and fall.
+        const TURBULENCE_Y_SPEED = 0.05;    // 0.1.
+        const TURBULENCE_Y_FREQUENCY = 0.002; // 0.002.
         // How much of each group is applied at the FLOOR and at the CEILING of the box, as a
         // multiplier on its weight, interpolated linearly with height. The shipped shader used
         // 1.2 at the bottom rising to 1.5 at the top for both, to stop the flock flattening out
@@ -2459,8 +2459,8 @@
         // Flapping //
 
         // Flap harder while actively accelerating (visual effort cue). Render-only.
-        const FLAP_EFFORT_THRESHOLD = 0.0005; // min per-step speed gain that counts as accelerating (1e9 disables)
-        const EFFORT_FLAP_GAIN      = 0.5;    // how strongly acceleration forces a full flap (0.0 = neutral)
+        const FLAP_EFFORT_THRESHOLD = 0.0005; // 0.0005 / min per-step speed gain that counts as accelerating (1e9 disables)
+        const EFFORT_FLAP_GAIN      = 0.8;    // 0.5 / how strongly acceleration forces a full flap (0.0 = neutral)
 
         // These knobs drive the repaired
         // model; each reverts to that always-on beat at the "neutral" value noted.
@@ -2469,7 +2469,7 @@
         // hard turn held LEVEL is expensive; a descending turn pays for itself out of altitude and is
         // quieted by FLAP_DIVE_GLIDE instead. 1.0 = a 60deg-equivalent level bank commands full effort.
         const FLAP_BANK_LOAD        = 1.0;  // 0.0 = bank angle has no effect on the beat (neutral)
-        const FLAP_DIVE_GLIDE       = 0.75; // how much a steep descent eases the beat off (0.0 = neutral)
+        const FLAP_DIVE_GLIDE       = 0.5; // 0.75 / how much a steep descent eases the beat off (0.0 = neutral)
         const FLAP_SNAP             = 0.35; // snappier downstroke under load; 0.0 = pure sine (neutral)
         const FLAP_SIZE_FREQUENCY   = 1.0;  // smaller birds beat faster (0.0 = one rate for all, neutral)
         // Wingbeat rate in real Hz. Real starlings run ~10-14Hz, but at 60fps that is ~5 frames per
@@ -2479,7 +2479,7 @@
         // 3.0Hz reproduces the previous hard-coded rate almost exactly: it maps to a phase speed of
         // 30.2-45.2 across the per-bird spread, where the old magic numbers gave 30-45. So this
         // change makes the rate expressible without altering the shipped look.
-        const FLAP_RATE_HZ       = 3.0;  // 3.0. Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
+        const FLAP_RATE_HZ       = 4.0;  // 3.0 / Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
 
         // -- The beat vs. flight state (see docs/WING_MORPHING.md, "The beat") --
         // One biological fact organises all of these: wingbeat FREQUENCY is nearly constant
@@ -2701,8 +2701,8 @@
         // slows its onset: speed is rate-limited (SPEED_ACCEL_PER_SEC 0.6 band/s), so a bird
         // needs ~0.5 s of flat-out acceleration to reach the full tuck and ~0.2 s to open again,
         // and a brief speed spike only gets it part way. No per-bird state needed for that.
-        const MORPH_FOLD_START  = 0.70;  // normalised speed where folding starts (was 0.55). Test 0.6-0.85.
-        const MORPH_FOLD_FULL   = 1.00;  // ...full dive tuck at the speed cap (was 0.92).
+        const MORPH_FOLD_START  = 0.85;  // 0.70 / normalised speed where folding starts (was 0.55). Test 0.6-0.85.
+        const MORPH_FOLD_FULL   = 1.00;  // 1.00 / ...full dive tuck at the speed cap (was 0.92).
                                          // folds visibly and the median bird stays spread. Tuned
                                          // against the LIVE percentiles in the FLAP_UCURVE note.
         const MORPH_FOLD_HAND   = 45.0;
