@@ -11813,9 +11813,12 @@ ${DEBUG_DISTRACT ? `
                 () => warmBirdMaterial(sunDensityMaterial),
                 () => warmScene([birdTrailMesh], scene, camera),
                 () => warmScene([waterReflector, waterWireframe, secretMesh], scene, camera),
+                // The two screen-space passes the frame loop actually draws with. NOT
+                // compositeMaterial: it is only what fullScreenQuad is constructed with,
+                // and animate() swaps one of these two in before the quad is ever
+                // rendered - so warming it would compile a program nothing draws.
                 () => {
                     warmQuadMaterial(blurMaterial);
-                    warmQuadMaterial(compositeMaterial);
                     warmQuadMaterial(birdCompositeMaterial);
                 },
             ];
