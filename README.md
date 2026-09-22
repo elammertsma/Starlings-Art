@@ -121,7 +121,7 @@ A full, categorised command reference lives in **[`docs/commands.md`](docs/comma
 | `npm run deploy:android` | Build a standalone debug APK and install it over ADB |
 | `npm run build:android` | Build a signed release `.aab` for the Play Store |
 | `npm run build:css` | Recompile `vendor/tailwind.css` from the classes used in the HTML (runs automatically before web/Android builds) |
-| `npm run vendor` | Download the JS libraries (Three.js, lucide, …) into `assets/vendor/` for offline builds |
+| `npm run vendor` | Download the JS libraries (Three.js, …) into `assets/vendor/` for offline builds |
 
 See [`docs/commands.md`](docs/commands.md) for the complete list, output paths, and signing instructions.
 

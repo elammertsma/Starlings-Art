@@ -42,7 +42,6 @@ const VENDOR_REWRITES = [
   [/https?:\/\/cdnjs\.cloudflare\.com\/[^"']*?three\.min\.js/g, 'vendor/three.min.js'],
   [/https?:\/\/unpkg\.com\/three@[^"']*?Reflector\.js/g, 'vendor/Reflector.js'],
   [/https?:\/\/cdn\.jsdelivr\.net\/[^"']*?GPUComputationRenderer\.js/g, 'vendor/GPUComputationRenderer.js'],
-  [/https?:\/\/unpkg\.com\/lucide@[^"']*/g, 'vendor/lucide.min.js'],
 ];
 
 /** Basenames of images used as app icon/splash/favicon — excluded from wallpaper assets. */
