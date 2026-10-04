@@ -2163,7 +2163,7 @@
         // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
         // time, while the targets still give it somewhere to go. The flip-front work on dev had
         // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
-        const TARGET_WEIGHT = 0.00; // 0.01 / Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.01; // 0.01 / Test 0.1 - 1.4. This is the attraction to the targets
         // Target B's share of TARGET_WEIGHT. 1.0 = both lures pull equally (the shipped
         // behaviour); 0.0 = target B is off entirely and the flock chases a single lure, which
         // is the simplest way to see what the second one contributes. The A/B affinity split
