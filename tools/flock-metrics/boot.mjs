@@ -63,12 +63,30 @@ export function parseArgs(argv) {
   }, []));
 }
 
+// Device emulation. The page branches on the user agent (isMobile: MAX_BIRDS is a quarter, the
+// default tier is High, the FPS governor starts lower) and sizes PRETTY_BIRDS from PHYSICAL pixels
+// and BOUNDARY_X from the aspect, so a phone is the viewport, the DPR AND the user agent together.
+const DESKTOP_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36';
+const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36';
+
+// Takes the FPS governor out of an experiment: the flock goes straight to its count (pretty, or
+// ?birds=N) and is never trimmed, as on a device fast enough to hold its frame rate. Without it
+// the governor reads the harness's throttled render rate as frame rate and stalls a pretty-mode
+// ramp - and on mobile it starts from STARTING_BIRDS (MAX_BIRDS / 10), below most pretty counts.
+export const FREEZE_GOVERNOR = [
+  ['let activeBoids = WALLPAPER_MODE ? MAX_BIRDS : STARTING_BIRDS;', 'let activeBoids = MAX_BIRDS;'],
+  ['if (fps < MIN_FPS && activeBoids > 1000) {', 'if (false) {'],
+];
+
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 // Builds the patched page, serves it, opens it, and returns once the flock has ramped to
 // `birds`. Everything the callers share lives here; what they do with the running page does not.
+// birds = 0 runs pretty mode (no ?birds=), so the count is the device's own PRETTY_BIRDS.
+// dpr / mobile emulate a device (see MOBILE_UA); freezeGovernor applies FREEZE_GOVERNOR.
 export async function bootPage({ variantName = 'baseline', birds = 1200, quality = 'low',
                                  width = 640, height = 400, renderEvery = 15, seed = 1,
+                                 dpr = 1, mobile = false, freezeGovernor = false, pageName = null,
                                  extraPatches = [], log = console.log }) {
   const variant = VARIANTS[variantName];
   if (!variant) throw new Error(`unknown variant ${variantName}; known: ${Object.keys(VARIANTS).join(', ')}`);
@@ -78,6 +96,7 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
   html = applyPatches(html, HARNESS_PATCHES, 'harness');
   html = applyPatches(html, variant.patches || [], variantName);
   html = applyPatches(html, extraPatches, 'extra');
+  if (freezeGovernor) html = applyPatches(html, FREEZE_GOVERNOR, 'freezeGovernor');
 
   const SITE = path.join(__dirname, 'site');
   fs.mkdirSync(SITE, { recursive: true });
@@ -85,7 +104,7 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
     const lp = path.join(SITE, link);
     if (!fs.existsSync(lp)) fs.symlinkSync(path.join(REPO, target), lp);
   }
-  const pageFile = `${variantName}.html`;
+  const pageFile = `${pageName || variantName}.html`;
   fs.writeFileSync(path.join(SITE, pageFile), html);
 
   const server = http.createServer((req, res) => {
@@ -108,8 +127,8 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
       '--enable-webgl', '--disable-dev-shm-usage', '--no-sandbox', '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding', '--mute-audio'],
   });
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1,
-    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36' });
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr,
+    userAgent: mobile ? MOBILE_UA : DESKTOP_UA, isMobile: mobile, hasTouch: mobile });
   const page = await context.newPage();
   page.on('pageerror', e => console.error('[pageerror]', e.message));
   page.on('console', m => { const t = m.text(); if (/error|warn|birdAudit|shader/i.test(t) && !/favicon/.test(t)) log('[console]', t.slice(0, 300)); });
@@ -135,7 +154,7 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
   }, { renderEvery, seed });
 
   const t0 = Date.now();
-  await page.goto(`http://127.0.0.1:${port}/${pageFile}?quality=${quality}&birds=${birds}`, { waitUntil: 'load', timeout: 240000 });
+  await page.goto(`http://127.0.0.1:${port}/${pageFile}?quality=${quality}${birds ? `&birds=${birds}` : ''}`, { waitUntil: 'load', timeout: 240000 });
 
   const simNow = () => page.evaluate(() => window.__vclock.now / 1000);
   async function waitSim(untilSec, label) {
@@ -150,8 +169,9 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
 
   let rampEnd = 0;
   for (;;) {
-    const st = await page.evaluate(() => { const D = window.starlingsDebug; return D && D.gpuCompute ? { t: window.__vclock.now / 1000, shown: D.shownBirds } : { t: window.__vclock.now / 1000, shown: -1 }; });
-    if (st.shown >= birds - 1) { rampEnd = st.t; break; }
+    const st = await page.evaluate(() => { const D = window.starlingsDebug; return D && D.gpuCompute ? { t: window.__vclock.now / 1000, shown: D.shownBirds, target: D.userBirdCount } : { t: window.__vclock.now / 1000, shown: -1, target: 0 }; });
+    const target = birds || st.target;
+    if (target > 0 && st.shown >= target - 1) { rampEnd = st.t; break; }
     if (st.t > 240) { await browser.close(); server.close(); throw new Error(`flock never reached count (shown ${st.shown})`); }
     await new Promise(r => setTimeout(r, 500));
   }

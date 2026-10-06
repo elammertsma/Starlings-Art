@@ -33,15 +33,16 @@ at about a tenth; three parallel lanes share the cores. Every rAF is exactly one
 step (a virtual clock replaces `performance.now`), so results do not depend on wall-clock speed,
 and the same `--seed` gives the same spawn and the same attractor schedule in every variant.
 
-## The three tools
+## The tools
 
 | Tool | Answers |
 |---|---|
 | `run.mjs` | What SHAPE is the flock? Edge sharpness, spacing, polarisation, sub-flocks. |
 | `propagation.mjs` | What do its DYNAMICS do? Do neighbours turn together, and does one bird's turn spread? |
 | `distraction.mjs` | Does an INITIATOR fly where it was told? Commanded heading vs. delivered, against a control. |
+| `bounce.mjs` | Does the flock WANDER or shuttle wall to wall - on this device? Reversals along x, time spent flying along x. |
 
-All three share `boot.mjs` (patch the page, serve it, headless Chromium on SwiftShader, virtual
+All of them share `boot.mjs` (patch the page, serve it, headless Chromium on SwiftShader, virtual
 clock, wait for the ramp). `PLAYWRIGHT_CHROMIUM`, or any `chromium-*` under
 `PLAYWRIGHT_BROWSERS_PATH`, is used in preference to downloading a browser.
 
@@ -72,6 +73,26 @@ readback stays in the page; only the compact per-bird series is transferred) and
   percentile: an initiator is not banking hard, it is banking DIFFERENTLY from the birds around
   it. A level test cannot separate the two in a flock where everyone banks hard; a contrast test
   can, which is what any "pay attention to that bird" rule should key off.
+
+### `bounce.mjs` — does it wander, or shuttle wall to wall?
+
+```bash
+node bounce.mjs --w 3440 --h 1440                                  # a desktop, Ultra, its pretty count
+node bounce.mjs --w 915 --h 412 --dpr 2.625 --mobile --trace       # a phone in landscape
+node bounce.mjs --w 412 --h 915 --dpr 2.625 --mobile               # ...and in portrait
+STARLINGS_HTML=/path/base.html node bounce.mjs --w 412 --h 915 --dpr 2.625 --mobile --name base
+```
+
+A phone is not just a small viewport: the page branches on the user agent (`MAX_BIRDS` is a
+quarter, the default tier is High), sizes `PRETTY_BIRDS` from PHYSICAL pixels and `BOUNDARY_X`
+from the aspect. `boot.mjs` takes `dpr` and `mobile` for that, and `birds = 0` runs pretty mode so
+the count is the device's own. The FPS governor is frozen by default (`FREEZE_GOVERNOR`), so the
+run measures the screen, not the harness's throttled render rate; `--governor` puts it back.
+
+Reports x-reversals per minute (with hysteresis, so jitter about zero is not a turn-around), the
+share of samples where the mean heading is mostly along x, polarisation, how far across the box the
+centre swings, and the flock's spread. `--trace` prints the centre's track. One seed of a chaotic
+system: differences under ~25% are noise.
 
 ### `distraction.mjs` — does the initiator go where it was sent?
 

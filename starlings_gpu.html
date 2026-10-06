@@ -2423,6 +2423,19 @@
         // two groups actually describe different fields.
         const TURB_TWO_FIELDS = (TURBULENCE_Y_SPEED !== TURBULENCE_XZ_SPEED) ||
                                 (TURBULENCE_Y_FREQUENCY !== TURBULENCE_XZ_FREQUENCY);
+        // Box-relative along X. The frequencies above are in WORLD units, but the box is not:
+        // BOUNDARY_X follows the screen's aspect, from 1,084 units either side on any screen wide
+        // enough to hit the cap down to ~400 on a portrait phone. At 0.003 one swell is ~2,100
+        // units, so a landscape box holds a full wavelength between its walls and a portrait box
+        // well under half of one - the whole box sat inside a single gust, which only drifted the
+        // flock one way while the bowl turned it back, and the flock shuttled wall to wall.
+        // Compressing x by however much the box narrowed keeps the same pattern of swells between
+        // the walls on every screen. Exactly 1.0 wherever BOUNDARY_X is at its cap, so landscape
+        // and desktop are untouched.
+        // Measured on a 412x915 phone, 11,537 birds, 150 s: time spent heading straight along x
+        // 44% -> 28%, and the flock's centre stays inside 65% of the half-width instead of 85%.
+        const TURB_BOX_RELATIVE_X = true; // false = the old world-space field on every screen.
+        let TURB_BOX_SCALE_X = 1.0; // Set in updateBoundaries().
 
 
 
@@ -3149,6 +3162,7 @@
             const maxBoundaryX = visibleHeight * BOUNDARY_HEIGHT_CAP_MULT;
             
             BOUNDARY_X = Math.min(targetBoundaryX, maxBoundaryX);
+            TURB_BOX_SCALE_X = TURB_BOX_RELATIVE_X ? maxBoundaryX / Math.max(BOUNDARY_X, 1e-6) : 1.0;
             BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
             if (aspect < 1) {
                 BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT + (1-aspect) * BASE_BOUNDARY_HEIGHT * 0.3;
@@ -5778,6 +5792,7 @@
             uniform float predatorActive;
             uniform float activeBoids;
             uniform mat3 turbRotationMatrix;
+            uniform float uTurbBoxScaleX;   // TURB_BOX_SCALE_X: 1.0 at the full-width box
             uniform float uDelta;
 
             // Pseudo-random function
@@ -6603,7 +6618,9 @@ ${updateNearestCode}
                 // Turbulence (Box-Aligned)
                 // We use a slightly different coordinate system for turbulence to ensure it's present at the top.
                 // By adding an offset based on the boundary height, we shift the phase of the sine waves.
-                vec3 tPos = boxLocalPos * turbRotationMatrix;
+                // x compressed by however much the box narrowed (see TURB_BOX_RELATIVE_X), so
+                // the same swells fit between the walls on a portrait screen as a landscape one.
+                vec3 tPos = vec3(boxLocalPos.x * uTurbBoxScaleX, boxLocalPos.yz) * turbRotationMatrix;
                 vec3 turb = vec3(0.0);
                 // Ensure turbulence is present at the top by using coordinates that don't zero out there
                 float yCoord = tPos.y - boundsData.y; // Height from bottom
@@ -8333,7 +8350,14 @@ ${DEBUG_DISTRACT ? `
             const scaleFactor = 0.5 * 0.35;
 
             const effectiveBoids = Math.min(MAX_BIRDS, Math.max(1, smoothActiveBoids));
-            const t = Math.max(0, Math.min(1, (effectiveBoids - 1) / (MAX_BIRDS - 1)));
+            // Fraction of an ABSOLUTE count, not of the device's MAX_BIRDS - the same fix BIRD_SIZE
+            // got (see BIRD_SIZE_MAX_COUNT). Its only consumer is the turbulence ramp below, and
+            // against the device cap a phone (cap 65,536) read its flock as 4x further up the
+            // ramp than a desktop flying the same count. Each at its own pretty count, a phone got
+            // 12% (against an ultrawide) to 21% (against 1080p) less horizontal turbulence and
+            // 21-35% less vertical, and the turbulence is what keeps the flock from shuttling
+            // wall to wall. Identical on desktop, where MAX_BIRDS already is this count.
+            const t = Math.max(0, Math.min(1, (effectiveBoids - 1) / (BIRD_SIZE_MAX_COUNT - 1)));
 
             // BIRD_SIZE: MAX_BIRD_SIZE at one bird, exactly 1.0 at PRETTY_BIRDS, MIN_BIRD_SIZE
             // at BIRD_SIZE_MAX_COUNT. Geometric interpolation on a LOG count axis either side of
@@ -8580,6 +8604,7 @@ ${DEBUG_DISTRACT ? `
             if (distractLocTarget) velocityUniforms["uDistractState"].value = distractLocTarget.texture;
             velocityUniforms["activeBoids"] = { value: activeBoids };
             velocityUniforms["turbRotationMatrix"] = { value: new THREE.Matrix3() };
+            velocityUniforms["uTurbBoxScaleX"] = { value: TURB_BOX_SCALE_X };
             velocityUniforms["uMinSpeed"] = { value: MIN_SPEED };
             velocityUniforms["uMaxSpeed"] = { value: MAX_SPEED };
             velocityUniforms["uMaxTurnAngle"] = { value: MAX_TURN_ANGLE };
@@ -10776,6 +10801,7 @@ ${DEBUG_DISTRACT ? `
                         velocityUniforms["tilt"].value.copy(tiltVector);
                         velocityUniforms["boundsData"].value.set(BOUNDARY_X, BOUNDARY_Y_OFFSET, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT, BOUNDARY_Z_MIN);
                         velocityUniforms["boundsZMax"].value = BOUNDARY_Z_MAX;
+                        velocityUniforms["uTurbBoxScaleX"].value = TURB_BOX_SCALE_X;
                         velocityUniforms["boundsTiltAngle"].value = BOUNDARY_TILT_ANGLE * Math.PI / 180;
                         
 
