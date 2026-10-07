@@ -1459,6 +1459,29 @@
         const BIRD_FADE_SECONDS = 6.0; // How long a single bird takes to fade in or out, in seconds.
         const BIRD_FADE_IN_DELAY = 1000; // Pause (ms) on initial load or a restart after being hidden
 
+        // -- Start-up -- //
+        // A cold start (load, or a reset after RESET_AFTER_HIDDEN_MS) used to BUILD the flock in
+        // front of the viewer: the edge above grew from one bird, at 50 birds/s and then 20%/s, so
+        // 22,000 birds took ~27 s to arrive and the flock was out of equilibrium for all of it.
+        // Each newcomer thawed beside a random donor with none of its real neighbours in its sort
+        // window, and every count-tuned value (spacing, size, speed, turbulence) swept from its
+        // one-bird end to its PRETTY_BIRDS end as the count rose. Measured at 4,093 birds, 4 s in:
+        // 201 birds on screen, polarisation 0.16, nearest neighbour 19 units away.
+        // Now the whole flock goes live in one step, as a cluster already at flight spacing and
+        // heading one way, and fades in as a body over BIRD_FADE_SECONDS (see globalFade). Same
+        // count, 1.5 s in: local alignment 0.94 - organised before the fade has got far. The
+        // slider and the frame-rate governor still grow and shrink the edge as before; this is
+        // only the cold start.
+        const START_AT_FULL_COUNT = true; // false = build the flock from one bird, as before.
+        // Mean spacing of the start-up cluster, world units, sized against the count it starts
+        // with (see startupSpawnRadius). The old fixed sphere - STARTING_BIRDS / 500, so 52 units
+        // on desktop and 13 on mobile - would pack a phone's 6,554 starting birds ~1 unit apart.
+        // Start near the settled spacing or a little looser, never denser: a packed start bursts
+        // outward and sprays strays, a loose one just draws in. At 4,093 birds the first 4 s peak
+        // at 5.7% strays from 6.0, 2.7% from 8.0 and 2.3% from 10.0 (settled flock: 1-2%), and
+        // 10.0 starts at the nearest-neighbour distance the flock settles to a second later.
+        const START_SPACING = 10.0;
+
 
         // == Bird Properties == //
         // -- Bird size -- //
@@ -8938,8 +8961,17 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
+        // Radius of the start-up cluster: START_SPACING apart, for the count the flock starts at -
+        // the same min(frame-rate cap, budget) the step loop jumps the edge to.
+        function startupSpawnRadius() {
+            if (!START_AT_FULL_COUNT) return STARTING_BIRDS_RADIUS;
+            const n = Math.max(1, Math.min(activeBoids, birdBudget()));
+            return START_SPACING * Math.cbrt(3 * n / (4 * Math.PI));
+        }
+
         function fillPositionTexture(texture) {
             const theArray = texture.image.data;
+            const spawnRadius = startupSpawnRadius();
             const localCenterZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
             const hingeY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2;
             const tiltRad = BOUNDARY_TILT_ANGLE * Math.PI / 180;
@@ -8951,7 +8983,7 @@ ${DEBUG_DISTRACT ? `
 
             let spawnId = 0;
             for (let k = 0, kl = theArray.length; k < kl; k += 4, spawnId++) {
-                const radius = STARTING_BIRDS_RADIUS * Math.cbrt(Math.random());
+                const radius = spawnRadius * Math.cbrt(Math.random());
                 const theta = Math.random() * 2 * Math.PI;
                 const phi = Math.acos(2 * Math.random() - 1);
                 
@@ -10701,6 +10733,18 @@ ${DEBUG_DISTRACT ? `
                         // fade-OUT and removes the spawn pop-in: a bird is revealed/hidden by
                         // the clip exactly as the soft edge reaches it (alpha ~0), instead of
                         // appearing/vanishing at the instantaneous target.
+                        // Cold start: the whole flock goes live in one step and fades in as a body
+                        // (see START_AT_FULL_COUNT). Re-seed the sort at once rather than after
+                        // SORT_RESEED_MIN_MS: the arrays are still in spawn order, so no bird's
+                        // window holds its neighbours. And re-tune now, not on the next rendered
+                        // frame, or this step flies the zero-bird values (twice the size, a
+                        // hundredth of the spacing).
+                        if (START_AT_FULL_COUNT && smoothActiveBoids === 0 && now >= birdFadeInAfter) {
+                            smoothActiveBoids = effectiveTarget;
+                            smoothFadeWindow = 0;
+                            sortSeedActive = -1;
+                            updateDynamicParameters();
+                        }
                         const edgeDist = effectiveTarget - smoothActiveBoids; // signed
                         // WALL time, deliberately: the bird-count ramp and its fade band are
                         // things the viewer watches, not things the flock does. TIME_SCALE must
@@ -11000,9 +11044,14 @@ ${DEBUG_DISTRACT ? `
                         }
 
                         // Compute Physics - over the live rows only, see updatePruneBound()
-                        updatePruneBound();
-                        gpuCompute.compute();
-                        didCompute = true;
+                        // Nothing flies before a cold start. The lookahead above would simulate 128
+                        // birds through the empty-sky pause with every other bird parked on one of
+                        // them, so the full flock would go live as 128 clumps.
+                        if (!START_AT_FULL_COUNT || smoothActiveBoids > 0) {
+                            updatePruneBound();
+                            gpuCompute.compute();
+                            didCompute = true;
+                        }
                     }
                 }
 
