@@ -107,9 +107,10 @@ an A/B rig: each entry is a patch applied to a scratch copy of the sim. **Change
 variant.** The jitter hunt compared five and found four made no difference while one accounted
 for nearly all of it — only visible because they were isolated.
 
-Give it enough time. A cold start puts the whole flock up at once (`START_AT_FULL_COUNT`), but
-its first few seconds are the start-up cluster relaxing, and a count change through the slider
-or the frame-rate governor still ramps the bird count - both read worse than the settled state.
+Give it enough time. A cold start simulates the whole flock from the first step
+(`START_AT_FULL_COUNT`) and only fades the birds in over `START_REVEAL_SECONDS`, but its first
+few seconds are the start-up cluster relaxing, and a count change through the slider or the
+frame-rate governor still ramps the bird count - both read worse than the settled state.
 
 **If Chrome will not start**, pass its flags through `STARLINGS_CHROME_FLAGS` rather than
 editing the tool — a container running as root needs `--no-sandbox`, a machine with no GPU
