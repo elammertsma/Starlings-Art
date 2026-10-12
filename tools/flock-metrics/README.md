@@ -41,6 +41,7 @@ and the same `--seed` gives the same spawn and the same attractor schedule in ev
 | `propagation.mjs` | What do its DYNAMICS do? Do neighbours turn together, and does one bird's turn spread? |
 | `distraction.mjs` | Does an INITIATOR fly where it was told? Commanded heading vs. delivered, against a control. |
 | `bounce.mjs` | Does the flock WANDER or shuttle wall to wall - on this device? Reversals along x, time spent flying along x. |
+| `coldstart.mjs` | Does a cold start fly as a flock from its first second - and down to what count? Shape at fixed times after the go-live. |
 
 All of them share `boot.mjs` (patch the page, serve it, headless Chromium on SwiftShader, virtual
 clock, wait for the ramp). `PLAYWRIGHT_CHROMIUM`, or any `chromium-*` under
@@ -93,6 +94,29 @@ Reports x-reversals per minute (with hysteresis, so jitter about zero is not a t
 share of samples where the mean heading is mostly along x, polarisation, how far across the box the
 centre swings, and the flock's spread. `--trace` prints the centre's track. One seed of a chaotic
 system: differences under ~25% are noise.
+
+### `coldstart.mjs` — how small can a starting flock be?
+
+```bash
+node coldstart.mjs --birds 1500 --checks 20                  # 1366x768, Low's own 20 checks, pivot = 1500
+node coldstart.mjs --birds 4000 --old --checks 20            # the start the cold start replaced
+node coldstart.mjs --birds 1000 --grow 4000 --checks 20      # start low, let the governor grow it
+node coldstart.mjs --birds 1500 --w 360 --h 800 --dpr 2 --mobile --checks 20
+```
+
+Pins the count, holds the virtual clock (`__stopAt` in `boot.mjs`) so every sample lands on its exact
+sim time after the go-live, and reports polarisation, local alignment, nearest-neighbour distance,
+strays and sub-flocks at each. `--pivot count` (the default) makes the count the COUNT_TUNING pivot
+as well, which is what a device whose own ceiling is that count gets; `--pivot screen` keeps the
+screen's pretty count as the pivot. `--old` is the yardstick: the flock grown from one bird.
+
+What it found (1366x768, Low's 20 checks, seed 1): every cold start from 250 to 4,000 birds is a
+flock within half a second - local alignment 0.93-0.98 and polarisation 0.86-0.99 through the first
+4 s, strays at most 4.6% - where the old start measured polarisation 0.28 (1,000 birds) and 0.16
+(4,000) at 4 s. Growing from 1,000 or 2,000 to 4,000 at the governor's pace stays as coherent as a
+fixed count. So the start-up mess was the ramp from one bird, not the count: a slow device can start
+small without it. Later dips (pol 0.4-0.7 around +12 s) appear in every run at the same moment -
+the shared attractor and wind schedule, not the start.
 
 ### `distraction.mjs` — does the initiator go where it was sent?
 
