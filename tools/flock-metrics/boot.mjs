@@ -86,12 +86,15 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 // dpr / mobile emulate a device (see MOBILE_UA); freezeGovernor applies FREEZE_GOVERNOR.
 // waitRamp = false returns as soon as the simulation exists instead, for a caller that wants
 // to watch the start itself (coldstart.mjs); stopAtMs holds the virtual clock at that time
-// until the caller moves window.__stopAt on.
+// until the caller moves window.__stopAt on. probe = true lets the page's device probe run;
+// off by default (?probe=0), because under the virtual clock it would time every frame at 0 ms
+// and only re-seed the flock, which moves the deterministic spawn off the one a run is
+// compared against.
 export async function bootPage({ variantName = 'baseline', birds = 1200, quality = 'low',
                                  width = 640, height = 400, renderEvery = 15, seed = 1,
                                  dpr = 1, mobile = false, freezeGovernor = false, pageName = null,
                                  extraPatches = [], waitRamp = true, stopAtMs = undefined,
-                                 log = console.log }) {
+                                 probe = false, log = console.log }) {
   const variant = VARIANTS[variantName];
   if (!variant) throw new Error(`unknown variant ${variantName}; known: ${Object.keys(VARIANTS).join(', ')}`);
 
@@ -161,7 +164,9 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
   }, { renderEvery, seed, stopAtMs });
 
   const t0 = Date.now();
-  await page.goto(`http://127.0.0.1:${port}/${pageFile}?quality=${quality}${birds ? `&birds=${birds}` : ''}`, { waitUntil: 'load', timeout: 240000 });
+  // quality = null leaves the tier to the page (its default, or the device probe's pick).
+  const query = [quality ? `quality=${quality}` : '', birds ? `birds=${birds}` : '', probe ? '' : 'probe=0'].filter(Boolean).join('&');
+  await page.goto(`http://127.0.0.1:${port}/${pageFile}${query ? '?' + query : ''}`, { waitUntil: 'load', timeout: 240000 });
 
   const simNow = () => page.evaluate(() => window.__vclock.now / 1000);
   async function waitSim(untilSec, label) {

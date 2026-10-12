@@ -17,6 +17,9 @@
 //                   own pretty-mode rate (5% of N per second), as it does when a device turns out to
 //                   have headroom. The pivot is N.
 //   --checks N      override the tier's maxChecks (the harness patches Low to 30; Low ships 20).
+//   --probe         let the page's device probe run first (pretty mode only). Under the virtual
+//                   clock it times every frame at 0 ms and so sizes nothing, but it still flies and
+//                   parks birds and re-seeds them before the go-live: this checks that start.
 //
 // A single run is one seed of a chaotic system; compare counts at the same seed, and treat small
 // differences as noise.
@@ -37,13 +40,14 @@ const MOBILE = !!args.mobile;
 const W = +(args.w || 1366), H = +(args.h || 768), DPR = +(args.dpr || 1);
 const QUALITY = args.quality || 'low';
 const AT = String(args.at || '0.5,1,2,3,4,6,8,12,16,20').split(',').map(Number);
-const NAME = args.name || `${OLD ? 'old' : 'cold'}_${BIRDS}${GROW ? `to${GROW}` : ''}_${PIVOT}_${W}x${H}${MOBILE ? '_m' : ''}`;
+const NAME = args.name || `${OLD ? 'old' : 'cold'}_${BIRDS}${GROW ? `to${GROW}` : ''}_${PIVOT}_${W}x${H}${MOBILE ? '_m' : ''}${args.probe ? '_probe' : ''}`;
 const OUT = args.out || path.join(__dirname, 'results', 'coldstart');
 fs.mkdirSync(OUT, { recursive: true });
 
 // When the flock went live: the first step past the empty-sky pause, on either start.
-const extraPatches = [['if (now >= birdFadeInAfter) {',
-                       'if (now >= birdFadeInAfter) { if (window.__liveAt === undefined) window.__liveAt = now;']];
+// (The regex also matches the page from before the device probe gated this line.)
+const extraPatches = [[/if \(now >= birdFadeInAfter( && !deviceProbePending)?\) \{/,
+                       'if (now >= birdFadeInAfter$1) { if (window.__liveAt === undefined) window.__liveAt = now;']];
 if (args.checks) extraPatches.push([new RegExp(`(${QUALITY}:\\s+\\{.*?)maxChecks: \\d+,`), `$1maxChecks: ${+args.checks},`]);
 if (OLD) extraPatches.push(['const START_AT_FULL_COUNT = true;', 'const START_AT_FULL_COUNT = false;']);
 // Pretty mode with the pivot pinned: the count the flock is tuned at is the count it flies.
@@ -59,12 +63,12 @@ if (GROW) {
 const { page, t0, close } = await bootPage({
   variantName, pageName: NAME, birds: PIVOT === 'count' ? 0 : BIRDS, quality: QUALITY,
   width: W, height: H, dpr: DPR, mobile: MOBILE, freezeGovernor: !GROW,
-  renderEvery: +(args.renderEvery || 15), seed: +(args.seed || 1), extraPatches, waitRamp: false,
+  renderEvery: +(args.renderEvery || 15), seed: +(args.seed || 1), extraPatches, waitRamp: false, probe: !!args.probe,
   stopAtMs: 900 });
 
 // The clock is held just short of the go-live (the pause is BIRD_FADE_IN_DELAY from a virtual
-// t = 0), then stepped on in slices shorter than the first sample until the flock is live, so
-// every sample below lands on its exact sim time.
+// t = 0, and the device probe can hold it longer), then stepped on in slices shorter than the
+// first sample until the flock is live, so every sample below lands on its exact sim time.
 const holdUntil = async (ms) => {
   await page.evaluate((ms) => { window.__stopAt = ms; }, ms);
   for (;;) {

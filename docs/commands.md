@@ -211,9 +211,32 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
+| `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked in the menu) with the screen's full flock, as before the probe. See below. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
 | `?wallpaper`, `?powersave` | Set by the Android wallpaper engine; not meant to be typed by hand |
+
+### The device probe — tier and flock size from the device itself
+
+At the end of the one-second empty-sky pause, once the photo is on screen, the sim times a few real
+frames of this device (offscreen, so nothing shows) at the flock the screen asks for and, if that does
+not fit, at a quarter of it, then fits frame cost = fixed + per bird × birds. From that it sets:
+
+- **the starting flock** — what fits in 80% of a 60 fps frame (`DEVICE_PROBE_START_SHARE`), never below
+  1,000 birds (`DEVICE_PROBE_MIN_BIRDS`) or above the screen's own pretty count;
+- **the most it may grow to** — what fits in a whole frame (`DEVICE_PROBE_CEILING_SHARE`); the frame-rate
+  governor adds birds up to it while the frame rate holds;
+- **the quality tier, on a device's first run only** — if the default tier cannot fly 60% of its own
+  pretty flock (`DEVICE_PROBE_TIER_SHARE`), it steps down to the highest tier it expects to, stores it
+  (`starlings_quality_auto` in localStorage) and reloads once. A tier picked in the menu or passed as
+  `?quality=` always wins and is never changed.
+
+Open the console for its one-line verdict (`Starlings device probe (…)`), or `?debug` for the DEVICE
+row; `starlingsDebug.deviceProbe` has the timed points. It never resizes an explicit `?birds=N` flock
+and never overrides a tier from `?quality=` or the menu, so with both in the URL it does not run at all;
+the live wallpaper never runs it. To see a first run again, clear the site's storage (or run
+`localStorage.removeItem('starlings_quality_auto')`) and open it in a new tab: a tab only ever reloads
+for a tier once.
 
 ### `?timescale` — how fast the flock flies
 

@@ -42,6 +42,7 @@ and the same `--seed` gives the same spawn and the same attractor schedule in ev
 | `distraction.mjs` | Does an INITIATOR fly where it was told? Commanded heading vs. delivered, against a control. |
 | `bounce.mjs` | Does the flock WANDER or shuttle wall to wall - on this device? Reversals along x, time spent flying along x. |
 | `coldstart.mjs` | Does a cold start fly as a flock from its first second - and down to what count? Shape at fixed times after the go-live. |
+| `probe.mjs` | What does the page's device probe decide for a given kind of device? Tier, starting count and ceiling, from a cost model. |
 
 All of them share `boot.mjs` (patch the page, serve it, headless Chromium on SwiftShader, virtual
 clock, wait for the ramp). `PLAYWRIGHT_CHROMIUM`, or any `chromium-*` under
@@ -102,6 +103,7 @@ node coldstart.mjs --birds 1500 --checks 20                  # 1366x768, Low's o
 node coldstart.mjs --birds 4000 --old --checks 20            # the start the cold start replaced
 node coldstart.mjs --birds 1000 --grow 4000 --checks 20      # start low, let the governor grow it
 node coldstart.mjs --birds 1500 --w 360 --h 800 --dpr 2 --mobile --checks 20
+node coldstart.mjs --birds 0 --pivot screen --probe          # the screen's own flock, after the device probe
 ```
 
 Pins the count, holds the virtual clock (`__stopAt` in `boot.mjs`) so every sample lands on its exact
@@ -117,6 +119,28 @@ flock within half a second - local alignment 0.93-0.98 and polarisation 0.86-0.9
 fixed count. So the start-up mess was the ramp from one bird, not the count: a slow device can start
 small without it. Later dips (pol 0.4-0.7 around +12 s) appear in every run at the same moment -
 the shared attractor and wind schedule, not the start.
+
+### `probe.mjs` — what does the device probe decide?
+
+```bash
+node probe.mjs                                   # every scenario, each in a fresh browser (a first run)
+node probe.mjs --only chromebook,budget-phone
+```
+
+The probe times real frames, which SwiftShader cannot stand in for (its 4x MSAA is software, so its
+tiers cost nothing like a GPU's). So each scenario describes a device by its frame cost, fixed + per
+bird * n, on every tier, and the probe's timer is patched to return that; everything else runs for
+real - the fit, the tier pick, the stored tier, the reload and the second run that sizes the flock.
+The scenarios are illustrative device classes, not measurements of particular hardware:
+
+| scenario | screen | tier | starts | ceiling | of |
+|---|---|---|---|---|---|
+| fast-desktop | 1920x1080 | Ultra | 9,209 | 9,209 | 9,209 |
+| mid-laptop | 1920x1080 | Ultra | 7,778 | 9,209 | 9,209 |
+| old-laptop | 1366x768 | Ultra | 2,133 | 3,467 | 4,659 |
+| chromebook | 1366x768 | Ultra -> Medium (reload) | 2,611 | 3,722 | 4,193 |
+| budget-phone | 360x800 @2 | High -> Medium (reload) | 1,870 | 2,796 | 4,605 |
+| software-gl | 1366x768 | Ultra -> Low (reload) | 1,000 | 1,000 | 3,727 |
 
 ### `distraction.mjs` — does the initiator go where it was sent?
 

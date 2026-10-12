@@ -139,6 +139,16 @@ sub-flocks and strays, with screenshots. Variants are constants-only patches in
 `summarize.mjs` tabulates it. Built for the edge-sharpness research in
 [FLOCK_EDGES.md](FLOCK_EDGES.md); see `tools/flock-metrics/README.md` for the metric definitions.
 
+`flock-metrics/coldstart.mjs` watches a cold start itself: it holds the virtual clock so samples land
+at exact times after the go-live, and reports how organised the flock is at each, for any count and
+device - including the old start (`--old`, the flock grown from one bird) as the yardstick for
+chaos. `flock-metrics/probe.mjs` checks the page's device probe (`DEVICE_PROBE`): the probe times
+real frames, which SwiftShader cannot stand in for, so this tool describes a device by a frame-cost
+model, patches the probe's timer to return it, and runs everything else for real - the tier it picks,
+the reload, and the flock it sizes on the new tier. Both are in `tools/flock-metrics/README.md`, with
+what they found. The harness loads pages with `?probe=0` unless a tool asks for the probe, so the
+other tools keep their deterministic spawn.
+
 `flock-metrics/distraction.mjs` answers the one question about a distracted bird that reading the
 code cannot: **does an initiator fly where it was told?** The bank split resolves a steering
 command in the bird's own frame — the sideways part becomes a roll, lagged by
