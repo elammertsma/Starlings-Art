@@ -3,13 +3,15 @@
 // software, so its tiers do not cost what a GPU's do. This tool takes the timing out instead:
 // each scenario is a device described by its frame cost, fixed + per bird * n, on every tier,
 // and the probe's timer is patched to return that model, so everything ELSE runs for real - the
-// two-point fit, the tier pick, the stored tier, the one reload and the second run that sizes the
-// flock on the new tier. Every scenario gets a fresh browser, i.e. a first run.
+// two-point fit, the tier pick, the stored tier, the reloads, and each later run timing the tier
+// it landed on. Every scenario gets a fresh browser, i.e. a first run.
 //
 // Usage: node probe.mjs [--only NAME,NAME] [--renderEvery 30]
+// Prints, per scenario: the tiers the first run stepped through (each step a reload), the
+// screen's pretty flock and its frame on the final tier, and the cap if even Low cannot fly it.
 // Scenario costs are illustrative device CLASSES, not measurements of particular hardware. Their
-// per-tier ratios are deliberately not the page's DEVICE_PROBE_TIER_COST, so the second run shows
-// what happens when the page's estimate of a lighter tier is off.
+// per-tier ratios are deliberately not the page's DEVICE_PROBE_TIER_COST, so the runs after a
+// reload show what happens when the page's estimate of a lighter tier is off.
 import { bootPage, parseArgs } from './boot.mjs';
 
 const args = parseArgs(process.argv.slice(2));
@@ -42,33 +44,28 @@ for (const sc of SCENARIOS) {
   const { page, close } = await bootPage({ variantName: 'baseline', pageName: `probe_${sc.name}`, birds: 0, quality: null,
     width: sc.w, height: sc.h, dpr: sc.dpr, mobile: sc.mobile, renderEvery: +(args.renderEvery || 30),
     extraPatches: [patch], waitRamp: false, probe: true, log: () => {} });
-  const runs = [];
+  // Every run that picks a lighter tier reloads at once, too fast to poll, so the steps come from
+  // the tab's own record of them ('ultra>medium>low'); the run that does not reload is the last.
+  let last = null;
   const deadline = Date.now() + 15 * 60 * 1000;
   for (;;) {
     let st = null;
     try {
       st = await page.evaluate(() => ({ probe: window.starlingsDebug && window.starlingsDebug.deviceProbe,
-        q: window.starlingsDebug && window.starlingsDebug.quality,
-        // The first run reloads the moment it has picked a lighter tier, too fast to poll; the
-        // tab's reload guard records the step it took ('ultra>medium').
-        reloaded: sessionStorage.getItem('starlings_probe_reload') }));
+        steps: sessionStorage.getItem('starlings_probe_steps') }));
     } catch (e) { /* mid-reload */ }
-    // A first run that picked a lighter tier reloads; the run after it is the final decision.
-    if (st && st.probe && !(st.probe.tierPick && st.probe.tierPick !== st.probe.tier)) { runs.push(st); break; }
+    if (st && st.probe && !(st.probe.tierPick && st.probe.tierPick !== st.probe.tier)) { last = st; break; }
     if (Date.now() > deadline) throw new Error(`${sc.name}: no final probe result`);
     await new Promise(r => setTimeout(r, 500));
   }
   await close();
-  const last = runs[runs.length - 1], f = last.probe;
-  const [firstTier, picked] = last.reloaded ? last.reloaded.split('>') : [f.tier, f.tierPick || f.tier];
+  const f = last.probe;
+  const M = sc.cost[f.tier];
   const row = { name: sc.name, screen: `${sc.w}x${sc.h}@${sc.dpr}${sc.mobile ? ' mobile' : ''}`,
-    firstTier, picked, finalTier: f.tier, want: f.want,
-    start: f.start, ceiling: f.ceiling, fixedMs: f.fixedMs, perBirdUs: f.perBirdUs,
-    // The flock's real frame on the tier it ended up on, per the scenario's own model.
-    startMs: sc.cost[f.tier].fixed + sc.cost[f.tier].perBird * f.start,
-    ceilingMs: sc.cost[f.tier].fixed + sc.cost[f.tier].perBird * f.ceiling };
+    steps: last.steps || f.tier, tier: f.tier, want: f.want, fits: f.fits, cap: f.cap,
+    // The pretty flock's frame on the tier it ended up on, per the scenario's own model.
+    prettyMs: M.fixed + M.perBird * f.want };
   results.push(row);
-  console.log(`${row.name.padEnd(13)} ${row.screen.padEnd(20)} ${row.firstTier} -> ${row.picked}` +
-    `${row.picked !== row.firstTier ? ' (reload)' : ''} | fit ${row.fixedMs.toFixed(1)} ms + ${row.perBirdUs.toFixed(2)} us/bird | ` +
-    `starts ${row.start} (${row.startMs.toFixed(1)} ms), ceiling ${row.ceiling} (${row.ceilingMs.toFixed(1)} ms) of ${row.want}`);
+  console.log(`${row.name.padEnd(13)} ${row.screen.padEnd(20)} ${row.steps.padEnd(19)} | pretty ${row.want} birds ` +
+    `${row.prettyMs.toFixed(1)} ms on ${row.tier}` + (row.cap !== undefined ? ` | flock capped at ${row.cap}` : ''));
 }

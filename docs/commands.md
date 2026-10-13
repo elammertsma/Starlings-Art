@@ -211,32 +211,40 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
-| `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked in the menu) with the screen's full flock, as before the probe. See below. |
+| `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked in the menu), whatever the device. See below. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
 | `?wallpaper`, `?powersave` | Set by the Android wallpaper engine; not meant to be typed by hand |
 
-### The device probe — tier and flock size from the device itself
+### The start, and the device probe
 
-At the end of the one-second empty-sky pause, once the photo is on screen, the sim times a few real
-frames of this device (offscreen, so nothing shows) at the flock the screen asks for and, if that does
-not fit, at a quarter of it, then fits frame cost = fixed + per bird × birds. From that it sets:
+**The start.** After a one-second empty sky the flock goes live as an organised cluster of 250 birds
+(`STARTING_BIRDS`, on every device and in every mode), fades in bird by bird, scattered through the
+flock (`START_REVEAL_SECONDS`), and then grows to its count at the rate the original start did: 50
+birds/s, then 20% of the flock per second. While it grows it is tuned as the flock it is growing into
+(`START_TUNED_AS_TARGET`) — bird size, neighbour radii and speed are those of its final count — because
+a 250-bird flock tuned for its own size, far below the screen's pretty count, loses its local
+alignment within seconds.
 
-- **the starting flock** — what fits in 80% of a 60 fps frame (`DEVICE_PROBE_START_SHARE`), never below
-  1,000 birds (`DEVICE_PROBE_MIN_BIRDS`) or above the screen's own pretty count;
-- **the most it may grow to** — what fits in a whole frame (`DEVICE_PROBE_CEILING_SHARE`); the frame-rate
-  governor adds birds up to it while the frame rate holds;
-- **the quality tier, on a device's first run only** — if the default tier cannot fly 60% of its own
-  pretty flock (`DEVICE_PROBE_TIER_SHARE`), it steps down to the highest tier it expects to, stores it
-  (`starlings_quality_auto` in localStorage) and reloads once. A tier picked in the menu or passed as
-  `?quality=` always wins and is never changed.
+**The device probe.** At the end of the empty-sky pause, once the photo is on screen, the sim times a
+few real frames of this device (offscreen, so nothing shows) at the screen's pretty flock. The pretty
+flock always applies; the probe only decides what gives way if the device cannot fly it:
+
+- **the quality tier, on a device's first run** — if the pretty flock does not hold 50 fps
+  (`DEVICE_PROBE_FPS`, the governor's own floor), the probe steps down to the highest tier it expects
+  to, stores it (`starlings_quality_auto` in localStorage) and reloads. Each run times the tier it is
+  on, so a step that fell short is followed by another, down to Low. Later runs open on the stored tier.
+  A tier picked in the menu or passed as `?quality=` always wins and is never changed;
+- **the bird count, only when the tier cannot give** — Low, or a tier the visitor chose: the
+  frame-rate governor's cap comes down to what does hold 50 fps (never below 1,000), so the flock grows
+  only that far.
 
 Open the console for its one-line verdict (`Starlings device probe (…)`), or `?debug` for the DEVICE
-row; `starlingsDebug.deviceProbe` has the timed points. It never resizes an explicit `?birds=N` flock
-and never overrides a tier from `?quality=` or the menu, so with both in the URL it does not run at all;
-the live wallpaper never runs it. To see a first run again, clear the site's storage (or run
-`localStorage.removeItem('starlings_quality_auto')`) and open it in a new tab: a tab only ever reloads
-for a tier once.
+row; `starlingsDebug.deviceProbe` has the timed points. It never resizes an explicit `?birds=N` flock,
+so with both `?birds=` and `?quality=` in the URL it does not run at all; the live wallpaper never runs
+it. To see a first run again, clear the site's storage (or run
+`localStorage.removeItem('starlings_quality_auto')`) and open it in a new tab: a tab only ever steps
+down.
 
 ### `?timescale` — how fast the flock flies
 

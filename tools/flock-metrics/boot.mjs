@@ -72,9 +72,10 @@ const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (
 // Takes the FPS governor out of an experiment: the flock goes straight to its count (pretty, or
 // ?birds=N) and is never trimmed, as on a device fast enough to hold its frame rate. Without it
 // the governor reads the harness's throttled render rate as frame rate and stalls a pretty-mode
-// ramp - and on mobile it starts from STARTING_BIRDS (MAX_BIRDS / 10), below most pretty counts.
+// ramp - and on mobile it starts from FPS_CAP_START (MAX_BIRDS / 10), below most pretty counts.
 export const FREEZE_GOVERNOR = [
-  ['let activeBoids = WALLPAPER_MODE ? MAX_BIRDS : STARTING_BIRDS;', 'let activeBoids = MAX_BIRDS;'],
+  // (The cap's starting value was named STARTING_BIRDS before the 250-bird start took the name.)
+  [/let activeBoids = WALLPAPER_MODE \? MAX_BIRDS : (STARTING_BIRDS|FPS_CAP_START);/, 'let activeBoids = MAX_BIRDS;'],
   ['if (fps < MIN_FPS && activeBoids > 1000) {', 'if (false) {'],
 ];
 
