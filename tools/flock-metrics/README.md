@@ -150,11 +150,11 @@ node probe.mjs --only chromebook,budget-phone
 The probe times real frames, which SwiftShader cannot stand in for (its 4x MSAA is software, so its
 tiers cost nothing like a GPU's). So each scenario describes a device by its frame cost, fixed + per
 bird * n, on every tier, and the probe's timer is patched to return that; everything else runs for
-real - the fit, the tiers it steps through, the reloads, and the cap when even Low cannot fly the
-pretty flock. The scenarios are illustrative device classes, not measurements of particular hardware,
+real - the fit, the tiers it steps through (each a live switch, then timed in turn), and the cap
+when even Low cannot fly the pretty flock. The scenarios are illustrative device classes, not measurements of particular hardware,
 and their lighter tiers deliberately do not cost what the page's DEVICE_PROBE_TIER_COST expects:
 
-| scenario | screen | tiers (each step a reload) | the pretty flock on the final tier |
+| scenario | screen | tiers it timed (each step a live switch) | the pretty flock on the final tier |
 |---|---|---|---|
 | fast-desktop | 1920x1080 | Ultra | 9,209 birds in 2.9 ms |
 | mid-laptop | 1920x1080 | Ultra | 9,209 birds in 15.1 ms |

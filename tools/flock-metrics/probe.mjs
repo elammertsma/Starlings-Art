@@ -3,15 +3,15 @@
 // software, so its tiers do not cost what a GPU's do. This tool takes the timing out instead:
 // each scenario is a device described by its frame cost, fixed + per bird * n, on every tier,
 // and the probe's timer is patched to return that model, so everything ELSE runs for real - the
-// two-point fit, the tier pick, the stored tier, the reloads, and each later run timing the tier
-// it landed on. Every scenario gets a fresh browser, i.e. a first run.
+// two-point fit, the tier pick, the live switch to it, the timing of that tier in turn, and the
+// stored tier. Every scenario gets a fresh browser, i.e. a first run.
 //
 // Usage: node probe.mjs [--only NAME,NAME] [--renderEvery 30]
-// Prints, per scenario: the tiers the first run stepped through (each step a reload), the
+// Prints, per scenario: the tiers the probe timed, in order (each step a live switch), the
 // screen's pretty flock and its frame on the final tier, and the cap if even Low cannot fly it.
 // Scenario costs are illustrative device CLASSES, not measurements of particular hardware. Their
-// per-tier ratios are deliberately not the page's DEVICE_PROBE_TIER_COST, so the runs after a
-// reload show what happens when the page's estimate of a lighter tier is off.
+// per-tier ratios are deliberately not the page's DEVICE_PROBE_TIER_COST, so the steps after the
+// first show what happens when the page's estimate of a lighter tier is off.
 import { bootPage, parseArgs } from './boot.mjs';
 
 const args = parseArgs(process.argv.slice(2));
@@ -44,25 +44,19 @@ for (const sc of SCENARIOS) {
   const { page, close } = await bootPage({ variantName: 'baseline', pageName: `probe_${sc.name}`, birds: 0, quality: null,
     width: sc.w, height: sc.h, dpr: sc.dpr, mobile: sc.mobile, renderEvery: +(args.renderEvery || 30),
     extraPatches: [patch], waitRamp: false, probe: true, log: () => {} });
-  // Every run that picks a lighter tier reloads at once, too fast to poll, so the steps come from
-  // the tab's own record of them ('ultra>medium>low'); the run that does not reload is the last.
-  let last = null;
+  // The probe steps down live, a frame per tier, and publishes its result once it is done.
+  let f = null;
   const deadline = Date.now() + 15 * 60 * 1000;
   for (;;) {
-    let st = null;
-    try {
-      st = await page.evaluate(() => ({ probe: window.starlingsDebug && window.starlingsDebug.deviceProbe,
-        steps: sessionStorage.getItem('starlings_probe_steps') }));
-    } catch (e) { /* mid-reload */ }
-    if (st && st.probe && !(st.probe.tierPick && st.probe.tierPick !== st.probe.tier)) { last = st; break; }
-    if (Date.now() > deadline) throw new Error(`${sc.name}: no final probe result`);
+    f = await page.evaluate(() => window.starlingsDebug && window.starlingsDebug.deviceProbe);
+    if (f) break;
+    if (Date.now() > deadline) throw new Error(`${sc.name}: no probe result`);
     await new Promise(r => setTimeout(r, 500));
   }
   await close();
-  const f = last.probe;
   const M = sc.cost[f.tier];
   const row = { name: sc.name, screen: `${sc.w}x${sc.h}@${sc.dpr}${sc.mobile ? ' mobile' : ''}`,
-    steps: last.steps || f.tier, tier: f.tier, want: f.want, fits: f.fits, cap: f.cap,
+    steps: f.steps.map(s => s.tier).join('>'), tier: f.tier, want: f.want, fits: f.fits, cap: f.cap,
     // The pretty flock's frame on the tier it ended up on, per the scenario's own model.
     prettyMs: M.fixed + M.perBird * f.want };
   results.push(row);

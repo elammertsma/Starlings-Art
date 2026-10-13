@@ -147,8 +147,8 @@ otherwise: what a visitor gets is a flock tuned against the screen's pretty coun
 behaves very differently against that than against its own count. `flock-metrics/probe.mjs` checks
 the page's device probe (`DEVICE_PROBE`): the probe times real frames, which SwiftShader cannot stand
 in for, so this tool describes a device by a frame-cost model, patches the probe's timer to return
-it, and runs everything else for real - the tiers it steps through, the reloads, and the cap it sets
-when even Low cannot fly the pretty flock. Both are in `tools/flock-metrics/README.md`, with what they
+it, and runs everything else for real - the tiers it steps through (each a live switch, timed in
+turn), and the cap it sets when even Low cannot fly the pretty flock. Both are in `tools/flock-metrics/README.md`, with what they
 found. The harness loads pages with `?probe=0` unless a tool asks for the probe, so the other tools
 keep their deterministic spawn.
 

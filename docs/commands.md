@@ -231,20 +231,30 @@ few real frames of this device (offscreen, so nothing shows) at the screen's pre
 flock always applies; the probe only decides what gives way if the device cannot fly it:
 
 - **the quality tier, on a device's first run** — if the pretty flock does not hold 50 fps
-  (`DEVICE_PROBE_FPS`, the governor's own floor), the probe steps down to the highest tier it expects
-  to, stores it (`starlings_quality_auto` in localStorage) and reloads. Each run times the tier it is
-  on, so a step that fell short is followed by another, down to Low. Later runs open on the stored tier.
+  (`DEVICE_PROBE_FPS`, the governor's own floor), the probe switches, live, to the highest tier it
+  expects to, and times that one too, so a step that fell short is followed by another, down to Low.
+  The tier it ends on is stored (`starlings_quality_auto` in localStorage), and later runs open on it.
   A tier picked in the menu or passed as `?quality=` always wins and is never changed;
 - **the bird count, only when the tier cannot give** — Low, or a tier the visitor chose: the
   frame-rate governor's cap comes down to what does hold 50 fps (never below 1,000), so the flock grows
   only that far.
 
 Open the console for its one-line verdict (`Starlings device probe (…)`), or `?debug` for the DEVICE
-row; `starlingsDebug.deviceProbe` has the timed points. It never resizes an explicit `?birds=N` flock,
-so with both `?birds=` and `?quality=` in the URL it does not run at all; the live wallpaper never runs
-it. To see a first run again, clear the site's storage (or run
-`localStorage.removeItem('starlings_quality_auto')`) and open it in a new tab: a tab only ever steps
-down.
+row; `starlingsDebug.deviceProbe` has each tier it timed (`steps`). It never resizes an explicit
+`?birds=N` flock, so with both `?birds=` and `?quality=` in the URL it does not run at all; the live
+wallpaper never runs it. To see a first run again, clear the site's storage (or run
+`localStorage.removeItem('starlings_quality_auto')` and `localStorage.removeItem('starlings_quality')`)
+and reload.
+
+**Switching quality.** The menu and the TV remote's Up/Down switch the tier on the running page — no
+reload, and the flock flies on — with a short crossfade from the old tier's last frame
+(`QUALITY_FADE_MS`). A tier with another `maxChecks` needs its own velocity shader; where the browser
+has `KHR_parallel_shader_compile` it is compiled in the background first, so the old tier keeps flying
+until it is ready (the menu shows the new tier at once). Without it, the compile happens at the switch
+and shows as a brief hold on the old frame before the crossfade. Every tier's shader is kept once
+built, so switching back is immediate. From the console: `starlingsDebug.setQuality('low')`, and
+`starlingsDebug.quality` for the tier, its source and whether a switch is compiling or fading. The live
+wallpaper still takes its tier from its URL and reloads for a new one.
 
 ### `?timescale` — how fast the flock flies
 
