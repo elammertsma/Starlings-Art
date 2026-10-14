@@ -439,6 +439,27 @@
             pointer-events: none;
             line-height: 1.6;
         }
+        #debug-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+        }
+        /* The panel lets taps through to the flock; the copy button takes its own. */
+        #debug-copy {
+            pointer-events: auto;
+            font: inherit;
+            font-weight: normal;
+            color: inherit;
+            background: transparent;
+            border: 1px solid rgba(255, 216, 184, 0.35);
+            border-radius: 6px;
+            padding: 0 8px;
+            cursor: pointer;
+        }
+        #debug-copy:active {
+            background: rgba(255, 216, 184, 0.15);
+        }
         /* Quality selector (mobile): top-center, below the notch. Shown via JS only on mobile. */
         #ui-top-center {
             position: absolute;
@@ -579,7 +600,8 @@
                 <i data-lucide="layout-list"></i>
             </button>
             <div id="debug-panel" class="mt-2">
-                <div class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters</div>
+                <div id="debug-head" class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters
+                    <button id="debug-copy" type="button" title="Copy every row, to paste into a bug report">Copy</button></div>
                 <div>BIRD_SIZE: <span id="val-bird-size">--</span></div>
                 <div>SEP_DIST_SQ: <span id="val-sep-dist">--</span></div>
                 <div>COH_DIST_SQ: <span id="val-coh-dist">--</span></div>
@@ -595,8 +617,10 @@
                 <div>SCALE: <span id="val-world-scale">--</span></div>
                 <div>TIMESCALE: <span id="val-timescale">--</span></div>
                 <div>CLOCK: <span id="val-clock">--</span></div>
+                <div>BUILD: <span id="val-build">--</span></div>
                 <div>DEVICE: <span id="val-device">--</span></div>
                 <div>GPU: <span id="val-gpu">--</span></div>
+                <div>PRECISION: <span id="val-precision">--</span></div>
                 <div>FLOCK: <span id="val-flock">--</span></div>
             </div>
         </div>
@@ -3594,12 +3618,8 @@
         //
         // The array is already Morton-sorted with inactive birds carrying a key above every real
         // Morton code (see keyAt below), so the live birds are contiguous at the HEAD - and a
-        // prefix of a row-major texture is a rectangle. A viewport of whole rows covers the live
-        // set exactly, and the rest of the texture is simply never shaded. That rest has to come
-        // through every pass untouched - it holds the parked birds, in spawn-ID order, that come
-        // alive next - so the passes draw through the viewport and never clear. This used to be
-        // a scissor, with three's usual clear before each pass; see initComputeRenderer for what
-        // that clear did on an Adreno 740.
+        // prefix of a row-major texture is a rectangle. A scissor rectangle of whole rows covers
+        // the live set exactly, and the rest of the texture is simply never shaded.
         //
         // The bound is the largest of everything that can read a texel this frame. activeBoids
         // alone is NOT safe: deactivated birds stranded mid-array push live ones above the current
@@ -3632,11 +3652,12 @@
         }
 
         // rows = 0 (or the full height) means "cover everything" - what the bitonic sweep needs.
-        // The compute quad fills the viewport, so it shades exactly rows [0, rows); gl_FragCoord
-        // stays in texel units, so the shaders' texel indices are unchanged.
         function setPruneRows(rows) {
             const full = !rows || rows >= WIDTH;
-            for (const rt of pruneTargets()) rt.viewport.set(0, 0, WIDTH, full ? WIDTH : rows);
+            for (const rt of pruneTargets()) {
+                if (full) { rt.scissorTest = false; }
+                else { rt.scissor.set(0, 0, WIDTH, rows); rt.scissorTest = true; }
+            }
             pruneRows = full ? WIDTH : rows;
         }
 
@@ -4795,6 +4816,44 @@
                 });
             }
 
+            // Copies every row of the panel as text, with what a bug report needs around it: the
+            // address, the browser, the screen, and the FPS / Birds readout. The FLOCK row is
+            // refreshed first, since it is otherwise up to a second old.
+            const debugCopy = document.getElementById('debug-copy');
+            if (debugCopy && debugPanel) {
+                debugCopy.addEventListener('click', async () => {
+                    try { refreshFlockHealth(performance.now()); } catch (e) { /* the rows as they stand */ }
+                    const line = (el) => el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
+                    const rows = Array.from(debugPanel.children).slice(1).map(line);
+                    const text = [
+                        `Starlings ?debug ${new Date().toISOString()}`,
+                        location.href,
+                        navigator.userAgent,
+                        `screen ${screen.width}x${screen.height} @${window.devicePixelRatio}, window ${window.innerWidth}x${window.innerHeight}`,
+                        line(document.getElementById('fps-counter')),
+                        ...rows
+                    ].filter(Boolean).join('\n');
+                    let copied = false;
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        copied = true;
+                    } catch (e) {
+                        // No async clipboard (an older WebView, say): the selection way.
+                        const area = document.createElement('textarea');
+                        area.value = text;
+                        area.setAttribute('readonly', '');
+                        area.style.position = 'fixed';
+                        area.style.opacity = '0';
+                        document.body.appendChild(area);
+                        area.select();
+                        try { copied = document.execCommand('copy'); } catch (e2) { copied = false; }
+                        area.remove();
+                    }
+                    debugCopy.textContent = copied ? 'Copied' : 'Copy failed';
+                    setTimeout(() => { debugCopy.textContent = 'Copy'; }, 1500);
+                });
+            }
+
             if (prettyToggle) {
                 prettyToggle.addEventListener('click', () => {
                     // Resets the SPEED too - it is the "put it back how it was" control, and
@@ -5098,7 +5157,7 @@
         // resolves each slot's spawn ID to a world position the same way the tap-to-inspect pick
         // does, with a one-point-per-bird pass into a tiny target.
         let distractMarkers = null, distractLocTarget = null;
-        let distractLocScene = null, distractLocPoints = null, distractLocMaterial = null, distractZeroMaterial = null;
+        let distractLocScene = null, distractLocPoints = null, distractLocMaterial = null;
         const distractLocBuf = new Float32Array(DISTRACT_MAX * 2 * 4);   // pixel 2i position, 2i+1 velocity
         let distractStateRow = 0;   // which history row the state pass wrote last (see REACTION_TIME_MS)
         let debugSun;
@@ -5787,6 +5846,29 @@
         `;
 
         // --- GPGPU Shaders ---
+
+        // Every texture read in our shaders is at full precision. three r128 heads a shader with
+        // precision statements for float and int only, so its samplers keep GLSL ES's default,
+        // lowp, and a texture lookup returns values at its sampler's precision. A desktop GPU and
+        // SwiftShader compute everything at fp32 whatever the qualifier says, so no PC and no
+        // headless run ever showed it. A phone GPU takes it literally: an Adreno 740 read the
+        // RGBA32F state at half precision, which holds whole numbers exactly only to 2,048 and
+        // stops at 65,504. Spawn IDs past 2,048 rounded onto their neighbours - two or more birds
+        // with one ID, the others gone (?debug's FLOCK row: 4,231 unique of 9,269 at the pretty
+        // count, exactly the half-precision values below it) - and every ID past 65,504, the
+        // parked tail included, saturated to 65,504, which at the cap is a live bird: tens of
+        // thousands of copies parked on one donor, bursting out as one tight clump beating its
+        // wings in step. Positions were rounded too, to a quarter unit and coarser.
+        // So every ShaderMaterial (GPUComputationRenderer's own included) gets sampler precision
+        // statements at the very top of both shaders, ahead of every sampler it declares -
+        // GPUComputationRenderer puts its dependency samplers first of all. At three's own float
+        // precision, which is highp wherever WebGL2, and so the sort, runs.
+        THREE.ShaderMaterial.prototype.onBeforeCompile = function (shader) {
+            const p = shader.precision || 'highp';
+            const head = `precision ${p} sampler2D;\nprecision ${p} samplerCube;\n`;
+            shader.vertexShader = head + shader.vertexShader;
+            shader.fragmentShader = head + shader.fragmentShader;
+        };
 
         // A per-bird random number in [0, 1) from a spawn ID (an exact integer, 0..262,143) and a
         // salt. Deliberately NOT the classic fract(sin(x) * k) on the raw ID: a GPU evaluates sin by
@@ -9000,21 +9082,6 @@ ${DEBUG_DISTRACT ? `
 
         function initComputeRenderer() {
             gpuCompute = new THREE.GPUComputationRenderer(WIDTH, WIDTH, renderer);
-            // No clear before a compute pass. Its full-screen quad writes every texel the pass
-            // covers anyway, so a clear can only ever reach texels the pass is meant to leave
-            // alone - and on an Adreno 740 it did. Scissored to the live rows (see setPruneRows),
-            // it still wiped rows past them, which held the parked birds next in line, and a
-            // wiped texel comes alive at the origin as a copy of bird #0 (#1 if the clear colour
-            // was opaque). ?debug's FLOCK row showed half the flock duplicated at the pretty count
-            // and nine in ten at the cap: birds vanishing, and a clump popping in near the centre,
-            // all beating in step.
-            const drawPass = gpuCompute.doRenderTarget;
-            gpuCompute.doRenderTarget = function (material, output) {
-                const autoClear = renderer.autoClear;
-                renderer.autoClear = false;
-                try { drawPass.call(this, material, output); }
-                finally { renderer.autoClear = autoClear; }
-            };
 
             const dtPosition = gpuCompute.createTexture();
             const dtVelocity = gpuCompute.createTexture();
@@ -10792,24 +10859,19 @@ ${DEBUG_DISTRACT ? `
             distractLocMaterial.uniforms.texturePosition.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
             distractLocMaterial.uniforms.textureVelocity.value = gpuCompute.getCurrentRenderTarget(velocityVariable).texture;
             distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
-            // Next row, round robin. Only that row is emptied and written; the others are the
-            // history the followers read back through. Emptied by drawing zeros through a
-            // viewport of that one row, not by a scissored clear: a GPU whose clear reaches past
-            // the scissor (see setPruneRows) would wipe the whole history with it. The points
-            // land on the row by themselves (see uRow), so they need no scissor either.
+            // Next row, round robin. Only that row is cleared and written; the others are the
+            // history the followers read back through.
             distractStateRow = (distractStateRow + 1) % DISTRACT_HISTORY;
             distractLocMaterial.uniforms.uRow.value = distractStateRow;
-            if (!distractZeroMaterial) distractZeroMaterial = gpuCompute.createShaderMaterial('void main() { gl_FragColor = vec4(0.0); }', {});
-            distractLocTarget.viewport.set(0, distractStateRow, DISTRACT_MAX * 2, 1);
-            gpuCompute.doRenderTarget(distractZeroMaterial, distractLocTarget);
-            distractLocTarget.viewport.set(0, 0, DISTRACT_MAX * 2, DISTRACT_HISTORY);
+            distractLocTarget.scissor.set(0, distractStateRow, DISTRACT_MAX * 2, 1);
+            distractLocTarget.scissorTest = true;
             const prevTarget = renderer.getRenderTarget();
-            const autoClear = renderer.autoClear;
             renderer.setRenderTarget(distractLocTarget);
-            renderer.autoClear = false;
-            try { renderer.render(distractLocScene, camera); }
-            finally { renderer.autoClear = autoClear; }
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            renderer.render(distractLocScene, camera);
             renderer.setRenderTarget(prevTarget);
+            distractLocTarget.scissorTest = false;
             velocityUniforms.uDistractState.value = distractLocTarget.texture;
             velocityUniforms.uDistractRow.value = distractStateRow;
         }
@@ -11115,6 +11177,47 @@ ${DEBUG_DISTRACT ? `
         // birds past the covered rows wait, and where a flock that lost track of its birds would
         // show them. For a GPU the headless tools cannot stand in for (docs/TESTING.md).
         let lastFlockHealth = 0;
+
+        // ?debug's PRECISION row. How this GPU computes mediump and lowp floats - mantissa bits:
+        // 23 is fp32, 10 is half precision - and a float texture read back through a sampler
+        // declared the way our shaders declare one, then through an explicitly lowp one. Spawn
+        // IDs only survive the first if it reads at full precision (see
+        // ShaderMaterial.prototype.onBeforeCompile); the second shows what this GPU does without.
+        function samplerPrecisionReport() {
+            const gl = renderer.getContext();
+            const bits = (shader, type) => {
+                const f = gl.getShaderPrecisionFormat(shader, type);
+                return f ? f.precision : '?';
+            };
+            const formats = `frag med ${bits(gl.FRAGMENT_SHADER, gl.MEDIUM_FLOAT)} low ${bits(gl.FRAGMENT_SHADER, gl.LOW_FLOAT)}, ` +
+                `vert med ${bits(gl.VERTEX_SHADER, gl.MEDIUM_FLOAT)} low ${bits(gl.VERTEX_SHADER, gl.LOW_FLOAT)} bits`;
+            const values = new Float32Array([2049, 4097, 65535, 262143, 1234.5678, -987.654, 0.1, 1 / 3]);
+            const tex = new THREE.DataTexture(values, 2, 1, THREE.RGBAFormat, THREE.FloatType);
+            tex.minFilter = tex.magFilter = THREE.NearestFilter;
+            tex.needsUpdate = true;
+            const target = new THREE.WebGLRenderTarget(2, 1, {
+                format: THREE.RGBAFormat, type: THREE.FloatType,
+                minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+                depthBuffer: false, stencilBuffer: false
+            });
+            const out = new Float32Array(values.length);
+            const readThrough = (declaration) => {
+                const m = gpuCompute.createShaderMaterial(declaration +
+                    '\nvoid main() { gl_FragColor = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); }', { uTex: { value: tex } });
+                gpuCompute.doRenderTarget(m, target);
+                renderer.readRenderTargetPixels(target, 0, 0, 2, 1, out);
+                m.dispose();
+                for (let i = 0; i < values.length; i++) {
+                    if (out[i] !== values[i]) return `${+values[i].toPrecision(8)} -> ${+out[i].toPrecision(8)}`;
+                }
+                return 'exact';
+            };
+            const ours = readThrough('uniform sampler2D uTex;');
+            const lowp = readThrough('uniform lowp sampler2D uTex;');
+            tex.dispose();
+            target.dispose();
+            return `${formats} | samplers: ours ${ours}, lowp ${lowp}`;
+        }
         let flockHealthPos = null, flockHealthVel = null;
         function refreshFlockHealth(now) {
             lastFlockHealth = now;
@@ -11125,6 +11228,17 @@ ${DEBUG_DISTRACT ? `
                     const ext = gl.getExtension('WEBGL_debug_renderer_info');
                     gpuEl.textContent = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
                 } catch (e) { gpuEl.textContent = '?'; }
+            }
+            const buildEl = document.getElementById('val-build');
+            if (buildEl && buildEl.textContent === '--') {
+                const info = document.getElementById('info-version');
+                const m = (info ? info.textContent : '').match(/Version\s+(\S+)\s+build\s+(\d+)/);
+                buildEl.textContent = m ? `${m[1]} build ${m[2]}` : '?';
+            }
+            const precisionEl = document.getElementById('val-precision');
+            if (precisionEl && precisionEl.textContent === '--' && gpuInitialized) {
+                try { precisionEl.textContent = samplerPrecisionReport(); }
+                catch (e) { precisionEl.textContent = '? ' + e.message; }
             }
             const el = document.getElementById('val-flock');
             if (!el || !gpuInitialized || !birdMesh) return;
@@ -11150,8 +11264,9 @@ ${DEBUG_DISTRACT ? `
                 if (i >= inst) undrawn++;
                 if (x * x + (y - c.y) * (y - c.y) + (z - c.z) * (z - c.z) <= r2) atStart++;
             }
-            // The most-copied bird says where duplicates came from: thousands of copies of #0 or
-            // #1 are wiped texels (see initComputeRenderer), a few copies each a half-done swap.
+            // The most-copied bird says where duplicates came from. IDs read at half precision
+            // (see ShaderMaterial.prototype.onBeforeCompile) duplicate from #2048 up, and pile up
+            // on #65504, the largest value half precision holds.
             let top = '';
             if (dup) {
                 let topId = 0;

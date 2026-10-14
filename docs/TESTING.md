@@ -204,32 +204,34 @@ randomness off `idHash` (`ID_HASH_GLSL` in the sim) or keep the argument small t
 shader's `idSeed` does. To see what hardware would, wrap the argument the way its GPU does in a
 scratch copy: `sin(fract(x * 0.15915494) * 6.2831853)`.
 
-**5. Never clear a compute target, and limit a compute pass with its viewport, not a scissor.** The
-compute passes shade only the rows that hold live birds (`setPruneRows`); the rows past them hold the
-parked birds, in spawn-ID order, that come alive next, and must come through every pass untouched.
-They used to be limited by a scissor, with three's usual clear before each draw. That is correct GL,
-and SwiftShader and desktop GPUs keep the clear inside the scissor, but on an Adreno 740 the rows
-past it did not survive. A wiped texel comes alive at the origin as a copy of bird #0 (#1 if the
-clear colour was opaque), so half the flock were duplicates at the pretty count and nine in ten at
-the cap: the flock thinning out, and a clump popping in near the centre, all beating their wings in
-step. No headless run or desktop browser, mobile emulation included, ever showed it. The passes now
-draw through a viewport and never clear (`initComputeRenderer`), and the distraction history empties
-its row by drawing zeros into it. To see what such a GPU does, make `clear` ignore the scissor in a
-scratch copy:
+**5. A sampler must be highp, or a phone reads the texture at half precision.** three r128 heads a
+shader with precision statements for float and int only, so its samplers keep GLSL ES's default,
+lowp, and a texture lookup returns values at its sampler's precision. SwiftShader and desktop GPUs
+compute everything at fp32 whatever the qualifier says, so no headless run and no PC, Chrome's mobile
+emulation included, ever shows it. An Adreno 740 takes it literally: it read the RGBA32F flock state
+at half precision, which holds whole numbers exactly only to 2,048 and nothing past 65,504. Spawn IDs
+above 2,048 rounded onto their neighbours, so `?debug`'s FLOCK row counted exactly as many unique
+birds as there are half-precision values below the count (4,231 of 9,269). At the cap every ID past
+65,504, the parked tail included, saturated to bird #65504: tens of thousands of copies parked on one
+donor, bursting out as one tight clump with their wings beating in step.
+`ShaderMaterial.prototype.onBeforeCompile` now puts `precision highp sampler2D` at the top of every
+ShaderMaterial; a material with an `onBeforeCompile` of its own has to do the same. To see what such
+a GPU does, round every texture read in a scratch copy, right after three's `precision highp int;`
+line:
 
-```js
-const P = WebGL2RenderingContext.prototype, clear = P.clear;
-P.clear = function (mask) {
-    const s = this.isEnabled(this.SCISSOR_TEST);
-    if (s) this.disable(this.SCISSOR_TEST);
-    clear.call(this, mask);
-    if (s) this.enable(this.SCISSOR_TEST);
-};
+```glsl
+vec4 _h16(vec4 v) {
+    v = clamp(v, -65504.0, 65504.0);
+    return vec4(unpackHalf2x16(packHalf2x16(v.xy)), unpackHalf2x16(packHalf2x16(v.zw)));
+}
+#define texture(s, c) _h16(texture(s, c))
+#define texelFetch(s, c, l) _h16(texelFetch(s, c, l))
 ```
 
-On a device, `?debug` and the FLOCK row check it: every live spawn ID present once (`dup`, `lost`),
-finite, and inside the draw. Next to `dup` it names the most-copied bird: thousands of copies of `#0`
-or `#1` are wiped texels.
+On a device, `?debug` checks it. PRECISION reads a float texture back through a sampler declared the
+way ours are (`ours exact`) and through an explicitly lowp one (what the GPU does without). FLOCK
+checks that every live spawn ID is present once (`dup`, `lost`), finite, and inside the draw, and
+names the most-copied bird: duplicates from `#2048` up are IDs read at half precision.
 
 ---
 
