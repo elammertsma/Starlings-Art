@@ -169,7 +169,7 @@ same window for every kick, because the flock has vertical churn of its own and 
 pitch in isolation says nothing. That control is what showed the initiators were *not* pitching
 more than their neighbours — the horizontal turn was simply missing.
 
-## Three rules that are easy to get wrong
+## Four rules that are easy to get wrong
 
 **1. `tools/lib/pose-model.js` is a hand-transcribed mirror of the shaders. Update it in the
 same commit as `birdPoseFS` or `birdVS`.** Constants flow through automatically — they are
@@ -193,6 +193,16 @@ the median is ~0.29–0.47. `measure-live.js` deliberately opens a visible windo
 **3. The server serves `dist/`.** Editing `starlings_gpu.html` changes nothing you can see until
 `node scripts/build-web.js` runs. `shoot.js` and `measure-live.js` do it for you; if you point a
 browser at `localhost:8080` yourself, do it manually.
+
+**4. SwiftShader computes `sin` exactly; a real GPU does not.** A GPU evaluates `sin(x)` by
+wrapping `x` to whole turns in fp32 first, so a large argument keeps only its top few bits. The
+classic `fract(sin(id * 12.9898) * 43758.5453)` hash on a spawn ID therefore collapses on hardware:
+emulated, birds 40,000-65,535 got 61 distinct wingbeat phases between them - crowds of hundreds
+beating and resting in lockstep - and the birds parked past the live count landed on 33 donors
+instead of ~4,000. Every headless run, on SwiftShader, looks fine either way. Key per-bird
+randomness off `idHash` (`ID_HASH_GLSL` in the sim) or keep the argument small the way the velocity
+shader's `idSeed` does. To see what hardware would, wrap the argument the way its GPU does in a
+scratch copy: `sin(fract(x * 0.15915494) * 6.2831853)`.
 
 ---
 
