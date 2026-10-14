@@ -204,17 +204,32 @@ randomness off `idHash` (`ID_HASH_GLSL` in the sim) or keep the argument small t
 shader's `idSeed` does. To see what hardware would, wrap the argument the way its GPU does in a
 scratch copy: `sin(fract(x * 0.15915494) * 6.2831853)`.
 
-**5. Both halves of a pair must compute the same thing in the same order.** The spatial sort is a
-network of compare-exchanges, and each texel of a pair decides for itself whether to swap. If the two
-disagree, one bird is copied over the other: a duplicate, and a lost bird. A GPU compiler may compile
-two calls of the same function differently (a fused multiply-add in one and not the other), so a bird
-within a rounding error of a Morton cell boundary can get a different key from each call. The sort
-used to evaluate "my key, then my partner's", so each half took the same bird's key from a different
-call: on an Adreno 740 half the flock were duplicates at the pretty count, and nine in ten at the cap,
-while SwiftShader and a desktop GPU compiled the calls alike and never showed it. Both halves now
-evaluate the lower texel's key first. Anything both halves of a pair compute has to be computed by the
-same code in the same order. On a device, `?debug` and the FLOCK row check it: every live spawn ID
-present once (`dup`, `lost`), finite, and inside the draw.
+**5. Never clear a compute target, and limit a compute pass with its viewport, not a scissor.** The
+compute passes shade only the rows that hold live birds (`setPruneRows`); the rows past them hold the
+parked birds, in spawn-ID order, that come alive next, and must come through every pass untouched.
+They used to be limited by a scissor, with three's usual clear before each draw. That is correct GL,
+and SwiftShader and desktop GPUs keep the clear inside the scissor, but on an Adreno 740 the rows
+past it did not survive. A wiped texel comes alive at the origin as a copy of bird #0 (#1 if the
+clear colour was opaque), so half the flock were duplicates at the pretty count and nine in ten at
+the cap: the flock thinning out, and a clump popping in near the centre, all beating their wings in
+step. No headless run or desktop browser, mobile emulation included, ever showed it. The passes now
+draw through a viewport and never clear (`initComputeRenderer`), and the distraction history empties
+its row by drawing zeros into it. To see what such a GPU does, make `clear` ignore the scissor in a
+scratch copy:
+
+```js
+const P = WebGL2RenderingContext.prototype, clear = P.clear;
+P.clear = function (mask) {
+    const s = this.isEnabled(this.SCISSOR_TEST);
+    if (s) this.disable(this.SCISSOR_TEST);
+    clear.call(this, mask);
+    if (s) this.enable(this.SCISSOR_TEST);
+};
+```
+
+On a device, `?debug` and the FLOCK row check it: every live spawn ID present once (`dup`, `lost`),
+finite, and inside the draw. Next to `dup` it names the most-copied bird: thousands of copies of `#0`
+or `#1` are wiped texels.
 
 ---
 

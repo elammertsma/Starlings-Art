@@ -3594,8 +3594,12 @@
         //
         // The array is already Morton-sorted with inactive birds carrying a key above every real
         // Morton code (see keyAt below), so the live birds are contiguous at the HEAD - and a
-        // prefix of a row-major texture is a rectangle. A scissor rectangle of whole rows covers
-        // the live set exactly, and the rest of the texture is simply never shaded.
+        // prefix of a row-major texture is a rectangle. A viewport of whole rows covers the live
+        // set exactly, and the rest of the texture is simply never shaded. That rest has to come
+        // through every pass untouched - it holds the parked birds, in spawn-ID order, that come
+        // alive next - so the passes draw through the viewport and never clear. This used to be
+        // a scissor, with three's usual clear before each pass; see initComputeRenderer for what
+        // that clear did on an Adreno 740.
         //
         // The bound is the largest of everything that can read a texel this frame. activeBoids
         // alone is NOT safe: deactivated birds stranded mid-array push live ones above the current
@@ -3628,12 +3632,11 @@
         }
 
         // rows = 0 (or the full height) means "cover everything" - what the bitonic sweep needs.
+        // The compute quad fills the viewport, so it shades exactly rows [0, rows); gl_FragCoord
+        // stays in texel units, so the shaders' texel indices are unchanged.
         function setPruneRows(rows) {
             const full = !rows || rows >= WIDTH;
-            for (const rt of pruneTargets()) {
-                if (full) { rt.scissorTest = false; }
-                else { rt.scissor.set(0, 0, WIDTH, rows); rt.scissorTest = true; }
-            }
+            for (const rt of pruneTargets()) rt.viewport.set(0, 0, WIDTH, full ? WIDTH : rows);
             pruneRows = full ? WIDTH : rows;
         }
 
@@ -5095,7 +5098,7 @@
         // resolves each slot's spawn ID to a world position the same way the tap-to-inspect pick
         // does, with a one-point-per-bird pass into a tiny target.
         let distractMarkers = null, distractLocTarget = null;
-        let distractLocScene = null, distractLocPoints = null, distractLocMaterial = null;
+        let distractLocScene = null, distractLocPoints = null, distractLocMaterial = null, distractZeroMaterial = null;
         const distractLocBuf = new Float32Array(DISTRACT_MAX * 2 * 4);   // pixel 2i position, 2i+1 velocity
         let distractStateRow = 0;   // which history row the state pass wrote last (see REACTION_TIME_MS)
         let debugSun;
@@ -5771,11 +5774,8 @@
                 // work it out in the same order - the lower texel's key first, then the higher's -
                 // never "mine, then my partner's". A GPU compiler may compile the two keyAt() calls
                 // differently (a fused multiply-add in one and not the other), and a bird within a
-                // rounding error of a Morton cell boundary then gets a different key from each.
-                // With "mine first" each half took the same bird's key from the other call, and
-                // the halves disagreed: on an Adreno 740 (?debug, FLOCK row) half the flock were
-                // duplicates at the pretty count and nine in ten at the cap. Software GL and a
-                // desktop GPU compile the two calls alike, so neither ever showed it.
+                // rounding error of a Morton cell boundary would then get a different key from
+                // each, and from the other call in each half.
                 int lo = min(i, ixj);
                 int hi = max(i, ixj);
                 uint kLo = keyAt(lo);
@@ -9000,6 +9000,21 @@ ${DEBUG_DISTRACT ? `
 
         function initComputeRenderer() {
             gpuCompute = new THREE.GPUComputationRenderer(WIDTH, WIDTH, renderer);
+            // No clear before a compute pass. Its full-screen quad writes every texel the pass
+            // covers anyway, so a clear can only ever reach texels the pass is meant to leave
+            // alone - and on an Adreno 740 it did. Scissored to the live rows (see setPruneRows),
+            // it still wiped rows past them, which held the parked birds next in line, and a
+            // wiped texel comes alive at the origin as a copy of bird #0 (#1 if the clear colour
+            // was opaque). ?debug's FLOCK row showed half the flock duplicated at the pretty count
+            // and nine in ten at the cap: birds vanishing, and a clump popping in near the centre,
+            // all beating in step.
+            const drawPass = gpuCompute.doRenderTarget;
+            gpuCompute.doRenderTarget = function (material, output) {
+                const autoClear = renderer.autoClear;
+                renderer.autoClear = false;
+                try { drawPass.call(this, material, output); }
+                finally { renderer.autoClear = autoClear; }
+            };
 
             const dtPosition = gpuCompute.createTexture();
             const dtVelocity = gpuCompute.createTexture();
@@ -10777,19 +10792,24 @@ ${DEBUG_DISTRACT ? `
             distractLocMaterial.uniforms.texturePosition.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
             distractLocMaterial.uniforms.textureVelocity.value = gpuCompute.getCurrentRenderTarget(velocityVariable).texture;
             distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
-            // Next row, round robin. Only that row is cleared and written; the others are the
-            // history the followers read back through.
+            // Next row, round robin. Only that row is emptied and written; the others are the
+            // history the followers read back through. Emptied by drawing zeros through a
+            // viewport of that one row, not by a scissored clear: a GPU whose clear reaches past
+            // the scissor (see setPruneRows) would wipe the whole history with it. The points
+            // land on the row by themselves (see uRow), so they need no scissor either.
             distractStateRow = (distractStateRow + 1) % DISTRACT_HISTORY;
             distractLocMaterial.uniforms.uRow.value = distractStateRow;
-            distractLocTarget.scissor.set(0, distractStateRow, DISTRACT_MAX * 2, 1);
-            distractLocTarget.scissorTest = true;
+            if (!distractZeroMaterial) distractZeroMaterial = gpuCompute.createShaderMaterial('void main() { gl_FragColor = vec4(0.0); }', {});
+            distractLocTarget.viewport.set(0, distractStateRow, DISTRACT_MAX * 2, 1);
+            gpuCompute.doRenderTarget(distractZeroMaterial, distractLocTarget);
+            distractLocTarget.viewport.set(0, 0, DISTRACT_MAX * 2, DISTRACT_HISTORY);
             const prevTarget = renderer.getRenderTarget();
+            const autoClear = renderer.autoClear;
             renderer.setRenderTarget(distractLocTarget);
-            renderer.setClearColor(0x000000, 0);
-            renderer.clear();
-            renderer.render(distractLocScene, camera);
+            renderer.autoClear = false;
+            try { renderer.render(distractLocScene, camera); }
+            finally { renderer.autoClear = autoClear; }
             renderer.setRenderTarget(prevTarget);
-            distractLocTarget.scissorTest = false;
             velocityUniforms.uDistractState.value = distractLocTarget.texture;
             velocityUniforms.uDistractRow.value = distractStateRow;
         }
@@ -11118,7 +11138,7 @@ ${DEBUG_DISTRACT ? `
             markFrameAsOutlier();   // the readback stalls the frame; the governor must not see it
             const sim = velocityUniforms['activeBoids'].value, inst = birdMesh.geometry.instanceCount;
             const c = startupCentre(), r2 = Math.pow(startupSpawnRadius() * 1.01, 2);
-            const seen = new Uint8Array(Math.ceil(sim));
+            const seen = new Uint32Array(Math.ceil(sim));
             let live = 0, dup = 0, nan = 0, undrawn = 0, atStart = 0;
             for (let i = 0; i < n; i++) {
                 const id = flockHealthPos[i * 4 + 3];
@@ -11130,8 +11150,16 @@ ${DEBUG_DISTRACT ? `
                 if (i >= inst) undrawn++;
                 if (x * x + (y - c.y) * (y - c.y) + (z - c.z) * (z - c.z) <= r2) atStart++;
             }
+            // The most-copied bird says where duplicates came from: thousands of copies of #0 or
+            // #1 are wiped texels (see initComputeRenderer), a few copies each a half-done swap.
+            let top = '';
+            if (dup) {
+                let topId = 0;
+                for (let id = 1; id < seen.length; id++) if (seen[id] > seen[topId]) topId = id;
+                top = ` (#${topId} x${seen[topId]})`;
+            }
             const f = (v) => Math.round(v).toLocaleString('en-US');
-            el.textContent = `${f(live)}/${f(Math.ceil(sim))} live, dup ${dup} lost ${Math.ceil(sim) - live} nan ${nan} ` +
+            el.textContent = `${f(live)}/${f(Math.ceil(sim))} live, dup ${dup}${top} lost ${Math.ceil(sim) - live} nan ${nan} ` +
                 `undrawn ${undrawn} at-start ${atStart} | rows ${rows} draw ${f(inst)} sweeps ${sortReseedCount} L${birdLodLevel}`;
         }
 
