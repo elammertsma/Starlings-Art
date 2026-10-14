@@ -41,6 +41,8 @@ and the same `--seed` gives the same spawn and the same attractor schedule in ev
 | `propagation.mjs` | What do its DYNAMICS do? Do neighbours turn together, and does one bird's turn spread? |
 | `distraction.mjs` | Does an INITIATOR fly where it was told? Commanded heading vs. delivered, against a control. |
 | `bounce.mjs` | Does the flock WANDER or shuttle wall to wall - on this device? Reversals along x, time spent flying along x. |
+| `coldstart.mjs` | Does a cold start fly as a flock from its first second, and while it grows - and from what count? Shape at fixed times after the go-live. |
+| `probe.mjs` | What does the page's device probe decide for a given kind of device? The tiers it steps through, and any cap, from a cost model. |
 
 All of them share `boot.mjs` (patch the page, serve it, headless Chromium on SwiftShader, virtual
 clock, wait for the ramp). `PLAYWRIGHT_CHROMIUM`, or any `chromium-*` under
@@ -93,6 +95,73 @@ Reports x-reversals per minute (with hysteresis, so jitter about zero is not a t
 share of samples where the mean heading is mostly along x, polarisation, how far across the box the
 centre swings, and the flock's spread. `--trace` prints the centre's track. One seed of a chaotic
 system: differences under ~25% are noise.
+
+### `coldstart.mjs` — how small can a starting flock be?
+
+```bash
+node coldstart.mjs --birds 0 --checks 20                 # what a visitor gets: 250 fading in, growing to the screen's flock
+node coldstart.mjs --birds 0 --start 500 --checks 20     # ...going live with 500 instead
+node coldstart.mjs --birds 0 --old --checks 20           # the start the cold start replaced: grown from one bird
+node coldstart.mjs --birds 250 --checks 20               # 250 held there, against the screen's pretty count
+node coldstart.mjs --birds 0 --w 360 --h 800 --dpr 2 --mobile --checks 20
+node coldstart.mjs --birds 1500 --pivot count --checks 20     # the pivot at the count itself
+node coldstart.mjs --birds 0 --probe                     # the same start, after the device probe has run
+```
+
+Holds the virtual clock (`__stopAt` in `boot.mjs`) so every sample lands on its exact sim time after
+the go-live, and reports polarisation, local alignment, nearest-neighbour distance, strays and
+sub-flocks at each, while the flock fades in and grows. `--old` is the yardstick: the flock grown from
+one bird.
+
+**Measure against the screen's pivot** (`--pivot screen`, the default). The count tuning is pinned
+at PRETTY_BIRDS, and a small flock behaves very differently against a large pivot than against its
+own count: the first version of this tool defaulted to `--pivot count` and found 250-bird starts
+organised, which held only because the pivot was 250 too.
+
+What it found (1366x768, Low's 20 checks, seed 1; the screen's pretty count is 3,727):
+
+| start | local alignment, first 8 s | then |
+|---|---|---|
+| old: grown from one bird | 0.10-0.24 at 2-6 s (polarisation 0.09-0.37) | organised once past ~1,000 birds |
+| 250, tuned for its own size | 0.59-0.93, 0.60 by 3 s | ~0.3 by 20 s if held at 250 |
+| 500, tuned for its own size | 0.83-0.94 | 0.54-0.89 while it grows |
+| **250, tuned as its target** (shipped) | **0.91-0.97** | 0.83-0.95 while it grows to 3,727 |
+
+The same on a phone (360x800 @2, mobile user agent; pretty count 4,093):
+
+| start | local alignment, first 8 s | then |
+|---|---|---|
+| 250, tuned for its own size | 0.39-0.89 | 0.38-0.59 until it passes ~1,000 birds |
+| **250, tuned as its target** (shipped) | **0.82-0.97** | 0.69-0.93 while it grows, 0.92-0.98 at 4,093 |
+
+So 250 birds are a flock from the first second - but only tuned as the flock they are growing into
+(`START_TUNED_AS_TARGET`). Tuned for their own size against a pivot fifteen times larger they get
+the count tuning's low-slider treatment, bigger birds with a fraction of the reach, and lose each
+other within seconds. Dips that land at the same moment in every run (around +12 s) are the shared
+attractor and wind schedule, not the start.
+
+### `probe.mjs` — what does the device probe decide?
+
+```bash
+node probe.mjs                                   # every scenario, each in a fresh browser (a first run)
+node probe.mjs --only chromebook,budget-phone
+```
+
+The probe times real frames, which SwiftShader cannot stand in for (its 4x MSAA is software, so its
+tiers cost nothing like a GPU's). So each scenario describes a device by its frame cost, fixed + per
+bird * n, on every tier, and the probe's timer is patched to return that; everything else runs for
+real - the fit, the tiers it steps through (each a live switch, then timed in turn), and the cap
+when even Low cannot fly the pretty flock. The scenarios are illustrative device classes, not measurements of particular hardware,
+and their lighter tiers deliberately do not cost what the page's DEVICE_PROBE_TIER_COST expects:
+
+| scenario | screen | tiers it timed (each step a live switch) | the pretty flock on the final tier |
+|---|---|---|---|
+| fast-desktop | 1920x1080 | Ultra | 9,209 birds in 2.9 ms |
+| mid-laptop | 1920x1080 | Ultra | 9,209 birds in 15.1 ms |
+| old-laptop | 1366x768 | Ultra | 4,659 birds in 19.6 ms |
+| chromebook | 1366x768 | Ultra -> Medium | 4,193 birds in 18.1 ms |
+| budget-phone | 360x800 @2 | High -> Low | 4,093 birds in 16.5 ms |
+| software-gl | 1366x768 | Ultra -> Low | 3,727 birds in 151 ms: the flock is capped at 1,000 |
 
 ### `distraction.mjs` — does the initiator go where it was sent?
 

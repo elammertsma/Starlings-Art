@@ -150,6 +150,10 @@
             text-shadow: 0 1px 2px rgba(0,0,0,0.8);
             pointer-events: none;
         }
+        /* Shown while the bird slider is open, as well as on hover (see setReadoutPinned). */
+        #fps-counter.pinned {
+            display: block;
+        }
         /* Unified icon-button styling shared by every overlay button */
         #bird-toggle, #speed-toggle, #pretty-toggle, #wallpaper-toggle, #info-toggle, #info-close {
             border: none;
@@ -435,6 +439,27 @@
             pointer-events: none;
             line-height: 1.6;
         }
+        #debug-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+        }
+        /* The panel lets taps through to the flock; the copy button takes its own. */
+        #debug-copy {
+            pointer-events: auto;
+            font: inherit;
+            font-weight: normal;
+            color: inherit;
+            background: transparent;
+            border: 1px solid rgba(255, 216, 184, 0.35);
+            border-radius: 6px;
+            padding: 0 8px;
+            cursor: pointer;
+        }
+        #debug-copy:active {
+            background: rgba(255, 216, 184, 0.15);
+        }
         /* Quality selector (mobile): top-center, below the notch. Shown via JS only on mobile. */
         #ui-top-center {
             position: absolute;
@@ -493,6 +518,38 @@
         .quality-row.active { background: rgba(255, 216, 184, 0.3); font-weight: bold; }
         /* Custom quality icons: drop-in SVG/PNG art from assets/images/, shown as-is. */
         .q-icon { width: 18px; height: 18px; object-fit: contain; flex: none; }
+        /* Calibration bar: the device probe's progress, on a run that probes (see DEVICE_PROBE and
+           CALIBRATION_FADE_MS). A pill in the middle of the photo in the quality pill's gold - its
+           background and border for the track, its text colour for the fill. The fill is a
+           full-width pill slid in from the left, so both of its ends stay round at every width.
+           Only opacity and transform animate, which the compositor runs on its own: the bar
+           keeps moving while init() holds the main thread to build the shaders. */
+        #calibration {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            width: min(220px, 50vw);
+            height: 8px;
+            transform: translate(-50%, -50%);
+            border-radius: 9999px;
+            overflow: hidden;
+            background: rgba(255, 216, 184, 0.2);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 216, 184, 0.3);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+            opacity: 0;     /* the fades and the fill's steps are timed in JS - see showCalibration() */
+            pointer-events: none;
+            z-index: 5;
+        }
+        #calibration.show { opacity: 1; }
+        #calibration-fill {
+            width: 100%;
+            height: 100%;
+            border-radius: inherit;
+            background: rgba(255, 216, 184, 0.95);
+            transform: translateX(-100%);
+        }
         /* Bird inspection zoom panel: top-center, right below the quality selector. This DOM
            element is only the FRAME - the same thin golden border and rounded corners as the
            rest of the UI. The panel's content (the close-up of the selected bird over the
@@ -533,14 +590,18 @@
     </header>
 
     <div id="webgl-container"></div>
-    
+    <!-- The device probe's progress, on a run that probes (see the #calibration CSS). -->
+    <div id="calibration" role="progressbar" aria-label="Calibrating for this device" hidden
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="calibration-fill"></div></div>
+
     <div id="ui-container" class="flex justify-between items-end">
         <div id="ui-top-left" class="flex pointer-events-auto">
             <button id="debug-toggle" class="p-2 rounded-lg w-10 h-10" title="Toggle Debug Info">
                 <i data-lucide="layout-list"></i>
             </button>
             <div id="debug-panel" class="mt-2">
-                <div class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters</div>
+                <div id="debug-head" class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters
+                    <button id="debug-copy" type="button" title="Copy every row, to paste into a bug report">Copy</button></div>
                 <div>BIRD_SIZE: <span id="val-bird-size">--</span></div>
                 <div>SEP_DIST_SQ: <span id="val-sep-dist">--</span></div>
                 <div>COH_DIST_SQ: <span id="val-coh-dist">--</span></div>
@@ -556,6 +617,11 @@
                 <div>SCALE: <span id="val-world-scale">--</span></div>
                 <div>TIMESCALE: <span id="val-timescale">--</span></div>
                 <div>CLOCK: <span id="val-clock">--</span></div>
+                <div>BUILD: <span id="val-build">--</span></div>
+                <div>DEVICE: <span id="val-device">--</span></div>
+                <div>GPU: <span id="val-gpu">--</span></div>
+                <div>PRECISION: <span id="val-precision">--</span></div>
+                <div>FLOCK: <span id="val-flock">--</span></div>
             </div>
         </div>
 
@@ -857,7 +923,10 @@
                 <h3>What stays on your device</h3>
                 <p>
                     Starlings remembers your display settings so that it looks the way you left it: the
-                    quality level you chose, and in the app the number of birds you picked for your
+                    quality level you chose (or, until you choose one, the level it picked for your
+                    device the first time it ran, by timing a few frames of the animation right there
+                    on the device), how many birds that timing found each level can fly, so it does
+                    not have to time them again, and in the app the number of birds you picked for your
                     live wallpaper. They are saved on your own device, in your browser or in the app's
                     own private storage. They are not tracking cookies, they never leave your device,
                     and clearing your browsing data or uninstalling the app erases them completely.
@@ -903,7 +972,7 @@
                 </p>
 
                 <p>
-                    <em>Last updated: August 2026. If this policy ever changes, the new version simply
+                    <em>Last updated: October 2026. If this policy ever changes, the new version simply
                     appears here.</em>
                 </p>
             </div>
@@ -937,9 +1006,10 @@
         // The Android wallpaper engine appends ?powersave=1 while the system is in battery saver,
         // or while the device is thermally throttled badly enough for the user to feel it. It
         // costs one quality tier (see QUALITY below) and a share of the flock (see birdBudget),
-        // and the engine reloads when the state flips, because the tier's constants are compiled
-        // into the GPGPU shaders at init. In-app rendering is never affected - the user picks the
-        // tier there themselves.
+        // and the engine reloads the page when the state flips. (In the app a tier switches live -
+        // see switchQuality - but the wallpaper takes its tier, and the frame-rate cap that comes
+        // with it, from the URL it is loaded with.) In-app rendering is never affected - the user
+        // picks the tier there themselves.
         const POWER_SAVE = STARLINGS_PARAMS.has('powersave');
         // Deepest cut power save takes out of the flock, reached only at MAX_BIRDS. See birdBudget().
         const POWER_SAVE_MAX_BIRD_CUT = 0.5;
@@ -963,7 +1033,10 @@
         // -- Quality presets -- //
         // Each mode bundles the constants with the biggest impact on performance vs. fidelity.
         // EDIT THESE to tune each quality level. They drive the "Quality" dropdown (web + mobile)
-        // and the live wallpaper (which runs whichever mode the user last selected).
+        // and the live wallpaper (which runs whichever mode the user last selected). The tier
+        // switches on the running page, so a new field read from Q also goes in
+        // refreshTierSettings() below, and into applyQuality() if something built from it has to
+        // be rebuilt.
         //   qualIcon     : filename of a drop-in icon in assets/images/ (SVG or PNG). It is copied
         //                  next to the served HTML under images/ on web, Android, and iOS — just add
         //                  a file there and reference its name here; no other code changes needed.
@@ -1001,16 +1074,55 @@
         const QUALITY_STORAGE_KEY = 'starlings_quality';
         const DEFAULT_QUALITY = isMobile ? 'high' : 'ultra'; // sensible per-platform starting point
 
-        // Active mode: ?quality= (passed by the wallpaper) > saved preference > default,
-        // then one tier down if the wallpaper is in power-save mode.
-        const QUALITY = (() => {
+        // -- Device probe -- //
+        // Old laptops, Chromebooks and cheap phones used to open on the platform's default tier
+        // (Ultra on anything without a phone user agent, Chromebooks included) whatever they could
+        // fly, and the frame-rate governor then shed about 1% of the flock a second. The probe
+        // picks the tier instead: as soon as the photo is up, behind the calibration bar, it times
+        // a few real frames of this device, offscreen, at the screen's pretty flock, and on a
+        // device's first run steps the tier down until that flock fits (see DEVICE_PROBE_FPS).
+        // What it finds is stored, and a later run with nothing new to decide skips it and the
+        // bar. Everything is in runDeviceProbe(); ?probe=0 skips it.
+        const DEVICE_PROBE_ENABLED = true; // false = the platform's default tier and the screen's flock, as before
+        const DEVICE_PROBE = DEVICE_PROBE_ENABLED && !WALLPAPER_MODE && STARLINGS_PARAMS.get('probe') !== '0';
+        // Where the probe keeps what it found - the tier it picked, and per tier the pretty flock it
+        // timed (see storeDeviceProbe) - apart from QUALITY_STORAGE_KEY so a tier the user chose
+        // is never mistaken for one the probe chose, and always beats it. Versioned: bump
+        // DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
+        const QUALITY_AUTO_STORAGE_KEY = 'starlings_quality_auto';
+        const DEVICE_PROBE_VERSION = 2;
+
+        // What the probe stored on an earlier run, or null.
+        function readDeviceProbeRecord() {
+            try {
+                const rec = JSON.parse(localStorage.getItem(QUALITY_AUTO_STORAGE_KEY) || 'null');
+                return rec && rec.v === DEVICE_PROBE_VERSION ? rec : null;
+            } catch (e) { return null; } // localStorage may be unavailable, or hold something else
+        }
+
+        // The tier the probe picked on an earlier run, never above the platform default.
+        function readAutoQuality() {
+            const rec = readDeviceProbeRecord();
+            if (!rec || !QUALITY_MODES[rec.tier]) return null;
+            return QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(rec.tier), QUALITY_ORDER.indexOf(DEFAULT_QUALITY))];
+        }
+
+        // Active mode: ?quality= (passed by the wallpaper) > saved preference > the probe's pick >
+        // default, then one tier down if the wallpaper is in power-save mode. QUALITY_SOURCE says
+        // which of those won: 'url', 'user', 'auto' or 'default'. Both are live: the menu, the TV
+        // remote and the device probe switch the tier on the running page (see switchQuality),
+        // and so is every value below that is read from Q.
+        let QUALITY_SOURCE = 'default';
+        let QUALITY = (() => {
             const chosen = (() => {
                 const fromUrl = STARLINGS_PARAMS.get('quality');
-                if (fromUrl && QUALITY_MODES[fromUrl]) return fromUrl;
+                if (fromUrl && QUALITY_MODES[fromUrl]) { QUALITY_SOURCE = 'url'; return fromUrl; }
                 try {
                     const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
-                    if (saved && QUALITY_MODES[saved]) return saved;
+                    if (saved && QUALITY_MODES[saved]) { QUALITY_SOURCE = 'user'; return saved; }
                 } catch (e) { /* localStorage may be unavailable */ }
+                const auto = DEVICE_PROBE ? readAutoQuality() : null;
+                if (auto) { QUALITY_SOURCE = 'auto'; return auto; }
                 return DEFAULT_QUALITY;
             })();
             if (!POWER_SAVE) return chosen;
@@ -1020,7 +1132,31 @@
             const i = QUALITY_ORDER.indexOf(chosen);
             return i > 0 ? QUALITY_ORDER[i - 1] : chosen;
         })();
-        const Q = QUALITY_MODES[QUALITY];
+        let Q = QUALITY_MODES[QUALITY];
+        // Re-reads every value the tier sets, once a live switch has changed Q (see
+        // switchQuality). Each line mirrors the declaration of the same name further down: a value
+        // read from Q that is missing here keeps the tier the page loaded with. wallpaperFps is the
+        // one field left out on purpose - the wallpaper never switches live; its host restarts it
+        // with a new ?quality= instead.
+        function refreshTierSettings() {
+            RENDER_SCALE = Q.renderScale;
+            ANTI_ALIASING_SAMPLES = Q.aaSamples;
+            EFFECTIVE_DPR = Math.min(window.devicePixelRatio, Q.dprCap);
+            MOTION_TRAIL_FRAMES = Q.trailFrames;
+            MOTION_TRAIL_COPIES_DEFAULT = Q.trailCopies;
+            MOTION_TRAIL_COPIES = motionTrailCopies();
+            MOTION_TRAIL_LENGTH = motionTrailLength();
+            MOTION_TRAIL_NORM = MOTION_TRAIL_COPIES > 0 ? 1.0 / MOTION_TRAIL_COPIES : 1.0;
+            MOTION_BLUR_SIZE = motionBlurSize(Q);
+            BG_BLUR = Q.bgBlur;
+            BG_RENDER_SCALE = Math.max(0.25, Math.min(1, 1 - BG_BLUR));
+            MAX_CHECKS = Q.maxChecks;
+            NUM_NEIGHBORS = Q.numNeighbors;
+            BIRD_LOD_MAX_LEVEL = Q.maxLod;
+            BIRD_SHADOWS = Q.birdShadows;
+            SWARM_SHADOWS = VOLUMETRIC_SHADOWS && Q.swarmShadows;
+            SORT_PASSES_PER_FRAME = Q.sortPasses;
+        }
         // The preset applies on every platform (web, mobile, wallpaper). The dropdown is shown
         // everywhere except inside the wallpaper itself.
         const QUALITY_UI = !WALLPAPER_MODE;
@@ -1243,15 +1379,15 @@
         // Without these two settings, the birds look very sharp and out of place compared to the background.
         // NOTE: this is the BIRD dial only. The background has its own (BG_BLUR, below) - it used
         // to share this one, which is why it could never be sharper than the birds.
-        const RENDER_SCALE = Q.renderScale; // Per quality mode. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
-        const ANTI_ALIASING_SAMPLES = Q.aaSamples; // Per quality mode. Samples used for hardware-level anti-aliasing for initial bird render
+        let RENDER_SCALE = Q.renderScale; // Per quality mode. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
+        let ANTI_ALIASING_SAMPLES = Q.aaSamples; // Per quality mode. Samples used for hardware-level anti-aliasing for initial bird render
         // Cap the device pixel ratio used to size the offscreen render targets (bird MSAA buffer,
         // blur ping-pong buffers, main scene target). The visible canvas is already capped at 2x
         // (renderer.setPixelRatio below), so rendering these heavy fragment passes above 2x is work
         // the display can never show. On a 3x-DPR phone this cuts those passes' pixel count by ~45%
         // with no visible quality loss (the birds are MSAA'd and intentionally gaussian-blurred).
         // The blur radius scaling uses the same value so the look stays identical.
-        const EFFECTIVE_DPR = Math.min(window.devicePixelRatio, Q.dprCap);
+        let EFFECTIVE_DPR = Math.min(window.devicePixelRatio, Q.dprCap);
 
         // -- Bird blur settings -- //
         // Despite the above, a small amount of gaussian blur on the birds themselves still helps them blend in with the background, especially at higher resolutions where the render scale reduction is less effective.
@@ -1303,9 +1439,9 @@
         // Per quality tier (see the Q table): the trail is off below High, because it is a
         // second pass over the same pixels and the tiers that need the frames are exactly the
         // ones that cannot spare them. ?traillen=N overrides.
-        const MOTION_TRAIL_FRAMES = Q.trailFrames;
+        let MOTION_TRAIL_FRAMES = Q.trailFrames;
         // Per quality tier: 0 below High, 1 on High, 2 on Ultra. ?trail=N overrides.
-        const MOTION_TRAIL_COPIES_DEFAULT = Q.trailCopies;
+        let MOTION_TRAIL_COPIES_DEFAULT = Q.trailCopies;
         // L3 is the FLOOR, not a taste setting: L1 and L2 have no body and no tail (see the LOD
         // table - "still no body", noTail: true), so a trail built from them is a string of
         // disembodied wings with a gap where the bird should be. L3 is the cheapest level that
@@ -1331,16 +1467,20 @@
         // flat version is much cheaper but visibly unlit next to a bird, which reads as the
         // trail missing the glow the flock has.
         const MOTION_TRAIL_LIT = 0.0;
-        const MOTION_TRAIL_COPIES = (() => {
+        // The URL overrides win on every tier. Functions, so a live tier switch can ask again
+        // against the new tier's defaults (see refreshTierSettings).
+        const motionTrailCopies = () => {
             const raw = parseInt(STARLINGS_PARAMS.get('trail'), 10);
             if (!Number.isFinite(raw) || raw < 0) return MOTION_TRAIL_COPIES_DEFAULT;
             return Math.min(8, raw);
-        })();
-        const MOTION_TRAIL_LENGTH = (() => {
+        };
+        const motionTrailLength = () => {
             const raw = parseFloat(STARLINGS_PARAMS.get('traillen'));
             if (!Number.isFinite(raw) || raw < 0) return MOTION_TRAIL_FRAMES;
             return Math.min(20.0, raw);
-        })();
+        };
+        let MOTION_TRAIL_COPIES = motionTrailCopies();
+        let MOTION_TRAIL_LENGTH = motionTrailLength();
         // Sum of the raw ghost weights, so the shader can normalise them to MOTION_TRAIL_STRENGTH
         // regardless of copy count or weighting shape.
         // URL overrides, so the shape of the trail can be A/B'd without a rebuild.
@@ -1357,19 +1497,24 @@
         // Equal weights, so the normaliser is simply 1/N: the copies always sum to
         // MOTION_TRAIL_STRENGTH however many of them there are, and the count changes only how
         // SMOOTH the smear is.
-        const MOTION_TRAIL_NORM = MOTION_TRAIL_COPIES > 0 ? 1.0 / MOTION_TRAIL_COPIES : 1.0;
+        let MOTION_TRAIL_NORM = MOTION_TRAIL_COPIES > 0 ? 1.0 / MOTION_TRAIL_COPIES : 1.0;
         const MOTION_TRAIL_LAYER = 3;   // its own layer: the sun and inspect cameras both use 1.
 
         // Per quality tier, falling back to the clock-derived ramp where a tier has no opinion
-        // (blurShutter -1). Ultra pins it fully open; the rest ramp in with TIME_SCALE.
-        const MOTION_BLUR_AUTO = Q.blurShutter >= 0
-            ? Q.blurShutter
-            : Math.min(1.0, Math.max(0.0, TIME_SCALE_BASE - 1.0));
-        const MOTION_BLUR_SIZE = (() => {
+        // (blurShutter -1). Ultra pins it fully open; the rest ramp in with TIME_SCALE. ?blur=N
+        // overrides on every tier.
+        const motionBlurSize = (q) => {
             const raw = parseFloat(STARLINGS_PARAMS.get('blur'));
-            if (!Number.isFinite(raw) || raw < 0) return MOTION_BLUR_AUTO;
-            return Math.min(1.0, raw);
-        })();
+            if (Number.isFinite(raw) && raw >= 0) return Math.min(1.0, raw);
+            return q.blurShutter >= 0 ? q.blurShutter : Math.min(1.0, Math.max(0.0, TIME_SCALE_BASE - 1.0));
+        };
+        let MOTION_BLUR_SIZE = motionBlurSize(Q);
+        // The smear's code is compiled into the bird shaders (#define MOTION_BLUR) if ANY tier
+        // smears, not only this one: a live tier switch changes the size, a uniform, but does not
+        // rebuild those shaders. With the code in and the size at 0 a bird draws exactly as it
+        // would without it (see the MOTION_BLUR blocks in birdVS). At the shipped TIME_SCALE every
+        // tier smears, so this is what asking the tier alone would give.
+        const MOTION_BLUR_COMPILED = QUALITY_ORDER.some(t => motionBlurSize(QUALITY_MODES[t]) > 0) ? 1 : 0;
 
         // -- Background blur settings -- //
         // The background photo and the water render into their own offscreen buffer and are
@@ -1381,11 +1526,11 @@
         // UPWARDS to chase a background that moved with it. The background stayed the blurrier of
         // the two at every tier by construction. BG_BLUR splits them: set the background where you
         // want it, then match BIRD_BLUR to that, per quality mode.
-        const BG_BLUR = Q.bgBlur; // Per quality mode. 0 = sharp, higher = softer. Try 0 - 0.5.
+        let BG_BLUR = Q.bgBlur; // Per quality mode. 0 = sharp, higher = softer. Try 0 - 0.5.
         // 0 gives the buffer the canvas's exact pixel size, so the composite samples it 1:1 and the
         // photo comes through as sharp as it was shot. The floor keeps a very high BG_BLUR from
         // reading as blocks rather than blur (and keeps the buffer off zero pixels).
-        const BG_RENDER_SCALE = Math.max(0.25, Math.min(1, 1 - BG_BLUR));
+        let BG_RENDER_SCALE = Math.max(0.25, Math.min(1, 1 - BG_BLUR));
         
         // --- Performance & Sampling --- //
         // The MAX_BIRDS is technically 262,144 (a 512x512 texture) but in practice the performance degrades
@@ -1396,8 +1541,10 @@
         // We set a low starting number for a smooth FPS and then quickly ramp up to the PRETTY_BIRDS count,
         // stopping if the FPS drops too much and scaling back down in smaller steps to a smooth FPS.
         const MAX_BIRDS = isMobile ? 262144 / 4 : 262144 // 262144. (512x512 max capacity)
-        const STARTING_BIRDS = MAX_BIRDS / 10; // 6.0
-        const STARTING_BIRDS_RADIUS = STARTING_BIRDS / 500; // 70. How large the sphere of birds is at the start.
+        // Where the frame-rate governor's cap (activeBoids) starts, before it has measured anything.
+        // The flock a cold start begins with is STARTING_BIRDS, in the Start-up block below.
+        const FPS_CAP_START = MAX_BIRDS / 10; // 6.0
+        const STARTING_BIRDS_RADIUS = FPS_CAP_START / 500; // 70. How large the sphere of birds is at the start of the old start (see startupSpawnRadius).
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
         const PRETTY_NUMBER = 22000; // 22000 / The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
@@ -1417,15 +1564,16 @@
         // Sampling controls how many birds each bird "sees" per frame.
         // Higher MAX_CHECKS = more accurate flocking but lower FPS.
         // Higher NUM_NEIGHBORS = more complex social behavior but heavier shader.
-        const MAX_CHECKS = Q.maxChecks; // Per quality mode. Higher = better density awareness, lower FPS.
+        // Both are compiled into the velocity shader, which getFragmentShaderVelocity() builds for
+        // a given tier - so a live switch can build the next tier's before it switches. The two
+        // here are the running tier's.
+        let MAX_CHECKS = Q.maxChecks; // Per quality mode. Higher = better density awareness, lower FPS.
         // With the array sorted, most of a bird's sampling budget is spent reading the texels around
         // it - those ARE its neighbours. A few probes stay random, because a Z-order curve separates
         // some genuinely close pairs across a seam, and the random probes cover that tail.
         // Measured on the sorted array: a +/-32 window captures ~60% of a bird's true 7 nearest, and
         // +/-64 captures ~78%, against ~4% and ~8% for the same number of random samples.
         const NEIGHBOR_RANDOM_PROBES = 8; // 0 = window only. Test 4-16; these cover Morton seams.
-        // Split the same budget: a contiguous window either side, plus a few random probes.
-        const NEIGHBOR_WINDOW_HALF = Math.max(1, Math.floor((MAX_CHECKS - NEIGHBOR_RANDOM_PROBES) / 2));
         // --- Multi-scale window -----------------------------------------------------------------
         // A purely CONTIGUOUS texel window has a structural blind spot that no amount of sorting
         // fixes: two birds wing-tip close in space but straddling a major bit-plane of the Morton
@@ -1439,12 +1587,21 @@
         // re-jitter them every second so a blind pair cannot STAY blind. The near half keeps the
         // cache-friendly contiguous reads.
         const WINDOW_MULTISCALE = 0.0; // Measured WORSE than contiguous under an ideal sort (82% vs 66% blind) - far strides cost more near coverage than the bit-plane blindness they recover. Kept for reference.
-        const WINDOW_NEAR_HALF = Math.max(1, Math.min(8, Math.floor(NEIGHBOR_WINDOW_HALF / 2)));
-        const WINDOW_FAR_PAIRS = Math.max(1, NEIGHBOR_WINDOW_HALF - WINDOW_NEAR_HALF); // NEAR_HALF + FAR_PAIRS = WINDOW_HALF, so the far branch is reachable on every tier.
-        // Growth chosen so the largest stride reaches ~32k texels - far enough to cross the top
-        // Morton bit-planes at any bird count.
-        const WINDOW_STRIDE_GROWTH = Math.pow(32768 / WINDOW_NEAR_HALF, 1 / WINDOW_FAR_PAIRS);
-        const NUM_NEIGHBORS = Q.numNeighbors; // Per quality mode. Higher = increased realism as birds watch more neighbors
+        // How a tier's maxChecks is spent, as compiled into its velocity shader:
+        //   half     - the contiguous window either side of the bird: the same budget, less the
+        //              random probes, split in two.
+        //   nearHalf - the contiguous part of that window under WINDOW_MULTISCALE; the rest of it,
+        //              farPairs, is strided pairs (nearHalf + farPairs = half, so the far branch
+        //              is reachable on every tier).
+        //   growth   - the stride growth, chosen so the largest stride reaches ~32k texels - far
+        //              enough to cross the top Morton bit-planes at any bird count.
+        function neighborWindow(maxChecks) {
+            const half = Math.max(1, Math.floor((maxChecks - NEIGHBOR_RANDOM_PROBES) / 2));
+            const nearHalf = Math.max(1, Math.min(8, Math.floor(half / 2)));
+            const farPairs = Math.max(1, half - nearHalf);
+            return { half, nearHalf, growth: Math.pow(32768 / nearHalf, 1 / farPairs) };
+        }
+        let NUM_NEIGHBORS = Q.numNeighbors; // Per quality mode. Higher = increased realism as birds watch more neighbors
         const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
         // -- Bird population control -- //
@@ -1457,7 +1614,6 @@
         const BIRD_SLIDER_MIN_DELTA = 50;  // ...but always at least this many birds per second
         // (Internally this sets the width of the moving fade band, scaled to the current edge speed.)
         const BIRD_FADE_SECONDS = 6.0; // How long a single bird takes to fade in or out, in seconds.
-        const BIRD_FADE_IN_DELAY = 1000; // Pause (ms) on initial load or a restart after being hidden
 
         // -- Start-up -- //
         // A cold start (load, or a reset after RESET_AFTER_HIDDEN_MS) used to BUILD the flock in
@@ -1470,14 +1626,31 @@
         // the count tuning shrinks alignment's reach to ~20 units, full weight only inside ~10: the
         // birds keep their distance but can barely see each other. Measured at 4,093 birds, 4 s in:
         // 201 birds on screen, polarisation 0.16, nearest neighbour 19 units away.
-        // Now the whole flock flies from the first step, as a cluster already at flight spacing
-        // and heading one way, and only its APPEARANCE is gradual: birds fade in one by one,
-        // scattered through a flock that is already organised (see START_REVEAL_SECONDS). Same
-        // count, 1.5 s in: local alignment 0.94. The slider and the frame-rate governor still grow
-        // and shrink the edge as before; this is only the cold start.
-        const START_AT_FULL_COUNT = true; // false = build the flock from one bird, as before.
+        // Now the flock goes live as a cluster of STARTING_BIRDS already at flight spacing and
+        // heading one way, all of them flying from the first step, and fades in bird by bird,
+        // scattered through a flock that is already organised (see START_REVEAL_SECONDS). Once
+        // every one of them is in, the edge grows it to its count at the rate the old start grew
+        // at - BIRD_SLIDER_MIN_DELTA birds/s, then BIRD_SLIDER_DELTA of the flock a second - so the
+        // sky still fills in front of the viewer, from a flock instead of from one bird.
+        const START_AS_FLOCK = true; // false = build the flock from one bird, as before.
+        // The flock a cold start goes live with, on every device and in every mode - also where the
+        // old start's 50 birds/s handed over to 20%/s. Tuned as the flock it grows into (below), 250
+        // birds hold local alignment 0.91-0.97 from half a second in, where the flock grown from one
+        // bird measured 0.10-0.24 (tools/flock-metrics/coldstart.mjs, 1366x768, Low, against the
+        // screen's 3,727-bird pretty count).
+        const STARTING_BIRDS = 250;
+        // While it grows, a cold start is tuned as the flock it is growing into: the count-tuned
+        // values (bird size, neighbour radii, speed, turbulence - see updateDynamicParameters) come
+        // from its target, not from the birds it has so far, until it reaches that target and the
+        // two agree. Tuned for its own size, a starting flock far below PRETTY_BIRDS is the small
+        // flock the count tuning makes on purpose for a low slider - bigger birds with a shorter
+        // reach - and that is the old start's mess again: the birds keep their distance but can
+        // barely see each other. Measured, same setup: 250 birds tuned for themselves fall to local
+        // alignment 0.60 within 3 s, and ~0.3 by 20 s if held there; tuned as the target, 0.91-0.97.
+        // false = tune for the birds actually flying, as the slider does.
+        const START_TUNED_AS_TARGET = true;
         // Mean spacing of the start-up cluster, world units, sized against the count it starts
-        // with (see startupSpawnRadius). The old fixed sphere - STARTING_BIRDS / 500, so 52 units
+        // with (see startupSpawnRadius). The old fixed sphere - FPS_CAP_START / 500, so 52 units
         // on desktop and 13 on mobile - would pack a phone's 6,554 starting birds ~1 unit apart.
         // Start near the settled spacing or a little looser, never denser: a packed start bursts
         // outward and sprays strays, a loose one just draws in. At 4,093 birds the first 4 s peak
@@ -1493,6 +1666,54 @@
         const START_REVEAL_SECONDS = 10.0;
         const START_REVEAL_BIRD_FADE = 3.0; // must be under START_REVEAL_SECONDS
         const REVEAL_DONE = 1e9; // reveal ramp parked out of reach of every spawn ID: factor 1
+
+        // -- Device probe: the tier for the pretty flock (see DEVICE_PROBE and runDeviceProbe) -- //
+        // PRETTY_BIRDS is what the flock is for, so the probe never trades it away while a lighter
+        // tier could fly it: the quality gives way first. A tier keeps the pretty flock if the probe
+        // times it at this frame rate or better - the governor's own floor (MIN_FPS on a 60 Hz
+        // panel), so the probe never keeps a tier the governor would then have to thin out. The
+        // probe reads every frame back before the next, which serialises the CPU and GPU work the
+        // loop overlaps, so its frames are a little slower than the loop's: margin on top.
+        const DEVICE_PROBE_FPS = 50;
+        // The tier steps down only while it is the probe's own pick - never from the URL or the
+        // menu - and only on a device's first run: from the platform's default to the highest tier
+        // it expects to fly the pretty flock, switched to live (see applyQuality), and then that
+        // tier is timed too, so a step that fell short is followed by another, down to Low. The
+        // pick is stored (QUALITY_AUTO_STORAGE_KEY), and later runs open on it without deciding
+        // again.
+        // Frame cost of each tier relative to Ultra, for choosing how far to step at once. An
+        // estimate from what each tier does per bird - neighbour checks, sort passes, and the extra
+        // bird passes (sun depth and density, trail copies) - and not a measurement, because the
+        // probe only ever times the tier it is running on. If it is out, timing the tier it steps
+        // to catches it.
+        const DEVICE_PROBE_TIER_COST = { low: 0.42, medium: 0.56, high: 0.8, ultra: 1.0 };
+        // Only when even Low cannot fly the pretty flock - or the tier was chosen, so it cannot
+        // give - does the bird count give instead: the governor's cap (activeBoids) comes down to
+        // what fits DEVICE_PROBE_FPS, never below this, so the flock grows only that far and the
+        // governor takes over from there. Not a coherence floor (a flock is a flock from
+        // STARTING_BIRDS up): it is the governor's own floor, under which the sky stops reading as
+        // a murmuration.
+        const DEVICE_PROBE_MIN_BIRDS = 1000;
+        // Timed frames per bird count, after one untimed warm-up that pays for the compute shaders'
+        // first compile. A count stops early once its timed frames pass DEVICE_PROBE_POINT_MAX_MS,
+        // keeping at least two, so a very slow device spends well under a second here.
+        const DEVICE_PROBE_FRAMES = 5;
+        const DEVICE_PROBE_POINT_MAX_MS = 400;
+        // How long after init() a fresh start waits for the photo before going on without it - the
+        // probe, or with none to run, the flock. The frame that first draws it uploads ~17 MB,
+        // which is not a cost to size a flock against, nor a hitch to start the birds' fade-in on.
+        const DEVICE_PROBE_BACKDROP_WAIT_MS = 4000;
+        // The calibration bar (the #calibration CSS): up from the first frame the page paints on a
+        // run that probes, filled as the probe times frames, and gone before the first bird.
+        // Its fades, in and out; they match the 0.4 s of the rest of the UI.
+        const CALIBRATION_FADE_MS = 400;
+        const CALIBRATION_FILL_MS = 200;    // the fill's step to each new value, and to the end
+        // Neither the probe's length nor its number of frames is known up front - a tier that
+        // fits ends it after six, and each step down adds up to a dozen - so each frame it times
+        // closes this share of what is left of the bar, and the bar runs out to the end when the
+        // probe does. init() and the first frame, before it, take the first stretch.
+        const CALIBRATION_FILL_PER_FRAME = 0.08;
+        const CALIBRATION_START = 0.12;
 
 
         // == Bird Properties == //
@@ -2962,8 +3183,8 @@
         const BIRD_CULL_SLACK = 2.0; // 2.0. Test 1.2-3.0; 0 = off. Below ~1.2 birds can pop at the frame edge.
         // Ceiling on the bird mesh detail for this tier (see maxLod in QUALITY_MODES and the
         // BIRD_LOD block). The level still falls below it as the birds get smaller on screen.
-        const BIRD_LOD_MAX_LEVEL = Q.maxLod;
-        const BIRD_SHADOWS = Q.birdShadows; // Per quality mode. Also controls volumetric shadows?
+        let BIRD_LOD_MAX_LEVEL = Q.maxLod;
+        let BIRD_SHADOWS = Q.birdShadows; // Per quality mode. Also controls volumetric shadows?
         // Master switch for the in-swarm volumetric shadow. false skips BOTH sun passes - the
         // depth map and the density map - which is two of the four submissions of the whole
         // flock's geometry per frame, so it is the single largest thing that can be switched off.
@@ -2976,7 +3197,10 @@
         const SHADOW_REFRESH_FRAMES = 2;     // 1 = every frame (previous behaviour). Test 1-3; above 3 the flock's silhouette has moved too far.
         const REFLECTION_REFRESH_FRAMES = 2; // 1 = every frame (previous behaviour). Test 1-3.
         let renderFrameCounter = 0;
-        const SWARM_SHADOWS = VOLUMETRIC_SHADOWS && Q.swarmShadows; // Per quality mode, under the master switch above.
+        // The sun maps hold nothing current after a live switch turns swarm shadows on (they were
+        // not drawn while they were off), so the next frame draws them whatever the count says.
+        let sunMapsStale = false;
+        let SWARM_SHADOWS = VOLUMETRIC_SHADOWS && Q.swarmShadows; // Per quality mode, under the master switch above.
 
         // How many birds between you and the sun it takes to reach 0% direct light. The shader
         // divides by this, so it MUST be > 0 - and for the whole life of this effect it was 0.0,
@@ -3069,7 +3293,7 @@
         // single largest fixed cost in the pipeline - 12 passes x 2 textures x 512x512 is more
         // shader invocations per frame than the whole screen-space stack at High - and it used
         // to run at 12 for every tier. Test 4-24; watch neighbour quality vs frame time.
-        const SORT_PASSES_PER_FRAME = Q.sortPasses;
+        let SORT_PASSES_PER_FRAME = Q.sortPasses;
         // --- Full-sweep (re-seed) rate limits ------------------------------------------------
         // A full bitonic sweep is 171 compare-exchange passes, each permuting position and
         // velocity - 342 full-screen 512x512 draws inside ONE frame. Measured at ~420ms under
@@ -3172,6 +3396,17 @@
         let BOUNDARY_X = 0; // This value is overwritten dynamically in updateBoundaries()
         let BOUNDARY_Y = 0;  // Unused. The Y boundaries are calculated by BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT
 
+        // The pretty flock for a screen of this size on this tier: PRETTY_NUMBER at my ultra-wide
+        // monitor's pixel count and above, in proportion below it. Physical pixels, because a
+        // phone's density is pixels it has to fill. Scaled per quality tier: bird count is the
+        // one lever measured to move cost linearly, and every tier used to target the same flock.
+        function prettyBirdsFor(width, height, q = Q) {
+            const dpr = window.devicePixelRatio || 1;
+            const pixels = (width * dpr) * (height * dpr);
+            const prettyRatio = Math.min(pixels / (3440 * 1440), 1.0);
+            return Math.round(prettyRatio * PRETTY_NUMBER * q.prettyScale);
+        }
+
         function updateBoundaries() {
             const container = document.getElementById('webgl-container');
             let width = window.innerWidth;
@@ -3232,13 +3467,8 @@
             // MAX_BIRDS already checks mobile so no need to do that here, but phones have much higher
             // pixel density (dpr) so we *do* need to factor that in to avoid crazy numbers of birds
             // on lower-powered devices.
-            const dpr = window.devicePixelRatio || 1;
-            const pixels = (width * dpr) * (height * dpr);
-            const prettyRatio = Math.min(pixels / (3440 * 1440), 1.0);
             const oldPretty = PRETTY_BIRDS;
-            // Scaled per quality tier: bird count is the one lever measured to move cost
-            // linearly, and every tier used to target the same flock.
-            PRETTY_BIRDS = Math.round(prettyRatio * PRETTY_NUMBER * Q.prettyScale);
+            PRETTY_BIRDS = prettyBirdsFor(width, height);
 
             if (PRETTY_BIRDS !== oldPretty) {
                 PERF_CAP_HIT = false; // Screen size changed, reset cap
@@ -3251,7 +3481,7 @@
                 const birdSlider = document.getElementById('bird-slider');
                 if (birdSlider) birdSlider.value = birdCountToSlider(userBirdCount);
             }
-            
+
             if (DEBUG_BOUNDARIES && window.boundaryHelper) {
                 const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
                 // BOUNDARY_X is the half-width in the shader. 
@@ -3675,6 +3905,131 @@
         let birdTrailGeometry = null;   // MOTION_TRAIL_COPIES copies of one low LOD, in one buffer
         let birdTrailMaterial = null;
         let birdTrailMesh = null;
+
+        // The ghost trail: `copies` copies of ONE low-poly level, concatenated into a single
+        // buffer and tagged per vertex with which copy they are. One buffer and one draw call for
+        // the whole trail - the alternative, a mesh per copy, would be a draw call each and the
+        // same geometry uploaded N times. It reads the flock's own reference attribute (the one
+        // all five LOD meshes share), so that is uploaded once - and is not the trail's to free.
+        function buildBirdTrailGeometry(copies) {
+            const L = BIRD_LOD_MESHES[Math.max(0, Math.min(BIRD_LOD_MESHES.length - 1,
+                                                           MOTION_TRAIL_LOD_LIVE - 1))];
+            const m = buildBirdMeshData(MORPH_HAND_LO, MORPH_HAND_HI, L.ringSegments, L.opts);
+            const vN = m.positions.length / 3, iN = m.indices.length, K = copies;
+            const pos = new Float32Array(vN * 3 * K), nrm = new Float32Array(vN * 3 * K);
+            const rig = new Float32Array(vN * 3 * K), gho = new Float32Array(vN * K);
+            // 32-bit indices: K copies push the vertex count past what 16 bits holds as soon
+            // as a finer level or a long trail is asked for, and a silent wrap there would
+            // draw garbage rather than fail.
+            const idx = new Uint32Array(iN * K);
+            for (let c = 0; c < K; c++) {
+                pos.set(m.positions, c * vN * 3);
+                nrm.set(m.normals, c * vN * 3);
+                rig.set(m.rigs, c * vN * 3);
+                for (let v = 0; v < vN; v++) gho[c * vN + v] = c;
+                for (let i = 0; i < iN; i++) idx[c * iN + i] = m.indices[i] + c * vN;
+            }
+            const g = new THREE.InstancedBufferGeometry();
+            g.name = 'bird-trail-' + L.name + 'x' + K;
+            g.userData.copies = K;
+            g.setIndex(new THREE.BufferAttribute(idx, 1));
+            g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+            g.setAttribute('aRig', new THREE.BufferAttribute(rig, 3));
+            g.setAttribute('aGhost', new THREE.BufferAttribute(gho, 1));
+            g.setAttribute('reference', birdLodGeometries[0].getAttribute('reference'));
+            return g;
+        }
+
+        // The trail's material: made once, the first time a tier asks for a trail (see
+        // setBirdTrail), and kept from then on.
+        function makeBirdTrailMaterial() {
+            // Same clone-and-re-share dance the sun passes do: material.clone() deep-copies
+            // uniform VALUES, so the textures have to be pointed back at the live ones (the
+            // per-frame loop does that) and uDistract at the live array.
+            const m = material.clone();
+            m.defines = Object.assign({}, material.defines || {}, { GHOST_TRAIL: 1 });
+            // SHARE the uniform objects with the main material rather than keeping what
+            // clone() left behind. clone() deep-copies uniform VALUES, and the per-frame loop
+            // only re-shares the handful it knows about - everything written straight to
+            // birdMesh.material.uniforms stayed frozen at clone time on this copy. uBirdSize
+            // is the one that showed: it tracks the flock size, so the ghosts were drawn at
+            // whatever size the flock happened to be during init while the real bird shrank
+            // away from them, which is the ~2x oversized translucent copy. uMinSpeed,
+            // uMaxSpeed, uFlapRate and uTimeScale were stale the same way, so the speed
+            // slider never reached the trail either.
+            //
+            // Sharing the objects rather than enumerating names fixes it permanently: three
+            // reads .value at draw time, so every future uniform is shared by construction
+            // and nothing has to be added to a sync list. Only the trail's OWN uniforms are
+            // separate objects. (This is the pattern bindPoseUniforms already uses.)
+            m.uniforms = Object.assign({}, material.uniforms, {
+                uGhostCount: { value: MOTION_TRAIL_COPIES },
+                uTrailNorm: { value: MOTION_TRAIL_NORM },
+                uTrailStrength: { value: MOTION_TRAIL_STRENGTH_LIVE },
+                uTrailFrames: { value: MOTION_TRAIL_LENGTH },
+            });
+            // The ghosts are a smear, not solid birds: they must not occlude each other or
+            // the real bird, or the trail reads as a stack of cut-outs instead of a blur.
+            // A FLAT fragment shader, and this is where the cost went. The ghosts sit almost
+            // on top of the bird, so they cover the same pixels; running the full bird shader
+            // - lighting, fresnel, iridescence, the volumetric shadow lookup - N extra times
+            // over those pixels is why four copies of an 8-triangle mesh cost 4x the frame
+            // rather than the 40% the extra geometry accounts for. This pass is fragment
+            // bound, not vertex bound. A motion-blurred bird is a smear of its own average
+            // colour, so a flat silhouette at the body colour is both far cheaper and closer
+            // to right than a fully lit copy would be.
+            if (MOTION_TRAIL_LIT_LIVE < 0.5) m.fragmentShader = `
+                precision highp float;
+                varying float vAlpha;
+                varying float vFresnel;
+                void main() {
+                    if (vAlpha <= 0.001) discard;
+                    // vFresnel is what softens a bird's outline - birdFS multiplies the same
+                    // term into its alpha, and dropping it is what made the ghosts read as
+                    // hard-edged cut-outs rather than smears. It costs nothing here: the
+                    // vertex shader already computes and interpolates it either way.
+                    gl_FragColor = vec4(vec3(${BODY_COLOR.map(v => v.toFixed(3)).join(', ')}),
+                                        vAlpha * mix(1.0, vFresnel, 0.2));
+                }
+            `;
+            m.depthWrite = false;
+            m.needsUpdate = true;
+            return m;
+        }
+
+        // Puts the trail the tier asks for (MOTION_TRAIL_COPIES) on the scene, or takes it off: at
+        // init, and again on a live tier switch. The material outlives the trail, so a switch back
+        // finds its program compiled; the geometry is rebuilt for each copy count.
+        function setBirdTrail() {
+            const K = MOTION_TRAIL_COPIES;
+            if (birdTrailGeometry && birdTrailGeometry.userData.copies !== K) {
+                if (birdTrailMesh) { scene.remove(birdTrailMesh); birdTrailMesh = null; }
+                // The reference attribute is the flock's (see buildBirdTrailGeometry). Disposed
+                // along with the trail, it would free the buffer every bird mesh draws from.
+                birdTrailGeometry.deleteAttribute('reference');
+                birdTrailGeometry.dispose();
+                birdTrailGeometry = null;
+            }
+            if (K <= 0) return;
+            if (!birdTrailMaterial) birdTrailMaterial = makeBirdTrailMaterial();
+            const u = birdTrailMaterial.uniforms;
+            u.uGhostCount.value = K;
+            u.uTrailNorm.value = MOTION_TRAIL_NORM;
+            u.uTrailFrames.value = MOTION_TRAIL_LENGTH;
+            if (!birdTrailGeometry) birdTrailGeometry = buildBirdTrailGeometry(K);
+            if (!birdTrailMesh) {
+                birdTrailMesh = new THREE.Mesh(birdTrailGeometry, birdTrailMaterial);
+                birdTrailMesh.frustumCulled = false;
+                birdTrailMesh.geometry.instanceCount = MAX_BIRDS;
+                // Its OWN layer, not the birds' layer 1: the sun-shadow camera and the inspect
+                // panel camera both render layer 1, and a ghost has no business casting a shadow
+                // or being counted by the volumetric density pass - it is the same bird twice.
+                birdTrailMesh.layers.set(MOTION_TRAIL_LAYER);
+                birdTrailMesh.renderOrder = -1; // behind the real bird, so the crisp edge wins
+                scene.add(birdTrailMesh);
+            }
+        }
         let birdLodLevel = BIRD_LOD_MESHES.length;   // 1..5
         let birdLodForced = -1;         // >= 1 pins a level; starlingsDebug.forceLod() sets it
         let birdLodPixels = 0;          // last apparent wingspan estimate, for the debug surface
@@ -4045,7 +4400,7 @@
         // Wallpaper mode disables the FPS-driven bird adjustment (the render cap would otherwise read
         // as low FPS and strip the flock), so start activeBoids at the ceiling and let userBirdCount
         // be the sole limiter — the flock populates to the chosen ?birds=N without the adaptive ramp.
-        let activeBoids = WALLPAPER_MODE ? MAX_BIRDS : STARTING_BIRDS;
+        let activeBoids = WALLPAPER_MODE ? MAX_BIRDS : FPS_CAP_START;
         let userBirdCount = URL_BIRD_COUNT !== null ? URL_BIRD_COUNT : PRETTY_BIRDS;
         let PERF_CAP_HIT = false;
         let PERF_CAP_BIRDS = MAX_BIRDS;
@@ -4372,6 +4727,15 @@
                 birdChase.innerHTML = 'Tap here for more birds<br />or chase them with your finger!'
             }
 
+            // The FPS / Birds readout stays up while the bird slider is open, as well as on hover.
+            // Hover alone was all it had, and a phone only fakes hover - it leaves the last element
+            // tapped "hovered" - so a tap anywhere else took the readout away with it, even one on
+            // the quality menu, which leaves the slider open: the slider stayed, the numbers went.
+            const setReadoutPinned = (on) => {
+                const readout = document.getElementById('fps-counter');
+                if (readout) readout.classList.toggle('pinned', !!on);
+            };
+
             if (birdToggle && sliderContainer && birdSlider && birdChase) {
                 birdToggle.addEventListener('click', () => {
                     const isHidden = window.getComputedStyle(sliderContainer).display === 'none';
@@ -4379,6 +4743,7 @@
                     // toggle: two separate disclosure controls for one panel of settings is a
                     // control the user has to discover, and there is nothing to discover.
                     setSpeedRowVisible(isHidden);
+                    setReadoutPinned(isHidden);
                     if (isHidden) {
                         // Opening slider, closing help text
                         sliderContainer.style.display = 'flex';
@@ -4416,6 +4781,7 @@
                         sliderContainer.style.display = 'none';
                         birdChase.style.display = 'flex';
                         setSpeedRowVisible(false);
+                        setReadoutPinned(false);
                     }
                 });
             }
@@ -4447,6 +4813,44 @@
                     debugPanel.style.display = isHidden ? 'block' : 'none';
                     isDebugVisible = isHidden;
                     if (isHidden) updateDynamicParameters();
+                });
+            }
+
+            // Copies every row of the panel as text, with what a bug report needs around it: the
+            // address, the browser, the screen, and the FPS / Birds readout. The FLOCK row is
+            // refreshed first, since it is otherwise up to a second old.
+            const debugCopy = document.getElementById('debug-copy');
+            if (debugCopy && debugPanel) {
+                debugCopy.addEventListener('click', async () => {
+                    try { refreshFlockHealth(performance.now()); } catch (e) { /* the rows as they stand */ }
+                    const line = (el) => el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
+                    const rows = Array.from(debugPanel.children).slice(1).map(line);
+                    const text = [
+                        `Starlings ?debug ${new Date().toISOString()}`,
+                        location.href,
+                        navigator.userAgent,
+                        `screen ${screen.width}x${screen.height} @${window.devicePixelRatio}, window ${window.innerWidth}x${window.innerHeight}`,
+                        line(document.getElementById('fps-counter')),
+                        ...rows
+                    ].filter(Boolean).join('\n');
+                    let copied = false;
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        copied = true;
+                    } catch (e) {
+                        // No async clipboard (an older WebView, say): the selection way.
+                        const area = document.createElement('textarea');
+                        area.value = text;
+                        area.setAttribute('readonly', '');
+                        area.style.position = 'fixed';
+                        area.style.opacity = '0';
+                        document.body.appendChild(area);
+                        area.select();
+                        try { copied = document.execCommand('copy'); } catch (e2) { copied = false; }
+                        area.remove();
+                    }
+                    debugCopy.textContent = copied ? 'Copied' : 'Copy failed';
+                    setTimeout(() => { debugCopy.textContent = 'Copy'; }, 1500);
                 });
             }
 
@@ -4503,21 +4907,21 @@
                 // Reflect the active mode on the closed control.
                 qCurrent.textContent = Q.label;
 
-                // Build one row per mode; tapping a different mode persists it and reloads so the
-                // new params (some are baked into the GPGPU shaders at init) take effect cleanly.
+                // Build one row per mode; tapping a different mode switches to it on the running
+                // page, crossfading (see switchQuality), and keeps it for later visits.
                 QUALITY_ORDER.forEach((key) => {
                     const mode = QUALITY_MODES[key];
                     const row = document.createElement('div');
                     row.className = 'quality-row' + (key === QUALITY ? ' active' : '');
+                    row.dataset.tier = key;
                     // qualIcon is a drop-in file from assets/images/ (served next to the HTML under
                     // images/). The battery icon stays a Lucide glyph.
                     row.innerHTML =
                         `<img class="q-icon" src="images/${mode.qualIcon}" alt=""><span>${mode.label}</span>` + (isMobile ? `<i data-lucide="${mode.battery}" class="w-4 h-4 ml-auto pl-4"></i>` : '');
                     row.addEventListener('click', (event) => {
                         event.stopPropagation();
-                        if (key === QUALITY) { qMenu.classList.add('hidden'); return; }
-                        try { localStorage.setItem(QUALITY_STORAGE_KEY, key); } catch (e) { /* ignore */ }
-                        location.reload();
+                        qMenu.classList.add('hidden');
+                        if (key !== (qualitySwitch ? qualitySwitch.tier : QUALITY)) switchQuality(key);
                     });
                     qMenu.appendChild(row);
                 });
@@ -4540,7 +4944,7 @@
             // A TV remote has no pointer, so the hover/click-driven overlay above can't be operated.
             // Rather than rework every control for focus navigation, drive the same actions the
             // buttons would, mapped to the D-pad:
-            //   Up / Down    -> step render quality (reloads, since quality bakes into the shaders)
+            //   Up / Down    -> step render quality (switches live, crossfading - see switchQuality)
             //   Left / Right -> fewer / more birds
             //   Center/Enter -> toggle the info panel
             // Each action wakes the auto-fading overlay so the change is visible. Other keys
@@ -4548,11 +4952,13 @@
             // so nothing here affects phones, the web, or the wallpaper.
             if (IS_TV) {
                 const stepQuality = (dir) => {
-                    const i = QUALITY_ORDER.indexOf(QUALITY);
+                    // From the tier a switch is already on its way to, so presses add up.
+                    const cur = qualitySwitch ? qualitySwitch.tier : QUALITY;
+                    const i = QUALITY_ORDER.indexOf(cur);
                     const next = Math.min(QUALITY_ORDER.length - 1, Math.max(0, i + dir));
-                    if (QUALITY_ORDER[next] === QUALITY) return; // already at the lowest/highest
-                    try { localStorage.setItem(QUALITY_STORAGE_KEY, QUALITY_ORDER[next]); } catch (e) { /* ignore */ }
-                    location.reload(); // quality params are baked into the GPGPU shaders at init
+                    if (QUALITY_ORDER[next] === cur) return; // already at the lowest/highest
+                    switchQuality(QUALITY_ORDER[next]);
+                    showUI(); // the quality control shows the new tier
                 };
 
                 const stepBirds = (dir) => {
@@ -4560,6 +4966,7 @@
                     // Surface the slider so the count change is visible on screen.
                     if (sliderContainer) sliderContainer.style.display = 'flex';
                     if (birdChase) birdChase.style.display = 'none';
+                    setReadoutPinned(true);
                     birdSlider.min = 0;
                     birdSlider.step = 1;
                     updateSliderMax();
@@ -5233,6 +5640,7 @@
         let sustainedFpsValue = 0;
         let sustainedFpsStartTime = 0;
         let isTrackingSustainedFps = false;
+        let fpsClockStarted = false;     // the FPS clocks start at the first drawn frame, see animate()
 
         let lastTime = performance.now();
         let frames = 0;
@@ -5420,19 +5828,78 @@
                     ascending = ((min(i, ixj) & uK) == 0);
                 }
 
+                // Both halves of a pair must reach the same verdict, or the exchange is half done:
+                // one bird is copied over the other, leaving a duplicate and a lost bird. So both
+                // work it out in the same order - the lower texel's key first, then the higher's -
+                // never "mine, then my partner's". A GPU compiler may compile the two keyAt() calls
+                // differently (a fused multiply-add in one and not the other), and a bird within a
+                // rounding error of a Morton cell boundary would then get a different key from
+                // each, and from the other call in each half.
                 int lo = min(i, ixj);
+                int hi = max(i, ixj);
+                uint kLo = keyAt(lo);
+                uint kHi = keyAt(hi);
+                bool exchange = ascending ? (kHi < kLo) : (kHi > kLo);
 
-                uint kI = keyAt(i);
-                uint kO = keyAt(ixj);
-
-                bool takeOther = (i == lo) ? (ascending ? (kO < kI) : (kO > kI))
-                                           : (ascending ? (kO > kI) : (kO < kI));
-
-                fragColor = takeOther ? texelFetch(uData, coordOf(ixj), 0) : texelFetch(uData, fc, 0);
+                fragColor = exchange ? texelFetch(uData, coordOf(ixj), 0) : texelFetch(uData, fc, 0);
             }
         `;
 
         // --- GPGPU Shaders ---
+
+        // Every texture read in our shaders is at full precision. three r128 heads a shader with
+        // precision statements for float and int only, so its samplers keep GLSL ES's default,
+        // lowp, and a texture lookup returns values at its sampler's precision. A desktop GPU and
+        // SwiftShader compute everything at fp32 whatever the qualifier says, so no PC and no
+        // headless run ever showed it. A phone GPU takes it literally: an Adreno 740 read the
+        // RGBA32F state at half precision, which holds whole numbers exactly only to 2,048 and
+        // stops at 65,504. Spawn IDs past 2,048 rounded onto their neighbours - two or more birds
+        // with one ID, the others gone (?debug's FLOCK row: 4,231 unique of 9,269 at the pretty
+        // count, exactly the half-precision values below it) - and every ID past 65,504, the
+        // parked tail included, saturated to 65,504, which at the cap is a live bird: tens of
+        // thousands of copies parked on one donor, bursting out as one tight clump beating its
+        // wings in step. Positions were rounded too, to a quarter unit and coarser.
+        // So every ShaderMaterial (GPUComputationRenderer's own included) gets sampler precision
+        // statements at the very top of both shaders, ahead of every sampler it declares -
+        // GPUComputationRenderer puts its dependency samplers first of all. At three's own float
+        // precision, which is highp wherever WebGL2, and so the sort, runs.
+        THREE.ShaderMaterial.prototype.onBeforeCompile = function (shader) {
+            const p = shader.precision || 'highp';
+            const head = `precision ${p} sampler2D;\nprecision ${p} samplerCube;\n`;
+            shader.vertexShader = head + shader.vertexShader;
+            shader.fragmentShader = head + shader.fragmentShader;
+        };
+
+        // A per-bird random number in [0, 1) from a spawn ID (an exact integer, 0..262,143) and a
+        // salt. Deliberately NOT the classic fract(sin(x) * k) on the raw ID: a GPU evaluates sin by
+        // wrapping its argument to whole turns in fp32 first, so an argument the size of id * 45
+        // keeps only its top few bits - and SwiftShader, which the headless tools render with,
+        // computes it exactly and never shows it (docs/TESTING.md, rule 4). Emulating that
+        // rounding, spawn IDs 40,000-65,535 - the top of a phone's flock at its cap - got 61
+        // distinct wingbeat phases between them: crowds of up to 807 birds beating, and resting,
+        // in lockstep. And the birds parked beyond the live count piled onto a few dozen donors, so
+        // a growing flock thawed them as clumps (see donorUv). The velocity shader already keeps
+        // its sin arguments small (idSeed); this does the same for the rest. The ID is split into
+        // its 512 x 512 texel coordinates and hashed without sin (after Dave Hoskins' hash13), so
+        // every input stays small enough to be exact in fp32 on any GPU.
+        const ID_HASH_GLSL = `
+            float idHash(float id, float salt) {
+                vec3 p3 = fract(vec3(mod(id, 512.0), floor(id / 512.0), salt) * 0.1031);
+                p3 += dot(p3, p3.zyx + 31.32);
+                return fract((p3.x + p3.y) * p3.z);
+            }
+        `;
+        // The live texel an inactive bird parks on. Both compute shaders evaluate this same
+        // expression, so a parked bird's position and velocity come from the SAME donor and it
+        // thaws as a coherent bird rather than a mismatched pair. Two hashes combined, so the index
+        // stays finer than one fp32 hash output while the live head runs to 262,144 texels.
+        const DONOR_UV_GLSL = `
+            vec2 donorUv(float id, float liveCount, vec2 res) {
+                float h = fract(idHash(id, 7.0) + idHash(id, 8.0) / 1024.0);
+                float idx = floor(h * max(liveCount - 1.0, 0.0));
+                return (vec2(mod(idx, res.x), floor(idx / res.x)) + 0.5) / res;
+            }
+        `;
 
         const fragmentShaderPosition = `
             uniform float time;
@@ -5511,14 +5978,8 @@
                 return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
             }
 
-            // Texel of a live bird for an inactive bird to park on. Both compute shaders evaluate
-            // this same expression, so a parked bird's position and velocity come from the SAME
-            // donor and it thaws as a coherent bird rather than a mismatched pair.
-            vec2 donorUv(float id, float liveCount, vec2 res) {
-                float h = fract(sin(id * 45.2331 + 7.317) * 31547.193);
-                float idx = floor(h * max(liveCount - 1.0, 0.0));
-                return (vec2(mod(idx, res.x), floor(idx / res.x)) + 0.5) / res;
-            }
+${ID_HASH_GLSL}
+${DONOR_UV_GLSL}
 
             // How far a parked bird sits from its donor. Roughly a comfortable neighbour spacing:
             // close enough to be inside the flock on thaw, far enough not to arrive as a collision.
@@ -5544,9 +6005,9 @@
                     // already inside the murmuration, moving with a real neighbour.
                     vec4 donor = texture2D(texturePosition, donorUv(spawnId, activeBoids, resolution.xy));
                     if (donor.w < activeBoids) {
-                        vec3 off = vec3(rand(vec2(spawnId, 1.7)),
-                                        rand(vec2(spawnId, 3.1)),
-                                        rand(vec2(spawnId, 5.9))) * 2.0 - 1.0;
+                        vec3 off = vec3(idHash(spawnId, 11.0),
+                                        idHash(spawnId, 12.0),
+                                        idHash(spawnId, 13.0)) * 2.0 - 1.0;
                         pos = donor.xyz + off * PARK_SPREAD;
                         // The spread must not carry a parked copy across the secret keep-out's
                         // wall: donors legitimately ride AT the clearance, so a copy landing
@@ -5630,20 +6091,24 @@
             return (t.includes('.') || t.includes('e') || t.includes('E')) ? t : t + '.0';
         }
 
-        function getFragmentShaderVelocity() {
+        // The velocity shader for tier q - the running one unless another is asked for. Its
+        // neighbour sampling is compiled in (see MAX_CHECKS), so each tier has its own; a live
+        // switch builds the next one before it switches (see switchQuality).
+        function getFragmentShaderVelocity(q = Q) {
+            const checks = q.maxChecks, neighbors = q.numNeighbors, win = neighborWindow(checks);
             let updateNearestCode = "";
-            for (let i = 0; i < NUM_NEIGHBORS; i++) {
+            for (let i = 0; i < neighbors; i++) {
                 updateNearestCode += `if (maxIdx == ${i}) { nearestDists[${i}] = distSq; nearestDiffs[${i}] = diff; nearestRefs[${i}] = ref; nearestIds[${i}] = oId; }\n`;
-                if (i < NUM_NEIGHBORS - 1) updateNearestCode += "                                    else ";
+                if (i < neighbors - 1) updateNearestCode += "                                    else ";
             }
 
             let findMaxCode = `int maxIdx = 0;\n                                float maxDist = nearestDists[0];\n`;
-            for (let i = 1; i < NUM_NEIGHBORS; i++) {
+            for (let i = 1; i < neighbors; i++) {
                 findMaxCode += `                                if (nearestDists[${i}] > maxDist) { maxIdx = ${i}; maxDist = nearestDists[${i}]; }\n`;
             }
 
             let initNearestCode = "";
-            for (let i = 0; i < NUM_NEIGHBORS; i++) {
+            for (let i = 0; i < neighbors; i++) {
                 initNearestCode += `                nearestDists[${i}] = 1000000.0; nearestDiffs[${i}] = vec3(0.0); nearestRefs[${i}] = vec2(0.0); nearestIds[${i}] = 0.0;\n`;
             }
 
@@ -5730,16 +6195,16 @@
             uniform vec2 uSecretCamOff;       // camera's lateral footprint in the plane frame
 
             #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
-            #define MAX_CHECKS ${MAX_CHECKS}
-            #define WINDOW_HALF ${NEIGHBOR_WINDOW_HALF}
-            #define WINDOW_CHECKS ${NEIGHBOR_WINDOW_HALF * 2}
-            #define WINDOW_NEAR_HALF ${WINDOW_NEAR_HALF}
-            #define WINDOW_NEAR_CHECKS ${WINDOW_NEAR_HALF * 2}
-            #define WINDOW_STRIDE_GROWTH ${WINDOW_STRIDE_GROWTH.toFixed(5)}
+            #define MAX_CHECKS ${checks}
+            #define WINDOW_HALF ${win.half}
+            #define WINDOW_CHECKS ${win.half * 2}
+            #define WINDOW_NEAR_HALF ${win.nearHalf}
+            #define WINDOW_NEAR_CHECKS ${win.nearHalf * 2}
+            #define WINDOW_STRIDE_GROWTH ${win.growth.toFixed(5)}
             #define WINDOW_MULTISCALE ${WINDOW_MULTISCALE.toFixed(1)}
             #define TARGET_JITTER_SPREAD ${TARGET_JITTER_SPREAD.toFixed(1)}
             #define SAMPLING_STRIDE ${SAMPLING_STRIDE.toFixed(1)}
-            #define NUM_NEIGHBORS ${NUM_NEIGHBORS}
+            #define NUM_NEIGHBORS ${neighbors}
             #define ALIGNMENT_DEV ${ALIGNMENT_DEV.toFixed(3)}
             
             #define SEPARATION_REFERENCE_NEIGHBORS ${SEPARATION_REFERENCE_NEIGHBORS.toFixed(2)}
@@ -5927,14 +6392,8 @@
                 return 1.0 + NEIGHBOR_SALIENCE * smoothstep(SALIENCE_START, SALIENCE_FULL, abs(ownBank - others));
             }
 
-            // Texel of a live bird for an inactive bird to park on. Both compute shaders evaluate
-            // this same expression, so a parked bird's position and velocity come from the SAME
-            // donor and it thaws as a coherent bird rather than a mismatched pair.
-            vec2 donorUv(float id, float liveCount, vec2 res) {
-                float h = fract(sin(id * 45.2331 + 7.317) * 31547.193);
-                float idx = floor(h * max(liveCount - 1.0, 0.0));
-                return (vec2(mod(idx, res.x), floor(idx / res.x)) + 0.5) / res;
-            }
+${ID_HASH_GLSL}
+${DONOR_UV_GLSL}
 
             void main() {
                 float myIndex = floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x);
@@ -7259,7 +7718,7 @@ ${updateNearestCode}
             #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
             // Integer, because the GLSL ES preprocessor only evaluates integer expressions.
             // Gates the motion-blur block in birdVS - see the early-Z note there.
-            #define MOTION_BLUR ${MOTION_BLUR_SIZE > 0 ? 1 : 0}
+            #define MOTION_BLUR ${MOTION_BLUR_COMPILED}
         `;
 
         // --- Per-bird pose pass ------------------------------------------------------------------
@@ -7303,7 +7762,7 @@ ${updateNearestCode}
                 float h = fract(sin(index * 91.7351 + 13.137) * 24634.6345);
                 return 1.0 + (h * 2.0 - 1.0) * uBirdSizeVariance;
             }
-
+${ID_HASH_GLSL}
             void main() {
                 // resolution is a #define supplied by GPUComputationRenderer.createShaderMaterial.
                 vec2 reference = gl_FragCoord.xy / resolution.xy;
@@ -7374,10 +7833,10 @@ ${updateNearestCode}
                 mat3 rot = mat3(xAxisBanked, yAxisBanked, zAxis);
 
                 // Flapping Animation
-                float birdIndex = spawnId;
-                // Improved hash for better randomization
-                float hash = fract(sin(birdIndex * 12.9898 + birdIndex * 0.123) * 43758.5453);
-                float hash2 = fract(sin(birdIndex * 78.233 + 1.0) * 31415.9265);
+                // Per-bird constants of the beat - see ID_HASH_GLSL for why not sin: rounded the
+                // way a GPU rounds it, the sin hash put hundreds of birds on the same rate AND phase.
+                float hash = idHash(spawnId, 1.0);
+                float hash2 = idHash(spawnId, 2.0);
                 
                 // Bounding-flight envelope: a starling cruises in bursts of beats separated by
                 // short pauses. This drives the LOW-effort end of the model below.
@@ -7475,9 +7934,10 @@ ${updateNearestCode}
                 // measured, ~160 of 2,000 wings popped simultaneously every draw), and a
                 // trapezoid envelope eases each bird's episode in and out over ~0.7 s, so
                 // membership changes happen exactly where the envelope is zero.
-                float gtPhase = fract(sin(spawnId * 91.017) * 15731.743);
+                float gtPhase = idHash(spawnId, 3.0);
                 float gtT = time / FLAP_GLIDE_TURN_PERIOD + gtPhase;
-                float gtHash = fract(sin(spawnId * 37.719 + floor(gtT) * 11.317) * 43758.5453);
+                // A fresh draw each epoch; the salt wraps long before fp32 would round it.
+                float gtHash = idHash(spawnId, 4.0 + mod(floor(gtT), 4096.0));
                 float gtWin = fract(gtT);
                 float gtEnv = smoothstep(0.0, 0.12, gtWin) * (1.0 - smoothstep(0.88, 1.0, gtWin));
                 float glideTurn = (gtHash < FLAP_GLIDE_TURN_FRACTION ? 1.0 : 0.0) * gtEnv
@@ -8054,7 +8514,7 @@ ${DEBUG_DISTRACT ? `
             #define SUN_BRIGHTNESS ${SUN_BRIGHTNESS.toFixed(2)}
             // Must match birdVS: the discard below is only reachable when motion blur makes
             // vAlpha per-vertex. See the early-Z note in birdVS.
-            #define MOTION_BLUR ${MOTION_BLUR_SIZE > 0 ? 1 : 0}
+            #define MOTION_BLUR ${MOTION_BLUR_COMPILED}
             #define BODY_COLOR vec3(${BODY_COLOR.map(v => v.toFixed(3)).join(', ')})
             #define FEATHER_TOP_COLOR vec3(${FEATHER_TOP_COLOR.map(v => v.toFixed(3)).join(', ')})
             #define FEATHER_UNDER_COLOR vec3(${FEATHER_UNDER_COLOR.map(v => v.toFixed(3)).join(', ')})
@@ -8369,8 +8829,19 @@ ${DEBUG_DISTRACT ? `
         };
 
         let gpuInitialized = false;
-        // The flock's fade-in is held until performance.now() reaches this (set on a fresh start).
+        // The flock's fade-in is held until performance.now() reaches this. A fresh start sets it to
+        // Infinity, and animate() brings it in: to the first frame drawn with the photo on screen,
+        // or, on a run that probes, to when the calibration bar has gone (see runDeviceProbe).
         let birdFadeInAfter = 0;
+        // When init() finished; the wait for the photo counts from here (DEVICE_PROBE_BACKDROP_WAIT_MS).
+        let startedAt = 0;
+        // The device probe (see DEVICE_PROBE). Pending from init until it has run, and while it is
+        // pending the flock does not go live: it runs as soon as the photo is on screen, and the
+        // flock starts from what it decided.
+        let deviceProbePending = false;
+        let deviceProbeResult = null;   // what it measured and decided (starlingsDebug.deviceProbe)
+        let backdropLoaded = false;     // the photo has arrived...
+        let backdropDrawnAt = -1;       // ...and this frame drew it, which is the frame that uploaded it
         let isDebugVisible = false;
         let lastDebugUpdate = 0;
 
@@ -8392,7 +8863,8 @@ ${DEBUG_DISTRACT ? `
             // scaleFactor of 0.5 is square root.
             const scaleFactor = 0.5 * 0.35;
 
-            const effectiveBoids = Math.min(MAX_BIRDS, Math.max(1, smoothActiveBoids));
+            // A growing cold start is tuned as the flock it grows into (see START_TUNED_AS_TARGET).
+            const effectiveBoids = Math.min(MAX_BIRDS, Math.max(1, smoothActiveBoids, startTuneTarget));
             // Fraction of an ABSOLUTE count, not of the device's MAX_BIRDS - the same fix BIRD_SIZE
             // got (see BIRD_SIZE_MAX_COUNT). Its only consumer is the turbulence ramp below, and
             // against the device cap a phone (cap 65,536) read its flock as 4x further up the
@@ -8602,6 +9074,12 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
+        // The velocity material of every tier this compute renderer has flown, keyed by its full
+        // fragment source (see velocityMaterialFor). Kept once built, so a switch back to a tier
+        // costs no compile. They all share one uniforms object - the first one's, which is what
+        // velocityUniforms is - so the frame loop's writes reach whichever is in use.
+        let velocityMaterials = new Map();
+
         function initComputeRenderer() {
             gpuCompute = new THREE.GPUComputationRenderer(WIDTH, WIDTH, renderer);
 
@@ -8697,11 +9175,12 @@ ${DEBUG_DISTRACT ? `
             if (error !== null) {
                 throw new Error("GPGPU Error: " + error);
             } else {
+                velocityMaterials = new Map([[velocityVariable.material.fragmentShader, velocityVariable.material]]);
                 gpuInitialized = true;
                 timeScaleLive = true;   // applyTimeScale may now push uniforms
                 initSpatialSort();
                 initBirdPose();
-                birdFadeInAfter = performance.now() + BIRD_FADE_IN_DELAY;
+                birdFadeInAfter = Infinity;   // until a frame has drawn the sky (see animate)
             }
         }
 
@@ -8981,25 +9460,46 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
+        // Takes the water reflection off the scene and frees what it holds on the GPU - its
+        // reflection target, plane and material. Low never builds one; a live switch down to it
+        // calls this, and initWaterReflector() builds a fresh one on the way back up.
+        function disposeWaterReflector() {
+            if (!waterReflector) return;
+            scene.remove(waterReflector);
+            waterReflector.getRenderTarget().dispose();
+            waterReflector.geometry.dispose();
+            waterReflector.material.dispose();
+            waterReflector = null;
+            if (waterWireframe) {
+                scene.remove(waterWireframe);
+                waterWireframe.geometry.dispose();
+                waterWireframe.material.dispose();
+                waterWireframe = null;
+            }
+        }
+
         // Radius of the start-up cluster: START_SPACING apart, for the count the flock starts at -
-        // the same min(frame-rate cap, budget) the step loop jumps the edge to.
+        // the same min(STARTING_BIRDS, frame-rate cap, budget) the step loop jumps the edge to.
         function startupSpawnRadius() {
-            if (!START_AT_FULL_COUNT) return STARTING_BIRDS_RADIUS;
-            const n = Math.max(1, Math.min(activeBoids, birdBudget()));
+            if (!START_AS_FLOCK) return STARTING_BIRDS_RADIUS;
+            const n = Math.max(1, Math.min(STARTING_BIRDS, activeBoids, birdBudget()));
             return START_SPACING * Math.cbrt(3 * n / (4 * Math.PI));
+        }
+
+        // The middle of the tilted containment box, where the start-up sphere is filled.
+        function startupCentre() {
+            const localCenterZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
+            const hingeY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2;
+            const tiltRad = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+            return { y: hingeY - localCenterZ * Math.sin(tiltRad), z: BOUNDARY_Z_MIN + localCenterZ * Math.cos(tiltRad) };
         }
 
         function fillPositionTexture(texture) {
             const theArray = texture.image.data;
             const spawnRadius = startupSpawnRadius();
-            const localCenterZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
-            const hingeY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2;
-            const tiltRad = BOUNDARY_TILT_ANGLE * Math.PI / 180;
-            const cosT = Math.cos(tiltRad);
-            const sinT = Math.sin(tiltRad);
-            
-            const worldCenterZ = BOUNDARY_Z_MIN + localCenterZ * cosT;
-            const worldCenterY = hingeY - localCenterZ * sinT;
+            const centre = startupCentre();
+            const worldCenterZ = centre.z;
+            const worldCenterY = centre.y;
 
             let spawnId = 0;
             for (let k = 0, kl = theArray.length; k < kl; k += 4, spawnId++) {
@@ -9103,6 +9603,7 @@ ${DEBUG_DISTRACT ? `
             // Load background image into WebGL
             const backgroundTexture = new THREE.TextureLoader().load('Kinderdijk.webp', (texture) => {
                 updateBackgroundCover(texture, width, height);
+                backdropLoaded = true;
             });
             scene.background = backgroundTexture;
 
@@ -9121,6 +9622,13 @@ ${DEBUG_DISTRACT ? `
                 event.preventDefault();
                 isPaused = true;
                 gpuInitialized = false;
+                // A probe cut off mid-way is let go: what it holds belongs to the lost context,
+                // and the restore starts the flock on the tier it had reached.
+                if (deviceProbePending) {
+                    deviceProbeState = null;
+                    deviceProbePending = false;
+                    hideCalibration();
+                }
                 showFpsCounterMessage("WebGL Context Lost. Attempting to restore...");
                 console.warn("WebGL Context Lost");
             }, false);
@@ -9177,39 +9685,6 @@ ${DEBUG_DISTRACT ? `
                 g.instanceCount = activeBoids;
                 return g;
             });
-            // The ghost trail: MOTION_TRAIL_COPIES copies of ONE low-poly level, concatenated
-            // into a single buffer and tagged per vertex with which copy they are. One buffer and
-            // one draw call for the whole trail - the alternative, a mesh per copy, would be a
-            // draw call each and the same geometry uploaded N times.
-            if (MOTION_TRAIL_COPIES > 0) {
-                const L = BIRD_LOD_MESHES[Math.max(0, Math.min(BIRD_LOD_MESHES.length - 1,
-                                                               MOTION_TRAIL_LOD_LIVE - 1))];
-                const m = buildBirdMeshData(MORPH_HAND_LO, MORPH_HAND_HI, L.ringSegments, L.opts);
-                const vN = m.positions.length / 3, iN = m.indices.length, K = MOTION_TRAIL_COPIES;
-                const pos = new Float32Array(vN * 3 * K), nrm = new Float32Array(vN * 3 * K);
-                const rig = new Float32Array(vN * 3 * K), gho = new Float32Array(vN * K);
-                // 32-bit indices: K copies push the vertex count past what 16 bits holds as soon
-                // as a finer level or a long trail is asked for, and a silent wrap there would
-                // draw garbage rather than fail.
-                const idx = new Uint32Array(iN * K);
-                for (let c = 0; c < K; c++) {
-                    pos.set(m.positions, c * vN * 3);
-                    nrm.set(m.normals, c * vN * 3);
-                    rig.set(m.rigs, c * vN * 3);
-                    for (let v = 0; v < vN; v++) gho[c * vN + v] = c;
-                    for (let i = 0; i < iN; i++) idx[c * iN + i] = m.indices[i] + c * vN;
-                }
-                birdTrailGeometry = new THREE.InstancedBufferGeometry();
-                birdTrailGeometry.name = 'bird-trail-' + L.name + 'x' + K;
-                birdTrailGeometry.setIndex(new THREE.BufferAttribute(idx, 1));
-                birdTrailGeometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-                birdTrailGeometry.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-                birdTrailGeometry.setAttribute('aRig', new THREE.BufferAttribute(rig, 3));
-                birdTrailGeometry.setAttribute('aGhost', new THREE.BufferAttribute(gho, 1));
-                birdTrailGeometry.setAttribute('reference', referenceAttr);
-                birdTrailGeometry.instanceCount = activeBoids;
-            }
-
             birdLodLevel = BIRD_LOD_MESHES.length;
             const instancedGeometry = birdLodGeometries[birdLodLevel - 1];
 
@@ -9325,7 +9800,7 @@ ${DEBUG_DISTRACT ? `
             sunDepthMaterial = material.clone();
             shareDistractUniform(sunDepthMaterial);
             sunDepthMaterial.fragmentShader = `
-                #define MOTION_BLUR ${MOTION_BLUR_SIZE > 0 ? 1 : 0}
+                #define MOTION_BLUR ${MOTION_BLUR_COMPILED}
                 varying float vAlpha;
                 void main() {
 #if MOTION_BLUR
@@ -9341,7 +9816,7 @@ ${DEBUG_DISTRACT ? `
             sunDensityMaterial = material.clone();
             shareDistractUniform(sunDensityMaterial);
             sunDensityMaterial.fragmentShader = `
-                #define MOTION_BLUR ${MOTION_BLUR_SIZE > 0 ? 1 : 0}
+                #define MOTION_BLUR ${MOTION_BLUR_COMPILED}
                 varying float vAlpha;
                 void main() {
 #if MOTION_BLUR
@@ -9367,68 +9842,7 @@ ${DEBUG_DISTRACT ? `
             birdMesh.layers.set(1);
             scene.add(birdMesh);
 
-            if (birdTrailGeometry) {
-                // Same clone-and-re-share dance the sun passes do: material.clone() deep-copies
-                // uniform VALUES, so the textures have to be pointed back at the live ones (the
-                // per-frame loop does that) and uDistract at the live array.
-                birdTrailMaterial = material.clone();
-                birdTrailMaterial.defines = Object.assign({}, material.defines || {}, { GHOST_TRAIL: 1 });
-                // SHARE the uniform objects with the main material rather than keeping what
-                // clone() left behind. clone() deep-copies uniform VALUES, and the per-frame loop
-                // only re-shares the handful it knows about - everything written straight to
-                // birdMesh.material.uniforms stayed frozen at clone time on this copy. uBirdSize
-                // is the one that showed: it tracks the flock size, so the ghosts were drawn at
-                // whatever size the flock happened to be during init while the real bird shrank
-                // away from them, which is the ~2x oversized translucent copy. uMinSpeed,
-                // uMaxSpeed, uFlapRate and uTimeScale were stale the same way, so the speed
-                // slider never reached the trail either.
-                //
-                // Sharing the objects rather than enumerating names fixes it permanently: three
-                // reads .value at draw time, so every future uniform is shared by construction
-                // and nothing has to be added to a sync list. Only the trail's OWN uniforms are
-                // separate objects. (This is the pattern bindPoseUniforms already uses.)
-                birdTrailMaterial.uniforms = Object.assign({}, material.uniforms, {
-                    uGhostCount: { value: MOTION_TRAIL_COPIES },
-                    uTrailNorm: { value: MOTION_TRAIL_NORM },
-                    uTrailStrength: { value: MOTION_TRAIL_STRENGTH_LIVE },
-                    uTrailFrames: { value: MOTION_TRAIL_LENGTH },
-                });
-                // The ghosts are a smear, not solid birds: they must not occlude each other or
-                // the real bird, or the trail reads as a stack of cut-outs instead of a blur.
-                // A FLAT fragment shader, and this is where the cost went. The ghosts sit almost
-                // on top of the bird, so they cover the same pixels; running the full bird shader
-                // - lighting, fresnel, iridescence, the volumetric shadow lookup - N extra times
-                // over those pixels is why four copies of an 8-triangle mesh cost 4x the frame
-                // rather than the 40% the extra geometry accounts for. This pass is fragment
-                // bound, not vertex bound. A motion-blurred bird is a smear of its own average
-                // colour, so a flat silhouette at the body colour is both far cheaper and closer
-                // to right than a fully lit copy would be.
-                if (MOTION_TRAIL_LIT_LIVE < 0.5) birdTrailMaterial.fragmentShader = `
-                    precision highp float;
-                    varying float vAlpha;
-                    varying float vFresnel;
-                    void main() {
-                        if (vAlpha <= 0.001) discard;
-                        // vFresnel is what softens a bird's outline - birdFS multiplies the same
-                        // term into its alpha, and dropping it is what made the ghosts read as
-                        // hard-edged cut-outs rather than smears. It costs nothing here: the
-                        // vertex shader already computes and interpolates it either way.
-                        gl_FragColor = vec4(vec3(${BODY_COLOR.map(v => v.toFixed(3)).join(', ')}),
-                                            vAlpha * mix(1.0, vFresnel, 0.2));
-                    }
-                `;
-                birdTrailMaterial.depthWrite = false;
-                birdTrailMaterial.needsUpdate = true;
-                birdTrailMesh = new THREE.Mesh(birdTrailGeometry, birdTrailMaterial);
-                birdTrailMesh.frustumCulled = false;
-                birdTrailMesh.geometry.instanceCount = MAX_BIRDS;
-                // Its OWN layer, not the birds' layer 1: the sun-shadow camera and the inspect
-                // panel camera both render layer 1, and a ghost has no business casting a shadow
-                // or being counted by the volumetric density pass - it is the same bird twice.
-                birdTrailMesh.layers.set(MOTION_TRAIL_LAYER);
-                birdTrailMesh.renderOrder = -1; // behind the real bird, so the crisp edge wins
-                scene.add(birdTrailMesh);
-            }
+            setBirdTrail();
 
             // Gaussian Blur Setup
             // Use higher resolution and MSAA for birds to prevent aliasing
@@ -9575,6 +9989,11 @@ ${DEBUG_DISTRACT ? `
 
             observer.observe(container);
             updateDynamicParameters();
+            // Everything the probe times exists from here on; it runs as soon as the photo is up
+            // (see DEVICE_PROBE). A run with nothing to decide takes what an earlier one found.
+            deviceProbePending = deviceProbePlan() !== null;
+            if (!deviceProbePending) applyKnownFlock();
+            startedAt = performance.now();
         }
 
         let lastFrameTime = performance.now();
@@ -9601,11 +10020,14 @@ ${DEBUG_DISTRACT ? `
             // that if a frame DOES leak out, it has alpha=0.
             smoothActiveBoids = 0;
             smoothFadeWindow = 0;
+            startTuneTarget = 0;
             clearDistractions();   // the flock is re-seeded; a held spawn ID means a different bird
             window.lastEffectiveTarget = 0;
             window.isMovingState = true;
             window.isSpawningState = true;
-            birdFadeInAfter = performance.now() + BIRD_FADE_IN_DELAY;
+            // Live from the frame after the next one drawn (see animate): that one carries the
+            // restart's hitches - shaders and the photo again, after a lost context.
+            birdFadeInAfter = Infinity;
 
             // Drive the visibility edge to 0 immediately so any frame rendered before the
             // next animate tick shows nothing (the flock then fades in from 0).
@@ -9625,20 +10047,7 @@ ${DEBUG_DISTRACT ? `
             // we just reset the data in the existing render targets.
             if (gpuCompute && velocityVariable && positionVariable) {
                 try {
-                    const dtPosition = gpuCompute.createTexture();
-                    const dtVelocity = gpuCompute.createTexture();
-
-                    fillPositionTexture(dtPosition);
-                    fillVelocityTexture(dtVelocity);
-
-                    // Reset both render targets for each variable to ensure double buffering starts fresh.
-                    // This is much faster than re-creating the entire GPUComputationRenderer.
-                    if (renderer.copyTextureToTexture) {
-                        renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtPosition, positionVariable.renderTargets[0].texture);
-                        renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtPosition, positionVariable.renderTargets[1].texture);
-                        renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtVelocity, velocityVariable.renderTargets[0].texture);
-                        renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtVelocity, velocityVariable.renderTargets[1].texture);
-                    } else {
+                    if (!reseedFlockTextures()) {
                         // Fallback for older Three.js versions if copyTextureToTexture is missing
                         initComputeRenderer();
                     }
@@ -9649,6 +10058,26 @@ ${DEBUG_DISTRACT ? `
             } else {
                 initComputeRenderer();
             }
+        }
+
+        // Re-seed every bird in place: a fresh start-up cluster (sized for the count the flock will
+        // start at, see startupSpawnRadius) written into both ping-pong targets of each variable.
+        // Much faster than re-creating the GPUComputationRenderer, which recompiles its shaders.
+        // False if this three.js cannot copy into a texture; the caller falls back to a full init.
+        function reseedFlockTextures() {
+            if (!renderer.copyTextureToTexture) return false;
+            const dtPosition = gpuCompute.createTexture();
+            const dtVelocity = gpuCompute.createTexture();
+
+            fillPositionTexture(dtPosition);
+            fillVelocityTexture(dtVelocity);
+
+            // Reset both render targets for each variable to ensure double buffering starts fresh.
+            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtPosition, positionVariable.renderTargets[0].texture);
+            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtPosition, positionVariable.renderTargets[1].texture);
+            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtVelocity, velocityVariable.renderTargets[0].texture);
+            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtVelocity, velocityVariable.renderTargets[1].texture);
+            return true;
         }
 
         let lastHiddenTime = performance.now();
@@ -9698,9 +10127,9 @@ ${DEBUG_DISTRACT ? `
 
         // Native hook: change the flock size without reloading. The wallpaper's preference
         // listener used to loadUrl() the whole simulation to apply a new count, which re-parses
-        // the document and recompiles every shader just to move a number. Quality still needs the
-        // reload (several of its constants are baked into the GPGPU shaders at init) - which is
-        // why the in-app quality picker reloads too.
+        // the document and recompiles every shader just to move a number. The wallpaper still
+        // reloads for a new quality, which it takes from the URL with its frame-rate cap; the
+        // in-app picker switches live (see switchQuality).
         window.starlingsSetBirdCount = function (count) {
             const n = Math.round(Number(count));
             if (!Number.isFinite(n) || n <= 0) return false;
@@ -9738,8 +10167,8 @@ ${DEBUG_DISTRACT ? `
         let simulationTime = performance.now() * 0.0005;
 
         let smoothActiveBoids = 0; // Start at 0 to allow initial birds to fade in
-        window.lastActiveBoids = STARTING_BIRDS;
-        window.highestVisibleBoids = STARTING_BIRDS;
+        window.lastActiveBoids = FPS_CAP_START;
+        window.highestVisibleBoids = FPS_CAP_START;
         window.isSpawningState = true;
         window.isMovingState = true;
 
@@ -9787,6 +10216,22 @@ ${DEBUG_DISTRACT ? `
             get drawBound()       { return sortDrawBound; },
             get fpsCapBirds()     { return activeBoids; },
             get userBirdCount()   { return userBirdCount; },
+            // The flock the screen asks for: the count it is tuned at and, in pretty mode, flies.
+            get prettyBirds()     { return PRETTY_BIRDS; },
+            // What the device probe timed and decided, null until it has run (see DEVICE_PROBE).
+            // steps: one per tier it timed, in order - { tier, want, fits, points: [{ n, ms,
+            // frames }] }, and where the pretty flock did not fit, fixedMs + perBirdUs * n, its
+            // frame-cost fit. tier is where it ended, tierPick what it stored, cap the flock cap.
+            get deviceProbe()     { return deviceProbeResult; },
+            get calibration()     { return { up: calibrationUp, progress: calibrationProgress, liveAt: birdFadeInAfter }; },
+            // The tier in force; switching to the tier a switch is waiting to commit (null when
+            // none is); and fading, true while the crossfade from the old tier runs.
+            get quality()         { return { tier: QUALITY, source: QUALITY_SOURCE,
+                                             switching: qualitySwitch ? qualitySwitch.tier : null,
+                                             precompiling: !!(qualitySwitch && qualitySwitch.precompile),
+                                             fading: qualityFadeStart >= 0 }; },
+            // The menu's switch (see switchQuality): live, crossfading, and stored as the visitor's.
+            setQuality: function (tier) { return switchQuality(tier); },
             // What the flock is allowed to reach: userBirdCount, less the power-save cut.
             get birdBudget()      { return Math.round(birdBudget()); },
             get powerSave()       { return POWER_SAVE; },
@@ -10725,8 +11170,117 @@ ${DEBUG_DISTRACT ? `
             if (secretWasVisible) secretMesh.visible = true;
         }
 
+        // The debug panel's GPU and FLOCK rows (?debug). FLOCK reads the covered rows of the
+        // position and velocity state back once a second while the panel is open and checks the
+        // flock is whole: every live spawn ID once (dup / lost), finite (nan), inside the instanced
+        // draw (undrawn), and how many live birds sit in the start-up sphere - where the parked
+        // birds past the covered rows wait, and where a flock that lost track of its birds would
+        // show them. For a GPU the headless tools cannot stand in for (docs/TESTING.md).
+        let lastFlockHealth = 0;
+
+        // ?debug's PRECISION row. How this GPU computes mediump and lowp floats - mantissa bits:
+        // 23 is fp32, 10 is half precision - and a float texture read back through a sampler
+        // declared the way our shaders declare one, then through an explicitly lowp one. Spawn
+        // IDs only survive the first if it reads at full precision (see
+        // ShaderMaterial.prototype.onBeforeCompile); the second shows what this GPU does without.
+        function samplerPrecisionReport() {
+            const gl = renderer.getContext();
+            const bits = (shader, type) => {
+                const f = gl.getShaderPrecisionFormat(shader, type);
+                return f ? f.precision : '?';
+            };
+            const formats = `frag med ${bits(gl.FRAGMENT_SHADER, gl.MEDIUM_FLOAT)} low ${bits(gl.FRAGMENT_SHADER, gl.LOW_FLOAT)}, ` +
+                `vert med ${bits(gl.VERTEX_SHADER, gl.MEDIUM_FLOAT)} low ${bits(gl.VERTEX_SHADER, gl.LOW_FLOAT)} bits`;
+            const values = new Float32Array([2049, 4097, 65535, 262143, 1234.5678, -987.654, 0.1, 1 / 3]);
+            const tex = new THREE.DataTexture(values, 2, 1, THREE.RGBAFormat, THREE.FloatType);
+            tex.minFilter = tex.magFilter = THREE.NearestFilter;
+            tex.needsUpdate = true;
+            const target = new THREE.WebGLRenderTarget(2, 1, {
+                format: THREE.RGBAFormat, type: THREE.FloatType,
+                minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+                depthBuffer: false, stencilBuffer: false
+            });
+            const out = new Float32Array(values.length);
+            const readThrough = (declaration) => {
+                const m = gpuCompute.createShaderMaterial(declaration +
+                    '\nvoid main() { gl_FragColor = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); }', { uTex: { value: tex } });
+                gpuCompute.doRenderTarget(m, target);
+                renderer.readRenderTargetPixels(target, 0, 0, 2, 1, out);
+                m.dispose();
+                for (let i = 0; i < values.length; i++) {
+                    if (out[i] !== values[i]) return `${+values[i].toPrecision(8)} -> ${+out[i].toPrecision(8)}`;
+                }
+                return 'exact';
+            };
+            const ours = readThrough('uniform sampler2D uTex;');
+            const lowp = readThrough('uniform lowp sampler2D uTex;');
+            tex.dispose();
+            target.dispose();
+            return `${formats} | samplers: ours ${ours}, lowp ${lowp}`;
+        }
+        let flockHealthPos = null, flockHealthVel = null;
+        function refreshFlockHealth(now) {
+            lastFlockHealth = now;
+            const gpuEl = document.getElementById('val-gpu');
+            if (gpuEl && gpuEl.textContent === '--') {
+                try {
+                    const gl = renderer.getContext();
+                    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+                    gpuEl.textContent = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+                } catch (e) { gpuEl.textContent = '?'; }
+            }
+            const buildEl = document.getElementById('val-build');
+            if (buildEl && buildEl.textContent === '--') {
+                const info = document.getElementById('info-version');
+                const m = (info ? info.textContent : '').match(/Version\s+(\S+)\s+build\s+(\d+)/);
+                buildEl.textContent = m ? `${m[1]} build ${m[2]}` : '?';
+            }
+            const precisionEl = document.getElementById('val-precision');
+            if (precisionEl && precisionEl.textContent === '--' && gpuInitialized) {
+                try { precisionEl.textContent = samplerPrecisionReport(); }
+                catch (e) { precisionEl.textContent = '? ' + e.message; }
+            }
+            const el = document.getElementById('val-flock');
+            if (!el || !gpuInitialized || !birdMesh) return;
+            const rows = pruneRows, n = rows * WIDTH;
+            if (!flockHealthPos || flockHealthPos.length < n * 4) {
+                flockHealthPos = new Float32Array(n * 4);
+                flockHealthVel = new Float32Array(n * 4);
+            }
+            renderer.readRenderTargetPixels(gpuCompute.getCurrentRenderTarget(positionVariable), 0, 0, WIDTH, rows, flockHealthPos);
+            renderer.readRenderTargetPixels(gpuCompute.getCurrentRenderTarget(velocityVariable), 0, 0, WIDTH, rows, flockHealthVel);
+            markFrameAsOutlier();   // the readback stalls the frame; the governor must not see it
+            const sim = velocityUniforms['activeBoids'].value, inst = birdMesh.geometry.instanceCount;
+            const c = startupCentre(), r2 = Math.pow(startupSpawnRadius() * 1.01, 2);
+            const seen = new Uint32Array(Math.ceil(sim));
+            let live = 0, dup = 0, nan = 0, undrawn = 0, atStart = 0;
+            for (let i = 0; i < n; i++) {
+                const id = flockHealthPos[i * 4 + 3];
+                if (!(id >= 0 && id < sim)) continue;
+                if (seen[id]++) { dup++; continue; }
+                live++;
+                const x = flockHealthPos[i * 4], y = flockHealthPos[i * 4 + 1], z = flockHealthPos[i * 4 + 2];
+                if (!Number.isFinite(x + y + z + flockHealthVel[i * 4] + flockHealthVel[i * 4 + 1] + flockHealthVel[i * 4 + 2])) { nan++; continue; }
+                if (i >= inst) undrawn++;
+                if (x * x + (y - c.y) * (y - c.y) + (z - c.z) * (z - c.z) <= r2) atStart++;
+            }
+            // The most-copied bird says where duplicates came from. IDs read at half precision
+            // (see ShaderMaterial.prototype.onBeforeCompile) duplicate from #2048 up, and pile up
+            // on #65504, the largest value half precision holds.
+            let top = '';
+            if (dup) {
+                let topId = 0;
+                for (let id = 1; id < seen.length; id++) if (seen[id] > seen[topId]) topId = id;
+                top = ` (#${topId} x${seen[topId]})`;
+            }
+            const f = (v) => Math.round(v).toLocaleString('en-US');
+            el.textContent = `${f(live)}/${f(Math.ceil(sim))} live, dup ${dup}${top} lost ${Math.ceil(sim) - live} nan ${nan} ` +
+                `undrawn ${undrawn} at-start ${atStart} | rows ${rows} draw ${f(inst)} sweeps ${sortReseedCount} L${birdLodLevel}`;
+        }
+
         let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below
         let startRevealCount = 0; // > 0 while a cold start's reveal runs: the count it started at
+        let startTuneTarget = 0;  // > 0 while a cold start grows: the count it is tuned as (START_TUNED_AS_TARGET)
         // Where the reveal's ramp sits (uRevealEdge / uRevealBand) - see START_REVEAL_SECONDS.
         let startRevealEdge = REVEAL_DONE;
         let startRevealBand = 1.0;
@@ -10736,12 +11290,27 @@ ${DEBUG_DISTRACT ? `
             try {
                 animationFrameId = requestAnimationFrame(animate);
 
+                // A quality switch waiting on the frame loop (see switchQuality) - first, so its
+                // frame is timed from after it. Held while the device probe is mid-run: that
+                // times the tier it is on, and is done within a few frames.
+                if (qualitySwitch && !deviceProbeState) stepQualitySwitch();
+
                 const now = performance.now();
                 let frameDelta = now - lastFrameTime;
                 if (frameDelta > 100) frameDelta = 100; // Cap at 100ms to prevent spiral of death
                 lastFrameTime = now;
                 let dynamicBirdSize = 0.8;
-                
+
+                // The device probe, once, before the flock goes live (see DEVICE_PROBE). It starts
+                // on the frame after the one that drew the photo - or DEVICE_PROBE_BACKDROP_WAIT_MS
+                // in, if the photo never comes - and times one frame per call, offscreen, so the
+                // screen holds the empty sky and the calibration bar moves while it runs.
+                if (deviceProbePending && gpuInitialized &&
+                    (backdropDrawnAt >= 0 || now - startedAt >= DEVICE_PROBE_BACKDROP_WAIT_MS)) {
+                    runDeviceProbe();
+                    return;
+                }
+
                 physicsAccumulator += frameDelta;
 
                 let didCompute = false;
@@ -10768,16 +11337,19 @@ ${DEBUG_DISTRACT ? `
                         // fade-OUT and removes the spawn pop-in: a bird is revealed/hidden by
                         // the clip exactly as the soft edge reaches it (alpha ~0), instead of
                         // appearing/vanishing at the instantaneous target.
-                        // Cold start: the whole flock goes live in one step and is revealed bird by
-                        // bird (see START_AT_FULL_COUNT). Re-seed the sort at once rather than after
+                        // Cold start: the starting flock goes live in one step and is revealed bird
+                        // by bird (see START_AS_FLOCK); the edge grows it from there once the reveal
+                        // is done (below). Re-seed the sort at once rather than after
                         // SORT_RESEED_MIN_MS: the arrays are still in spawn order, so no bird's
                         // window holds its neighbours. And re-tune now, not on the next rendered
                         // frame, or this step flies the zero-bird values (twice the size, a
                         // hundredth of the spacing).
-                        if (START_AT_FULL_COUNT && smoothActiveBoids === 0 && now >= birdFadeInAfter) {
-                            smoothActiveBoids = effectiveTarget;
+                        if (START_AS_FLOCK && smoothActiveBoids === 0 && now >= birdFadeInAfter && !deviceProbePending) {
+                            const startCount = Math.min(STARTING_BIRDS, effectiveTarget);
+                            smoothActiveBoids = startCount;
                             smoothFadeWindow = 0;
-                            startRevealCount = effectiveTarget;
+                            startRevealCount = startCount;
+                            startTuneTarget = START_TUNED_AS_TARGET && effectiveTarget > startCount ? effectiveTarget : 0;
                             sortSeedActive = -1;
                             updateDynamicParameters();
                         }
@@ -10796,9 +11368,12 @@ ${DEBUG_DISTRACT ? `
                         if (window.isMovingState) sortSettledSince = -1;
                         else if (sortSettledSince < 0) sortSettledSince = now;
 
-                        // Hold the flock at 0 (empty sky) for BIRD_FADE_IN_DELAY after a fresh
-                        // start before letting the edge move, so the first birds fade in after a beat.
-                        if (now >= birdFadeInAfter) {
+                        // Hold the flock at 0 (empty sky) until a fresh start goes live (see
+                        // birdFadeInAfter), and for as long as the device probe has yet to run.
+                        // A cold start's growth also waits for its reveal: the starting flock fades
+                        // in first, and the edge grows it once every one of those birds is in. A
+                        // shrink does not wait; the reveal was built to run alongside one.
+                        if (now >= birdFadeInAfter && !deviceProbePending && !(startRevealCount > 0 && edgeDist > 0)) {
                             // Move the leading edge toward the target. Speed (birds/second) is a
                             // fraction of the CURRENT shown count - so growth accelerates as the flock
                             // grows and shrinking eases off as it empties - with an absolute floor so
@@ -10820,11 +11395,18 @@ ${DEBUG_DISTRACT ? `
                             else smoothFadeWindow = bandTarget;
                         }
 
+                        // A growing cold start is tuned as the flock it is growing into, until it
+                        // gets there (see START_TUNED_AS_TARGET). The target moves with the
+                        // governor and the slider, so this follows it rather than holding a number.
+                        if (startTuneTarget > 0) {
+                            startTuneTarget = smoothActiveBoids >= effectiveTarget - 0.5 ? 0 : effectiveTarget;
+                        }
+
                         // Simulate the birds that are actually shown, plus a small lookahead so a
                         // bird is already flying before the leading edge reveals it.
                         //
-                        // This used to be max(activeBoids, smoothActiveBoids), floored at
-                        // STARTING_BIRDS (= MAX_BIRDS/6 = 43,690). But activeBoids is the
+                        // This used to be max(activeBoids, smoothActiveBoids), floored at the cap's
+                        // starting value (then MAX_BIRDS/6 = 43,690). But activeBoids is the
                         // frame-rate CAP, not a count: it ramps to the ceiling on any machine that
                         // can hold the frame rate and only comes down when FPS drops. So showing
                         // 1,500 birds still simulated ~44,000 of them, and the 1,500 on screen were
@@ -11099,9 +11681,10 @@ ${DEBUG_DISTRACT ? `
 
                         // Compute Physics - over the live rows only, see updatePruneBound()
                         // Nothing flies before a cold start. The lookahead above would simulate 128
-                        // birds through the empty-sky pause with every other bird parked on one of
-                        // them, so the full flock would go live as 128 clumps.
-                        if (!START_AT_FULL_COUNT || smoothActiveBoids > 0) {
+                        // birds through the empty sky before the go-live (the probe, the bar) with
+                        // every other bird parked on one of them, so the full flock would go live
+                        // as 128 clumps.
+                        if (!START_AS_FLOCK || smoothActiveBoids > 0) {
                             updatePruneBound();
                             gpuCompute.compute();
                             didCompute = true;
@@ -11124,221 +11707,43 @@ ${DEBUG_DISTRACT ? `
                     return;
                 }
                 lastRenderTime = now;
-                renderFrameCounter++;
-
-                // Keep the arrays roughly Morton-sorted - once per rendered frame; it permutes
-                // both textures together so it is safe to run between compute() calls.
-                if (sortWorkPending) {
-                    runSortPasses();
-                    sortWorkPending = false;
+                renderFrame(now, frameDelta, null);
+                // A quality switch's crossfade: the old tier's last frame, fading out over this one.
+                if (qualityFadeStart >= 0) drawQualityFade();
+                // The first frame drawn after the photo arrived is the one that uploaded it; the
+                // device probe waits for it (see DEVICE_PROBE_BACKDROP_WAIT_MS).
+                if (backdropLoaded && backdropDrawnAt < 0) backdropDrawnAt = now;
+                // A fresh start with no probe to run goes live on the next frame: this one drew
+                // the photo, and it or one before it compiled the shaders and uploaded the photo,
+                // hitches the first birds' fade-in should not start inside. Until the photo is up
+                // the canvas is fully transparent and the CSS backdrop shows through it, and birds
+                // composited then do not show at all: the composite keeps the background's alpha,
+                // which is zero. A restart (the page hidden for hours, a lost context) has its
+                // photo already, and goes live after its first frame. The probe sets the time
+                // itself, after the bar.
+                if (birdFadeInAfter === Infinity && !deviceProbePending &&
+                    (backdropDrawnAt >= 0 || now - startedAt >= DEVICE_PROBE_BACKDROP_WAIT_MS)) {
+                    birdFadeInAfter = now;
                 }
-
-                // Update dynamic parameters once per frame (60Hz) instead of once per physics step (120Hz)
-                // to reduce driver overhead from uniform updates.
-                updateDynamicParameters();
-
-                if (gpuInitialized) {
-                    // Update Rendering Textures
-                    const posRT = gpuCompute.getCurrentRenderTarget(positionVariable);
-                    const velRT = gpuCompute.getCurrentRenderTarget(velocityVariable);
-                    
-                    // Global fade-in envelope: ramps 0->1 over BIRD_FADE_SECONDS once the
-                    // initial/reset pause ends, fading the whole flock in from an empty sky. This
-                    // is what fades the lowest-index birds (which sit at the opaque trailing edge
-                    // and so can't fade via the rolling band); it rests at 1 during normal use.
-                    // A cold start's reveal fades every bird through its own band, the lowest
-                    // IDs included, so this would only fade the first arrivals twice.
-                    const globalFade = START_AT_FULL_COUNT ? 1.0
-                        : Math.max(0, Math.min(1, (now - birdFadeInAfter) / (BIRD_FADE_SECONDS * 1000)));
-
-                    // One pose pass feeds all four bird draws (sun depth, sun density, water
-                    // reflection, main scene). It has to run after the sort - which permutes
-                    // texels - so the pose lands on the same texel the mesh will read it from.
-                    const birdTime = performance.now() * 0.001;
-                    runBirdPosePass(posRT.texture, velRT.texture, birdTime);
-
-                    // Update all materials (the two inspection materials are null until the
-                    // first tap builds them)
-                    // birdTrailMaterial is deliberately absent from both lists: it shares the
-                    // main material's uniform OBJECTS, so writing them here would be writing the
-                    // same objects twice.
-                    [material, sunDepthMaterial, sunDensityMaterial,
-                     inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
-                        if (m && m.uniforms.texturePosition) {
-                            m.uniforms.texturePosition.value = posRT.texture;
-                            m.uniforms.textureVelocity.value = velRT.texture;
-                            m.uniforms.texturePose1.value = poseRenderTarget1 ? poseRenderTarget1.texture : null;
-                            m.uniforms.texturePose2.value = poseRenderTarget2 ? poseRenderTarget2.texture : null;
-                            m.uniforms.texturePose3.value = poseRenderTarget3 ? poseRenderTarget3.texture : null;
-                            m.uniforms.time.value = birdTime;
-                            m.uniforms.uUserLimit.value = birdBudget();
-                            m.uniforms.uActiveBoids.value = smoothActiveBoids;
-                            m.uniforms.uMaxBoids.value = material.uniforms.uMaxBoids.value;
-                            m.uniforms.uGlobalFade.value = globalFade;
-                            m.uniforms.uRevealEdge.value = startRevealEdge;
-                            m.uniforms.uRevealBand.value = startRevealBand;
-                        }
-                    });
-                    
-                    // Update instance count in larger steps to avoid driver-level flickering.
-                    // It must cover every texel that can hold a SIMULATED bird, not just the
-                    // visible count. Before the spatial sort a bird's texel was its spawn ID, so
-                    // drawing the first uMaxBoids texels drew exactly the visible birds. The sort
-                    // orders texels by Morton code instead, which scatters the visible birds
-                    // uniformly through the whole simulated head of the array - so a limit taken
-                    // from uMaxBoids cut most of them off, and *which* ones it cut changed every
-                    // frame as the sort permuted. That was the birds blinking in and out of
-                    // existence. Invisible instances are nearly free: the vertex shader clips them
-                    // on vAlpha <= 0 after a single texture fetch.
-                    //
-                    // The bound is the HIGH-WATER simulation count since the last full sort sweep,
-                    // not the current one. When the frame-rate governor trims the flock, the birds
-                    // it deactivates keep their place in the middle of the array for a long time -
-                    // a deactivated bird has to cross the whole array at one texel per pass - and
-                    // they push live birds above the current count while it is still shrinking.
-                    // Cutting at the current count therefore removes a Morton-contiguous run of
-                    // texels, which is an axis-aligned BOX of sky: blocks of birds wink out one
-                    // after another, then all reappear at once when the next sweep lands.
-                    const sortedBound = (SPATIAL_SORT_ENABLED && sortMaterial)
-                        ? sortDrawBound : velocityUniforms['activeBoids'].value;
-                    const drawableBoids = Math.max(sortedBound,
-                                                   velocityUniforms['activeBoids'].value,
-                                                   material.uniforms.uMaxBoids.value);
-                    const targetInstanceCount = Math.ceil(drawableBoids / 1000) * 1000 + 2000;
-                    birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
-
-                    // Bird inspection: absorb last frame's tracking readback, resolve any
-                    // pending tap into a selection, and aim the zoom panel's camera.
-                    inspectBeforeRender(frameDelta);
-                }
-
-                // Secret mode artwork: opacity follows the eased factor (smoothstepped so the
-                // ends of the fade are gentle); fully faded out it stops rendering entirely.
-                if (secretMesh) {
-                    secretMesh.visible = secretFactor > 0.001;
-                    const so = secretFactor * secretFactor * (3.0 - 2.0 * secretFactor);
-                    secretMesh.material.uniforms.uOpacity.value = so;
-                }
-
-                // 0. Render volumetric swarm shadows from sun's perspective
-                if (SWARM_SHADOWS) {
-                    // Update sun matrix
-                    sunCamera.updateMatrixWorld();
-                    sunCamera.matrixWorldInverse.copy(sunCamera.matrixWorld).invert();
-                    const sunMatrix = _scratchSunMatrix
-                        .multiplyMatrices(sunCamera.projectionMatrix, sunCamera.matrixWorldInverse);
-                    
-                    // Update uSunMatrix for ALL materials that use it
-                    // birdTrailMaterial is deliberately absent from both lists: it shares the
-                    // main material's uniform OBJECTS, so writing them here would be writing the
-                    // same objects twice.
-                    [material, sunDepthMaterial, sunDensityMaterial,
-                     inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
-                        if (!m) return;
-                        if (m.uniforms.uSunMatrix) m.uniforms.uSunMatrix.value.copy(sunMatrix);
-                        // Tracks the flock size, so it has to be pushed every frame.
-                        if (m.uniforms.uVolumetricShadowDepth) {
-                            m.uniforms.uVolumetricShadowDepth.value = VOLUMETRIC_SHADOW_DEPTH;
-                        }
-                    });
-
-                    material.uniforms.uSunDepthMap.value = sunDepthRenderTarget.texture;
-                    material.uniforms.uSunDensityMap.value = sunDensityRenderTarget.texture;
-                    if (inspectPanelMaterial) {
-                        // The zoom panel keeps the in-swarm shadows in its close-up.
-                        inspectPanelMaterial.uniforms.uSunDepthMap.value = sunDepthRenderTarget.texture;
-                        inspectPanelMaterial.uniforms.uSunDensityMap.value = sunDensityRenderTarget.texture;
-                    }
-
-                    // The sun camera sees layer 1, where the secret-mode artwork also lives; it
-                    // must not smear its own colors into the depth/density maps, so it sits the
-                    // two shadow passes out. (Its own shadow on the flock is not modeled.)
-                    const secretWasVisible = secretMesh && secretMesh.visible;
-                    if (secretWasVisible) secretMesh.visible = false;
-
-                    // Both maps persist in their targets, so a skipped frame samples the previous
-                    // pair. uSunMatrix above is the SUN camera's matrix and is refreshed either
-                    // way, which is what keeps a held map registered with the frame that reads it.
-                    if (SHADOW_REFRESH_FRAMES <= 1 || (renderFrameCounter % SHADOW_REFRESH_FRAMES) === 0) {
-                        // Pass 1: Depth
-                        birdMesh.material = sunDepthMaterial;
-                        renderer.setRenderTarget(sunDepthRenderTarget);
-                        renderer.setClearColor(0xffffff, 1);
-                        renderer.clear();
-                        renderer.render(scene, sunCamera);
-
-                        // Pass 2: Density
-                        birdMesh.material = sunDensityMaterial;
-                        renderer.setRenderTarget(sunDensityRenderTarget);
-                        renderer.setClearColor(0x000000, 1);
-                        renderer.clear();
-                        renderer.render(scene, sunCamera);
-                    }
-
-                    // Restore
-                    birdMesh.material = material;
-                    if (secretWasVisible) secretMesh.visible = true;
-                }
-
-                // Debug markers over the distracted birds (no-op unless DEBUG_DISTRACT).
-                updateDistractMarkers();
-
-                // 1. Render birds to birdRenderTarget
-                const oldBackground = scene.background;
-                scene.background = null;
-                renderer.setRenderTarget(birdRenderTarget);
-                renderer.setClearColor(0x000000, 0);
-                renderer.clear();
-                camera.layers.set(1);
-                // The trail rides along only here. Every other pass that touches layer 1 - the
-                // sun depth and density passes, the inspect panel - leaves it out by construction.
-                if (birdTrailMesh) camera.layers.enable(MOTION_TRAIL_LAYER);
-                renderer.render(scene, camera);
-                scene.background = oldBackground;
-                
-                // 2. Apply Horizontal Blur
-                fullScreenQuad.material = blurMaterial;
-                blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;
-                blurMaterial.uniforms.uDirection.value.set(1, 0);
-                renderer.setRenderTarget(blurRenderTarget1);
-                renderer.render(quadScene, quadCamera);
-                
-                // 3. Apply Vertical Blur
-                blurMaterial.uniforms.tDiffuse.value = blurRenderTarget1.texture;
-                blurMaterial.uniforms.uDirection.value.set(0, 1);
-                renderer.setRenderTarget(blurRenderTarget2);
-                renderer.render(quadScene, quadCamera);
-                
-                // 4. Render main scene (background + water) to a texture
-                renderer.setRenderTarget(mainSceneRenderTarget);
-                renderer.setClearColor(0x000000, 1);
-                renderer.autoClear = true; 
-                camera.layers.set(0);
-                renderer.render(scene, camera);
-
-                // 5. Composite background and blurred birds to the screen
-                if (BIRD_SHADOWS) {
-                    const sunPos = _scratchSunProjected.copy(SUN_POSITION).project(camera);
-                    // Shadow moves away from sun. Offset is in UV space (0 to 1)
-                    // sunPos is in NDC (-1 to 1)
-                    const shadowOffset = _scratchShadowOffset.set(sunPos.x * 0.0015, sunPos.y * 0.0015); // (sunPos.x * 0.015, sunPos.y * 0.015)
-                    birdCompositeMaterial.uniforms.uShadowOffset.value.copy(shadowOffset);
-                }
-
-                renderer.setRenderTarget(null); // Now we target the screen
-                renderer.autoClear = true;      // We can clear the screen because the shader draws everything
-
-                fullScreenQuad.material = birdCompositeMaterial;
-                birdCompositeMaterial.uniforms.tDiffuse.value = mainSceneRenderTarget.texture;
-                birdCompositeMaterial.uniforms.tBirds.value = blurRenderTarget2.texture;
-
-                renderer.render(quadScene, quadCamera);
 
                 // 6. Bird inspection overlays: the white selection marker, the zoom panel,
                 // and the tracking pass that re-finds the selected bird for the next frame.
                 inspectRenderOverlays();
+                if (isDebugVisible && now - lastFlockHealth > 1000) refreshFlockHealth(now);
 
                 // FPS Tracking
+                // The calibration window (isMeasuringFPS) used to open when the script ran, so on a
+                // slow device the first frame - init and every shader's first compile, seconds on
+                // a Chromebook - could use up the whole window and latch ~0 fps as the panel's
+                // peak. That set MIN_FPS to 0, and a governor that cannot see a slow frame never
+                // removes a bird. The window opens on the first frame actually drawn instead.
+                if (!fpsClockStarted) {
+                    fpsClockStarted = true;
+                    lastTime = lastFpsFrameTime = measurementStartTime = performance.now();
+                    frames = 0;
+                    resetFrameSamples();
+                    return;
+                }
                 frames++;
                 const currentFpsTime = performance.now();
                 // Per-frame cost, before the window check - see the frame-time sampling block.
@@ -11438,6 +11843,888 @@ ${DEBUG_DISTRACT ? `
                 console.error(e);
                 showFpsCounterMessage("Render Crash: " + e.message);
             }
+        }
+
+        // One rendered frame: the sort maintenance, the pose pass, the shadow, bird, blur and
+        // background passes, and the composite. animate() calls it with finalTarget = null, which
+        // is the screen; the device probe (see DEVICE_PROBE) calls it with a scratch target, so it
+        // times exactly the passes a real frame runs and nothing it draws reaches the screen.
+        function renderFrame(now, frameDelta, finalTarget) {
+            renderFrameCounter++;
+
+            // Keep the arrays roughly Morton-sorted - once per rendered frame; it permutes
+            // both textures together so it is safe to run between compute() calls.
+            if (sortWorkPending) {
+                runSortPasses();
+                sortWorkPending = false;
+            }
+
+            // Update dynamic parameters once per frame (60Hz) instead of once per physics step (120Hz)
+            // to reduce driver overhead from uniform updates.
+            updateDynamicParameters();
+
+            if (gpuInitialized) {
+                // Update Rendering Textures
+                const posRT = gpuCompute.getCurrentRenderTarget(positionVariable);
+                const velRT = gpuCompute.getCurrentRenderTarget(velocityVariable);
+
+                // Global fade-in envelope: ramps 0->1 over BIRD_FADE_SECONDS once the
+                // initial/reset pause ends, fading the whole flock in from an empty sky. This
+                // is what fades the lowest-index birds (which sit at the opaque trailing edge
+                // and so can't fade via the rolling band); it rests at 1 during normal use.
+                // A cold start's reveal fades every bird through its own band, the lowest
+                // IDs included, so this would only fade the first arrivals twice.
+                const globalFade = START_AS_FLOCK ? 1.0
+                    : Math.max(0, Math.min(1, (now - birdFadeInAfter) / (BIRD_FADE_SECONDS * 1000)));
+
+                // One pose pass feeds all four bird draws (sun depth, sun density, water
+                // reflection, main scene). It has to run after the sort - which permutes
+                // texels - so the pose lands on the same texel the mesh will read it from.
+                const birdTime = performance.now() * 0.001;
+                runBirdPosePass(posRT.texture, velRT.texture, birdTime);
+
+                // Update all materials (the two inspection materials are null until the
+                // first tap builds them)
+                // birdTrailMaterial is deliberately absent from both lists: it shares the
+                // main material's uniform OBJECTS, so writing them here would be writing the
+                // same objects twice.
+                [material, sunDepthMaterial, sunDensityMaterial,
+                 inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
+                    if (m && m.uniforms.texturePosition) {
+                        m.uniforms.texturePosition.value = posRT.texture;
+                        m.uniforms.textureVelocity.value = velRT.texture;
+                        m.uniforms.texturePose1.value = poseRenderTarget1 ? poseRenderTarget1.texture : null;
+                        m.uniforms.texturePose2.value = poseRenderTarget2 ? poseRenderTarget2.texture : null;
+                        m.uniforms.texturePose3.value = poseRenderTarget3 ? poseRenderTarget3.texture : null;
+                        m.uniforms.time.value = birdTime;
+                        m.uniforms.uUserLimit.value = birdBudget();
+                        m.uniforms.uActiveBoids.value = smoothActiveBoids;
+                        m.uniforms.uMaxBoids.value = material.uniforms.uMaxBoids.value;
+                        m.uniforms.uGlobalFade.value = globalFade;
+                        m.uniforms.uRevealEdge.value = startRevealEdge;
+                        m.uniforms.uRevealBand.value = startRevealBand;
+                    }
+                });
+
+                // Update instance count in larger steps to avoid driver-level flickering.
+                // It must cover every texel that can hold a SIMULATED bird, not just the
+                // visible count. Before the spatial sort a bird's texel was its spawn ID, so
+                // drawing the first uMaxBoids texels drew exactly the visible birds. The sort
+                // orders texels by Morton code instead, which scatters the visible birds
+                // uniformly through the whole simulated head of the array - so a limit taken
+                // from uMaxBoids cut most of them off, and *which* ones it cut changed every
+                // frame as the sort permuted. That was the birds blinking in and out of
+                // existence. Invisible instances are nearly free: the vertex shader clips them
+                // on vAlpha <= 0 after a single texture fetch.
+                //
+                // The bound is the HIGH-WATER simulation count since the last full sort sweep,
+                // not the current one. When the frame-rate governor trims the flock, the birds
+                // it deactivates keep their place in the middle of the array for a long time -
+                // a deactivated bird has to cross the whole array at one texel per pass - and
+                // they push live birds above the current count while it is still shrinking.
+                // Cutting at the current count therefore removes a Morton-contiguous run of
+                // texels, which is an axis-aligned BOX of sky: blocks of birds wink out one
+                // after another, then all reappear at once when the next sweep lands.
+                const sortedBound = (SPATIAL_SORT_ENABLED && sortMaterial)
+                    ? sortDrawBound : velocityUniforms['activeBoids'].value;
+                const drawableBoids = Math.max(sortedBound,
+                                               velocityUniforms['activeBoids'].value,
+                                               material.uniforms.uMaxBoids.value);
+                const targetInstanceCount = Math.ceil(drawableBoids / 1000) * 1000 + 2000;
+                birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
+
+                // Bird inspection: absorb last frame's tracking readback, resolve any
+                // pending tap into a selection, and aim the zoom panel's camera.
+                inspectBeforeRender(frameDelta);
+            }
+
+            // Secret mode artwork: opacity follows the eased factor (smoothstepped so the
+            // ends of the fade are gentle); fully faded out it stops rendering entirely.
+            if (secretMesh) {
+                secretMesh.visible = secretFactor > 0.001;
+                const so = secretFactor * secretFactor * (3.0 - 2.0 * secretFactor);
+                secretMesh.material.uniforms.uOpacity.value = so;
+            }
+
+            // 0. Render volumetric swarm shadows from sun's perspective
+            if (SWARM_SHADOWS) {
+                // Update sun matrix
+                sunCamera.updateMatrixWorld();
+                sunCamera.matrixWorldInverse.copy(sunCamera.matrixWorld).invert();
+                const sunMatrix = _scratchSunMatrix
+                    .multiplyMatrices(sunCamera.projectionMatrix, sunCamera.matrixWorldInverse);
+
+                // Update uSunMatrix for ALL materials that use it
+                // birdTrailMaterial is deliberately absent from both lists: it shares the
+                // main material's uniform OBJECTS, so writing them here would be writing the
+                // same objects twice.
+                [material, sunDepthMaterial, sunDensityMaterial,
+                 inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
+                    if (!m) return;
+                    if (m.uniforms.uSunMatrix) m.uniforms.uSunMatrix.value.copy(sunMatrix);
+                    // Tracks the flock size, so it has to be pushed every frame.
+                    if (m.uniforms.uVolumetricShadowDepth) {
+                        m.uniforms.uVolumetricShadowDepth.value = VOLUMETRIC_SHADOW_DEPTH;
+                    }
+                });
+
+                material.uniforms.uSunDepthMap.value = sunDepthRenderTarget.texture;
+                material.uniforms.uSunDensityMap.value = sunDensityRenderTarget.texture;
+                if (inspectPanelMaterial) {
+                    // The zoom panel keeps the in-swarm shadows in its close-up.
+                    inspectPanelMaterial.uniforms.uSunDepthMap.value = sunDepthRenderTarget.texture;
+                    inspectPanelMaterial.uniforms.uSunDensityMap.value = sunDensityRenderTarget.texture;
+                }
+
+                // The sun camera sees layer 1, where the secret-mode artwork also lives; it
+                // must not smear its own colors into the depth/density maps, so it sits the
+                // two shadow passes out. (Its own shadow on the flock is not modeled.)
+                const secretWasVisible = secretMesh && secretMesh.visible;
+                if (secretWasVisible) secretMesh.visible = false;
+
+                // Both maps persist in their targets, so a skipped frame samples the previous
+                // pair. uSunMatrix above is the SUN camera's matrix and is refreshed either
+                // way, which is what keeps a held map registered with the frame that reads it.
+                if (SHADOW_REFRESH_FRAMES <= 1 || (renderFrameCounter % SHADOW_REFRESH_FRAMES) === 0 || sunMapsStale) {
+                    sunMapsStale = false;
+                    // Pass 1: Depth
+                    birdMesh.material = sunDepthMaterial;
+                    renderer.setRenderTarget(sunDepthRenderTarget);
+                    renderer.setClearColor(0xffffff, 1);
+                    renderer.clear();
+                    renderer.render(scene, sunCamera);
+
+                    // Pass 2: Density
+                    birdMesh.material = sunDensityMaterial;
+                    renderer.setRenderTarget(sunDensityRenderTarget);
+                    renderer.setClearColor(0x000000, 1);
+                    renderer.clear();
+                    renderer.render(scene, sunCamera);
+                }
+
+                // Restore
+                birdMesh.material = material;
+                if (secretWasVisible) secretMesh.visible = true;
+            }
+
+            // Debug markers over the distracted birds (no-op unless DEBUG_DISTRACT).
+            updateDistractMarkers();
+
+            // 1. Render birds to birdRenderTarget
+            const oldBackground = scene.background;
+            scene.background = null;
+            renderer.setRenderTarget(birdRenderTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            camera.layers.set(1);
+            // The trail rides along only here. Every other pass that touches layer 1 - the
+            // sun depth and density passes, the inspect panel - leaves it out by construction.
+            if (birdTrailMesh) camera.layers.enable(MOTION_TRAIL_LAYER);
+            renderer.render(scene, camera);
+            scene.background = oldBackground;
+
+            // 2. Apply Horizontal Blur
+            fullScreenQuad.material = blurMaterial;
+            blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;
+            blurMaterial.uniforms.uDirection.value.set(1, 0);
+            renderer.setRenderTarget(blurRenderTarget1);
+            renderer.render(quadScene, quadCamera);
+
+            // 3. Apply Vertical Blur
+            blurMaterial.uniforms.tDiffuse.value = blurRenderTarget1.texture;
+            blurMaterial.uniforms.uDirection.value.set(0, 1);
+            renderer.setRenderTarget(blurRenderTarget2);
+            renderer.render(quadScene, quadCamera);
+
+            // 4. Render main scene (background + water) to a texture
+            renderer.setRenderTarget(mainSceneRenderTarget);
+            renderer.setClearColor(0x000000, 1);
+            renderer.autoClear = true; 
+            camera.layers.set(0);
+            renderer.render(scene, camera);
+
+            // 5. Composite background and blurred birds to the screen
+            if (BIRD_SHADOWS) {
+                const sunPos = _scratchSunProjected.copy(SUN_POSITION).project(camera);
+                // Shadow moves away from sun. Offset is in UV space (0 to 1)
+                // sunPos is in NDC (-1 to 1)
+                const shadowOffset = _scratchShadowOffset.set(sunPos.x * 0.0015, sunPos.y * 0.0015); // (sunPos.x * 0.015, sunPos.y * 0.015)
+                birdCompositeMaterial.uniforms.uShadowOffset.value.copy(shadowOffset);
+            }
+
+            renderer.setRenderTarget(finalTarget); // the screen, or the device probe's scratch target
+            renderer.autoClear = true;      // We can clear the screen because the shader draws everything
+
+            fullScreenQuad.material = birdCompositeMaterial;
+            birdCompositeMaterial.uniforms.tDiffuse.value = mainSceneRenderTarget.texture;
+            birdCompositeMaterial.uniforms.tBirds.value = blurRenderTarget2.texture;
+
+            renderer.render(quadScene, quadCamera);
+            lastFrameOnScreen = finalTarget === null;   // what a crossfade can capture (captureQualityFade)
+        }
+
+        // --- Live quality switch -------------------------------------------------------------
+        // A tier used to be a page: the values it sets were fixed when the script ran, and the
+        // menu reloaded to change them - the photo, the empty sky and the flock's growth all over
+        // again. They are live now (see refreshTierSettings), and a switch puts the new tier in
+        // force between two frames with the flock flying on, as it was: its positions and
+        // velocities live in GPU textures that no tier owns.
+        //
+        //   switchQuality()       the menu and the remote. Waits for the new velocity shader to
+        //                         compile in the background where it can, then commits with a
+        //                         crossfade from the old tier's last frame.
+        //   applyQuality()        the commit itself - also the device probe's way of stepping down,
+        //                         on an empty sky, with no fade and nothing to wait for.
+        //
+        // The one thing a switch cannot change is MOTION_BLUR, which is compiled into the bird
+        // shaders; MOTION_BLUR_COMPILED keeps it in for every tier that might need it.
+        const QUALITY_FADE_MS = 600;            // the crossfade, old tier's frame to the new tier
+        const QUALITY_PRECOMPILE_MAX_MS = 10000; // a safety valve: past this, stop waiting and compile at the commit
+        let qualitySwitch = null;               // { tier, fade, precompile } until the commit
+        let qualityFadeStart = -1;              // < 0 none; 0 armed (starts on the next frame drawn)
+        let qualityFadeTarget = null, qualityFadeMaterial = null;
+        let lastFrameOnScreen = false;          // the last renderFrame went to the screen (not the probe's target)
+        let compileScratch = null;              // 1x1, for compiling GPGPU programs (see compileQualityPrograms)
+
+        // The velocity material of tier q: built before, or built now from
+        // getFragmentShaderVelocity(q) with the sampler declarations GPUComputationRenderer.init()
+        // gave the first - one per dependency, prepended in the same order - on the same uniforms.
+        function velocityFragmentSource(q) {
+            let src = getFragmentShaderVelocity(q);
+            for (const dep of velocityVariable.dependencies) src = '\nuniform sampler2D ' + dep.name + ';\n' + src;
+            return src;
+        }
+        function velocityMaterialFor(q) {
+            const src = velocityFragmentSource(q);
+            let mat = velocityMaterials.get(src);
+            if (!mat) {
+                mat = gpuCompute.createShaderMaterial(src, velocityUniforms);
+                velocityMaterials.set(src, mat);
+            }
+            return mat;
+        }
+
+        // Compiles, now, every program the running tier draws with: the new velocity shader, and
+        // whatever this tier adds (the sun maps' two, the trail's, the water's). Each compiles
+        // once and costs nothing after, so this is cheap past the first time; the first time, it
+        // puts the compile inside the switch instead of in the frames after it - a stall in the
+        // middle of the crossfade, or, for the sun maps that draw on alternate frames, one frame
+        // late. GPGPU materials are not on any scene, so the velocity shader compiles by drawing
+        // it once into a 1x1 target - made by the compute renderer itself, so it has the format
+        // of the real ones: where the driver builds a pipeline per target format (ANGLE on
+        // Vulkan), any other would compile it twice. The rest compile by renderer.compile() on
+        // just their object, with the material it will draw with swapped in, and draw for the
+        // first time in the switch's own frame.
+        function compileQualityPrograms() {
+            if (gpuInitialized) {
+                if (!compileScratch) compileScratch = gpuCompute.createRenderTarget(1, 1);
+                gpuCompute.doRenderTarget(velocityVariable.material, compileScratch);
+            }
+            const compileWith = (object, mat) => {
+                if (!object || !mat) return;
+                const all = scene.children, prev = object.material;
+                scene.children = [object];
+                object.material = mat;
+                try { renderer.compile(scene, camera); }
+                finally { object.material = prev; scene.children = all; }
+            };
+            if (SWARM_SHADOWS) {
+                compileWith(birdMesh, sunDepthMaterial);
+                compileWith(birdMesh, sunDensityMaterial);
+            }
+            if (birdTrailMesh) compileWith(birdTrailMesh, birdTrailMaterial);
+            if (waterReflector) compileWith(waterReflector, waterReflector.material);
+        }
+
+        // Puts tier `tier` in force on the running page: everything a reload into it used to do,
+        // in one synchronous step that compiles what the tier draws (see compileQualityPrograms).
+        function applyQuality(tier) {
+            if (!QUALITY_MODES[tier]) return;
+            const swarmBefore = SWARM_SHADOWS;
+            QUALITY = tier;
+            Q = QUALITY_MODES[tier];
+            refreshTierSettings();
+
+            // The physics: maxChecks is compiled into the velocity shader.
+            if (gpuInitialized) velocityVariable.material = velocityMaterialFor(Q);
+
+            // The buffers. The canvas's pixel ratio first; then a resize sizes every target from
+            // the new DPR cap and render scales - and re-runs updateBoundaries, which sizes the
+            // pretty flock by the new prettyScale. MSAA is read only when a target is allocated,
+            // so a new sample count frees it, to be allocated again by its next draw.
+            renderer.setPixelRatio(EFFECTIVE_DPR);
+            if (birdRenderTarget && birdRenderTarget.samples !== ANTI_ALIASING_SAMPLES) {
+                birdRenderTarget.samples = ANTI_ALIASING_SAMPLES;
+                birdRenderTarget.dispose();
+            }
+            if (inspectPanelTarget && inspectPanelTarget.samples !== Math.max(2, ANTI_ALIASING_SAMPLES)) {
+                inspectPanelTarget.samples = Math.max(2, ANTI_ALIASING_SAMPLES);
+                inspectPanelTarget.dispose();
+            }
+            onWindowResize();
+
+            // Uniforms. The sun and inspection materials are clones and hold their own copies;
+            // the trail shares the main material's.
+            for (const m of [material, sunDepthMaterial, sunDensityMaterial, inspectPanelMaterial, inspectWhiteMaterial]) {
+                if (!m) continue;
+                m.uniforms.uMotionBlurSize.value = MOTION_BLUR_SIZE;
+                m.uniforms.uBirdShadows.value = (BIRD_SHADOWS && SWARM_SHADOWS) ? 1.0 : 0.0;
+            }
+            birdCompositeMaterial.uniforms.uBirdShadows.value = BIRD_SHADOWS ? 1.0 : 0.0;
+            if (SWARM_SHADOWS && !swarmBefore) sunMapsStale = true;
+
+            // What only some tiers have.
+            if (Q.waterReflection && !waterReflector) initWaterReflector();
+            else if (!Q.waterReflection && waterReflector) disposeWaterReflector();
+            setBirdTrail();
+
+            // The frame-rate governor's cap was found on the old tier.
+            PERF_CAP_HIT = false;
+            PERF_CAP_BIRDS = MAX_BIRDS;
+            updateSliderMax();
+
+            compileQualityPrograms();
+            refreshQualityUI();
+        }
+
+        // --- Compiling ahead of a switch ---
+        // three r128 reads a program's uniforms back the moment it links it, so a compile through
+        // three always waits for the driver to finish - with KHR_parallel_shader_compile as
+        // without. A switch to a tier with another maxChecks needs a new velocity shader, the
+        // largest program in the page, and on a slow device that wait is a freeze of a second or
+        // more. So a manual switch compiles it first, outside three, where the extension lets the
+        // driver do it on its own threads: the exact source three is about to build (three's own
+        // prefix, read back from the velocity program it already linked, and the new body),
+        // linked and then polled with the one query that does not wait, COMPLETION_STATUS_KHR.
+        // Once it is done, three's compile of the same source can be answered from the driver's
+        // program cache - Chrome's is shared by every program in the GPU process. Best effort:
+        // without the extension, or without the read-back, the switch compiles at the commit as
+        // it would have anyway, and a cache that misses costs the same.
+        function startShaderPrecompile(q) {
+            if (!gpuInitialized) return null;
+            const gl = renderer.getContext();
+            const ext = gl.getExtension('KHR_parallel_shader_compile');
+            if (!ext) return null;
+            const next = velocityFragmentSource(q);
+            if (velocityMaterials.has(next)) return null;   // flown before: compiled already
+            const cur = velocityVariable.material;
+            const prog = renderer.properties.get(cur).currentProgram;
+            if (!prog || !prog.vertexShader || !prog.fragmentShader) return null;
+            // The shaders three linked are flagged for deletion but still attached, and WebGL
+            // keeps an attached shader's source readable.
+            const vsSource = gl.getShaderSource(prog.vertexShader);
+            const fsSource = gl.getShaderSource(prog.fragmentShader);
+            if (!vsSource || !fsSource || !fsSource.endsWith(cur.fragmentShader)) return null;
+            const prefix = fsSource.slice(0, fsSource.length - cur.fragmentShader.length);
+            const vs = gl.createShader(gl.VERTEX_SHADER);
+            const fs = gl.createShader(gl.FRAGMENT_SHADER);
+            const program = gl.createProgram();
+            gl.shaderSource(vs, vsSource);
+            gl.compileShader(vs);
+            gl.shaderSource(fs, prefix + next);
+            gl.compileShader(fs);
+            gl.attachShader(program, vs);
+            gl.attachShader(program, fs);
+            gl.linkProgram(program);
+            return { gl, ext, program, vs, fs, t0: performance.now(), done: false };
+        }
+
+        function shaderPrecompileDone(job) {
+            // null from a lost context: as done as it will get.
+            if (!job.done) job.done = job.gl.getProgramParameter(job.program, job.ext.COMPLETION_STATUS_KHR) !== false;
+            return job.done;
+        }
+
+        function endShaderPrecompile(job) {
+            const gl = job.gl;
+            // Once it is done, asking for the result costs nothing, and it is what has the driver
+            // settle the link - which is when a program goes into its cache.
+            if (job.done) gl.getProgramParameter(job.program, gl.LINK_STATUS);
+            gl.deleteProgram(job.program);
+            gl.deleteShader(job.vs);
+            gl.deleteShader(job.fs);
+        }
+
+        // Asks for tier `tier` from the menu or the remote; the frame loop does the rest (see
+        // stepQualitySwitch). The choice is the visitor's, so it is stored as theirs - and, like a
+        // tier picked in the menu before, it is what every later visit opens with. The menu shows
+        // it at once, whatever the frame loop is still doing.
+        function switchQuality(tier) {
+            if (!QUALITY_MODES[tier] || WALLPAPER_MODE) return false;
+            try { localStorage.setItem(QUALITY_STORAGE_KEY, tier); } catch (e) { /* not stored; still switches */ }
+            QUALITY_SOURCE = 'user';
+            if (qualitySwitch && qualitySwitch.precompile) endShaderPrecompile(qualitySwitch.precompile);
+            qualitySwitch = tier === QUALITY ? null : { tier, fade: true };
+            refreshQualityUI();
+            return true;
+        }
+
+        // Moves a waiting switch on, at the top of a frame. First the new velocity shader's
+        // background compile (see startShaderPrecompile), frame by frame with the old tier still
+        // flying; then the commit: the last frame kept for the crossfade, the tier applied, and
+        // the frame clock put back - the switch's frame can be long, and neither the physics nor
+        // the frame-rate governor should take it for the new tier's pace.
+        function stepQualitySwitch() {
+            const req = qualitySwitch;
+            if (req.precompile === undefined) {
+                try { req.precompile = startShaderPrecompile(QUALITY_MODES[req.tier]); }
+                catch (e) { req.precompile = null; console.warn('Shader precompile failed; compiling at the switch.', e); }
+            }
+            if (req.precompile && !shaderPrecompileDone(req.precompile) &&
+                performance.now() - req.precompile.t0 < QUALITY_PRECOMPILE_MAX_MS) return;
+            qualitySwitch = null;
+            if (req.precompile) endShaderPrecompile(req.precompile);
+            if (req.fade) captureQualityFade();
+            applyQuality(req.tier);
+            lastFrameTime = performance.now();
+            markFrameAsOutlier();
+        }
+
+        // Keeps the frame on screen for the crossfade by running its composite again, into a
+        // target of our own: both of the composite's inputs still hold that frame, nothing having
+        // drawn since. One full-screen pass, where copying the canvas itself would mean reading
+        // its pixels back.
+        function captureQualityFade() {
+            if (!lastFrameOnScreen || !birdCompositeMaterial) return;
+            const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+            if (!qualityFadeTarget) {
+                qualityFadeTarget = new THREE.WebGLRenderTarget(size.x, size.y, { depthBuffer: false });
+                qualityFadeMaterial = new THREE.ShaderMaterial({
+                    uniforms: { tFrame: { value: qualityFadeTarget.texture }, uOpacity: { value: 1.0 } },
+                    vertexShader: blurVS,
+                    fragmentShader: `
+                        uniform sampler2D tFrame;
+                        uniform float uOpacity;
+                        varying vec2 vUv;
+                        void main() {
+                            gl_FragColor = vec4(texture2D(tFrame, vUv).rgb, uOpacity);
+                        }
+                    `,
+                    transparent: true,
+                    depthTest: false,
+                    depthWrite: false
+                });
+            } else if (qualityFadeTarget.width !== size.x || qualityFadeTarget.height !== size.y) {
+                qualityFadeTarget.setSize(size.x, size.y);
+            }
+            const prevTarget = renderer.getRenderTarget();
+            fullScreenQuad.material = birdCompositeMaterial;
+            renderer.setRenderTarget(qualityFadeTarget);
+            renderer.render(quadScene, quadCamera);
+            renderer.setRenderTarget(prevTarget);
+            qualityFadeStart = 0;
+        }
+
+        // The old frame over the new one, fading out (smoothstep) over QUALITY_FADE_MS. Its clock
+        // starts on the switch's own frame - drawn in full - so a long switch frame does not eat
+        // into the fade. The target is freed once the fade is over; the material is kept.
+        function drawQualityFade() {
+            const t = performance.now();
+            if (qualityFadeStart === 0) qualityFadeStart = t;
+            const k = 1 - (t - qualityFadeStart) / QUALITY_FADE_MS;
+            if (k <= 0) {
+                qualityFadeStart = -1;
+                qualityFadeTarget.dispose();
+                return;
+            }
+            qualityFadeMaterial.uniforms.uOpacity.value = k * k * (3 - 2 * k);
+            fullScreenQuad.material = qualityFadeMaterial;
+            renderer.setRenderTarget(null);
+            renderer.autoClear = false;
+            renderer.render(quadScene, quadCamera);
+            renderer.autoClear = true;
+        }
+
+        // The quality control shows the tier in force, or the one a switch is on its way to.
+        function refreshQualityUI() {
+            const tier = qualitySwitch ? qualitySwitch.tier : QUALITY;
+            const cur = document.getElementById('quality-current');
+            if (cur) cur.textContent = QUALITY_MODES[tier].label;
+            document.querySelectorAll('#quality-menu .quality-row').forEach(row => {
+                row.classList.toggle('active', row.dataset.tier === tier);
+            });
+        }
+
+        // --- Device probe (see DEVICE_PROBE) --------------------------------------------------
+        const _probePixel = new Uint8Array(4);
+        // The probe in progress. It times one frame per call (see runDeviceProbe), so the
+        // calibration bar moves between them.
+        let deviceProbeState = null;
+
+        // The screen's pretty flock on the running tier. Whether a run probes is decided before
+        // init() has set PRETTY_BIRDS (see the boot at the end), so until then it is worked out
+        // from the screen the same way updateBoundaries() will.
+        function prettyBirdsNow() {
+            if (PRETTY_BIRDS > 0) return PRETTY_BIRDS;
+            const c = document.getElementById('webgl-container');
+            const w = c && c.clientWidth > 0 ? c.clientWidth : window.innerWidth;
+            const h = c && c.clientHeight > 0 ? c.clientHeight : window.innerHeight;
+            return prettyBirdsFor(w, h);
+        }
+
+        // What an earlier run's probe found for this tier's pretty flock (see storeDeviceProbe),
+        // while it still stands: a flock that fitted covers one up to a tenth bigger, and a cap -
+        // what this device could fly when the flock did not fit - covers any.
+        function knownFlock(want) {
+            const rec = readDeviceProbeRecord();
+            const f = rec && rec.flock && rec.flock[QUALITY];
+            if (!f || !(f.want > 0)) return null;
+            return (f.cap !== undefined || want <= f.want * 1.1) ? f : null;
+        }
+
+        // What the probe has to decide on this load, or null for nothing. The tier, when it is the
+        // probe's to pick: a device's first run, with nothing chosen and nothing stored. The flock,
+        // when it is the screen's pretty flock - an explicit ?birds=N is the visitor's call, and so
+        // is a tier they chose - unless an earlier run already timed it on this tier.
+        function deviceProbePlan() {
+            if (!DEVICE_PROBE) return null;
+            const tier = QUALITY_SOURCE === 'default' && QUALITY !== 'low';
+            const flock = PRETTY_MODE && URL_BIRD_COUNT === null;
+            if (!tier && flock && knownFlock(prettyBirdsNow())) return null;
+            return (tier || flock) ? { tier, flock } : null;
+        }
+
+        // A run with nothing to probe takes the flock an earlier probe found: its cap, if that
+        // flock did not fit.
+        function applyKnownFlock() {
+            if (!DEVICE_PROBE || !PRETTY_MODE || URL_BIRD_COUNT !== null) return;
+            const f = knownFlock(prettyBirdsNow());
+            if (!f) return;
+            if (f.cap !== undefined) activeBoids = Math.min(activeBoids, f.cap);
+            deviceProbeResult = { stored: true, tier: QUALITY, want: f.want, cap: f.cap, steps: [] };
+            const el = document.getElementById('val-device');
+            if (el) el.textContent = `stored ${QUALITY} ${f.want}` + (f.cap !== undefined ? ` cap ${f.cap}` : '');
+        }
+
+        // Keeps what the probe found for every later run (QUALITY_AUTO_STORAGE_KEY): on a first
+        // run the tier it ended on, and the pretty flock it timed on that tier, with the cap it
+        // found if that flock did not fit. A later run on the tier takes the flock as found
+        // instead of timing it again (see knownFlock). The visitor's own choice of tier always
+        // wins (see QUALITY); if nothing can be stored, the next visit simply probes again.
+        function storeDeviceProbe(plan, r) {
+            const rec = readDeviceProbeRecord() || { v: DEVICE_PROBE_VERSION };
+            if (plan.tier) rec.tier = QUALITY;
+            if (plan.flock) {
+                rec.flock = rec.flock || {};
+                rec.flock[QUALITY] = r.cap !== undefined ? { want: r.want, cap: r.cap } : { want: r.want };
+            }
+            try {
+                localStorage.setItem(QUALITY_AUTO_STORAGE_KEY, JSON.stringify(rec));
+            } catch (e) { /* localStorage may be unavailable */ }
+        }
+
+        // n birds flying and fully drawn - every spawn ID below n at full opacity, the rest parked.
+        function deviceProbeSetCount(n) {
+            smoothActiveBoids = n;
+            smoothFadeWindow = 0;
+            startRevealCount = 0;
+            startRevealEdge = REVEAL_DONE;
+            startRevealBand = 1.0;
+            const sim = Math.min(MAX_BIRDS, Math.ceil(n + Math.max(128, n * 0.05)));
+            velocityUniforms['activeBoids'].value = sim;
+            positionUniforms['activeBoids'].value = sim;
+            const u = birdMesh.material.uniforms;
+            u.uFadeWindow.value = 0.001;
+            u.uMaxBoids.value = n + 1.0;
+            u.uActiveBoids.value = n;
+            // Pretend the order is seeded. The full bitonic sweep is 513 passes that the go-live
+            // runs anyway, once; timed here it would size the flock against a hitch instead of a
+            // frame. The odd-even passes every frame pays are what the probe should see, and the
+            // neighbour loop costs the same however well sorted the array is - a fixed number of
+            // fetches per bird.
+            sortSeeded = true;
+            sortSeedActive = sim;
+            sortSeedTime = performance.now();
+            updateDynamicParameters();
+        }
+
+        // A count to time, and the frames timed at it so far. Its clock sits past the old start's
+        // global fade too, so every bird is drawn at full cost either way.
+        function deviceProbePoint(n) {
+            deviceProbeSetCount(n);
+            return { n, now: performance.now() + BIRD_FADE_SECONDS * 1000, carry: 0, frames: 0, times: [] };
+        }
+
+        // One frame at the point's count, timed from its start to a one-pixel readback: that
+        // frame's physics steps (as many per frame as the loop runs at DEVICE_PROBE_FPS) and one
+        // rendered frame into the scratch target - and the readback cannot return before the GPU
+        // has finished everything the composite depends on, i.e. the whole frame. The first frame
+        // at a count is not timed: it is where the compute shaders compile. A count is done after
+        // DEVICE_PROBE_FRAMES timed frames, or early once they pass DEVICE_PROBE_POINT_MAX_MS:
+        // two are enough once they have taken the point's time, and one is enough if it took all
+        // of it alone - precision is no use that far over budget. True once the count is done.
+        function deviceProbeTimeFrame(pt, target) {
+            const t0 = performance.now();
+            pt.carry += (1000 / PHYSICS_STEP) / DEVICE_PROBE_FPS;
+            while (pt.carry >= 1) {
+                pt.carry -= 1;
+                updatePruneBound();
+                gpuCompute.compute();
+            }
+            sortWorkPending = true;
+            renderFrame(pt.now, PHYSICS_STEP, target);
+            renderer.readRenderTargetPixels(target, 0, 0, 1, 1, _probePixel);
+            if (pt.frames++ === 0) return false;
+            pt.times.push(performance.now() - t0);
+            const spent = pt.times.reduce((a, b) => a + b, 0);
+            return pt.times.length >= DEVICE_PROBE_FRAMES ||
+                (spent > DEVICE_PROBE_POINT_MAX_MS && (pt.times.length >= 2 || pt.times[0] > DEVICE_PROBE_POINT_MAX_MS));
+        }
+
+        // A finished count's cost, in ms: the mean of its timed frames within 1.5x of their
+        // median, so a stray hitch is dropped while the frames that carry an extra physics step
+        // are not.
+        function deviceProbePointResult(pt) {
+            const sorted = pt.times.slice().sort((a, b) => a - b);
+            const median = sorted[(sorted.length - 1) >> 1];
+            const kept = pt.times.filter(ms => ms <= median * 1.5);
+            return { n: pt.n, ms: kept.reduce((a, b) => a + b, 0) / kept.length, frames: pt.times.length };
+        }
+
+        // The highest tier below the running one that the probe expects to fly `want` birds (scaled
+        // by each tier's prettyScale, as the pretty flock is) at DEVICE_PROBE_FPS, or Low. The
+        // running tier's fit is measured; lower tiers are scaled from it by DEVICE_PROBE_TIER_COST.
+        function deviceProbePickTier(fixedMs, perBirdMs, want, wantScales) {
+            const budget = 1000 / DEVICE_PROBE_FPS;
+            for (let i = QUALITY_ORDER.indexOf(QUALITY) - 1; i > 0; i--) {
+                const t = QUALITY_ORDER[i];
+                const k = DEVICE_PROBE_TIER_COST[t] / DEVICE_PROBE_TIER_COST[QUALITY];
+                const wantT = wantScales ? want * QUALITY_MODES[t].prettyScale / Q.prettyScale : want;
+                if (k * (fixedMs + perBirdMs * wantT) <= budget) return t;
+            }
+            return QUALITY_ORDER[0];
+        }
+
+        // What a finished count decides: { more } when the step needs its second count, { next }
+        // with the tier to step down to, or {} at the end. The pretty flock either holds
+        // DEVICE_PROBE_FPS or it does not; if not, charging the whole frame per bird under-costs
+        // any smaller flock - the fixed passes do not shrink with it - so that model only stands
+        // where it cannot change the answer: even the floor does not fit, which the true cost
+        // only makes more so. Otherwise a second, smaller count splits the frame into fixed and
+        // per-bird cost.
+        function deviceProbeAfterPoint(st) {
+            const { plan, r } = st, step = st.step, budget = r.budgetMs, want = step.want;
+            const hi = step.points[0], lo = step.points[1];
+            const floor = Math.min(DEVICE_PROBE_MIN_BIRDS, want);
+            if (!lo) {
+                step.fits = hi.ms <= budget;
+                if (step.fits) return {};
+                const lowN = Math.max(Math.min(256, Math.round(want / 2)), Math.round(want / 4));
+                if (Math.max(hi.ms, 1e-3) / want * floor < budget && lowN < want) {
+                    st.point = deviceProbePoint(lowN);
+                    return { more: true };
+                }
+            }
+            let fixedMs = 0, perBirdMs = Math.max(hi.ms, 1e-3) / want;
+            if (lo) {
+                const slope = (hi.ms - lo.ms) / (hi.n - lo.n);
+                if (slope > 0) {
+                    perBirdMs = slope;
+                    fixedMs = Math.max(0, lo.ms - slope * lo.n);
+                } else {
+                    // Flat or inverted: the birds are lost in the noise and the frame is all
+                    // fixed cost, which only a lighter tier changes.
+                    fixedMs = Math.max(hi.ms, lo.ms);
+                    perBirdMs = 1e-6;
+                }
+            }
+            step.fixedMs = fixedMs;
+            step.perBirdUs = perBirdMs * 1000;
+            if (plan.tier && QUALITY !== 'low') return { next: deviceProbePickTier(fixedMs, perBirdMs, want, plan.flock) };
+            if (plan.flock) {
+                // The tier stays and cannot fly the pretty flock, so the count gives: the
+                // governor's cap comes down to what fits, and the flock grows that far.
+                const cap = Math.round(Math.max(floor, Math.min(want, (budget - fixedMs) / perBirdMs)));
+                activeBoids = Math.min(activeBoids, cap);
+                r.cap = cap;
+            }
+            return {};
+        }
+
+        // Back to how a cold start expects to find things: nothing on the edge, the reveal parked,
+        // the order unseeded and nothing drawn.
+        function deviceProbeReset() {
+            smoothActiveBoids = 0;
+            smoothFadeWindow = 0;
+            startRevealCount = 0;
+            startRevealEdge = REVEAL_DONE;
+            startRevealBand = 1.0;
+            sortSeeded = false;
+            sortSeedActive = -1;
+            sortDrawBound = 0;
+            sortWorkPending = false;
+            const u = birdMesh.material.uniforms;
+            u.uActiveBoids.value = 0;
+            u.uMaxBoids.value = 0;
+            u.uFadeWindow.value = 0.001;
+        }
+
+        // Runs once the photo is up (see the call in animate()), one timed frame per call. Times
+        // this device at the screen's pretty flock on the tier it is on. If that holds
+        // DEVICE_PROBE_FPS, the tier stays - on a first run, as the device's tier from now on. If
+        // it does not, a second, smaller count splits the frame into fixed and per-bird cost, and
+        // a first run steps down, live, to the highest tier that split says will fly the pretty
+        // flock (see deviceProbePickTier) - and times that one in turn. Where the tier cannot give
+        // (Low, or a tier the visitor chose), the governor's cap comes down to the flock that fits
+        // instead.
+        function runDeviceProbe() {
+            let st = deviceProbeState;
+            if (!st) {
+                const plan = deviceProbePlan();
+                if (!plan || !birdMesh) { deviceProbeFinish(null); return; }
+                st = deviceProbeState = { plan, t0: performance.now(), target: null, step: null, point: null,
+                    instanceCountBefore: birdMesh.geometry.instanceCount,
+                    r: { from: QUALITY, source: QUALITY_SOURCE, budgetMs: 1000 / DEVICE_PROBE_FPS, steps: [] } };
+            }
+            const { plan, r } = st;
+            let next = null;    // the tier to time from the next frame, when this one does not do
+            let done = false;
+            try {
+                if (!st.step) {
+                    // A tier's first frame. The scratch target takes the size of a frame on
+                    // screen, which a step down can change (dprCap).
+                    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+                    const w = Math.max(1, size.x), h = Math.max(1, size.y);
+                    if (!st.target) st.target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
+                    else if (st.target.width !== w || st.target.height !== h) st.target.setSize(w, h);
+                    const want = Math.max(1, Math.round(plan.flock ? PRETTY_BIRDS : userBirdCount));
+                    st.step = { tier: QUALITY, want, points: [] };
+                    r.steps.push(st.step);
+                    st.point = deviceProbePoint(want);
+                }
+                const counted = deviceProbeTimeFrame(st.point, st.target);
+                advanceCalibration();
+                if (counted) {
+                    st.step.points.push(deviceProbePointResult(st.point));
+                    const out = deviceProbeAfterPoint(st);
+                    if (out.next) next = out.next;
+                    else if (!out.more) done = true;
+                }
+            } catch (e) {
+                console.warn('Device probe failed; starting with the tier it is on.', e);
+                r.error = String((e && e.message) || e);
+                next = null;
+                done = true;
+            }
+
+            if (next) {
+                applyQuality(next);
+                // The step may have resized the canvas, which clears it, and nothing has drawn to
+                // the screen since the probe began: draw the new tier's empty sky, so the photo
+                // stays up while the next frames time it.
+                deviceProbeReset();
+                renderFrame(performance.now(), 0, null);
+                st.step = null;
+                st.point = null;
+                return;
+            }
+            if (done) deviceProbeFinish(st);
+        }
+
+        // Puts everything back as the go-live expects it and keeps what the probe found. The
+        // flock is re-seeded: the probe flew some of the birds and parked the rest on top of
+        // them, and a flock that went live like that would start as clumps. Then the bar goes,
+        // and the flock goes live once it has.
+        function deviceProbeFinish(st) {
+            deviceProbeState = null;
+            deviceProbePending = false;
+            if (st) {
+                const { plan, r } = st;
+                if (st.target) st.target.dispose();
+                deviceProbeReset();
+                birdMesh.geometry.instanceCount = st.instanceCountBefore;
+                try { if (!reseedFlockTextures()) initComputeRenderer(); }
+                catch (e) { console.warn('Re-seed after the device probe failed, re-initialising', e); initComputeRenderer(); }
+                updateDynamicParameters();
+
+                const last = r.steps[r.steps.length - 1];
+                r.tier = QUALITY;
+                r.want = last ? last.want : 0;
+                r.fits = !!(last && last.fits);
+                r.ms = Math.round(performance.now() - st.t0);
+                // On a first run the tier it ends on is the device's from now on, whether it flew
+                // the pretty flock there or reached Low trying.
+                if (!r.error) {
+                    storeDeviceProbe(plan, r);
+                    if (plan.tier) {
+                        if (QUALITY_SOURCE === 'default') QUALITY_SOURCE = 'auto';  // not if the menu has been used since
+                        r.tierPick = QUALITY;
+                    }
+                }
+                deviceProbeResult = r;
+                const budget = r.budgetMs;
+                const n = (v) => Math.round(v).toLocaleString('en-US');
+                const timed = r.steps.filter(s => s.points.length);
+                console.info(`Starlings device probe (${r.ms} ms; ${DEVICE_PROBE_FPS} fps is ${budget.toFixed(1)} ms): ` +
+                    timed.map(s => `${QUALITY_MODES[s.tier].label} ${n(s.want)} birds in ${s.points[0].ms.toFixed(1)} ms` +
+                        (s.fits || s.fixedMs === undefined ? '' : ` (${s.fixedMs.toFixed(1)} ms + ${s.perBirdUs.toFixed(2)} us/bird)`)).join(' > ') +
+                    (r.error ? ` - failed: ${r.error}` : '') +
+                    (r.fits ? ` - ${Q.label} flies the pretty flock` : '') +
+                    (r.cap !== undefined ? ` - flock capped at ${n(r.cap)}` : ''));
+                const el = document.getElementById('val-device');
+                if (el) el.textContent = (r.error ? 'probe failed ' : '') +
+                    timed.map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms`).join(' > ') +
+                    (r.cap !== undefined ? ` cap ${n(r.cap)}` : '');
+            }
+
+            // Live once the bar has gone, on a clean clock: the probe's frames were long, and
+            // neither the physics accumulator nor the frame-rate sampler should take them for a
+            // slow device. The governor's calibration window opens afresh on the next frame
+            // drawn, over the empty sky the bar fades out on, as it would with no probe at all.
+            const now = performance.now();
+            birdFadeInAfter = now + hideCalibration();
+            lastFrameTime = now;
+            physicsAccumulator = 0;
+            markFrameAsOutlier();
+            fpsClockStarted = false;
+        }
+
+        // --- Calibration bar (see CALIBRATION_FADE_MS and the #calibration CSS) ---------------
+        let calibrationUp = false;
+        let calibrationProgress = 0;    // 0..1, what the fill is on its way to
+
+        function setCalibrationFill(p, ms) {
+            const bar = document.getElementById('calibration');
+            const fill = document.getElementById('calibration-fill');
+            if (!bar || !fill) return;
+            calibrationProgress = Math.max(calibrationProgress, Math.min(1, p));
+            fill.style.transition = `transform ${ms}ms ease-out`;
+            fill.style.transform = `translateX(${((calibrationProgress - 1) * 100).toFixed(2)}%)`;
+            bar.setAttribute('aria-valuenow', String(Math.round(calibrationProgress * 100)));
+        }
+
+        // Puts the bar up, fading in, and gives init() and the first frame its first stretch
+        // (CALIBRATION_START), filled at the pace of a slow device - the compositor runs both
+        // while init() holds the main thread.
+        function showCalibration() {
+            const bar = document.getElementById('calibration');
+            if (!bar) return;
+            bar.hidden = false;             // hidden until now, so no run that skips it announces it
+            getComputedStyle(bar).opacity;  // settle its resting style first, or there is nothing to fade from
+            bar.style.transition = `opacity ${CALIBRATION_FADE_MS}ms`;
+            bar.classList.add('show');
+            calibrationUp = true;
+            setCalibrationFill(CALIBRATION_START, 1500);
+        }
+
+        // Each frame the probe times closes CALIBRATION_FILL_PER_FRAME of what is left.
+        function advanceCalibration() {
+            if (!calibrationUp) return;
+            setCalibrationFill(calibrationProgress + (1 - calibrationProgress) * CALIBRATION_FILL_PER_FRAME,
+                               CALIBRATION_FILL_MS);
+        }
+
+        // Runs the fill out to the end, then fades the bar; returns the ms until it has gone.
+        function hideCalibration() {
+            if (!calibrationUp) return 0;
+            calibrationUp = false;
+            setCalibrationFill(1, CALIBRATION_FILL_MS);
+            const bar = document.getElementById('calibration');
+            bar.style.transition = `opacity ${CALIBRATION_FADE_MS}ms ${CALIBRATION_FILL_MS}ms`;
+            bar.classList.remove('show');
+            const gone = CALIBRATION_FILL_MS + CALIBRATION_FADE_MS;
+            setTimeout(() => { bar.hidden = true; }, gone + 100);
+            return gone;
         }
 
         function updateBackgroundCover(texture, containerWidth, containerHeight) {
@@ -11718,12 +13005,32 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
+        function boot() {
+            try {
+                init();
+                animate();
+            } catch (e) {
+                console.error(e);
+                hideCalibration();
+                showFpsCounterMessage("Crash: " + e.message);
+            }
+        }
+
         try {
             if (!isWebGLAvailable()) {
                 throw new Error("WebGL is not supported or context was lost. Please refresh the page or restart your browser.");
             }
-            init();
-            animate();
+            // A run that probes puts the calibration bar up first and lets one frame reach the
+            // screen before init(), which builds every shader and holds the main thread for as
+            // long as that takes: the photo and the bar are both up through it, and the bar's
+            // fade-in and first stretch run on the compositor meanwhile. A run with nothing to
+            // probe starts at once, and its flock goes live as soon as the photo is drawn.
+            if (deviceProbePlan()) {
+                showCalibration();
+                requestAnimationFrame(() => setTimeout(boot, 0));
+            } else {
+                boot();
+            }
         } catch (e) {
             console.error(e);
             showFpsCounterMessage("Crash: " + e.message);

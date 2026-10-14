@@ -72,9 +72,10 @@ const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (
 // Takes the FPS governor out of an experiment: the flock goes straight to its count (pretty, or
 // ?birds=N) and is never trimmed, as on a device fast enough to hold its frame rate. Without it
 // the governor reads the harness's throttled render rate as frame rate and stalls a pretty-mode
-// ramp - and on mobile it starts from STARTING_BIRDS (MAX_BIRDS / 10), below most pretty counts.
+// ramp - and on mobile it starts from FPS_CAP_START (MAX_BIRDS / 10), below most pretty counts.
 export const FREEZE_GOVERNOR = [
-  ['let activeBoids = WALLPAPER_MODE ? MAX_BIRDS : STARTING_BIRDS;', 'let activeBoids = MAX_BIRDS;'],
+  // (The cap's starting value was named STARTING_BIRDS before the 250-bird start took the name.)
+  [/let activeBoids = WALLPAPER_MODE \? MAX_BIRDS : (STARTING_BIRDS|FPS_CAP_START);/, 'let activeBoids = MAX_BIRDS;'],
   ['if (fps < MIN_FPS && activeBoids > 1000) {', 'if (false) {'],
 ];
 
@@ -84,10 +85,17 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 // `birds`. Everything the callers share lives here; what they do with the running page does not.
 // birds = 0 runs pretty mode (no ?birds=), so the count is the device's own PRETTY_BIRDS.
 // dpr / mobile emulate a device (see MOBILE_UA); freezeGovernor applies FREEZE_GOVERNOR.
+// waitRamp = false returns as soon as the simulation exists instead, for a caller that wants
+// to watch the start itself (coldstart.mjs); stopAtMs holds the virtual clock at that time
+// until the caller moves window.__stopAt on. probe = true lets the page's device probe run;
+// off by default (?probe=0), because under the virtual clock it would time every frame at 0 ms
+// and only re-seed the flock, which moves the deterministic spawn off the one a run is
+// compared against.
 export async function bootPage({ variantName = 'baseline', birds = 1200, quality = 'low',
                                  width = 640, height = 400, renderEvery = 15, seed = 1,
                                  dpr = 1, mobile = false, freezeGovernor = false, pageName = null,
-                                 extraPatches = [], log = console.log }) {
+                                 extraPatches = [], waitRamp = true, stopAtMs = undefined,
+                                 probe = false, log = console.log }) {
   const variant = VARIANTS[variantName];
   if (!variant) throw new Error(`unknown variant ${variantName}; known: ${Object.keys(VARIANTS).join(', ')}`);
 
@@ -133,7 +141,7 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
   page.on('pageerror', e => console.error('[pageerror]', e.message));
   page.on('console', m => { const t = m.text(); if (/error|warn|birdAudit|shader/i.test(t) && !/favicon/.test(t)) log('[console]', t.slice(0, 300)); });
 
-  await page.addInitScript(({ renderEvery, seed }) => {
+  await page.addInitScript(({ renderEvery, seed, stopAtMs }) => {
     // Virtual clock: every rAF is exactly one 60 Hz physics step, whatever the real frame cost.
     const STEP = 1000 / 60;
     let vnow = 0;
@@ -142,7 +150,10 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
     const queue = [];
     ch.port1.onmessage = () => { const cbs = queue.splice(0); vnow += STEP; for (const cb of cbs) { try { cb(vnow); } catch (e) { console.error('rAF cb error', e && e.message); } } };
     window.__pauseRAF = false;
-    const pump = () => { if (window.__pauseRAF) { setTimeout(pump, 50); return; } ch.port2.postMessage(0); };
+    // __stopAt (virtual ms): hold the clock there until a caller raises it, so a sample can be
+    // read at an exact sim time rather than wherever the page had got to by the next poll.
+    window.__stopAt = stopAtMs;
+    const pump = () => { if (window.__pauseRAF || (window.__stopAt !== undefined && vnow >= window.__stopAt)) { setTimeout(pump, 50); return; } ch.port2.postMessage(0); };
     window.requestAnimationFrame = (cb) => { queue.push(cb); if (queue.length === 1) pump(); return queue.length; };
     window.cancelAnimationFrame = () => {};
     window.__vclock = { get now() { return vnow; }, step: STEP };
@@ -151,10 +162,12 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
     // Deterministic Math.random for the spawn (the shaders have their own hashes).
     let s = seed >>> 0 || 1;
     Math.random = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return (s % 100000) / 100000; };
-  }, { renderEvery, seed });
+  }, { renderEvery, seed, stopAtMs });
 
   const t0 = Date.now();
-  await page.goto(`http://127.0.0.1:${port}/${pageFile}?quality=${quality}${birds ? `&birds=${birds}` : ''}`, { waitUntil: 'load', timeout: 240000 });
+  // quality = null leaves the tier to the page (its default, or the device probe's pick).
+  const query = [quality ? `quality=${quality}` : '', birds ? `birds=${birds}` : '', probe ? '' : 'probe=0'].filter(Boolean).join('&');
+  await page.goto(`http://127.0.0.1:${port}/${pageFile}${query ? '?' + query : ''}`, { waitUntil: 'load', timeout: 240000 });
 
   const simNow = () => page.evaluate(() => window.__vclock.now / 1000);
   async function waitSim(untilSec, label) {
@@ -169,13 +182,18 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
 
   let rampEnd = 0;
   for (;;) {
+    if (!waitRamp) {
+      if (await page.evaluate(() => !!(window.starlingsDebug && window.starlingsDebug.gpuCompute))) break;
+      await new Promise(r => setTimeout(r, 200));
+      continue;
+    }
     const st = await page.evaluate(() => { const D = window.starlingsDebug; return D && D.gpuCompute ? { t: window.__vclock.now / 1000, shown: D.shownBirds, target: D.userBirdCount } : { t: window.__vclock.now / 1000, shown: -1, target: 0 }; });
     const target = birds || st.target;
     if (target > 0 && st.shown >= target - 1) { rampEnd = st.t; break; }
     if (st.t > 240) { await browser.close(); server.close(); throw new Error(`flock never reached count (shown ${st.shown})`); }
     await new Promise(r => setTimeout(r, 500));
   }
-  log(`  [${variantName}] ramp complete at sim ${rampEnd.toFixed(1)}s (${((Date.now() - t0) / 1000).toFixed(0)}s wall)`);
+  if (waitRamp) log(`  [${variantName}] ramp complete at sim ${rampEnd.toFixed(1)}s (${((Date.now() - t0) / 1000).toFixed(0)}s wall)`);
 
   return { browser, context, page, server, port, rampEnd, t0, simNow, waitSim,
            close: async () => { await browser.close(); server.close(); } };
