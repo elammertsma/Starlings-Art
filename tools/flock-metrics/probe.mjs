@@ -36,15 +36,16 @@ const SCENARIOS = [
 
 const results = [];
 for (const sc of SCENARIOS) {
-  // The probe's timer returns the model; deviceProbeSetCount still runs, so the page is in the
-  // same state the real timer leaves it in.
-  const patch = ['function deviceProbeTime(n, target) {',
-    `function deviceProbeTime(n, target) { { deviceProbeSetCount(n); const M = ${JSON.stringify(sc.cost)}[QUALITY]; ` +
-    'return { n, ms: M.fixed + M.perBird * n, frames: 0 }; }'];
+  // Each count the probe times is done in one call, and costs what the model says; the counts
+  // are still set (deviceProbePoint), so the page is in the state the real timer leaves it in.
+  const patches = [['function deviceProbeTimeFrame(pt, target) {', 'function deviceProbeTimeFrame(pt, target) { return true;'],
+    ['function deviceProbePointResult(pt) {',
+     `function deviceProbePointResult(pt) { { const M = ${JSON.stringify(sc.cost)}[QUALITY]; ` +
+     'return { n: pt.n, ms: M.fixed + M.perBird * pt.n, frames: 0 }; }']];
   const { page, close } = await bootPage({ variantName: 'baseline', pageName: `probe_${sc.name}`, birds: 0, quality: null,
     width: sc.w, height: sc.h, dpr: sc.dpr, mobile: sc.mobile, renderEvery: +(args.renderEvery || 30),
-    extraPatches: [patch], waitRamp: false, probe: true, log: () => {} });
-  // The probe steps down live, a frame per tier, and publishes its result once it is done.
+    extraPatches: patches, waitRamp: false, probe: true, log: () => {} });
+  // The probe steps down live, a call per count, and publishes its result once it is done.
   let f = null;
   const deadline = Date.now() + 15 * 60 * 1000;
   for (;;) {

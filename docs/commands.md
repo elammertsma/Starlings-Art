@@ -218,17 +218,21 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 
 ### The start, and the device probe
 
-**The start.** After a one-second empty sky the flock goes live as an organised cluster of 250 birds
-(`STARTING_BIRDS`, on every device and in every mode), fades in bird by bird, scattered through the
+**The start.** The photo is on screen from the first paint (a plain CSS image, while three.js and the
+shaders load). As soon as the WebGL canvas has drawn it, the flock goes live as an organised cluster of
+250 birds (`STARTING_BIRDS`, on every device and in every mode), fades in bird by bird, scattered through the
 flock (`START_REVEAL_SECONDS`), and then grows to its count at the rate the original start did: 50
 birds/s, then 20% of the flock per second. While it grows it is tuned as the flock it is growing into
 (`START_TUNED_AS_TARGET`) — bird size, neighbour radii and speed are those of its final count — because
 a 250-bird flock tuned for its own size, far below the screen's pretty count, loses its local
 alignment within seconds.
 
-**The device probe.** At the end of the empty-sky pause, once the photo is on screen, the sim times a
-few real frames of this device (offscreen, so nothing shows) at the screen's pretty flock. The pretty
-flock always applies; the probe only decides what gives way if the device cannot fly it:
+**The device probe.** On a run that has something to decide, a gold calibration bar fades in at the
+centre of the photo before anything else loads. Once the photo is drawn, the sim times a few real frames
+of this device at the screen's pretty flock, one per animation frame and offscreen, so the sky stays
+empty and the bar fills as it goes; when it is done the bar runs out to the end and fades, and the
+first birds fade in after it. The pretty flock always applies; the probe only decides what gives way
+if the device cannot fly it:
 
 - **the quality tier, on a device's first run** — if the pretty flock does not hold 50 fps
   (`DEVICE_PROBE_FPS`, the governor's own floor), the probe switches, live, to the highest tier it
@@ -239,8 +243,14 @@ flock always applies; the probe only decides what gives way if the device cannot
   frame-rate governor's cap comes down to what does hold 50 fps (never below 1,000), so the flock grows
   only that far.
 
+What it finds is stored with the tier: per tier, the pretty flock it timed and the cap, if it needed
+one. A later run on that tier with a screen no more than a tenth bigger has nothing to decide, so it
+skips the probe and the bar and goes straight to the birds, applying the stored cap. A tier chosen in
+the menu, or a bigger screen, is timed once more the next time the page loads.
+
 Open the console for its one-line verdict (`Starlings device probe (…)`), or `?debug` for the DEVICE
-row; `starlingsDebug.deviceProbe` has each tier it timed (`steps`). It never resizes an explicit
+row; `starlingsDebug.deviceProbe` has each tier it timed (`steps`), or `stored: true` on a run that
+took an earlier one's result, and `starlingsDebug.calibration` the bar. It never resizes an explicit
 `?birds=N` flock, so with both `?birds=` and `?quality=` in the URL it does not run at all; the live
 wallpaper never runs it. To see a first run again, clear the site's storage (or run
 `localStorage.removeItem('starlings_quality_auto')` and `localStorage.removeItem('starlings_quality')`)

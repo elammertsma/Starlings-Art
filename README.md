@@ -232,7 +232,7 @@ They are meant to be extended as the simulation changes — see **[docs/TESTING.
 
 ### Performance that tunes itself
 
-Before the first bird appears, Starlings **times your device**. In the moment between the sunset photo landing and the flock arriving, it renders a few real frames offscreen at the flock your screen asks for. The flock is the point, so if your device can't fly it smoothly, the **quality** gives way, not the birds: on its very first run on a device, an old laptop, a Chromebook or a budget phone steps down, on the spot, to the highest tier that can fly the full flock, and remembers it. Only if even the lightest tier can't does the flock itself get smaller. Anything you choose in the quality menu always wins — and it applies instantly, crossfading to the new look while the flock flies on.
+Before the first bird appears, Starlings **times your device**. On its first visit, behind a small calibration bar over the sunset photo, it renders a few real frames offscreen at the flock your screen asks for; later visits remember the answer and go straight to the birds. The flock is the point, so if your device can't fly it smoothly, the **quality** gives way, not the birds: on its very first run on a device, an old laptop, a Chromebook or a budget phone steps down, on the spot, to the highest tier that can fly the full flock, and remembers it. Only if even the lightest tier can't does the flock itself get smaller. Anything you choose in the quality menu always wins — and it applies instantly, crossfading to the new look while the flock flies on.
 
 Then the sky fills the way it always has: a small flock of 250 fades in, scattered across the sunset, and more birds keep joining until the murmuration is complete.
 

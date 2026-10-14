@@ -497,6 +497,38 @@
         .quality-row.active { background: rgba(255, 216, 184, 0.3); font-weight: bold; }
         /* Custom quality icons: drop-in SVG/PNG art from assets/images/, shown as-is. */
         .q-icon { width: 18px; height: 18px; object-fit: contain; flex: none; }
+        /* Calibration bar: the device probe's progress, on a run that probes (see DEVICE_PROBE and
+           CALIBRATION_FADE_MS). A pill in the middle of the photo in the quality pill's gold - its
+           background and border for the track, its text colour for the fill. The fill is a
+           full-width pill slid in from the left, so both of its ends stay round at every width.
+           Only opacity and transform animate, which the compositor runs on its own: the bar
+           keeps moving while init() holds the main thread to build the shaders. */
+        #calibration {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            width: min(220px, 50vw);
+            height: 8px;
+            transform: translate(-50%, -50%);
+            border-radius: 9999px;
+            overflow: hidden;
+            background: rgba(255, 216, 184, 0.2);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 216, 184, 0.3);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+            opacity: 0;     /* the fades and the fill's steps are timed in JS - see showCalibration() */
+            pointer-events: none;
+            z-index: 5;
+        }
+        #calibration.show { opacity: 1; }
+        #calibration-fill {
+            width: 100%;
+            height: 100%;
+            border-radius: inherit;
+            background: rgba(255, 216, 184, 0.95);
+            transform: translateX(-100%);
+        }
         /* Bird inspection zoom panel: top-center, right below the quality selector. This DOM
            element is only the FRAME - the same thin golden border and rounded corners as the
            rest of the UI. The panel's content (the close-up of the selected bird over the
@@ -537,7 +569,10 @@
     </header>
 
     <div id="webgl-container"></div>
-    
+    <!-- The device probe's progress, on a run that probes (see the #calibration CSS). -->
+    <div id="calibration" role="progressbar" aria-label="Calibrating for this device" hidden
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="calibration-fill"></div></div>
+
     <div id="ui-container" class="flex justify-between items-end">
         <div id="ui-top-left" class="flex pointer-events-auto">
             <button id="debug-toggle" class="p-2 rounded-lg w-10 h-10" title="Toggle Debug Info">
@@ -561,6 +596,8 @@
                 <div>TIMESCALE: <span id="val-timescale">--</span></div>
                 <div>CLOCK: <span id="val-clock">--</span></div>
                 <div>DEVICE: <span id="val-device">--</span></div>
+                <div>GPU: <span id="val-gpu">--</span></div>
+                <div>FLOCK: <span id="val-flock">--</span></div>
             </div>
         </div>
 
@@ -1016,25 +1053,33 @@
         // Old laptops, Chromebooks and cheap phones used to open on the platform's default tier
         // (Ultra on anything without a phone user agent, Chromebooks included) whatever they could
         // fly, and the frame-rate governor then shed about 1% of the flock a second. The probe
-        // picks the tier instead: at the end of the empty-sky pause, once the photo is up, it times
+        // picks the tier instead: as soon as the photo is up, behind the calibration bar, it times
         // a few real frames of this device, offscreen, at the screen's pretty flock, and on a
         // device's first run steps the tier down until that flock fits (see DEVICE_PROBE_FPS).
-        // Everything is in runDeviceProbe(); ?probe=0 skips it.
+        // What it finds is stored, and a later run with nothing new to decide skips it and the
+        // bar. Everything is in runDeviceProbe(); ?probe=0 skips it.
         const DEVICE_PROBE_ENABLED = true; // false = the platform's default tier and the screen's flock, as before
         const DEVICE_PROBE = DEVICE_PROBE_ENABLED && !WALLPAPER_MODE && STARLINGS_PARAMS.get('probe') !== '0';
-        // Where the probe keeps the tier it picked, apart from QUALITY_STORAGE_KEY so a tier the
-        // user chose is never mistaken for one the probe chose, and always beats it. Versioned:
-        // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
+        // Where the probe keeps what it found - the tier it picked, and per tier the pretty flock it
+        // timed (see storeDeviceProbe) - apart from QUALITY_STORAGE_KEY so a tier the user chose
+        // is never mistaken for one the probe chose, and always beats it. Versioned: bump
+        // DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = 'starlings_quality_auto';
-        const DEVICE_PROBE_VERSION = 1;
+        const DEVICE_PROBE_VERSION = 2;
+
+        // What the probe stored on an earlier run, or null.
+        function readDeviceProbeRecord() {
+            try {
+                const rec = JSON.parse(localStorage.getItem(QUALITY_AUTO_STORAGE_KEY) || 'null');
+                return rec && rec.v === DEVICE_PROBE_VERSION ? rec : null;
+            } catch (e) { return null; } // localStorage may be unavailable, or hold something else
+        }
 
         // The tier the probe picked on an earlier run, never above the platform default.
         function readAutoQuality() {
-            try {
-                const rec = JSON.parse(localStorage.getItem(QUALITY_AUTO_STORAGE_KEY) || 'null');
-                if (!rec || rec.v !== DEVICE_PROBE_VERSION || !QUALITY_MODES[rec.tier]) return null;
-                return QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(rec.tier), QUALITY_ORDER.indexOf(DEFAULT_QUALITY))];
-            } catch (e) { return null; } // localStorage may be unavailable, or hold something else
+            const rec = readDeviceProbeRecord();
+            if (!rec || !QUALITY_MODES[rec.tier]) return null;
+            return QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(rec.tier), QUALITY_ORDER.indexOf(DEFAULT_QUALITY))];
         }
 
         // Active mode: ?quality= (passed by the wallpaper) > saved preference > the probe's pick >
@@ -1544,7 +1589,6 @@
         const BIRD_SLIDER_MIN_DELTA = 50;  // ...but always at least this many birds per second
         // (Internally this sets the width of the moving fade band, scaled to the current edge speed.)
         const BIRD_FADE_SECONDS = 6.0; // How long a single bird takes to fade in or out, in seconds.
-        const BIRD_FADE_IN_DELAY = 1000; // Pause (ms) on initial load or a restart after being hidden
 
         // -- Start-up -- //
         // A cold start (load, or a reset after RESET_AFTER_HIDDEN_MS) used to BUILD the flock in
@@ -1630,9 +1674,21 @@
         // keeping at least two, so a very slow device spends well under a second here.
         const DEVICE_PROBE_FRAMES = 5;
         const DEVICE_PROBE_POINT_MAX_MS = 400;
-        // How long past the empty-sky pause the probe waits for the photo before timing frames
-        // without it. Its first frame uploads ~17 MB, which is not a cost to size a flock against.
+        // How long after init() a fresh start waits for the photo before going on without it - the
+        // probe, or with none to run, the flock. The frame that first draws it uploads ~17 MB,
+        // which is not a cost to size a flock against, nor a hitch to start the birds' fade-in on.
         const DEVICE_PROBE_BACKDROP_WAIT_MS = 4000;
+        // The calibration bar (the #calibration CSS): up from the first frame the page paints on a
+        // run that probes, filled as the probe times frames, and gone before the first bird.
+        // Its fades, in and out; they match the 0.4 s of the rest of the UI.
+        const CALIBRATION_FADE_MS = 400;
+        const CALIBRATION_FILL_MS = 200;    // the fill's step to each new value, and to the end
+        // Neither the probe's length nor its number of frames is known up front - a tier that
+        // fits ends it after six, and each step down adds up to a dozen - so each frame it times
+        // closes this share of what is left of the bar, and the bar runs out to the end when the
+        // probe does. init() and the first frame, before it, take the first stretch.
+        const CALIBRATION_FILL_PER_FRAME = 0.08;
+        const CALIBRATION_START = 0.12;
 
 
         // == Bird Properties == //
@@ -3315,6 +3371,17 @@
         let BOUNDARY_X = 0; // This value is overwritten dynamically in updateBoundaries()
         let BOUNDARY_Y = 0;  // Unused. The Y boundaries are calculated by BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT
 
+        // The pretty flock for a screen of this size on this tier: PRETTY_NUMBER at my ultra-wide
+        // monitor's pixel count and above, in proportion below it. Physical pixels, because a
+        // phone's density is pixels it has to fill. Scaled per quality tier: bird count is the
+        // one lever measured to move cost linearly, and every tier used to target the same flock.
+        function prettyBirdsFor(width, height, q = Q) {
+            const dpr = window.devicePixelRatio || 1;
+            const pixels = (width * dpr) * (height * dpr);
+            const prettyRatio = Math.min(pixels / (3440 * 1440), 1.0);
+            return Math.round(prettyRatio * PRETTY_NUMBER * q.prettyScale);
+        }
+
         function updateBoundaries() {
             const container = document.getElementById('webgl-container');
             let width = window.innerWidth;
@@ -3375,13 +3442,8 @@
             // MAX_BIRDS already checks mobile so no need to do that here, but phones have much higher
             // pixel density (dpr) so we *do* need to factor that in to avoid crazy numbers of birds
             // on lower-powered devices.
-            const dpr = window.devicePixelRatio || 1;
-            const pixels = (width * dpr) * (height * dpr);
-            const prettyRatio = Math.min(pixels / (3440 * 1440), 1.0);
             const oldPretty = PRETTY_BIRDS;
-            // Scaled per quality tier: bird count is the one lever measured to move cost
-            // linearly, and every tier used to target the same flock.
-            PRETTY_BIRDS = Math.round(prettyRatio * PRETTY_NUMBER * Q.prettyScale);
+            PRETTY_BIRDS = prettyBirdsFor(width, height);
 
             if (PRETTY_BIRDS !== oldPretty) {
                 PERF_CAP_HIT = false; // Screen size changed, reset cap
@@ -8676,11 +8738,15 @@ ${DEBUG_DISTRACT ? `
         };
 
         let gpuInitialized = false;
-        // The flock's fade-in is held until performance.now() reaches this (set on a fresh start).
+        // The flock's fade-in is held until performance.now() reaches this. A fresh start sets it to
+        // Infinity, and animate() brings it in: to the first frame drawn with the photo on screen,
+        // or, on a run that probes, to when the calibration bar has gone (see runDeviceProbe).
         let birdFadeInAfter = 0;
+        // When init() finished; the wait for the photo counts from here (DEVICE_PROBE_BACKDROP_WAIT_MS).
+        let startedAt = 0;
         // The device probe (see DEVICE_PROBE). Pending from init until it has run, and while it is
-        // pending the flock does not go live: it runs where the go-live would have been, once the
-        // photo is on screen, and the flock starts from what it decided.
+        // pending the flock does not go live: it runs as soon as the photo is on screen, and the
+        // flock starts from what it decided.
         let deviceProbePending = false;
         let deviceProbeResult = null;   // what it measured and decided (starlingsDebug.deviceProbe)
         let backdropLoaded = false;     // the photo has arrived...
@@ -9023,7 +9089,7 @@ ${DEBUG_DISTRACT ? `
                 timeScaleLive = true;   // applyTimeScale may now push uniforms
                 initSpatialSort();
                 initBirdPose();
-                birdFadeInAfter = performance.now() + BIRD_FADE_IN_DELAY;
+                birdFadeInAfter = Infinity;   // until a frame has drawn the sky (see animate)
             }
         }
 
@@ -9329,17 +9395,20 @@ ${DEBUG_DISTRACT ? `
             return START_SPACING * Math.cbrt(3 * n / (4 * Math.PI));
         }
 
-        function fillPositionTexture(texture) {
-            const theArray = texture.image.data;
-            const spawnRadius = startupSpawnRadius();
+        // The middle of the tilted containment box, where the start-up sphere is filled.
+        function startupCentre() {
             const localCenterZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
             const hingeY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2;
             const tiltRad = BOUNDARY_TILT_ANGLE * Math.PI / 180;
-            const cosT = Math.cos(tiltRad);
-            const sinT = Math.sin(tiltRad);
-            
-            const worldCenterZ = BOUNDARY_Z_MIN + localCenterZ * cosT;
-            const worldCenterY = hingeY - localCenterZ * sinT;
+            return { y: hingeY - localCenterZ * Math.sin(tiltRad), z: BOUNDARY_Z_MIN + localCenterZ * Math.cos(tiltRad) };
+        }
+
+        function fillPositionTexture(texture) {
+            const theArray = texture.image.data;
+            const spawnRadius = startupSpawnRadius();
+            const centre = startupCentre();
+            const worldCenterZ = centre.z;
+            const worldCenterY = centre.y;
 
             let spawnId = 0;
             for (let k = 0, kl = theArray.length; k < kl; k += 4, spawnId++) {
@@ -9462,6 +9531,13 @@ ${DEBUG_DISTRACT ? `
                 event.preventDefault();
                 isPaused = true;
                 gpuInitialized = false;
+                // A probe cut off mid-way is let go: what it holds belongs to the lost context,
+                // and the restore starts the flock on the tier it had reached.
+                if (deviceProbePending) {
+                    deviceProbeState = null;
+                    deviceProbePending = false;
+                    hideCalibration();
+                }
                 showFpsCounterMessage("WebGL Context Lost. Attempting to restore...");
                 console.warn("WebGL Context Lost");
             }, false);
@@ -9822,9 +9898,11 @@ ${DEBUG_DISTRACT ? `
 
             observer.observe(container);
             updateDynamicParameters();
-            // Everything the probe times exists from here on; it runs at the end of the empty-sky
-            // pause (see DEVICE_PROBE).
+            // Everything the probe times exists from here on; it runs as soon as the photo is up
+            // (see DEVICE_PROBE). A run with nothing to decide takes what an earlier one found.
             deviceProbePending = deviceProbePlan() !== null;
+            if (!deviceProbePending) applyKnownFlock();
+            startedAt = performance.now();
         }
 
         let lastFrameTime = performance.now();
@@ -9856,7 +9934,9 @@ ${DEBUG_DISTRACT ? `
             window.lastEffectiveTarget = 0;
             window.isMovingState = true;
             window.isSpawningState = true;
-            birdFadeInAfter = performance.now() + BIRD_FADE_IN_DELAY;
+            // Live from the frame after the next one drawn (see animate): that one carries the
+            // restart's hitches - shaders and the photo again, after a lost context.
+            birdFadeInAfter = Infinity;
 
             // Drive the visibility edge to 0 immediately so any frame rendered before the
             // next animate tick shows nothing (the flock then fades in from 0).
@@ -10052,6 +10132,7 @@ ${DEBUG_DISTRACT ? `
             // frames }] }, and where the pretty flock did not fit, fixedMs + perBirdUs * n, its
             // frame-cost fit. tier is where it ended, tierPick what it stored, cap the flock cap.
             get deviceProbe()     { return deviceProbeResult; },
+            get calibration()     { return { up: calibrationUp, progress: calibrationProgress, liveAt: birdFadeInAfter }; },
             // The tier in force; switching to the tier a switch is waiting to commit (null when
             // none is); and fading, true while the crossfade from the old tier runs.
             get quality()         { return { tier: QUALITY, source: QUALITY_SOURCE,
@@ -10998,6 +11079,53 @@ ${DEBUG_DISTRACT ? `
             if (secretWasVisible) secretMesh.visible = true;
         }
 
+        // The debug panel's GPU and FLOCK rows (?debug). FLOCK reads the covered rows of the
+        // position and velocity state back once a second while the panel is open and checks the
+        // flock is whole: every live spawn ID once (dup / lost), finite (nan), inside the instanced
+        // draw (undrawn), and how many live birds sit in the start-up sphere - where the parked
+        // birds past the covered rows wait, and where a flock that lost track of its birds would
+        // show them. For a GPU the headless tools cannot stand in for (docs/TESTING.md).
+        let lastFlockHealth = 0;
+        let flockHealthPos = null, flockHealthVel = null;
+        function refreshFlockHealth(now) {
+            lastFlockHealth = now;
+            const gpuEl = document.getElementById('val-gpu');
+            if (gpuEl && gpuEl.textContent === '--') {
+                try {
+                    const gl = renderer.getContext();
+                    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+                    gpuEl.textContent = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+                } catch (e) { gpuEl.textContent = '?'; }
+            }
+            const el = document.getElementById('val-flock');
+            if (!el || !gpuInitialized || !birdMesh) return;
+            const rows = pruneRows, n = rows * WIDTH;
+            if (!flockHealthPos || flockHealthPos.length < n * 4) {
+                flockHealthPos = new Float32Array(n * 4);
+                flockHealthVel = new Float32Array(n * 4);
+            }
+            renderer.readRenderTargetPixels(gpuCompute.getCurrentRenderTarget(positionVariable), 0, 0, WIDTH, rows, flockHealthPos);
+            renderer.readRenderTargetPixels(gpuCompute.getCurrentRenderTarget(velocityVariable), 0, 0, WIDTH, rows, flockHealthVel);
+            markFrameAsOutlier();   // the readback stalls the frame; the governor must not see it
+            const sim = velocityUniforms['activeBoids'].value, inst = birdMesh.geometry.instanceCount;
+            const c = startupCentre(), r2 = Math.pow(startupSpawnRadius() * 1.01, 2);
+            const seen = new Uint8Array(Math.ceil(sim));
+            let live = 0, dup = 0, nan = 0, undrawn = 0, atStart = 0;
+            for (let i = 0; i < n; i++) {
+                const id = flockHealthPos[i * 4 + 3];
+                if (!(id >= 0 && id < sim)) continue;
+                if (seen[id]++) { dup++; continue; }
+                live++;
+                const x = flockHealthPos[i * 4], y = flockHealthPos[i * 4 + 1], z = flockHealthPos[i * 4 + 2];
+                if (!Number.isFinite(x + y + z + flockHealthVel[i * 4] + flockHealthVel[i * 4 + 1] + flockHealthVel[i * 4 + 2])) { nan++; continue; }
+                if (i >= inst) undrawn++;
+                if (x * x + (y - c.y) * (y - c.y) + (z - c.z) * (z - c.z) <= r2) atStart++;
+            }
+            const f = (v) => Math.round(v).toLocaleString('en-US');
+            el.textContent = `${f(live)}/${f(Math.ceil(sim))} live, dup ${dup} lost ${Math.ceil(sim) - live} nan ${nan} ` +
+                `undrawn ${undrawn} at-start ${atStart} | rows ${rows} draw ${f(inst)} sweeps ${sortReseedCount} L${birdLodLevel}`;
+        }
+
         let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below
         let startRevealCount = 0; // > 0 while a cold start's reveal runs: the count it started at
         let startTuneTarget = 0;  // > 0 while a cold start grows: the count it is tuned as (START_TUNED_AS_TARGET)
@@ -11021,12 +11149,12 @@ ${DEBUG_DISTRACT ? `
                 lastFrameTime = now;
                 let dynamicBirdSize = 0.8;
 
-                // The device probe, once, where the flock would have gone live (see DEVICE_PROBE).
-                // It waits for the frame that drew the photo - or DEVICE_PROBE_BACKDROP_WAIT_MS,
-                // if the photo never comes - and the sky stays empty until it has run. Its frame
-                // is long, so this one ends here and the flock goes live on the next.
-                if (deviceProbePending && gpuInitialized && now >= birdFadeInAfter &&
-                    (backdropDrawnAt >= 0 || now - birdFadeInAfter >= DEVICE_PROBE_BACKDROP_WAIT_MS)) {
+                // The device probe, once, before the flock goes live (see DEVICE_PROBE). It starts
+                // on the frame after the one that drew the photo - or DEVICE_PROBE_BACKDROP_WAIT_MS
+                // in, if the photo never comes - and times one frame per call, offscreen, so the
+                // screen holds the empty sky and the calibration bar moves while it runs.
+                if (deviceProbePending && gpuInitialized &&
+                    (backdropDrawnAt >= 0 || now - startedAt >= DEVICE_PROBE_BACKDROP_WAIT_MS)) {
                     runDeviceProbe();
                     return;
                 }
@@ -11088,9 +11216,8 @@ ${DEBUG_DISTRACT ? `
                         if (window.isMovingState) sortSettledSince = -1;
                         else if (sortSettledSince < 0) sortSettledSince = now;
 
-                        // Hold the flock at 0 (empty sky) for BIRD_FADE_IN_DELAY after a fresh
-                        // start before letting the edge move, so the first birds fade in after a beat.
-                        // (And for as long as the device probe has yet to run - see DEVICE_PROBE.)
+                        // Hold the flock at 0 (empty sky) until a fresh start goes live (see
+                        // birdFadeInAfter), and for as long as the device probe has yet to run.
                         // A cold start's growth also waits for its reveal: the starting flock fades
                         // in first, and the edge grows it once every one of those birds is in. A
                         // shrink does not wait; the reveal was built to run alongside one.
@@ -11402,8 +11529,9 @@ ${DEBUG_DISTRACT ? `
 
                         // Compute Physics - over the live rows only, see updatePruneBound()
                         // Nothing flies before a cold start. The lookahead above would simulate 128
-                        // birds through the empty-sky pause with every other bird parked on one of
-                        // them, so the full flock would go live as 128 clumps.
+                        // birds through the empty sky before the go-live (the probe, the bar) with
+                        // every other bird parked on one of them, so the full flock would go live
+                        // as 128 clumps.
                         if (!START_AS_FLOCK || smoothActiveBoids > 0) {
                             updatePruneBound();
                             gpuCompute.compute();
@@ -11433,10 +11561,23 @@ ${DEBUG_DISTRACT ? `
                 // The first frame drawn after the photo arrived is the one that uploaded it; the
                 // device probe waits for it (see DEVICE_PROBE_BACKDROP_WAIT_MS).
                 if (backdropLoaded && backdropDrawnAt < 0) backdropDrawnAt = now;
+                // A fresh start with no probe to run goes live on the next frame: this one drew
+                // the photo, and it or one before it compiled the shaders and uploaded the photo,
+                // hitches the first birds' fade-in should not start inside. Until the photo is up
+                // the canvas is fully transparent and the CSS backdrop shows through it, and birds
+                // composited then do not show at all: the composite keeps the background's alpha,
+                // which is zero. A restart (the page hidden for hours, a lost context) has its
+                // photo already, and goes live after its first frame. The probe sets the time
+                // itself, after the bar.
+                if (birdFadeInAfter === Infinity && !deviceProbePending &&
+                    (backdropDrawnAt >= 0 || now - startedAt >= DEVICE_PROBE_BACKDROP_WAIT_MS)) {
+                    birdFadeInAfter = now;
+                }
 
                 // 6. Bird inspection overlays: the white selection marker, the zoom panel,
                 // and the tracking pass that re-finds the selected bird for the next frame.
                 inspectRenderOverlays();
+                if (isDebugVisible && now - lastFlockHealth > 1000) refreshFlockHealth(now);
 
                 // FPS Tracking
                 // The calibration window (isMeasuringFPS) used to open when the script ran, so on a
@@ -12054,18 +12195,70 @@ ${DEBUG_DISTRACT ? `
 
         // --- Device probe (see DEVICE_PROBE) --------------------------------------------------
         const _probePixel = new Uint8Array(4);
-        // The probe in progress. It takes a frame per tier it times (see runDeviceProbe).
+        // The probe in progress. It times one frame per call (see runDeviceProbe), so the
+        // calibration bar moves between them.
         let deviceProbeState = null;
+
+        // The screen's pretty flock on the running tier. Whether a run probes is decided before
+        // init() has set PRETTY_BIRDS (see the boot at the end), so until then it is worked out
+        // from the screen the same way updateBoundaries() will.
+        function prettyBirdsNow() {
+            if (PRETTY_BIRDS > 0) return PRETTY_BIRDS;
+            const c = document.getElementById('webgl-container');
+            const w = c && c.clientWidth > 0 ? c.clientWidth : window.innerWidth;
+            const h = c && c.clientHeight > 0 ? c.clientHeight : window.innerHeight;
+            return prettyBirdsFor(w, h);
+        }
+
+        // What an earlier run's probe found for this tier's pretty flock (see storeDeviceProbe),
+        // while it still stands: a flock that fitted covers one up to a tenth bigger, and a cap -
+        // what this device could fly when the flock did not fit - covers any.
+        function knownFlock(want) {
+            const rec = readDeviceProbeRecord();
+            const f = rec && rec.flock && rec.flock[QUALITY];
+            if (!f || !(f.want > 0)) return null;
+            return (f.cap !== undefined || want <= f.want * 1.1) ? f : null;
+        }
 
         // What the probe has to decide on this load, or null for nothing. The tier, when it is the
         // probe's to pick: a device's first run, with nothing chosen and nothing stored. The flock,
         // when it is the screen's pretty flock - an explicit ?birds=N is the visitor's call, and so
-        // is a tier they chose.
+        // is a tier they chose - unless an earlier run already timed it on this tier.
         function deviceProbePlan() {
             if (!DEVICE_PROBE) return null;
             const tier = QUALITY_SOURCE === 'default' && QUALITY !== 'low';
             const flock = PRETTY_MODE && URL_BIRD_COUNT === null;
+            if (!tier && flock && knownFlock(prettyBirdsNow())) return null;
             return (tier || flock) ? { tier, flock } : null;
+        }
+
+        // A run with nothing to probe takes the flock an earlier probe found: its cap, if that
+        // flock did not fit.
+        function applyKnownFlock() {
+            if (!DEVICE_PROBE || !PRETTY_MODE || URL_BIRD_COUNT !== null) return;
+            const f = knownFlock(prettyBirdsNow());
+            if (!f) return;
+            if (f.cap !== undefined) activeBoids = Math.min(activeBoids, f.cap);
+            deviceProbeResult = { stored: true, tier: QUALITY, want: f.want, cap: f.cap, steps: [] };
+            const el = document.getElementById('val-device');
+            if (el) el.textContent = `stored ${QUALITY} ${f.want}` + (f.cap !== undefined ? ` cap ${f.cap}` : '');
+        }
+
+        // Keeps what the probe found for every later run (QUALITY_AUTO_STORAGE_KEY): on a first
+        // run the tier it ended on, and the pretty flock it timed on that tier, with the cap it
+        // found if that flock did not fit. A later run on the tier takes the flock as found
+        // instead of timing it again (see knownFlock). The visitor's own choice of tier always
+        // wins (see QUALITY); if nothing can be stored, the next visit simply probes again.
+        function storeDeviceProbe(plan, r) {
+            const rec = readDeviceProbeRecord() || { v: DEVICE_PROBE_VERSION };
+            if (plan.tier) rec.tier = QUALITY;
+            if (plan.flock) {
+                rec.flock = rec.flock || {};
+                rec.flock[QUALITY] = r.cap !== undefined ? { want: r.want, cap: r.cap } : { want: r.want };
+            }
+            try {
+                localStorage.setItem(QUALITY_AUTO_STORAGE_KEY, JSON.stringify(rec));
+            } catch (e) { /* localStorage may be unavailable */ }
         }
 
         // n birds flying and fully drawn - every spawn ID below n at full opacity, the rest parked.
@@ -12093,51 +12286,47 @@ ${DEBUG_DISTRACT ? `
             updateDynamicParameters();
         }
 
-        // The cost of one frame at n birds, in ms: that frame's physics steps (as many per frame as
-        // the loop runs at DEVICE_PROBE_FPS) and one rendered frame into the scratch target, then a
-        // one-pixel readback - which cannot return before the GPU has finished everything the
-        // composite depends on, i.e. the whole frame. One untimed warm-up first, which is where the
-        // compute shaders compile; then the mean of the timed frames within 1.5x of their median,
-        // so a stray hitch is dropped while the frames that carry an extra physics step are not.
-        function deviceProbeTime(n, target) {
+        // A count to time, and the frames timed at it so far. Its clock sits past the old start's
+        // global fade too, so every bird is drawn at full cost either way.
+        function deviceProbePoint(n) {
             deviceProbeSetCount(n);
-            const stepsPerFrame = (1000 / PHYSICS_STEP) / DEVICE_PROBE_FPS;
-            // Past the old start's global fade too, so every bird is drawn at full cost either way.
-            const probeNow = birdFadeInAfter + BIRD_FADE_SECONDS * 1000;
-            const times = [];
-            let carry = 0, last = 0, timedFrom = 0;
-            for (let i = 0; i <= DEVICE_PROBE_FRAMES; i++) {
-                carry += stepsPerFrame;
-                while (carry >= 1) {
-                    carry -= 1;
-                    updatePruneBound();
-                    gpuCompute.compute();
-                }
-                sortWorkPending = true;
-                renderFrame(probeNow, PHYSICS_STEP, target);
-                renderer.readRenderTargetPixels(target, 0, 0, 1, 1, _probePixel);
-                const t = performance.now();
-                if (i === 0) timedFrom = t;
-                else {
-                    times.push(t - last);
-                    // Two frames are enough once they have taken the point's time, and one is
-                    // enough if it took all of it alone - precision is no use that far over budget.
-                    if (t - timedFrom > DEVICE_PROBE_POINT_MAX_MS && (times.length >= 2 || times[0] > DEVICE_PROBE_POINT_MAX_MS)) break;
-                }
-                last = t;
-            }
-            const sorted = times.slice().sort((a, b) => a - b);
-            const median = sorted[(sorted.length - 1) >> 1];
-            const kept = times.filter(ms => ms <= median * 1.5);
-            return { n, ms: kept.reduce((a, b) => a + b, 0) / kept.length, frames: times.length };
+            return { n, now: performance.now() + BIRD_FADE_SECONDS * 1000, carry: 0, frames: 0, times: [] };
         }
 
-        // Store the probe's tier for every later run. Apart from the visitor's own choice, which
-        // always wins (see QUALITY); if it cannot be stored, the next visit simply probes again.
-        function storeAutoQuality(tier) {
-            try {
-                localStorage.setItem(QUALITY_AUTO_STORAGE_KEY, JSON.stringify({ v: DEVICE_PROBE_VERSION, tier }));
-            } catch (e) { /* localStorage may be unavailable */ }
+        // One frame at the point's count, timed from its start to a one-pixel readback: that
+        // frame's physics steps (as many per frame as the loop runs at DEVICE_PROBE_FPS) and one
+        // rendered frame into the scratch target - and the readback cannot return before the GPU
+        // has finished everything the composite depends on, i.e. the whole frame. The first frame
+        // at a count is not timed: it is where the compute shaders compile. A count is done after
+        // DEVICE_PROBE_FRAMES timed frames, or early once they pass DEVICE_PROBE_POINT_MAX_MS:
+        // two are enough once they have taken the point's time, and one is enough if it took all
+        // of it alone - precision is no use that far over budget. True once the count is done.
+        function deviceProbeTimeFrame(pt, target) {
+            const t0 = performance.now();
+            pt.carry += (1000 / PHYSICS_STEP) / DEVICE_PROBE_FPS;
+            while (pt.carry >= 1) {
+                pt.carry -= 1;
+                updatePruneBound();
+                gpuCompute.compute();
+            }
+            sortWorkPending = true;
+            renderFrame(pt.now, PHYSICS_STEP, target);
+            renderer.readRenderTargetPixels(target, 0, 0, 1, 1, _probePixel);
+            if (pt.frames++ === 0) return false;
+            pt.times.push(performance.now() - t0);
+            const spent = pt.times.reduce((a, b) => a + b, 0);
+            return pt.times.length >= DEVICE_PROBE_FRAMES ||
+                (spent > DEVICE_PROBE_POINT_MAX_MS && (pt.times.length >= 2 || pt.times[0] > DEVICE_PROBE_POINT_MAX_MS));
+        }
+
+        // A finished count's cost, in ms: the mean of its timed frames within 1.5x of their
+        // median, so a stray hitch is dropped while the frames that carry an extra physics step
+        // are not.
+        function deviceProbePointResult(pt) {
+            const sorted = pt.times.slice().sort((a, b) => a - b);
+            const median = sorted[(sorted.length - 1) >> 1];
+            const kept = pt.times.filter(ms => ms <= median * 1.5);
+            return { n: pt.n, ms: kept.reduce((a, b) => a + b, 0) / kept.length, frames: pt.times.length };
         }
 
         // The highest tier below the running one that the probe expects to fly `want` birds (scaled
@@ -12152,6 +12341,52 @@ ${DEBUG_DISTRACT ? `
                 if (k * (fixedMs + perBirdMs * wantT) <= budget) return t;
             }
             return QUALITY_ORDER[0];
+        }
+
+        // What a finished count decides: { more } when the step needs its second count, { next }
+        // with the tier to step down to, or {} at the end. The pretty flock either holds
+        // DEVICE_PROBE_FPS or it does not; if not, charging the whole frame per bird under-costs
+        // any smaller flock - the fixed passes do not shrink with it - so that model only stands
+        // where it cannot change the answer: even the floor does not fit, which the true cost
+        // only makes more so. Otherwise a second, smaller count splits the frame into fixed and
+        // per-bird cost.
+        function deviceProbeAfterPoint(st) {
+            const { plan, r } = st, step = st.step, budget = r.budgetMs, want = step.want;
+            const hi = step.points[0], lo = step.points[1];
+            const floor = Math.min(DEVICE_PROBE_MIN_BIRDS, want);
+            if (!lo) {
+                step.fits = hi.ms <= budget;
+                if (step.fits) return {};
+                const lowN = Math.max(Math.min(256, Math.round(want / 2)), Math.round(want / 4));
+                if (Math.max(hi.ms, 1e-3) / want * floor < budget && lowN < want) {
+                    st.point = deviceProbePoint(lowN);
+                    return { more: true };
+                }
+            }
+            let fixedMs = 0, perBirdMs = Math.max(hi.ms, 1e-3) / want;
+            if (lo) {
+                const slope = (hi.ms - lo.ms) / (hi.n - lo.n);
+                if (slope > 0) {
+                    perBirdMs = slope;
+                    fixedMs = Math.max(0, lo.ms - slope * lo.n);
+                } else {
+                    // Flat or inverted: the birds are lost in the noise and the frame is all
+                    // fixed cost, which only a lighter tier changes.
+                    fixedMs = Math.max(hi.ms, lo.ms);
+                    perBirdMs = 1e-6;
+                }
+            }
+            step.fixedMs = fixedMs;
+            step.perBirdUs = perBirdMs * 1000;
+            if (plan.tier && QUALITY !== 'low') return { next: deviceProbePickTier(fixedMs, perBirdMs, want, plan.flock) };
+            if (plan.flock) {
+                // The tier stays and cannot fly the pretty flock, so the count gives: the
+                // governor's cap comes down to what fits, and the flock grows that far.
+                const cap = Math.round(Math.max(floor, Math.min(want, (budget - fixedMs) / perBirdMs)));
+                activeBoids = Math.min(activeBoids, cap);
+                r.cap = cap;
+            }
+            return {};
         }
 
         // Back to how a cold start expects to find things: nothing on the edge, the reveal parked,
@@ -12172,133 +12407,172 @@ ${DEBUG_DISTRACT ? `
             u.uFadeWindow.value = 0.001;
         }
 
-        // Runs where the flock would have gone live (see the call in animate()), timing one tier
-        // per frame. Times this device at the screen's pretty flock on the tier it is on. If that
-        // holds DEVICE_PROBE_FPS, the tier stays - on a first run, as the device's tier from now
-        // on. If it does not, a second, smaller count splits the frame into fixed and per-bird
-        // cost, and a first run steps down, live, to the highest tier that split says will fly
-        // the pretty flock (see deviceProbePickTier) - whose own timing, on the next frame,
-        // decides again. Where the tier cannot give (Low, or a tier the visitor chose), the
-        // governor's cap comes down to the flock that fits instead. Then everything goes back as
-        // the go-live expects it, and the flock is re-seeded: the probe flew some of the birds and
-        // parked the rest on top of them, and a flock that went live like that would start as
-        // clumps.
+        // Runs once the photo is up (see the call in animate()), one timed frame per call. Times
+        // this device at the screen's pretty flock on the tier it is on. If that holds
+        // DEVICE_PROBE_FPS, the tier stays - on a first run, as the device's tier from now on. If
+        // it does not, a second, smaller count splits the frame into fixed and per-bird cost, and
+        // a first run steps down, live, to the highest tier that split says will fly the pretty
+        // flock (see deviceProbePickTier) - and times that one in turn. Where the tier cannot give
+        // (Low, or a tier the visitor chose), the governor's cap comes down to the flock that fits
+        // instead.
         function runDeviceProbe() {
             let st = deviceProbeState;
             if (!st) {
                 const plan = deviceProbePlan();
-                if (!plan || !birdMesh) { deviceProbePending = false; return; }
-                st = deviceProbeState = { plan, t0: performance.now(), target: null,
+                if (!plan || !birdMesh) { deviceProbeFinish(null); return; }
+                st = deviceProbeState = { plan, t0: performance.now(), target: null, step: null, point: null,
                     instanceCountBefore: birdMesh.geometry.instanceCount,
                     r: { from: QUALITY, source: QUALITY_SOURCE, budgetMs: 1000 / DEVICE_PROBE_FPS, steps: [] } };
             }
             const { plan, r } = st;
-            const budget = r.budgetMs;
-            let next = null;    // the tier to time on the next frame, when this one does not do
+            let next = null;    // the tier to time from the next frame, when this one does not do
+            let done = false;
             try {
-                // The size of a frame on screen, which a step down can change (dprCap).
-                const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-                const w = Math.max(1, size.x), h = Math.max(1, size.y);
-                if (!st.target) st.target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
-                else if (st.target.width !== w || st.target.height !== h) st.target.setSize(w, h);
-
-                const want = Math.max(1, Math.round(plan.flock ? PRETTY_BIRDS : userBirdCount));
-                const step = { tier: QUALITY, want, points: [] };
-                r.steps.push(step);
-                const hi = deviceProbeTime(want, st.target);
-                step.points.push(hi);
-                step.fits = hi.ms <= budget;
-                if (!step.fits) {
-                    // Charging the whole frame per bird under-costs any smaller flock - the fixed
-                    // passes do not shrink with it - so that model only stands where it cannot
-                    // change the answer: even the floor does not fit, which the true cost only
-                    // makes more so. Otherwise a second count splits the frame.
-                    const floor = Math.min(DEVICE_PROBE_MIN_BIRDS, want);
-                    let fixedMs = 0, perBirdMs = Math.max(hi.ms, 1e-3) / want;
-                    const lowN = Math.max(Math.min(256, Math.round(want / 2)), Math.round(want / 4));
-                    if (perBirdMs * floor < budget && lowN < want) {
-                        const lo = deviceProbeTime(lowN, st.target);
-                        step.points.push(lo);
-                        const slope = (hi.ms - lo.ms) / (hi.n - lo.n);
-                        if (slope > 0) {
-                            perBirdMs = slope;
-                            fixedMs = Math.max(0, lo.ms - slope * lo.n);
-                        } else {
-                            // Flat or inverted: the birds are lost in the noise and the frame is
-                            // all fixed cost, which only a lighter tier changes.
-                            fixedMs = Math.max(hi.ms, lo.ms);
-                            perBirdMs = 1e-6;
-                        }
-                    }
-                    step.fixedMs = fixedMs;
-                    step.perBirdUs = perBirdMs * 1000;
-                    if (plan.tier && QUALITY !== 'low') {
-                        next = deviceProbePickTier(fixedMs, perBirdMs, want, plan.flock);
-                    } else if (plan.flock) {
-                        // The tier stays and cannot fly the pretty flock, so the count gives: the
-                        // governor's cap comes down to what fits, and the flock grows that far.
-                        const cap = Math.round(Math.max(floor, Math.min(want, (budget - fixedMs) / perBirdMs)));
-                        activeBoids = Math.min(activeBoids, cap);
-                        r.cap = cap;
-                    }
+                if (!st.step) {
+                    // A tier's first frame. The scratch target takes the size of a frame on
+                    // screen, which a step down can change (dprCap).
+                    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+                    const w = Math.max(1, size.x), h = Math.max(1, size.y);
+                    if (!st.target) st.target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
+                    else if (st.target.width !== w || st.target.height !== h) st.target.setSize(w, h);
+                    const want = Math.max(1, Math.round(plan.flock ? PRETTY_BIRDS : userBirdCount));
+                    st.step = { tier: QUALITY, want, points: [] };
+                    r.steps.push(st.step);
+                    st.point = deviceProbePoint(want);
+                }
+                const counted = deviceProbeTimeFrame(st.point, st.target);
+                advanceCalibration();
+                if (counted) {
+                    st.step.points.push(deviceProbePointResult(st.point));
+                    const out = deviceProbeAfterPoint(st);
+                    if (out.next) next = out.next;
+                    else if (!out.more) done = true;
                 }
             } catch (e) {
                 console.warn('Device probe failed; starting with the tier it is on.', e);
                 r.error = String((e && e.message) || e);
                 next = null;
+                done = true;
             }
 
             if (next) {
                 applyQuality(next);
                 // The step may have resized the canvas, which clears it, and nothing has drawn to
                 // the screen since the probe began: draw the new tier's empty sky, so the photo
-                // stays up while the next frame times it.
+                // stays up while the next frames time it.
                 deviceProbeReset();
                 renderFrame(performance.now(), 0, null);
+                st.step = null;
+                st.point = null;
                 return;
             }
+            if (done) deviceProbeFinish(st);
+        }
 
-            if (st.target) st.target.dispose();
-            deviceProbeReset();
-            birdMesh.geometry.instanceCount = st.instanceCountBefore;
-            try { if (!reseedFlockTextures()) initComputeRenderer(); }
-            catch (e) { console.warn('Re-seed after the device probe failed, re-initialising', e); initComputeRenderer(); }
-            updateDynamicParameters();
+        // Puts everything back as the go-live expects it and keeps what the probe found. The
+        // flock is re-seeded: the probe flew some of the birds and parked the rest on top of
+        // them, and a flock that went live like that would start as clumps. Then the bar goes,
+        // and the flock goes live once it has.
+        function deviceProbeFinish(st) {
             deviceProbeState = null;
             deviceProbePending = false;
+            if (st) {
+                const { plan, r } = st;
+                if (st.target) st.target.dispose();
+                deviceProbeReset();
+                birdMesh.geometry.instanceCount = st.instanceCountBefore;
+                try { if (!reseedFlockTextures()) initComputeRenderer(); }
+                catch (e) { console.warn('Re-seed after the device probe failed, re-initialising', e); initComputeRenderer(); }
+                updateDynamicParameters();
 
-            // On a first run the tier it ends on is the device's from now on, whether it flew the
-            // pretty flock there or reached Low trying.
-            if (plan.tier && !r.error) {
-                storeAutoQuality(QUALITY);
-                if (QUALITY_SOURCE === 'default') QUALITY_SOURCE = 'auto';  // not if the menu has been used since
-                r.tierPick = QUALITY;
+                const last = r.steps[r.steps.length - 1];
+                r.tier = QUALITY;
+                r.want = last ? last.want : 0;
+                r.fits = !!(last && last.fits);
+                r.ms = Math.round(performance.now() - st.t0);
+                // On a first run the tier it ends on is the device's from now on, whether it flew
+                // the pretty flock there or reached Low trying.
+                if (!r.error) {
+                    storeDeviceProbe(plan, r);
+                    if (plan.tier) {
+                        if (QUALITY_SOURCE === 'default') QUALITY_SOURCE = 'auto';  // not if the menu has been used since
+                        r.tierPick = QUALITY;
+                    }
+                }
+                deviceProbeResult = r;
+                const budget = r.budgetMs;
+                const n = (v) => Math.round(v).toLocaleString('en-US');
+                const timed = r.steps.filter(s => s.points.length);
+                console.info(`Starlings device probe (${r.ms} ms; ${DEVICE_PROBE_FPS} fps is ${budget.toFixed(1)} ms): ` +
+                    timed.map(s => `${QUALITY_MODES[s.tier].label} ${n(s.want)} birds in ${s.points[0].ms.toFixed(1)} ms` +
+                        (s.fits || s.fixedMs === undefined ? '' : ` (${s.fixedMs.toFixed(1)} ms + ${s.perBirdUs.toFixed(2)} us/bird)`)).join(' > ') +
+                    (r.error ? ` - failed: ${r.error}` : '') +
+                    (r.fits ? ` - ${Q.label} flies the pretty flock` : '') +
+                    (r.cap !== undefined ? ` - flock capped at ${n(r.cap)}` : ''));
+                const el = document.getElementById('val-device');
+                if (el) el.textContent = (r.error ? 'probe failed ' : '') +
+                    timed.map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms`).join(' > ') +
+                    (r.cap !== undefined ? ` cap ${n(r.cap)}` : '');
             }
-            const last = r.steps[r.steps.length - 1];
-            r.tier = QUALITY;
-            r.want = last ? last.want : 0;
-            r.fits = !!(last && last.fits);
-            r.ms = Math.round(performance.now() - st.t0);
-            deviceProbeResult = r;
-            const n = (v) => Math.round(v).toLocaleString('en-US');
-            const timed = r.steps.filter(s => s.points.length);
-            console.info(`Starlings device probe (${r.ms} ms; ${DEVICE_PROBE_FPS} fps is ${budget.toFixed(1)} ms): ` +
-                timed.map(s => `${QUALITY_MODES[s.tier].label} ${n(s.want)} birds in ${s.points[0].ms.toFixed(1)} ms` +
-                    (s.fits || s.fixedMs === undefined ? '' : ` (${s.fixedMs.toFixed(1)} ms + ${s.perBirdUs.toFixed(2)} us/bird)`)).join(' > ') +
-                (r.error ? ` - failed: ${r.error}` : '') +
-                (r.fits ? ` - ${Q.label} flies the pretty flock` : '') +
-                (r.cap !== undefined ? ` - flock capped at ${n(r.cap)}` : ''));
-            const el = document.getElementById('val-device');
-            if (el) el.textContent = (r.error ? 'probe failed ' : '') +
-                timed.map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms`).join(' > ') +
-                (r.cap !== undefined ? ` cap ${n(r.cap)}` : '');
 
-            // Go live from here, on a clean clock: the probe's frames were long, and neither the
-            // physics accumulator nor the frame-rate sampler should take them for a slow device.
-            birdFadeInAfter = performance.now();
-            lastFrameTime = birdFadeInAfter;
+            // Live once the bar has gone, on a clean clock: the probe's frames were long, and
+            // neither the physics accumulator nor the frame-rate sampler should take them for a
+            // slow device. The governor's calibration window opens afresh on the next frame
+            // drawn, over the empty sky the bar fades out on, as it would with no probe at all.
+            const now = performance.now();
+            birdFadeInAfter = now + hideCalibration();
+            lastFrameTime = now;
             physicsAccumulator = 0;
             markFrameAsOutlier();
+            fpsClockStarted = false;
+        }
+
+        // --- Calibration bar (see CALIBRATION_FADE_MS and the #calibration CSS) ---------------
+        let calibrationUp = false;
+        let calibrationProgress = 0;    // 0..1, what the fill is on its way to
+
+        function setCalibrationFill(p, ms) {
+            const bar = document.getElementById('calibration');
+            const fill = document.getElementById('calibration-fill');
+            if (!bar || !fill) return;
+            calibrationProgress = Math.max(calibrationProgress, Math.min(1, p));
+            fill.style.transition = `transform ${ms}ms ease-out`;
+            fill.style.transform = `translateX(${((calibrationProgress - 1) * 100).toFixed(2)}%)`;
+            bar.setAttribute('aria-valuenow', String(Math.round(calibrationProgress * 100)));
+        }
+
+        // Puts the bar up, fading in, and gives init() and the first frame its first stretch
+        // (CALIBRATION_START), filled at the pace of a slow device - the compositor runs both
+        // while init() holds the main thread.
+        function showCalibration() {
+            const bar = document.getElementById('calibration');
+            if (!bar) return;
+            bar.hidden = false;             // hidden until now, so no run that skips it announces it
+            getComputedStyle(bar).opacity;  // settle its resting style first, or there is nothing to fade from
+            bar.style.transition = `opacity ${CALIBRATION_FADE_MS}ms`;
+            bar.classList.add('show');
+            calibrationUp = true;
+            setCalibrationFill(CALIBRATION_START, 1500);
+        }
+
+        // Each frame the probe times closes CALIBRATION_FILL_PER_FRAME of what is left.
+        function advanceCalibration() {
+            if (!calibrationUp) return;
+            setCalibrationFill(calibrationProgress + (1 - calibrationProgress) * CALIBRATION_FILL_PER_FRAME,
+                               CALIBRATION_FILL_MS);
+        }
+
+        // Runs the fill out to the end, then fades the bar; returns the ms until it has gone.
+        function hideCalibration() {
+            if (!calibrationUp) return 0;
+            calibrationUp = false;
+            setCalibrationFill(1, CALIBRATION_FILL_MS);
+            const bar = document.getElementById('calibration');
+            bar.style.transition = `opacity ${CALIBRATION_FADE_MS}ms ${CALIBRATION_FILL_MS}ms`;
+            bar.classList.remove('show');
+            const gone = CALIBRATION_FILL_MS + CALIBRATION_FADE_MS;
+            setTimeout(() => { bar.hidden = true; }, gone + 100);
+            return gone;
         }
 
         function updateBackgroundCover(texture, containerWidth, containerHeight) {
@@ -12579,12 +12853,32 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
+        function boot() {
+            try {
+                init();
+                animate();
+            } catch (e) {
+                console.error(e);
+                hideCalibration();
+                showFpsCounterMessage("Crash: " + e.message);
+            }
+        }
+
         try {
             if (!isWebGLAvailable()) {
                 throw new Error("WebGL is not supported or context was lost. Please refresh the page or restart your browser.");
             }
-            init();
-            animate();
+            // A run that probes puts the calibration bar up first and lets one frame reach the
+            // screen before init(), which builds every shader and holds the main thread for as
+            // long as that takes: the photo and the bar are both up through it, and the bar's
+            // fade-in and first stretch run on the compositor meanwhile. A run with nothing to
+            // probe starts at once, and its flock goes live as soon as the photo is drawn.
+            if (deviceProbePlan()) {
+                showCalibration();
+                requestAnimationFrame(() => setTimeout(boot, 0));
+            } else {
+                boot();
+            }
         } catch (e) {
             console.error(e);
             showFpsCounterMessage("Crash: " + e.message);
