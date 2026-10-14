@@ -169,7 +169,7 @@ same window for every kick, because the flock has vertical churn of its own and 
 pitch in isolation says nothing. That control is what showed the initiators were *not* pitching
 more than their neighbours — the horizontal turn was simply missing.
 
-## Four rules that are easy to get wrong
+## Five rules that are easy to get wrong
 
 **1. `tools/lib/pose-model.js` is a hand-transcribed mirror of the shaders. Update it in the
 same commit as `birdPoseFS` or `birdVS`.** Constants flow through automatically — they are
@@ -203,6 +203,18 @@ instead of ~4,000. Every headless run, on SwiftShader, looks fine either way. Ke
 randomness off `idHash` (`ID_HASH_GLSL` in the sim) or keep the argument small the way the velocity
 shader's `idSeed` does. To see what hardware would, wrap the argument the way its GPU does in a
 scratch copy: `sin(fract(x * 0.15915494) * 6.2831853)`.
+
+**5. Both halves of a pair must compute the same thing in the same order.** The spatial sort is a
+network of compare-exchanges, and each texel of a pair decides for itself whether to swap. If the two
+disagree, one bird is copied over the other: a duplicate, and a lost bird. A GPU compiler may compile
+two calls of the same function differently (a fused multiply-add in one and not the other), so a bird
+within a rounding error of a Morton cell boundary can get a different key from each call. The sort
+used to evaluate "my key, then my partner's", so each half took the same bird's key from a different
+call: on an Adreno 740 half the flock were duplicates at the pretty count, and nine in ten at the cap,
+while SwiftShader and a desktop GPU compiled the calls alike and never showed it. Both halves now
+evaluate the lower texel's key first. Anything both halves of a pair compute has to be computed by the
+same code in the same order. On a device, `?debug` and the FLOCK row check it: every live spawn ID
+present once (`dup`, `lost`), finite, and inside the draw.
 
 ---
 

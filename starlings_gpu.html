@@ -5766,15 +5766,23 @@
                     ascending = ((min(i, ixj) & uK) == 0);
                 }
 
+                // Both halves of a pair must reach the same verdict, or the exchange is half done:
+                // one bird is copied over the other, leaving a duplicate and a lost bird. So both
+                // work it out in the same order - the lower texel's key first, then the higher's -
+                // never "mine, then my partner's". A GPU compiler may compile the two keyAt() calls
+                // differently (a fused multiply-add in one and not the other), and a bird within a
+                // rounding error of a Morton cell boundary then gets a different key from each.
+                // With "mine first" each half took the same bird's key from the other call, and
+                // the halves disagreed: on an Adreno 740 (?debug, FLOCK row) half the flock were
+                // duplicates at the pretty count and nine in ten at the cap. Software GL and a
+                // desktop GPU compile the two calls alike, so neither ever showed it.
                 int lo = min(i, ixj);
+                int hi = max(i, ixj);
+                uint kLo = keyAt(lo);
+                uint kHi = keyAt(hi);
+                bool exchange = ascending ? (kHi < kLo) : (kHi > kLo);
 
-                uint kI = keyAt(i);
-                uint kO = keyAt(ixj);
-
-                bool takeOther = (i == lo) ? (ascending ? (kO < kI) : (kO > kI))
-                                           : (ascending ? (kO > kI) : (kO < kI));
-
-                fragColor = takeOther ? texelFetch(uData, coordOf(ixj), 0) : texelFetch(uData, fc, 0);
+                fragColor = exchange ? texelFetch(uData, coordOf(ixj), 0) : texelFetch(uData, fc, 0);
             }
         `;
 
