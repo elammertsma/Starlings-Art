@@ -9,6 +9,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.57.2] - 2026-10-15
+
+### Changed
+
+- The starting flock fades in over 5 seconds instead of 10, counted from when the loading bar has
+  gone.
+
+### Fixed
+
+- The starting flock appearing all at once as the loading bar went, instead of fading in. Its fade
+  ran on the wall clock, so when the first frames after the bar came late, it could be part or all
+  of the way through by the first frame on screen. It now runs on the frames drawn, and starts once
+  the bar has finished fading out, counted from the first frame after the flock goes live.
+
 ## [0.57.0] - 2026-10-15
 
 ### Added
