@@ -241,8 +241,9 @@ lost GPU context is restored, and when the reset button measures the device agai
 The flock goes live as an organised cluster of 250 birds (`STARTING_BIRDS`, on every device and in
 every mode) and grows to its count from that moment at the rate the original start did: 50 birds/s,
 then 20% of the flock per second. The 250 fade in bird by
-bird, scattered through the flock, over the first ten seconds (`START_REVEAL_SECONDS`); the birds the
-growth adds fade in at its edge, so nothing waits for the reveal. While it grows it is tuned as the flock it is growing into
+bird, scattered through the flock, over the five seconds after the bar has gone (`START_REVEAL_SECONDS`),
+timed by the frames drawn so a slow first frame cannot skip any of it; the birds the growth adds fade in
+at its edge, so nothing waits for the reveal. While it grows it is tuned as the flock it is growing into
 (`START_TUNED_AS_TARGET`) — bird size, neighbour radii and speed are those of its final count — because
 a 250-bird flock tuned for its own size, far below the screen's pretty count, loses its local
 alignment within seconds.
@@ -294,13 +295,17 @@ and reload.
 **Switching quality.** The quality buttons (in the settings, above the speed slider) and the TV
 remote's Up/Down switch the tier on the running page — no
 reload, and the flock flies on — with a short crossfade from the old tier's last frame
-(`QUALITY_FADE_MS`). A tier with another `maxChecks` needs its own velocity shader; where the browser
-has `KHR_parallel_shader_compile` it is compiled in the background first, so the old tier keeps flying
-until it is ready (the buttons show the new tier at once). Without it, the compile happens at the switch
-and shows as a brief hold on the old frame before the crossfade. Every tier's shader is kept once
-built, so switching back is immediate. From the console: `starlingsDebug.setQuality('low')`, and
-`starlingsDebug.quality` for the tier, its source and whether a switch is compiling or fading. The live
-wallpaper still takes its tier from its URL and reloads for a new one.
+(`QUALITY_FADE_MS`). A tier with another `maxChecks` needs its own velocity shader. Where the browser
+has `KHR_parallel_shader_compile`, the ones the start did not build are compiled in the background
+once the flock is flying, one at a time, so even a tier's first switch commits within a frame or two.
+A switch that comes before its shader is ready waits for it with the old tier still flying (the
+buttons show the new tier at once). Without the extension, the compile happens at the switch and shows
+as a brief hold on the old frame before the crossfade. The passes only some tiers draw (water, sun
+maps, trail) still compile at the first switch into a tier that draws them. Every tier's shader is
+kept once built, so switching back is immediate. From the console: `starlingsDebug.setQuality('low')`,
+and `starlingsDebug.quality` for the tier, its source, whether a switch is compiling or fading, and the
+background build (`buildingAhead`, `builtAhead`). The live wallpaper still takes its tier from its URL
+and reloads for a new one.
 
 ### `?timescale` — how fast the flock flies
 

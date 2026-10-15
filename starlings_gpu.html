@@ -1713,13 +1713,17 @@
         // The reveal. Birds appear in spawn-ID order, and the spawn fill places IDs at random in
         // the cluster, so they turn up scattered through the flock rather than growing from one
         // side. Each takes START_REVEAL_BIRD_FADE seconds to fade in; arrivals are spread evenly
-        // so the last one reaches full opacity exactly START_REVEAL_SECONDS after the empty-sky
-        // pause. Nothing waits for it: every bird flies from the first step, so the frame-rate
-        // governor trims birds that are not visible yet before ones that are, and the edge grows
-        // the flock past the starting birds while they are still coming in (the reveal covers
-        // only their spawn IDs; the birds the edge adds fade in at the edge).
-        const START_REVEAL_SECONDS = 10.0;
-        const START_REVEAL_BIRD_FADE = 3.0; // must be under START_REVEAL_SECONDS
+        // so the last one reaches full opacity START_REVEAL_SECONDS after the loading bar has
+        // gone. Its clock runs on the frames drawn, not on the wall clock: the first frames after
+        // the go-live can come late - a first draw the driver still has work for, a GPU still
+        // busy with the start's last frame - and a reveal timed by the wall clock could be part or
+        // all of the way through by the first frame anyone saw. Nothing waits for it: every bird
+        // flies from the first step, so the frame-rate governor trims birds that are not visible
+        // yet before ones that are, and the edge grows the flock past the starting birds while
+        // they are still coming in (the reveal covers only their spawn IDs; the birds the edge
+        // adds fade in at the edge).
+        const START_REVEAL_SECONDS = 5.0;
+        const START_REVEAL_BIRD_FADE = 1.5; // must be under START_REVEAL_SECONDS
         const REVEAL_DONE = 1e9; // reveal ramp parked out of reach of every spawn ID: factor 1
 
         // -- Device probe: the tier for the pretty flock (see DEVICE_PROBE and runDeviceProbe) -- //
@@ -9727,6 +9731,10 @@ ${DEBUG_DISTRACT ? `
                 deviceProbeState = null;
                 deviceProbePending = false;
                 backdropUploaded = false;
+                // And the shaders built ahead with it (see stepTierWarm): all again, after the restore.
+                tierWarmJob = null;
+                tierWarmPending = null;
+                tierWarmed.clear();
                 showFpsCounterMessage("WebGL Context Lost. Attempting to restore...");
                 console.warn("WebGL Context Lost");
             }, false);
@@ -10339,7 +10347,10 @@ ${DEBUG_DISTRACT ? `
             get quality()         { return { tier: QUALITY, source: QUALITY_SOURCE,
                                              switching: qualitySwitch ? qualitySwitch.tier : null,
                                              precompiling: !!(qualitySwitch && qualitySwitch.precompile),
-                                             fading: qualityFadeStart >= 0 }; },
+                                             fading: qualityFadeStart >= 0,
+                                             // The other tiers' flight shaders (see stepTierWarm):
+                                             // one compiling in the background, and how many seen to.
+                                             buildingAhead: !!tierWarmJob, builtAhead: tierWarmed.size }; },
             // The menu's switch (see switchQuality): live, crossfading, and stored as the visitor's.
             setQuality: function (tier) { return switchQuality(tier); },
             // What the flock is allowed to reach: userBirdCount, less the power-save cut.
@@ -11395,6 +11406,8 @@ ${DEBUG_DISTRACT ? `
         // Where the reveal's ramp sits (uRevealEdge / uRevealBand) - see START_REVEAL_SECONDS.
         let startRevealEdge = REVEAL_DONE;
         let startRevealBand = 1.0;
+        let startRevealClock = 0; // seconds of the reveal drawn so far
+        let goLiveFadeMs = -1;    // >= 0 from a go-live to the next frame: how long its bar takes to go
         let predatorFactor = 0.0; // Faded version of predatorActive
         function animate() {
             if (isPaused) return;
@@ -11418,6 +11431,15 @@ ${DEBUG_DISTRACT ? `
                     stepStartup(now);
                     return;
                 }
+                // The go-live's bar starts to fade as the go-live's frame reaches the screen, which
+                // a GPU still busy with that frame holds up; so the flock goes live once the bar
+                // has gone counted from the frame after it, not from the go-live (see startupGoLive).
+                if (goLiveFadeMs >= 0) {
+                    birdFadeInAfter = now + goLiveFadeMs;
+                    goLiveFadeMs = -1;
+                }
+                // The other tiers' flight shaders, built in the background (see stepTierWarm).
+                if (QUALITY_UI && gpuInitialized && !qualitySwitch && !isMeasuringFPS) stepTierWarm(now);
 
                 physicsAccumulator += frameDelta;
 
@@ -11530,11 +11552,13 @@ ${DEBUG_DISTRACT ? `
                         // if the governor shrinks the flock meanwhile, its fade-out at the top and
                         // this fade-in from the bottom never fight. The sweep runs on past the top
                         // starting bird so each one gets the full START_REVEAL_BIRD_FADE, then parks
-                        // out of reach.
+                        // out of reach. It advances by the steps' wall time, which frameDelta caps
+                        // per frame, so a frame that comes late cannot jump it ahead.
                         if (startRevealCount > 0) {
                             const revealRate = startRevealCount / (START_REVEAL_SECONDS - START_REVEAL_BIRD_FADE);
                             startRevealBand = revealRate * START_REVEAL_BIRD_FADE;
-                            startRevealEdge = revealRate * Math.max(0, now - birdFadeInAfter) / 1000;
+                            if (now >= birdFadeInAfter) startRevealClock += dt;
+                            startRevealEdge = revealRate * startRevealClock;
                             if (startRevealEdge >= startRevealCount + startRevealBand) {
                                 startRevealCount = 0;
                                 startRevealEdge = REVEAL_DONE;
@@ -11918,7 +11942,9 @@ ${DEBUG_DISTRACT ? `
                             const stepMore = MORE_BIRDS / 2;
                             const stepLess = LESS_BIRDS / 2;
 
-                            if (fps < MIN_FPS && activeBoids > MIN_BIRDS) {
+                            // A window that overlapped a background compile (see stepTierWarm) shared the
+                            // CPU with it: slow as it may have been, it costs no birds.
+                            if (fps < MIN_FPS && activeBoids > MIN_BIRDS && tierWarmBusyAt < lastTime) {
                                 // Only set performance cap if the user hasn't interacted recently (within 5 seconds)
                                 if (performance.now() - lastUserInteractionTime > 5000) {
                                     activeBoids = Math.max(MIN_BIRDS, activeBoids - stepLess);
@@ -12328,7 +12354,7 @@ ${DEBUG_DISTRACT ? `
             gl.attachShader(program, vs);
             gl.attachShader(program, fs);
             gl.linkProgram(program);
-            return { gl, ext, program, vs, fs, t0: performance.now(), done: false };
+            return { gl, ext, program, vs, fs, src: next, t0: performance.now(), done: false };
         }
 
         function shaderPrecompileDone(job) {
@@ -12347,6 +12373,47 @@ ${DEBUG_DISTRACT ? `
             gl.deleteShader(job.fs);
         }
 
+        // --- The other tiers' flight shaders, built ahead ---
+        // A tier's first switch waited for its velocity shader: maxChecks is compiled into it, so
+        // every tier with a count of its own has a shader of its own, and the start builds only
+        // the starting tier's - seconds on a phone, the old tier flying on meanwhile. Once
+        // the flock is flying, every one not built yet is compiled in the background instead, one
+        // at a time, by the same non-blocking compile a switch uses (startShaderPrecompile): on
+        // the driver's own threads, into the driver's program cache. A first switch's own compile
+        // then finds it there a frame later and commits, about as fast as a second switch. It
+        // waits until the start is over and the frame-rate governor has taken its first
+        // measurement - the compile's threads take CPU that measurement should not see - stands
+        // aside while a switch is on, and does nothing where the extension or the read-back is
+        // missing, or in the live wallpaper, which never switches live. The governor takes no
+        // birds for the frames drawn while it compiles. The passes only some tiers draw (the
+        // water, the sun maps, the trail) still build at the first switch that needs them: they
+        // compile through three, which waits for the driver.
+        const TIER_WARM_MAX_MS = 30000;     // a compile not done by then is given up on (a switch gives up at 10 s)
+        let tierWarmJob = null;             // the compile in flight, or null
+        let tierWarmPending = null;         // the tiers still to look at; null until the first look
+        const tierWarmed = new Set();       // the velocity sources compiled ahead, or found built
+        let tierWarmBusyAt = -Infinity;     // the last frame with a compile in flight (see the governor)
+
+        function stepTierWarm(now) {
+            if (tierWarmJob) {
+                tierWarmBusyAt = now;
+                if (!shaderPrecompileDone(tierWarmJob) && now - tierWarmJob.t0 < TIER_WARM_MAX_MS) return;
+                endShaderPrecompile(tierWarmJob);
+                tierWarmJob = null;
+                return;     // the next one on the next frame
+            }
+            if (!tierWarmPending) tierWarmPending = QUALITY_ORDER.slice();
+            while (tierWarmPending.length) {
+                const q = QUALITY_MODES[tierWarmPending.shift()];
+                const src = velocityFragmentSource(q);
+                if (tierWarmed.has(src)) continue;      // tiers with the same maxChecks share one
+                tierWarmed.add(src);
+                try { tierWarmJob = startShaderPrecompile(q); }
+                catch (e) { tierWarmJob = null; }
+                if (tierWarmJob) { tierWarmBusyAt = now; return; }
+            }
+        }
+
         // Asks for tier `tier` from the quality buttons or the remote; the frame loop does the rest
         // (see stepQualitySwitch). The choice is the visitor's, so it is stored as theirs, and it
         // is what every later visit opens with, until the reset button hands it back to the
@@ -12355,7 +12422,14 @@ ${DEBUG_DISTRACT ? `
             if (!QUALITY_MODES[tier] || WALLPAPER_MODE) return false;
             try { localStorage.setItem(QUALITY_STORAGE_KEY, tier); } catch (e) { /* not stored; still switches */ }
             QUALITY_SOURCE = 'user';
-            if (qualitySwitch && qualitySwitch.precompile) endShaderPrecompile(qualitySwitch.precompile);
+            // A switch overtaken by this one: its compile carries on in the background (see
+            // stepTierWarm) rather than being thrown away.
+            if (qualitySwitch && qualitySwitch.precompile) {
+                if (!tierWarmJob) {
+                    tierWarmJob = qualitySwitch.precompile;
+                    tierWarmed.add(tierWarmJob.src);
+                } else endShaderPrecompile(qualitySwitch.precompile);
+            }
             qualitySwitch = tier === QUALITY ? null : { tier, fade: true };
             refreshQualityUI();
             return true;
@@ -12369,8 +12443,15 @@ ${DEBUG_DISTRACT ? `
         function stepQualitySwitch() {
             const req = qualitySwitch;
             if (req.precompile === undefined) {
-                try { req.precompile = startShaderPrecompile(QUALITY_MODES[req.tier]); }
-                catch (e) { req.precompile = null; console.warn('Shader precompile failed; compiling at the switch.', e); }
+                // The background is compiling this very shader (see stepTierWarm): take it over
+                // where it has got to rather than start it again.
+                if (tierWarmJob && tierWarmJob.src === velocityFragmentSource(QUALITY_MODES[req.tier])) {
+                    req.precompile = tierWarmJob;
+                    tierWarmJob = null;
+                } else {
+                    try { req.precompile = startShaderPrecompile(QUALITY_MODES[req.tier]); }
+                    catch (e) { req.precompile = null; console.warn('Shader precompile failed; compiling at the switch.', e); }
+                }
             }
             if (req.precompile && !shaderPrecompileDone(req.precompile) &&
                 performance.now() - req.precompile.t0 < QUALITY_PRECOMPILE_MAX_MS) return;
@@ -12963,7 +13044,8 @@ ${DEBUG_DISTRACT ? `
                 renderFrame(now, 0, null);
             } finally {
                 const t = performance.now();
-                birdFadeInAfter = t + hideLoading();
+                goLiveFadeMs = hideLoading();
+                birdFadeInAfter = t + goLiveFadeMs;     // until the next frame (see animate)
                 lastFrameTime = t;
                 physicsAccumulator = 0;
                 markFrameAsOutlier();
@@ -12985,6 +13067,7 @@ ${DEBUG_DISTRACT ? `
             const revealRate = startCount / (START_REVEAL_SECONDS - START_REVEAL_BIRD_FADE);
             startRevealBand = revealRate * START_REVEAL_BIRD_FADE;
             startRevealEdge = 0;
+            startRevealClock = 0;
             startTuneTarget = START_TUNED_AS_TARGET && effectiveTarget > startCount ? effectiveTarget : 0;
             sortSeedActive = -1;
             // The rows the physics will cover - which bound the sort's sweep (see runSortPasses).
