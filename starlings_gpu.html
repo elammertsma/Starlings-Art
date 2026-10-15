@@ -1051,6 +1051,21 @@
         //   aaSamples    : hardware MSAA samples for the bird render (1 ≈ off, cheapest/shimmery).
         //   maxChecks : flocking neighbour sampling — the dominant GPGPU compute cost. This is a
         //               PRECISION dial: how accurately a bird resolves its nearest neighbours.
+        //               High 40 and Ultra 50, down from 60 and 80 once the random probes went
+        //               (see NEIGHBOR_RANDOM_PROBES) and every check read the sorted window. Low
+        //               and Medium keep 20 and 40. Measured headless on a phone viewport against
+        //               the old checks, no random probes either way, at 2,000 / 8,000 / 20,000
+        //               birds: clumping and spacing stayed inside the run-to-run spread (at 20,000,
+        //               2-6% of birds within a quarter wingspan of another either way), and how
+        //               well birds matched their true nearest neighbours' headings slipped only
+        //               slightly (mean cosine ~0.03 lower on average), while the physics pass at
+        //               8,400 birds under software GL went 17.6 -> 13.8 ms on High and 19.8 ->
+        //               15.5 on Ultra. Below a window of +/-20 that matching slips more: Medium at
+        //               30 checks fell from a mean cosine of 0.87-0.90 to 0.74-0.76 at 8,000 birds
+        //               (0.82-0.94 to 0.63-0.70 at 20,000) to save only 7% of its physics, so
+        //               Medium stays at 40. Low stays at 20: on its 8 sort passes its small flocks
+        //               are already the tightest (1.15-1.28 wingspans median spacing at 2,000
+        //               birds, against 1.3-2.0 on the others).
         //   numNeighbors is deliberately 7 on every tier. It is the MODEL, not the precision -
         //               starlings interact with ~6-7 neighbours (Ballerini et al.) whatever GPU you
         //               own - so varying it made quality change what the birds ARE rather than how
@@ -1067,8 +1082,8 @@
         const QUALITY_MODES = {
             low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
             medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 80,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 50,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1707,8 +1722,13 @@
         // estimate from what each tier does per bird - neighbour checks, sort passes, and the extra
         // bird passes (sun depth and density, trail copies) - and not a measurement, because the
         // probe only ever times the tier it is running on. If it is out, timing the tier it steps
-        // to catches it.
-        const DEVICE_PROBE_TIER_COST = { low: 0.42, medium: 0.56, high: 0.8, ultra: 1.0 };
+        // to catches it. Re-derived when High and Ultra went from 60 / 80 checks to 40 / 50 and
+        // the random probes went: the physics pass at 8,400 birds under software GL measured
+        // 11.4 -> 10.9 ms on Low, 17.6 -> 13.8 on High and 19.8 -> 15.5 on Ultra (Medium ~5%
+        // cheaper, like Low), taken as half of Low's frame, 40% of Medium's, 30% of High's and
+        // 25% of Ultra's. High and Ultra got cheaper together, so Low and Medium rise slightly
+        // against Ultra (were 0.42 / 0.56 / 0.8).
+        const DEVICE_PROBE_TIER_COST = { low: 0.43, medium: 0.58, high: 0.79, ultra: 1.0 };
         // Only when even Low cannot fly the pretty flock - or the tier was chosen, so it cannot
         // give - does the bird count give instead: the governor's cap (activeBoids) comes down to
         // what fits DEVICE_PROBE_FPS, never below the governor's own floor (MIN_BIRDS), so the
