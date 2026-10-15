@@ -1569,11 +1569,23 @@
         // here are the running tier's.
         let MAX_CHECKS = Q.maxChecks; // Per quality mode. Higher = better density awareness, lower FPS.
         // With the array sorted, most of a bird's sampling budget is spent reading the texels around
-        // it - those ARE its neighbours. A few probes stay random, because a Z-order curve separates
-        // some genuinely close pairs across a seam, and the random probes cover that tail.
-        // Measured on the sorted array: a +/-32 window captures ~60% of a bird's true 7 nearest, and
-        // +/-64 captures ~78%, against ~4% and ~8% for the same number of random samples.
-        const NEIGHBOR_RANDOM_PROBES = 8; // 0 = window only. Test 4-16; these cover Morton seams.
+        // it - those ARE its neighbours. Measured on the sorted array: a +/-32 window captures ~60%
+        // of a bird's true 7 nearest, and +/-64 captures ~78%, against ~4% and ~8% for the same
+        // number of random samples.
+        // None of the budget goes to random probes any more. Eight used to, to catch close pairs a
+        // Z-order curve splits across a seam - but among thousands of birds eight random picks
+        // almost never land on a real neighbour. What they did do was fill a bird's nearest seven
+        // with birds from across the flock whenever its window came up short, and from a few
+        // thousand birds up it often does: the sort cannot hold the array in order there (birds
+        // move relative to each other faster than it repairs). The bird was pulled toward the
+        // middle while it saw no one close enough to keep its distance from, and on Low, whose
+        // window was only 12 texels, the flock collapsed into a ball. Measured headless on a
+        // phone viewport, birds within a quarter wingspan of another at 20,000 birds: Low 33%
+        // with 8 probes, 3-4% without; at 2,000 birds Low's median nearest-neighbour spacing
+        // went from 0.96 to 1.15 wingspans. The wider windows of the other tiers dilute the
+        // pull: they measured the same either way, or a little better without (Ultra at 20,000
+        // birds, 3.3-5.0% -> 2.1-2.8%).
+        const NEIGHBOR_RANDOM_PROBES = 0; // 0 = window only. Was 8.
         // --- Multi-scale window -----------------------------------------------------------------
         // A purely CONTIGUOUS texel window has a structural blind spot that no amount of sorting
         // fixes: two birds wing-tip close in space but straddling a major bit-plane of the Morton
@@ -6491,8 +6503,8 @@ ${initNearestCode}
                     // We add a small random jitter to the sampling index to prevent "striping"
                     // and ensure that over time, every bird is eventually seen.
                     // The array is kept Morton-sorted, so texels next to mine hold birds next to me
-                    // in space. Most of the budget reads that window directly; the remainder stays
-                    // random, to catch neighbours the Z-order curve happens to split across a seam.
+                    // in space, and the budget reads that window directly. A check the window leaves
+                    // over (NEIGHBOR_RANDOM_PROBES, or an odd maxChecks) reads a random bird instead.
                     float checkIdx;
                     if (uUseWindow > 0.5 && i < WINDOW_CHECKS) {
                         if (WINDOW_MULTISCALE < 0.5 || fi < float(WINDOW_NEAR_CHECKS)) {
