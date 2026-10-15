@@ -9,6 +9,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-10-15
+
+### Changed
+
+- A quality level's first switch applies about as fast as later ones. Once the flock is flying, the
+  flight shaders of the levels not used yet are built in the background, one at a time, so the first
+  tap on Low or Ultra no longer waits seconds for its shader. Frames drawn while one builds cost the
+  flock no birds. This needs a browser that compiles shaders in the background
+  (`KHR_parallel_shader_compile`); elsewhere the switch builds the shader as before. The water, the
+  sun-shadow maps and the motion trail are still built at the first switch into a level that draws
+  them.
+- Medium checks 30 neighbours per bird instead of 40, so each level now has its own flight shader
+  (Low 20, Medium 30, High 40, Ultra 50).
+- High caps the pixel ratio at 1.5 instead of 2, and Low runs 10 spatial-sort passes a frame instead
+  of 8.
+- The bird button's hint says it opens the settings as well as adding birds, and the speed button's
+  tooltip reads "Change Speed".
+
 ## [0.57.0] - 2026-10-15
 
 ### Added
@@ -140,6 +158,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.57.1]: https://github.com/elammertsma/Starlings-Art/pull/59
 [0.57.0]: https://github.com/elammertsma/Starlings-Art/pull/58
 [0.56.0]: https://github.com/elammertsma/Starlings-Art/pull/44
 [0.55.0]: https://github.com/elammertsma/Starlings-Art/pull/55
