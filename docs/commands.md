@@ -88,8 +88,8 @@ it from getting worse:
   and the README. Android must never `require()` the HTML or the photo; it already ships
   them via the plugin, and Metro would happily bundle a second copy.
 
-Further levers, in rough order of payoff: subset `vendor/lucide.min.js` (317 KB for 12
-icons), swap `vendor/three.min.js` (603 KB) for a tree-shaken build, or enable
+Further levers, in rough order of payoff: swap `vendor/three.min.js` (603 KB) for a
+tree-shaken build, or enable
 `enableShrinkResourcesInReleaseBuilds` (small win here — the app has few Android
 resources — and it can strip resources that are only looked up by name, so verify before
 shipping).
@@ -119,7 +119,7 @@ These are wired through [`app.config.js`](../app.config.js) into `versionName`/`
 
 | Command | Description |
 |---|---|
-| `npm run vendor` | Download the JS libraries (Three.js, lucide, Reflector, GPUComputationRenderer) into `assets/vendor/` |
+| `npm run vendor` | Download the JS libraries (Three.js, Reflector, GPUComputationRenderer) into `assets/vendor/` |
 | `npm run build:css` | Recompile `assets/vendor/tailwind.css` from the classes used in the HTML |
 
 > The HTML loads its libraries from local `vendor/<file>` paths on **all** platforms — no third-party CDNs on web or Android — which removes the cross-origin download waterfall and the in-browser Tailwind compile from page load. `assets/vendor/` is committed so builds are reproducible:

@@ -22,15 +22,14 @@ const CACHE_DIR = FileSystem.cacheDirectory + 'starlings/';
 
 // The HTML ships referencing its libraries as local `vendor/<file>` paths (served from our own
 // origin on web, staged into android_asset on Android). On iOS we unpack into a cache dir, but
-// Metro can't bundle .js files as copyable assets (.js is a source extension), so the four JS libs
-// are pointed back at their CDNs here — iOS's existing behavior, no offline regression. The
+// Metro can't bundle .js files as copyable assets (.js is a source extension), so the three JS
+// libs are pointed back at their CDNs here — iOS's existing behavior, no offline regression. The
 // canonical URL list lives in scripts/vendor.js. Tailwind ships as a precompiled .css asset and is
 // staged locally below.
 const IOS_VENDOR_CDN: Record<string, string> = {
   'vendor/three.min.js': 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
   'vendor/Reflector.js': 'https://unpkg.com/three@0.128.0/examples/js/objects/Reflector.js',
   'vendor/GPUComputationRenderer.js': 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/misc/GPUComputationRenderer.js',
-  'vendor/lucide.min.js': 'https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js',
 };
 
 // Drop-in quality icons live in assets/images/. require.context (enabled in metro.config.js)

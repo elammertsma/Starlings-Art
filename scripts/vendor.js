@@ -30,11 +30,9 @@ const FILES = [
     url: 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/misc/GPUComputationRenderer.js',
     name: 'GPUComputationRenderer.js',
   },
-  {
-    // Lucide UMD build — pin to a specific version for reproducibility
-    url: 'https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js',
-    name: 'lucide.min.js',
-  },
+  // Lucide is no longer vendored either. The page used thirteen of its glyphs and paid
+  // 309 KB of blocking script for them; those thirteen are now inline SVG in the HTML.
+  // See THIRD-PARTY-NOTICES.md — the paths are still Lucide's work, under ISC.
   // Tailwind is no longer vendored as a runtime CDN script. Its utility classes are precompiled
   // into assets/vendor/tailwind.css (a ~9 KB static file) by `npm run build:css`. See tailwind.config.js.
 ];

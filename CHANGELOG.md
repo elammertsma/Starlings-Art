@@ -9,6 +9,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-10-15
+
+### Changed
+
+- The page no longer loads the Lucide icon library (309 KB of JavaScript that had to run before
+  anything else) for its thirteen icons. They are inline SVG now and draw with the page, so about
+  a third less JavaScript blocks the first paint. The icons look the same.
+
 ## [0.55.0] - 2026-10-15
 
 ### Fixed
@@ -97,6 +105,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.56.0]: https://github.com/elammertsma/Starlings-Art/pull/44
 [0.55.0]: https://github.com/elammertsma/Starlings-Art/pull/55
 [0.54.0]: https://github.com/elammertsma/Starlings-Art/pull/54
 [0.53.0]: https://github.com/elammertsma/Starlings-Art/pull/53
