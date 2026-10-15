@@ -177,7 +177,7 @@
             display: block;
         }
         /* Unified icon-button styling shared by every overlay button */
-        #bird-toggle, #speed-toggle, #pretty-toggle, #wallpaper-toggle, #info-toggle, #info-close {
+        #bird-toggle, #quality-icon, #speed-toggle, #pretty-toggle, #wallpaper-toggle, #info-toggle, #info-close {
             border: none;
             background: none;
             cursor: pointer;
@@ -186,7 +186,7 @@
             align-items: center;
             transition: opacity 0.2s;
         }
-        #bird-toggle, #info-toggle {
+        #bird-toggle, #quality-icon, #info-toggle {
             display: flex;
         }
         /* The gauge appears with the bird slider, not on its own - see the speed slider block. */
@@ -194,7 +194,7 @@
             display: none;
             align-items: center;
         }
-        #bird-toggle:hover, #speed-toggle:hover, #pretty-toggle:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
+        #bird-toggle:hover, #quality-icon:hover, #speed-toggle:hover, #pretty-toggle:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
             opacity: 1;
         }
         /* The info icon doubles as the secret-mode switch (press and hold): keep the browser's
@@ -490,11 +490,6 @@
             display: none;
             align-items: center;
         }
-        #quality-icon {
-            display: flex;
-            color: rgba(255, 216, 184, 1.0);
-            opacity: 0.6;
-        }
         #quality-options {
             /* The slider panels' width: their 120px input (#bird-slider), padding and border. */
             width: calc(120px + 2 * 12px + 2px);
@@ -655,7 +650,7 @@
                 <div id="fps-counter" class="hidden group-hover:block">FPS: -- <br />Birds: -- </div>
                 <!-- Quality: one button per tier, built from QUALITY_MODES by the load handler. -->
                 <div id="quality-row" class="flex flex-row gap-2 justify-start items-center">
-                    <span id="quality-icon" title="Quality">
+                    <span id="quality-icon" title="Change Quality">
                         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><path d="M10 8h4"></path><path d="M12 21v-9"></path><path d="M12 8V3"></path><path d="M17 16h4"></path><path d="M19 12V3"></path><path d="M19 21v-5"></path><path d="M3 14h4"></path><path d="M5 10V3"></path><path d="M5 21v-7"></path></svg>
                     </span>
                     <div id="quality-options" class="flex rounded-lg h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" role="group" aria-label="Quality"></div>
@@ -784,7 +779,7 @@
                     <em>At dusk the sky over Kinderdijk fills with starlings.</em> They lift from the reeds in
                     thousands and gather into a <strong>murmuration</strong>, a vast, breathing shape that folds,
                     stretches and pours across the last light of the day. There is no conductor and no choreography.
-                    Every starling is simply watching its neighbours, and from tens of thousands of tiny, individual
+                    Every starling is simply watching its neighbors, and from tens of thousands of tiny, individual
                     decisions something whole and graceful emerges. This is an attempt to bottle that feeling: a
                     living simulation in which each bird thinks only for itself, and the flock doesn't think at all.
                 </p>
@@ -792,12 +787,12 @@
                 <h3>Three simple rules</h3>
                 <p>
                     The heart of it is older than the computers that run it. In 1987 Craig Reynolds showed that
-                    convincing flocking needs only three rules, applied by every individual to the few neighbours
+                    convincing flocking needs only three rules, applied by every individual to the few neighbors
                     around it. Call them the <strong>forces of will</strong> or the decisions each starling makes for
                     itself: <strong>separation</strong>, the urge not to crowd or collide; <strong>alignment</strong>,
-                    the instinct to steer roughly the way the neighbours are steering; and <strong>cohesion</strong>,
-                    the gentle pull back toward the heart of the group. Hold those three in balance and a loose
-                    scattering of points becomes a murmuration.
+                    the instinct to steer roughly in the direction neighbors are steering; and <strong>cohesion</strong>,
+                    the gentle pull to stay with nearby birds. Hold those three in balance and a loose
+                    scattering of points becomes a beautiful murmuration, but holding them in balance is quite a trick.
                 </p>
 
                 <h3>What a starling can actually see</h3>
@@ -805,16 +800,16 @@
                     Real starlings, though, are subtler than the textbook flock and a landmark study of genuine
                     murmurations over Rome (the STARFLAG project, Ballerini and colleagues, 2008) revealed how. A
                     starling doesn't respond to every bird within some fixed distance; it tracks a fixed
-                    <em>number</em> of nearest neighbours, around <strong>seven</strong>, however near or far they
+                    <em>number</em> of nearest neighbors, around <strong>seven</strong>, however near or far they
                     drift. This "topological" rule is what lets a murmuration tear open around a falcon and knit
                     itself whole again. The simulation follows the same idea, each bird reading a handful of true
-                    neighbours rather than a crowd.
+                    neighbors rather than a crowd.
                 </p>
                 <p>
-                    It also honours something the classic model ignores: a bird can only act on what it can see.
+                    This simulation also honors something the classic model ignores: a bird can only act on what it can see.
                     Starlings have eyes set to the sides of the head and a wide blind region directly behind them, so
-                    here every bird is given that same field of vision. They have a rear blind cone in which neighbours are
-                    simply invisible to it. A starling no longer reacts, impossibly, to a bird tucked behind its own
+                    here every bird is given that same field of vision. They have a rear blind cone in which neighbors are
+                    simply invisible to them. A starling doesn't react, impossibly, to a bird tucked behind its own
                     tail.
                 </p>
 
@@ -824,11 +819,16 @@
                     Each starling has a minimum and a maximum airspeed and transitions smoothly between them. A
                     <strong>momentum</strong> rule limits how quickly it may gather speed, and lets it shed speed
                     faster than it builds it, so birds flare to brake and flap harder when they climb or press for
-                    pace. Banking now leads the way: a bird rolls into the coming turn naturally. A slow, drifting field of <strong>wind and turbulence</strong> breathes through the
+                    pace. And as they fly, they bank and roll into turns naturally, which is the secret to the
+                    "flashes" murmurations are also famous for. When the whole flock banks together, the undersides
+                    of their wings catch the light or they block it, creating those iconic shimmers and flashes.
+                </p>
+                <p>                    
+                    A slow, gentle <strong>turbulent wind</strong> breathes through the
                     whole flock, giving the murmuration its restless undulation. And a soft, invisible
                     <strong>encouragement to stay in view</strong> as a gentle force that strengthens the
-                    further a bird wanders keeps the spectacle on screen without ever bouncing the birds back off a
-                    wall.
+                    further a bird wanders toward the edge of the screen, which keeps the spectacle on screen without
+                    ever bouncing the birds back off a wall.
                 </p>
 
                 <h3>One image, and the trick of the reeds</h3>
@@ -4967,7 +4967,7 @@
                     // while a start is still running.
                     if (!recalibrate()) return;
                     if (speedSliderEl) speedSliderEl.value = speedMultiplier;
-                    if (speedToggleEl) speedToggleEl.title = 'Speed ' + speedMultiplier.toFixed(2) + 'x';
+                    // if (speedToggleEl) speedToggleEl.title = 'Speed ' + speedMultiplier.toFixed(2) + 'x';
                     if (birdSlider) birdSlider.value = birdCountToSlider(userBirdCount);
                 });
             }
@@ -9731,6 +9731,10 @@ ${DEBUG_DISTRACT ? `
                 deviceProbeState = null;
                 deviceProbePending = false;
                 backdropUploaded = false;
+                // And the shaders built ahead with it (see stepTierWarm): all again, after the restore.
+                tierWarmJob = null;
+                tierWarmPending = null;
+                tierWarmed.clear();
                 showFpsCounterMessage("WebGL Context Lost. Attempting to restore...");
                 console.warn("WebGL Context Lost");
             }, false);
@@ -10343,7 +10347,10 @@ ${DEBUG_DISTRACT ? `
             get quality()         { return { tier: QUALITY, source: QUALITY_SOURCE,
                                              switching: qualitySwitch ? qualitySwitch.tier : null,
                                              precompiling: !!(qualitySwitch && qualitySwitch.precompile),
-                                             fading: qualityFadeStart >= 0 }; },
+                                             fading: qualityFadeStart >= 0,
+                                             // The other tiers' flight shaders (see stepTierWarm):
+                                             // one compiling in the background, and how many seen to.
+                                             buildingAhead: !!tierWarmJob, builtAhead: tierWarmed.size }; },
             // The menu's switch (see switchQuality): live, crossfading, and stored as the visitor's.
             setQuality: function (tier) { return switchQuality(tier); },
             // What the flock is allowed to reach: userBirdCount, less the power-save cut.
@@ -11431,6 +11438,8 @@ ${DEBUG_DISTRACT ? `
                     birdFadeInAfter = now + goLiveFadeMs;
                     goLiveFadeMs = -1;
                 }
+                // The other tiers' flight shaders, built in the background (see stepTierWarm).
+                if (QUALITY_UI && gpuInitialized && !qualitySwitch && !isMeasuringFPS) stepTierWarm(now);
 
                 physicsAccumulator += frameDelta;
 
@@ -11933,7 +11942,9 @@ ${DEBUG_DISTRACT ? `
                             const stepMore = MORE_BIRDS / 2;
                             const stepLess = LESS_BIRDS / 2;
 
-                            if (fps < MIN_FPS && activeBoids > MIN_BIRDS) {
+                            // A window that overlapped a background compile (see stepTierWarm) shared the
+                            // CPU with it: slow as it may have been, it costs no birds.
+                            if (fps < MIN_FPS && activeBoids > MIN_BIRDS && tierWarmBusyAt < lastTime) {
                                 // Only set performance cap if the user hasn't interacted recently (within 5 seconds)
                                 if (performance.now() - lastUserInteractionTime > 5000) {
                                     activeBoids = Math.max(MIN_BIRDS, activeBoids - stepLess);
@@ -12343,7 +12354,7 @@ ${DEBUG_DISTRACT ? `
             gl.attachShader(program, vs);
             gl.attachShader(program, fs);
             gl.linkProgram(program);
-            return { gl, ext, program, vs, fs, t0: performance.now(), done: false };
+            return { gl, ext, program, vs, fs, src: next, t0: performance.now(), done: false };
         }
 
         function shaderPrecompileDone(job) {
@@ -12362,6 +12373,47 @@ ${DEBUG_DISTRACT ? `
             gl.deleteShader(job.fs);
         }
 
+        // --- The other tiers' flight shaders, built ahead ---
+        // A tier's first switch waited for its velocity shader: maxChecks is compiled into it, so
+        // every tier with a count of its own has a shader of its own, and the start builds only
+        // the starting tier's - seconds on a phone, the old tier flying on meanwhile. Once
+        // the flock is flying, every one not built yet is compiled in the background instead, one
+        // at a time, by the same non-blocking compile a switch uses (startShaderPrecompile): on
+        // the driver's own threads, into the driver's program cache. A first switch's own compile
+        // then finds it there a frame later and commits, about as fast as a second switch. It
+        // waits until the start is over and the frame-rate governor has taken its first
+        // measurement - the compile's threads take CPU that measurement should not see - stands
+        // aside while a switch is on, and does nothing where the extension or the read-back is
+        // missing, or in the live wallpaper, which never switches live. The governor takes no
+        // birds for the frames drawn while it compiles. The passes only some tiers draw (the
+        // water, the sun maps, the trail) still build at the first switch that needs them: they
+        // compile through three, which waits for the driver.
+        const TIER_WARM_MAX_MS = 30000;     // a compile not done by then is given up on (a switch gives up at 10 s)
+        let tierWarmJob = null;             // the compile in flight, or null
+        let tierWarmPending = null;         // the tiers still to look at; null until the first look
+        const tierWarmed = new Set();       // the velocity sources compiled ahead, or found built
+        let tierWarmBusyAt = -Infinity;     // the last frame with a compile in flight (see the governor)
+
+        function stepTierWarm(now) {
+            if (tierWarmJob) {
+                tierWarmBusyAt = now;
+                if (!shaderPrecompileDone(tierWarmJob) && now - tierWarmJob.t0 < TIER_WARM_MAX_MS) return;
+                endShaderPrecompile(tierWarmJob);
+                tierWarmJob = null;
+                return;     // the next one on the next frame
+            }
+            if (!tierWarmPending) tierWarmPending = QUALITY_ORDER.slice();
+            while (tierWarmPending.length) {
+                const q = QUALITY_MODES[tierWarmPending.shift()];
+                const src = velocityFragmentSource(q);
+                if (tierWarmed.has(src)) continue;      // tiers with the same maxChecks share one
+                tierWarmed.add(src);
+                try { tierWarmJob = startShaderPrecompile(q); }
+                catch (e) { tierWarmJob = null; }
+                if (tierWarmJob) { tierWarmBusyAt = now; return; }
+            }
+        }
+
         // Asks for tier `tier` from the quality buttons or the remote; the frame loop does the rest
         // (see stepQualitySwitch). The choice is the visitor's, so it is stored as theirs, and it
         // is what every later visit opens with, until the reset button hands it back to the
@@ -12370,7 +12422,14 @@ ${DEBUG_DISTRACT ? `
             if (!QUALITY_MODES[tier] || WALLPAPER_MODE) return false;
             try { localStorage.setItem(QUALITY_STORAGE_KEY, tier); } catch (e) { /* not stored; still switches */ }
             QUALITY_SOURCE = 'user';
-            if (qualitySwitch && qualitySwitch.precompile) endShaderPrecompile(qualitySwitch.precompile);
+            // A switch overtaken by this one: its compile carries on in the background (see
+            // stepTierWarm) rather than being thrown away.
+            if (qualitySwitch && qualitySwitch.precompile) {
+                if (!tierWarmJob) {
+                    tierWarmJob = qualitySwitch.precompile;
+                    tierWarmed.add(tierWarmJob.src);
+                } else endShaderPrecompile(qualitySwitch.precompile);
+            }
             qualitySwitch = tier === QUALITY ? null : { tier, fade: true };
             refreshQualityUI();
             return true;
@@ -12384,8 +12443,15 @@ ${DEBUG_DISTRACT ? `
         function stepQualitySwitch() {
             const req = qualitySwitch;
             if (req.precompile === undefined) {
-                try { req.precompile = startShaderPrecompile(QUALITY_MODES[req.tier]); }
-                catch (e) { req.precompile = null; console.warn('Shader precompile failed; compiling at the switch.', e); }
+                // The background is compiling this very shader (see stepTierWarm): take it over
+                // where it has got to rather than start it again.
+                if (tierWarmJob && tierWarmJob.src === velocityFragmentSource(QUALITY_MODES[req.tier])) {
+                    req.precompile = tierWarmJob;
+                    tierWarmJob = null;
+                } else {
+                    try { req.precompile = startShaderPrecompile(QUALITY_MODES[req.tier]); }
+                    catch (e) { req.precompile = null; console.warn('Shader precompile failed; compiling at the switch.', e); }
+                }
             }
             if (req.precompile && !shaderPrecompileDone(req.precompile) &&
                 performance.now() - req.precompile.t0 < QUALITY_PRECOMPILE_MAX_MS) return;
