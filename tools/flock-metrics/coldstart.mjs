@@ -21,7 +21,7 @@
 //                   --birds to go live at full count, as the page did before the 250 start.
 //   --old           START_AS_FLOCK = false: the flock grows from one bird, the start the cold start
 //                   replaced. The yardstick for "chaotic".
-//   --checks N      override the tier's maxChecks (the harness patches Low to 30; Low ships 20).
+//   --checks N      override the tier's maxChecks (the harness patches Low to 30; Low ships 40).
 //   --probe         let the page's device probe run first (pretty mode only). Under the virtual
 //                   clock it times every frame at 0 ms and so sizes nothing, but it still flies and
 //                   parks birds and re-seeds them before the go-live: this checks that start.
