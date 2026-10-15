@@ -9,6 +9,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.57.2] - 2026-10-15
+
+### Changed
+
+- The starting flock fades in over 5 seconds instead of 10, counted from when the loading bar has
+  gone.
+
+### Fixed
+
+- The starting flock appearing all at once as the loading bar went, instead of fading in. Its fade
+  ran on the wall clock, so when the first frames after the bar came late, it could be part or all
+  of the way through by the first frame on screen. It now runs on the frames drawn, and starts once
+  the bar has finished fading out, counted from the first frame after the flock goes live.
+
 ## [0.57.1] - 2026-10-15
 
 ### Changed
@@ -26,6 +40,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   of 8.
 - The bird button's hint says it opens the settings as well as adding birds, and the speed button's
   tooltip reads "Change Speed".
+- The About text is in US English and says more about how banking makes a murmuration's flashes,
+  and the quality icon is styled like the other buttons, with the tooltip "Change Quality".
 
 ## [0.57.0] - 2026-10-15
 
@@ -158,6 +174,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.57.2]: https://github.com/elammertsma/Starlings-Art/pull/60
 [0.57.1]: https://github.com/elammertsma/Starlings-Art/pull/59
 [0.57.0]: https://github.com/elammertsma/Starlings-Art/pull/58
 [0.56.0]: https://github.com/elammertsma/Starlings-Art/pull/44

@@ -241,8 +241,9 @@ lost GPU context is restored, and when the reset button measures the device agai
 The flock goes live as an organised cluster of 250 birds (`STARTING_BIRDS`, on every device and in
 every mode) and grows to its count from that moment at the rate the original start did: 50 birds/s,
 then 20% of the flock per second. The 250 fade in bird by
-bird, scattered through the flock, over the first ten seconds (`START_REVEAL_SECONDS`); the birds the
-growth adds fade in at its edge, so nothing waits for the reveal. While it grows it is tuned as the flock it is growing into
+bird, scattered through the flock, over the five seconds after the bar has gone (`START_REVEAL_SECONDS`),
+timed by the frames drawn so a slow first frame cannot skip any of it; the birds the growth adds fade in
+at its edge, so nothing waits for the reveal. While it grows it is tuned as the flock it is growing into
 (`START_TUNED_AS_TARGET`) — bird size, neighbour radii and speed are those of its final count — because
 a 250-bird flock tuned for its own size, far below the screen's pretty count, loses its local
 alignment within seconds.
