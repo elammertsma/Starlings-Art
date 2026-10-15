@@ -1632,6 +1632,16 @@
         const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
         // -- Bird population control -- //
+        // The smallest flock the controls fly: the bird slider stops here, the frame-rate governor
+        // sheds birds down to here and no further, and the device probe's cap never goes below it.
+        // The same 250 a cold start goes live with (STARTING_BIRDS). The governor and the probe
+        // used to stop at 1,000, the slider at a single bird.
+        const MIN_BIRDS = 250;
+        // The lowest the bird slider's top end goes. While the frame-rate governor holds a cap, the
+        // slider ends at the cap (see updateSliderMax) - but never below this. A low cap would
+        // otherwise shrink the whole track to a sliver, and at the governor's floor (MIN_BIRDS, the
+        // slider's own minimum) leave none at all; moving the slider is what lifts the cap.
+        const BIRD_SLIDER_MAX_FLOOR = 5000;
         let LESS_BIRDS = isMobile ? 100 : 500; // Dynamically set by LESS_BIRDS_PCT below.
         let MORE_BIRDS = isMobile ? 800 : 4000; // Dynamically set by MORE_BIRDS_PCT below.
         const LESS_BIRDS_PCT = 0.01; // Reduce birds by this many per second when below MIN_FPS_PCT.
@@ -1721,11 +1731,9 @@
         const DEVICE_PROBE_TIER_COST = { low: 0.43, medium: 0.58, high: 0.79, ultra: 1.0 };
         // Only when even Low cannot fly the pretty flock - or the tier was chosen, so it cannot
         // give - does the bird count give instead: the governor's cap (activeBoids) comes down to
-        // what fits DEVICE_PROBE_FPS, never below this, so the flock grows only that far and the
-        // governor takes over from there. Not a coherence floor (a flock is a flock from
-        // STARTING_BIRDS up): it is the governor's own floor, under which the sky stops reading as
-        // a murmuration.
-        const DEVICE_PROBE_MIN_BIRDS = 1000;
+        // what fits DEVICE_PROBE_FPS, never below the governor's own floor (MIN_BIRDS), so the
+        // flock grows only that far and the governor takes over from there.
+        //
         // Timed frames per bird count, after one untimed warm-up that pays for the compute shaders'
         // first compile. A count stops early once its timed frames pass DEVICE_PROBE_POINT_MAX_MS,
         // keeping at least two, so a very slow device spends well under a second here.
@@ -3530,7 +3538,10 @@
         }
 
         // --- Slider Mapping Functions --- //
-        // These functions map between a linear slider (0-1000) and a logarithmic bird count (1-MAX_BIRDS)
+        // These functions map between a linear slider (0-1000) and a logarithmic bird count (MIN_BIRDS-MAX_BIRDS)
+        // The slider stops at MIN_BIRDS; it used to go down to a single bird. Its track starts at
+        // that count's position (BIRD_SLIDER_MIN) and the mapping is otherwise unchanged, so every
+        // other position gives the count it always did.
         function birdCountToSlider(count) {
             if (count <= 1) return 0;
             // (MAX_BIRDS * (val / 1000) ** 0.8)
@@ -3539,12 +3550,14 @@
         }
 
         function sliderToBirdCount(val) {
-            if (val <= 0) return 1;
             if (val >= 1000) return MAX_BIRDS;
-            // Never zero: the square law rounds the first slider step (two on mobile, where
-            // MAX_BIRDS is a quarter) to 0 birds, and an empty sky is not a setting.
-            return Math.max(1, Math.round(MAX_BIRDS * (val / 1000) ** 2));
+            return Math.max(MIN_BIRDS, Math.round(MAX_BIRDS * (Math.max(0, val) / 1000) ** 2));
         }
+        // The slider value at its floor, rounded down to a whole step: the slider steps by 1 from
+        // its min, so a fractional min would put every step - the far right included - off the
+        // whole numbers, and the far right would fall just short of 1000 (MAX_BIRDS). Rounded
+        // down, sliderToBirdCount lifts the floor's own value back to MIN_BIRDS.
+        const BIRD_SLIDER_MIN = Math.floor(birdCountToSlider(MIN_BIRDS));
 
         let scene, camera, renderer;
         let gpuCompute;
@@ -4450,11 +4463,13 @@
             return Math.max(1, userBirdCount * (1 - POWER_SAVE_MAX_BIRD_CUT * share));
         }
 
+        // While the governor holds a cap, the slider's top end follows it, so the track shows how far
+        // this device goes - but never below BIRD_SLIDER_MAX_FLOOR birds.
         function updateSliderMax() {
             const birdSlider = document.getElementById('bird-slider');
             if (birdSlider) {
                 if (PERF_CAP_HIT) {
-                    birdSlider.max = birdCountToSlider(PERF_CAP_BIRDS);
+                    birdSlider.max = birdCountToSlider(Math.min(MAX_BIRDS, Math.max(PERF_CAP_BIRDS, BIRD_SLIDER_MAX_FLOOR)));
                 } else {
                     birdSlider.max = 1000;
                 }
@@ -4780,8 +4795,8 @@
                         // Opening slider, closing help text
                         sliderContainer.style.display = 'flex';
                         birdChase.style.display = 'none';
-                        // Set range to 0-1000 for logarithmic mapping
-                        birdSlider.min = 0;
+                        // Range up to 1000 for the logarithmic mapping, from the floor's position
+                        birdSlider.min = BIRD_SLIDER_MIN;
                         updateSliderMax();
                         birdSlider.step = 1;
                         birdSlider.value = birdCountToSlider(userBirdCount);
@@ -4999,12 +5014,12 @@
                     if (sliderContainer) sliderContainer.style.display = 'flex';
                     if (birdChase) birdChase.style.display = 'none';
                     setReadoutPinned(true);
-                    birdSlider.min = 0;
+                    birdSlider.min = BIRD_SLIDER_MIN;
                     birdSlider.step = 1;
                     updateSliderMax();
                     const max = parseFloat(birdSlider.max) || 1000;
                     const cur = birdCountToSlider(userBirdCount);
-                    const nextVal = Math.min(max, Math.max(0, cur + dir * max * 0.08)); // ~8% of range per press
+                    const nextVal = Math.min(max, Math.max(BIRD_SLIDER_MIN, cur + dir * max * 0.08)); // ~8% of range per press
                     userBirdCount = sliderToBirdCount(nextVal);
                     PRETTY_MODE = false;        // manual adjustment breaks pretty mode (matches the slider)
                     PERF_CAP_HIT = false;       // allow growing again after a manual change
@@ -11211,10 +11226,13 @@ ${DEBUG_DISTRACT ? `
         let lastFlockHealth = 0;
 
         // ?debug's PRECISION row. How this GPU computes mediump and lowp floats - mantissa bits:
-        // 23 is fp32, 10 is half precision - and a float texture read back through a sampler
-        // declared the way our shaders declare one, then through an explicitly lowp one. Spawn
-        // IDs only survive the first if it reads at full precision (see
-        // ShaderMaterial.prototype.onBeforeCompile); the second shows what this GPU does without.
+        // 23 is fp32, 10 is half precision - then a float texture read back the way the position
+        // and velocity shaders read the flock, texture2D at texel centres: through a sampler
+        // declared the way ours are, and through an explicitly lowp one. Spawn IDs only survive
+        // if the first reads exact (see ShaderMaterial.prototype.onBeforeCompile). The second is
+        // for comparison: 2049 -> 2048 there means this GPU reads a lowp sampler at half
+        // precision. It used to read with texelFetch, which came back exact through a lowp
+        // sampler on the very Adreno 740 that had rounded the flock.
         function samplerPrecisionReport() {
             const gl = renderer.getContext();
             const bits = (shader, type) => {
@@ -11235,7 +11253,7 @@ ${DEBUG_DISTRACT ? `
             const out = new Float32Array(values.length);
             const readThrough = (declaration) => {
                 const m = gpuCompute.createShaderMaterial(declaration +
-                    '\nvoid main() { gl_FragColor = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); }', { uTex: { value: tex } });
+                    '\nvoid main() { gl_FragColor = texture2D(uTex, gl_FragCoord.xy / vec2(2.0, 1.0)); }', { uTex: { value: tex } });
                 gpuCompute.doRenderTarget(m, target);
                 renderer.readRenderTargetPixels(target, 0, 0, 2, 1, out);
                 m.dispose();
@@ -11849,10 +11867,10 @@ ${DEBUG_DISTRACT ? `
                             const stepMore = MORE_BIRDS / 2;
                             const stepLess = LESS_BIRDS / 2;
 
-                            if (fps < MIN_FPS && activeBoids > 1000) {
+                            if (fps < MIN_FPS && activeBoids > MIN_BIRDS) {
                                 // Only set performance cap if the user hasn't interacted recently (within 5 seconds)
                                 if (performance.now() - lastUserInteractionTime > 5000) {
-                                    activeBoids = Math.max(1000, activeBoids - stepLess);
+                                    activeBoids = Math.max(MIN_BIRDS, activeBoids - stepLess);
                                     PERF_CAP_HIT = true;
                                     PERF_CAP_BIRDS = activeBoids;
                                     updateSliderMax();
@@ -12537,7 +12555,7 @@ ${DEBUG_DISTRACT ? `
         function deviceProbeAfterPoint(st) {
             const { plan, r } = st, step = st.step, budget = r.budgetMs, want = step.want;
             const hi = step.points[0], lo = step.points[1];
-            const floor = Math.min(DEVICE_PROBE_MIN_BIRDS, want);
+            const floor = Math.min(MIN_BIRDS, want);
             if (!lo) {
                 step.fits = hi.ms <= budget;
                 if (step.fits) return {};
