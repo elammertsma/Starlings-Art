@@ -107,10 +107,10 @@ an A/B rig: each entry is a patch applied to a scratch copy of the sim. **Change
 variant.** The jitter hunt compared five and found four made no difference while one accounted
 for nearly all of it — only visible because they were isolated.
 
-Give it enough time. A cold start simulates the whole flock from the first step
-(`START_AT_FULL_COUNT`) and only fades the birds in over `START_REVEAL_SECONDS`, but its first
-few seconds are the start-up cluster relaxing, and a count change through the slider or the
-frame-rate governor still ramps the bird count - both read worse than the settled state.
+Give it enough time. A cold start goes live at 250 birds (`STARTING_BIRDS`) and grows from there
+while they fade in over `START_REVEAL_SECONDS`, its first few seconds are the start-up cluster
+relaxing, and a count change through the slider or the frame-rate governor still ramps the bird
+count - all read worse than the settled state.
 
 **If Chrome will not start**, pass its flags through `STARLINGS_CHROME_FLAGS` rather than
 editing the tool — a container running as root needs `--no-sandbox`, a machine with no GPU
@@ -228,10 +228,14 @@ vec4 _h16(vec4 v) {
 #define texelFetch(s, c, l) _h16(texelFetch(s, c, l))
 ```
 
-On a device, `?debug` checks it. PRECISION reads a float texture back through a sampler declared the
-way ours are (`ours exact`) and through an explicitly lowp one (what the GPU does without). FLOCK
-checks that every live spawn ID is present once (`dup`, `lost`), finite, and inside the draw, and
-names the most-copied bird: duplicates from `#2048` up are IDs read at half precision.
+On a device, `?debug` checks it. PRECISION reads a float texture back the way the position and
+velocity shaders read the flock (`texture2D` at texel centres): through a sampler declared the way
+ours are, which has to read `ours exact`, and through an explicitly lowp one for comparison, where
+`lowp 2049 -> 2048` means the GPU reads a lowp sampler at half precision. Read with `texelFetch`
+instead, a lowp sampler came back exact on the same Adreno 740 that rounded the flock, so the probe
+reads the way the flock is read. FLOCK checks that every live spawn ID is present once (`dup`,
+`lost`), finite, and inside the draw, and names the most-copied bird: duplicates from `#2048` up are
+IDs read at half precision.
 
 ---
 

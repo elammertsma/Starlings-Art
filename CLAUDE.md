@@ -22,6 +22,8 @@
   "Version X.Y.Z build N" placeholder, stamped into generated copies at build
   time). Bump `.VERSION` on `dev`; the Android `versionCode` is the git commit
   count and needs no manual step.
+- Every `.VERSION` bump gets an entry in `CHANGELOG.md` (Keep a Changelog:
+  Added / Changed / Fixed under the new version's heading, linked to its PR).
 
 ## Commands
 

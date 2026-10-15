@@ -38,10 +38,10 @@ const results = [];
 for (const sc of SCENARIOS) {
   // Each count the probe times is done in one call, and costs what the model says; the counts
   // are still set (deviceProbePoint), so the page is in the state the real timer leaves it in.
-  const patches = [['function deviceProbeTimeFrame(pt, target) {', 'function deviceProbeTimeFrame(pt, target) { return true;'],
+  const patches = [['function deviceProbeFrame(pt, target, budgetMs) {', 'function deviceProbeFrame(pt, target, budgetMs) { return true;'],
     ['function deviceProbePointResult(pt) {',
      `function deviceProbePointResult(pt) { { const M = ${JSON.stringify(sc.cost)}[QUALITY]; ` +
-     'return { n: pt.n, ms: M.fixed + M.perBird * pt.n, frames: 0 }; }']];
+     'const ms = M.fixed + M.perBird * pt.n; return { n: pt.n, ms, frames: 0, windows: [ms] }; }']];
   const { page, close } = await bootPage({ variantName: 'baseline', pageName: `probe_${sc.name}`, birds: 0, quality: null,
     width: sc.w, height: sc.h, dpr: sc.dpr, mobile: sc.mobile, renderEvery: +(args.renderEvery || 30),
     extraPatches: patches, waitRamp: false, probe: true, log: () => {} });

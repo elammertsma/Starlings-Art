@@ -98,7 +98,6 @@
          The backdrop is fetched at high priority so the user sees the scene before the flock loads. -->
     <link rel="preload" as="image" href="Kinderdijk.webp" fetchpriority="high">
     <link rel="preload" as="script" href="vendor/three.min.js">
-    <link rel="preload" as="script" href="vendor/lucide.min.js">
     <style>
         body, html {
             margin: 0;
@@ -597,7 +596,7 @@
     <div id="ui-container" class="flex justify-between items-end">
         <div id="ui-top-left" class="flex pointer-events-auto">
             <button id="debug-toggle" class="p-2 rounded-lg w-10 h-10" title="Toggle Debug Info">
-                <i data-lucide="layout-list"></i>
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"></rect><rect width="7" height="7" x="3" y="14" rx="1"></rect><path d="M14 4h7"></path><path d="M14 9h7"></path><path d="M14 15h7"></path><path d="M14 20h7"></path></svg>
             </button>
             <div id="debug-panel" class="mt-2">
                 <div id="debug-head" class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters
@@ -631,7 +630,7 @@
                     <span class="quality-pill">
                         <span class="quality-pill-label">Quality</span>
                         <span id="quality-current">High</span>
-                        <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="m6 9 6 6 6-6"></path></svg>
                     </span>
                 </button>
             </div>
@@ -648,7 +647,7 @@
                 <div id="speed-row" class="flex flex-row gap-2 justify-start items-center">
                     <button id="speed-toggle" class="pr-0 rounded-lg" title="Adjust Speed">
                         <div class="flex flex-wrap overflow-hidden gap-2 items-center">
-                            <i data-lucide="gauge" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><path d="m12 14 4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path></svg>
                         </div>
                     </button>
 
@@ -662,7 +661,7 @@
                 <div class="flex flex-row gap-2 justify-start items-center">
                     <button id="bird-toggle" class="pr-0 rounded-lg" title="Adjust Bird Count">
                         <div class="flex flex-wrap overflow-hidden gap-2 items-center">
-                            <i data-lucide="bird" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><path d="M16 7h.01"></path><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"></path><path d="m20 7 2 .5-2 .5"></path><path d="M10 18v3"></path><path d="M14 17.75V21"></path><path d="M7 18a6 6 0 0 0 3.84-10.61"></path></svg>
                             <div id="bird-chase" class="w-fit h-fit text-left align-middle text-[12px] font-bold drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
                                 Click here for more birds<br />or chase them with your mouse!
                             </div>
@@ -674,7 +673,7 @@
                             <input type="range" id="bird-slider">
                         </div>
                         <button id="pretty-toggle" class="flex rounded-lg block" title="Reset Bird Count">
-                            <i data-lucide="scale" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path><path d="M7 21h10"></path><path d="M12 3v18"></path><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"></path></svg>
                         </button>
                     </div>
                 </div>
@@ -683,10 +682,10 @@
 
         <div id="ui-bottom-right" class="flex bottom-4 right-4 z-20 pointer-events-auto flex flex-row items-center gap-2">
             <button id="wallpaper-toggle" class="flex rounded-lg block" title="Set as Live Wallpaper" style="display:none">
-                <i data-lucide="image" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg>
             </button>
             <button id="info-toggle" class="flex rounded-lg block" title="About this scene">
-                <i data-lucide="info" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>
             </button>
         </div>
 
@@ -694,7 +693,7 @@
         <div id="info-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
             <div id="info-modal-close-bar" class="flex flex-none items-center justify-end items-center border-b pb-2">
                 <button id="info-close" title="Close">
-                    <i data-lucide="x" class="w-5 h-5"></i>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
                 </button>
             </div>
             <div id="info-modal-body" class="flex-1 min-h-0 overflow-y-auto py-2 px-1">
@@ -733,7 +732,7 @@
             <div id="info-modal-app-content" class="flex-none flex flex-col gap-4 items-center border-t pt-2">
                 <div class="flex flex-row gap-4 justify-center items-center">
                     <div class="flex">
-                        <i data-lucide="smartphone" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"></i>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"></rect><path d="M12 18h.01"></path></svg>
                     </div>
                     <div class="flex-1">
                         <p id="info-modal-app-promo">
@@ -759,7 +758,7 @@
             <div id="about-modal-close-bar" class="flex flex-none items-center justify-between border-b pb-2">
                 <h2>The Starlings Art Murmuration</h2>
                 <button id="about-close" title="Close">
-                    <i data-lucide="x" class="w-5 h-5"></i>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
                 </button>
             </div>
             <div id="about-modal-body" class="flex-1 min-h-0 overflow-y-auto py-3 px-1">
@@ -865,7 +864,7 @@
             <div id="privacy-modal-close-bar" class="flex flex-none items-center justify-between border-b pb-2">
                 <h2>Privacy Policy</h2>
                 <button id="privacy-close" title="Close">
-                    <i data-lucide="x" class="w-5 h-5"></i>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
                 </button>
             </div>
             <div id="privacy-modal-body" class="flex-1 min-h-0 overflow-y-auto py-3 px-1">
@@ -980,14 +979,13 @@
     </div>
 
     <!-- Locally vendored libraries (see assets/vendor/ + scripts/vendor.js). Loaded here at the
-         bottom of <body>, not in <head>, so the backdrop photo paints before this ~1 MB of JS runs.
+         bottom of <body>, not in <head>, so the backdrop photo paints before this ~620 KB of JS runs.
          They are preloaded in <head>, so by the time the parser reaches these tags the bytes are
          already cached. Order matters: three.js first, then its dependants. They execute before the
          inline simulation script below (which references THREE at the top level). -->
     <script src="vendor/three.min.js"></script>
     <script src="vendor/Reflector.js"></script>
     <script src="vendor/GPUComputationRenderer.js"></script>
-    <script src="vendor/lucide.min.js"></script>
 
     <script>
         // --- Configuration & Variables ---
@@ -1051,6 +1049,21 @@
         //   aaSamples    : hardware MSAA samples for the bird render (1 ≈ off, cheapest/shimmery).
         //   maxChecks : flocking neighbour sampling — the dominant GPGPU compute cost. This is a
         //               PRECISION dial: how accurately a bird resolves its nearest neighbours.
+        //               High 40 and Ultra 50, down from 60 and 80 once the random probes went
+        //               (see NEIGHBOR_RANDOM_PROBES) and every check read the sorted window. Low
+        //               and Medium keep 20 and 40. Measured headless on a phone viewport against
+        //               the old checks, no random probes either way, at 2,000 / 8,000 / 20,000
+        //               birds: clumping and spacing stayed inside the run-to-run spread (at 20,000,
+        //               2-6% of birds within a quarter wingspan of another either way), and how
+        //               well birds matched their true nearest neighbours' headings slipped only
+        //               slightly (mean cosine ~0.03 lower on average), while the physics pass at
+        //               8,400 birds under software GL went 17.6 -> 13.8 ms on High and 19.8 ->
+        //               15.5 on Ultra. Below a window of +/-20 that matching slips more: Medium at
+        //               30 checks fell from a mean cosine of 0.87-0.90 to 0.74-0.76 at 8,000 birds
+        //               (0.82-0.94 to 0.63-0.70 at 20,000) to save only 7% of its physics, so
+        //               Medium stays at 40. Low stays at 20: on its 8 sort passes its small flocks
+        //               are already the tightest (1.15-1.28 wingspans median spacing at 2,000
+        //               birds, against 1.3-2.0 on the others).
         //   numNeighbors is deliberately 7 on every tier. It is the MODEL, not the precision -
         //               starlings interact with ~6-7 neighbours (Ballerini et al.) whatever GPU you
         //               own - so varying it made quality change what the birds ARE rather than how
@@ -1067,8 +1080,8 @@
         const QUALITY_MODES = {
             low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
             medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 80,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 50,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1090,7 +1103,9 @@
         // is never mistaken for one the probe chose, and always beats it. Versioned: bump
         // DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = 'starlings_quality_auto';
-        const DEVICE_PROBE_VERSION = 2;
+        // 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each one back
+        // before the next and picked tiers below what a phone could fly.
+        const DEVICE_PROBE_VERSION = 3;
 
         // What the probe stored on an earlier run, or null.
         function readDeviceProbeRecord() {
@@ -1569,11 +1584,23 @@
         // here are the running tier's.
         let MAX_CHECKS = Q.maxChecks; // Per quality mode. Higher = better density awareness, lower FPS.
         // With the array sorted, most of a bird's sampling budget is spent reading the texels around
-        // it - those ARE its neighbours. A few probes stay random, because a Z-order curve separates
-        // some genuinely close pairs across a seam, and the random probes cover that tail.
-        // Measured on the sorted array: a +/-32 window captures ~60% of a bird's true 7 nearest, and
-        // +/-64 captures ~78%, against ~4% and ~8% for the same number of random samples.
-        const NEIGHBOR_RANDOM_PROBES = 8; // 0 = window only. Test 4-16; these cover Morton seams.
+        // it - those ARE its neighbours. Measured on the sorted array: a +/-32 window captures ~60%
+        // of a bird's true 7 nearest, and +/-64 captures ~78%, against ~4% and ~8% for the same
+        // number of random samples.
+        // None of the budget goes to random probes any more. Eight used to, to catch close pairs a
+        // Z-order curve splits across a seam - but among thousands of birds eight random picks
+        // almost never land on a real neighbour. What they did do was fill a bird's nearest seven
+        // with birds from across the flock whenever its window came up short, and from a few
+        // thousand birds up it often does: the sort cannot hold the array in order there (birds
+        // move relative to each other faster than it repairs). The bird was pulled toward the
+        // middle while it saw no one close enough to keep its distance from, and on Low, whose
+        // window was only 12 texels, the flock collapsed into a ball. Measured headless on a
+        // phone viewport, birds within a quarter wingspan of another at 20,000 birds: Low 33%
+        // with 8 probes, 3-4% without; at 2,000 birds Low's median nearest-neighbour spacing
+        // went from 0.96 to 1.15 wingspans. The wider windows of the other tiers dilute the
+        // pull: they measured the same either way, or a little better without (Ultra at 20,000
+        // birds, 3.3-5.0% -> 2.1-2.8%).
+        const NEIGHBOR_RANDOM_PROBES = 0; // 0 = window only. Was 8.
         // --- Multi-scale window -----------------------------------------------------------------
         // A purely CONTIGUOUS texel window has a structural blind spot that no amount of sorting
         // fixes: two birds wing-tip close in space but straddling a major bit-plane of the Morton
@@ -1605,6 +1632,16 @@
         const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
         // -- Bird population control -- //
+        // The smallest flock the controls fly: the bird slider stops here, the frame-rate governor
+        // sheds birds down to here and no further, and the device probe's cap never goes below it.
+        // The same 250 a cold start goes live with (STARTING_BIRDS). The governor and the probe
+        // used to stop at 1,000, the slider at a single bird.
+        const MIN_BIRDS = 250;
+        // The lowest the bird slider's top end goes. While the frame-rate governor holds a cap, the
+        // slider ends at the cap (see updateSliderMax) - but never below this. A low cap would
+        // otherwise shrink the whole track to a sliver, and at the governor's floor (MIN_BIRDS, the
+        // slider's own minimum) leave none at all; moving the slider is what lifts the cap.
+        const BIRD_SLIDER_MAX_FLOOR = 5000;
         let LESS_BIRDS = isMobile ? 100 : 500; // Dynamically set by LESS_BIRDS_PCT below.
         let MORE_BIRDS = isMobile ? 800 : 4000; // Dynamically set by MORE_BIRDS_PCT below.
         const LESS_BIRDS_PCT = 0.01; // Reduce birds by this many per second when below MIN_FPS_PCT.
@@ -1628,10 +1665,10 @@
         // 201 birds on screen, polarisation 0.16, nearest neighbour 19 units away.
         // Now the flock goes live as a cluster of STARTING_BIRDS already at flight spacing and
         // heading one way, all of them flying from the first step, and fades in bird by bird,
-        // scattered through a flock that is already organised (see START_REVEAL_SECONDS). Once
-        // every one of them is in, the edge grows it to its count at the rate the old start grew
-        // at - BIRD_SLIDER_MIN_DELTA birds/s, then BIRD_SLIDER_DELTA of the flock a second - so the
-        // sky still fills in front of the viewer, from a flock instead of from one bird.
+        // scattered through a flock that is already organised (see START_REVEAL_SECONDS). From the
+        // same moment the edge grows it to its count at the rate the old start grew at -
+        // BIRD_SLIDER_MIN_DELTA birds/s, then BIRD_SLIDER_DELTA of the flock a second - so the sky
+        // still fills in front of the viewer, from a flock instead of from one bird.
         const START_AS_FLOCK = true; // false = build the flock from one bird, as before.
         // The flock a cold start goes live with, on every device and in every mode - also where the
         // old start's 50 birds/s handed over to 20%/s. Tuned as the flock it grows into (below), 250
@@ -1661,8 +1698,10 @@
         // the cluster, so they turn up scattered through the flock rather than growing from one
         // side. Each takes START_REVEAL_BIRD_FADE seconds to fade in; arrivals are spread evenly
         // so the last one reaches full opacity exactly START_REVEAL_SECONDS after the empty-sky
-        // pause. The simulation does not wait for it: every bird flies from the first step, so
-        // the frame-rate governor trims birds that are not visible yet before ones that are.
+        // pause. Nothing waits for it: every bird flies from the first step, so the frame-rate
+        // governor trims birds that are not visible yet before ones that are, and the edge grows
+        // the flock past the starting birds while they are still coming in (the reveal covers
+        // only their spawn IDs; the birds the edge adds fade in at the edge).
         const START_REVEAL_SECONDS = 10.0;
         const START_REVEAL_BIRD_FADE = 3.0; // must be under START_REVEAL_SECONDS
         const REVEAL_DONE = 1e9; // reveal ramp parked out of reach of every spawn ID: factor 1
@@ -1671,9 +1710,9 @@
         // PRETTY_BIRDS is what the flock is for, so the probe never trades it away while a lighter
         // tier could fly it: the quality gives way first. A tier keeps the pretty flock if the probe
         // times it at this frame rate or better - the governor's own floor (MIN_FPS on a 60 Hz
-        // panel), so the probe never keeps a tier the governor would then have to thin out. The
-        // probe reads every frame back before the next, which serialises the CPU and GPU work the
-        // loop overlaps, so its frames are a little slower than the loop's: margin on top.
+        // panel), so the probe never keeps a tier the governor would then have to thin out. Each
+        // frame it times carries the physics steps a frame at this rate runs (1.2 at 60 steps a
+        // second), so a 60 Hz panel's frames carry a little more than the loop's: the margin.
         const DEVICE_PROBE_FPS = 50;
         // The tier steps down only while it is the probe's own pick - never from the URL or the
         // menu - and only on a device's first run: from the platform's default to the highest tier
@@ -1685,20 +1724,42 @@
         // estimate from what each tier does per bird - neighbour checks, sort passes, and the extra
         // bird passes (sun depth and density, trail copies) - and not a measurement, because the
         // probe only ever times the tier it is running on. If it is out, timing the tier it steps
-        // to catches it.
-        const DEVICE_PROBE_TIER_COST = { low: 0.42, medium: 0.56, high: 0.8, ultra: 1.0 };
+        // to catches it. Re-derived when High and Ultra went from 60 / 80 checks to 40 / 50 and
+        // the random probes went: the physics pass at 8,400 birds under software GL measured
+        // 11.4 -> 10.9 ms on Low, 17.6 -> 13.8 on High and 19.8 -> 15.5 on Ultra (Medium ~5%
+        // cheaper, like Low), taken as half of Low's frame, 40% of Medium's, 30% of High's and
+        // 25% of Ultra's. High and Ultra got cheaper together, so Low and Medium rise slightly
+        // against Ultra (were 0.42 / 0.56 / 0.8).
+        const DEVICE_PROBE_TIER_COST = { low: 0.43, medium: 0.58, high: 0.79, ultra: 1.0 };
         // Only when even Low cannot fly the pretty flock - or the tier was chosen, so it cannot
-        // give - does the bird count give instead: the governor's cap (activeBoids) comes down to
-        // what fits DEVICE_PROBE_FPS, never below this, so the flock grows only that far and the
-        // governor takes over from there. Not a coherence floor (a flock is a flock from
-        // STARTING_BIRDS up): it is the governor's own floor, under which the sky stops reading as
-        // a murmuration.
-        const DEVICE_PROBE_MIN_BIRDS = 1000;
-        // Timed frames per bird count, after one untimed warm-up that pays for the compute shaders'
-        // first compile. A count stops early once its timed frames pass DEVICE_PROBE_POINT_MAX_MS,
-        // keeping at least two, so a very slow device spends well under a second here.
-        const DEVICE_PROBE_FRAMES = 5;
-        const DEVICE_PROBE_POINT_MAX_MS = 400;
+        // give - does the bird count give instead: the governor's cap (activeBoids) is set to
+        // what fits DEVICE_PROBE_FPS, never below the governor's own floor (MIN_BIRDS), so the
+        // flock grows only that far and the governor takes over from there.
+        //
+        // How the probe times a bird count: as the loop flies it, one frame per frame of the page,
+        // offscreen - and without reading each frame back before drawing the next. It used to,
+        // which made every frame wait for the GPU before the CPU started the next one: the two
+        // ran one after the other where the loop overlaps them, plus a round trip to the GPU per
+        // frame. On an Adreno phone that timed High at the pretty flock well over budget while it
+        // held 60 fps in the loop, and the probe stepped it down to Medium or Low. Now only the
+        // end of a window reads a pixel back, which waits for everything drawn before it, so a
+        // window's time per frame is the loop's: its frames as the display paces them, plus any
+        // GPU work still behind them.
+        // A count flies untimed first, for DEVICE_PROBE_WARM_MS and at least one frame: shader
+        // compiles and first uploads, and on a phone the GPU clocking up from idle, which is why
+        // the probe's first count warms for longer (DEVICE_PROBE_FIRST_WARM_MS). Then it is timed
+        // in windows of DEVICE_PROBE_WINDOW_FRAMES frames - fewer once a window has run
+        // DEVICE_PROBE_WINDOW_MAX_MS, so a device far too slow for the count spends a frame or two
+        // there, not eight - and costs its fastest window. Windows run until one is no more than
+        // 5% faster than the best before it (clocks still rising), between
+        // DEVICE_PROBE_MIN_WINDOWS and DEVICE_PROBE_MAX_WINDOWS; one is enough if it came in at
+        // twice the budget or more, where precision is no use.
+        const DEVICE_PROBE_FIRST_WARM_MS = 300;
+        const DEVICE_PROBE_WARM_MS = 80;
+        const DEVICE_PROBE_WINDOW_FRAMES = 8;
+        const DEVICE_PROBE_WINDOW_MAX_MS = 250;
+        const DEVICE_PROBE_MIN_WINDOWS = 2;
+        const DEVICE_PROBE_MAX_WINDOWS = 4;
         // How long after init() a fresh start waits for the photo before going on without it - the
         // probe, or with none to run, the flock. The frame that first draws it uploads ~17 MB,
         // which is not a cost to size a flock against, nor a hitch to start the birds' fade-in on.
@@ -1709,10 +1770,11 @@
         const CALIBRATION_FADE_MS = 400;
         const CALIBRATION_FILL_MS = 200;    // the fill's step to each new value, and to the end
         // Neither the probe's length nor its number of frames is known up front - a tier that
-        // fits ends it after six, and each step down adds up to a dozen - so each frame it times
-        // closes this share of what is left of the bar, and the bar runs out to the end when the
-        // probe does. init() and the first frame, before it, take the first stretch.
-        const CALIBRATION_FILL_PER_FRAME = 0.08;
+        // fits on a 60 Hz phone ends it after about 35, and each step down adds about two dozen -
+        // so each frame it flies closes this share of what is left of the bar, and the bar runs
+        // out to the end when the probe does. init() and the first frame, before it, take the
+        // first stretch.
+        const CALIBRATION_FILL_PER_FRAME = 0.05;
         const CALIBRATION_START = 0.12;
 
 
@@ -3498,7 +3560,10 @@
         }
 
         // --- Slider Mapping Functions --- //
-        // These functions map between a linear slider (0-1000) and a logarithmic bird count (1-MAX_BIRDS)
+        // These functions map between a linear slider (0-1000) and a logarithmic bird count (MIN_BIRDS-MAX_BIRDS)
+        // The slider stops at MIN_BIRDS; it used to go down to a single bird. Its track starts at
+        // that count's position (BIRD_SLIDER_MIN) and the mapping is otherwise unchanged, so every
+        // other position gives the count it always did.
         function birdCountToSlider(count) {
             if (count <= 1) return 0;
             // (MAX_BIRDS * (val / 1000) ** 0.8)
@@ -3507,12 +3572,14 @@
         }
 
         function sliderToBirdCount(val) {
-            if (val <= 0) return 1;
             if (val >= 1000) return MAX_BIRDS;
-            // Never zero: the square law rounds the first slider step (two on mobile, where
-            // MAX_BIRDS is a quarter) to 0 birds, and an empty sky is not a setting.
-            return Math.max(1, Math.round(MAX_BIRDS * (val / 1000) ** 2));
+            return Math.max(MIN_BIRDS, Math.round(MAX_BIRDS * (Math.max(0, val) / 1000) ** 2));
         }
+        // The slider value at its floor, rounded down to a whole step: the slider steps by 1 from
+        // its min, so a fractional min would put every step - the far right included - off the
+        // whole numbers, and the far right would fall just short of 1000 (MAX_BIRDS). Rounded
+        // down, sliderToBirdCount lifts the floor's own value back to MIN_BIRDS.
+        const BIRD_SLIDER_MIN = Math.floor(birdCountToSlider(MIN_BIRDS));
 
         let scene, camera, renderer;
         let gpuCompute;
@@ -4418,11 +4485,13 @@
             return Math.max(1, userBirdCount * (1 - POWER_SAVE_MAX_BIRD_CUT * share));
         }
 
+        // While the governor holds a cap, the slider's top end follows it, so the track shows how far
+        // this device goes - but never below BIRD_SLIDER_MAX_FLOOR birds.
         function updateSliderMax() {
             const birdSlider = document.getElementById('bird-slider');
             if (birdSlider) {
                 if (PERF_CAP_HIT) {
-                    birdSlider.max = birdCountToSlider(PERF_CAP_BIRDS);
+                    birdSlider.max = birdCountToSlider(Math.min(MAX_BIRDS, Math.max(PERF_CAP_BIRDS, BIRD_SLIDER_MAX_FLOOR)));
                 } else {
                     birdSlider.max = 1000;
                 }
@@ -4431,10 +4500,6 @@
 
         // --- Bird Slider Logic ---
         window.addEventListener('load', () => {
-            if (typeof lucide !== 'undefined') {
-                lucide.createIcons();
-            }
-
             // --- Auto-fading UI overlays (bottom-left controls + bottom-right info) ---
             const fadePanels = ['ui-bottom-left', 'ui-bottom-right', 'ui-top-center']
                 .map(id => document.getElementById(id))
@@ -4748,8 +4813,8 @@
                         // Opening slider, closing help text
                         sliderContainer.style.display = 'flex';
                         birdChase.style.display = 'none';
-                        // Set range to 0-1000 for logarithmic mapping
-                        birdSlider.min = 0;
+                        // Range up to 1000 for the logarithmic mapping, from the floor's position
+                        birdSlider.min = BIRD_SLIDER_MIN;
                         updateSliderMax();
                         birdSlider.step = 1;
                         birdSlider.value = birdCountToSlider(userBirdCount);
@@ -4900,6 +4965,31 @@
             if (topCenter && QUALITY_UI) {
                 topCenter.style.display = 'flex';
 
+                // The four battery glyphs the quality rows can show. Every other icon on the
+                // page is inlined straight into the markup above; these cannot be, because
+                // which one a row gets is decided here, from the mode's `battery` field.
+                // Bodies lifted verbatim from lucide@0.344.0 (ISC), which this page used to
+                // load in full - 309 KB of blocking script to draw thirteen glyphs.
+                const BATTERY_ICONS = {
+                    'leaf':
+                        '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path>',
+                    'battery-medium':
+                        '<rect width="16" height="10" x="2" y="7" rx="2" ry="2"></rect><line x1="22" x2="22" y1="11" y2="13"></line><line x1="6" x2="6" y1="11" y2="13"></line><line x1="10" x2="10" y1="11" y2="13"></line>',
+                    'battery-low':
+                        '<rect width="16" height="10" x="2" y="7" rx="2" ry="2"></rect><line x1="22" x2="22" y1="11" y2="13"></line><line x1="6" x2="6" y1="11" y2="13"></line>',
+                    'battery-warning':
+                        '<path d="M14 7h2a2 2 0 0 1 2 2v6c0 1-1 2-2 2h-2"></path><path d="M6 7H4a2 2 0 0 0-2 2v6c0 1 1 2 2 2h2"></path><line x1="22" x2="22" y1="11" y2="13"></line><line x1="10" x2="10" y1="7" y2="13"></line><line x1="10" x2="10" y1="17" y2="17.01"></line>',
+                };
+                // Matches the attributes Lucide's own createIcons() emitted, so the rows are
+                // drawn exactly as before.
+                const batterySvg = (name, cls) => {
+                    const body = BATTERY_ICONS[name];
+                    if (!body) return '';
+                    return '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
+                         + 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+                         + `stroke-linecap="round" stroke-linejoin="round" class="${cls}">${body}</svg>`;
+                };
+
                 const qButton = document.getElementById('quality-button');
                 const qCurrent = document.getElementById('quality-current');
                 const qMenu = document.getElementById('quality-menu');
@@ -4915,9 +5005,9 @@
                     row.className = 'quality-row' + (key === QUALITY ? ' active' : '');
                     row.dataset.tier = key;
                     // qualIcon is a drop-in file from assets/images/ (served next to the HTML under
-                    // images/). The battery icon stays a Lucide glyph.
+                    // images/). The battery glyph comes from BATTERY_ICONS above.
                     row.innerHTML =
-                        `<img class="q-icon" src="images/${mode.qualIcon}" alt=""><span>${mode.label}</span>` + (isMobile ? `<i data-lucide="${mode.battery}" class="w-4 h-4 ml-auto pl-4"></i>` : '');
+                        `<img class="q-icon" src="images/${mode.qualIcon}" alt=""><span>${mode.label}</span>` + (isMobile ? batterySvg(mode.battery, 'w-4 h-4 ml-auto pl-4') : '');
                     row.addEventListener('click', (event) => {
                         event.stopPropagation();
                         qMenu.classList.add('hidden');
@@ -4936,8 +5026,6 @@
                     if (!topCenter.contains(event.target)) qMenu.classList.add('hidden');
                 });
 
-                // Render the battery icon + row icons we just injected.
-                if (typeof lucide !== 'undefined') lucide.createIcons();
             }
 
             // --- Android TV / Google TV: D-pad remote control ---
@@ -4967,12 +5055,12 @@
                     if (sliderContainer) sliderContainer.style.display = 'flex';
                     if (birdChase) birdChase.style.display = 'none';
                     setReadoutPinned(true);
-                    birdSlider.min = 0;
+                    birdSlider.min = BIRD_SLIDER_MIN;
                     birdSlider.step = 1;
                     updateSliderMax();
                     const max = parseFloat(birdSlider.max) || 1000;
                     const cur = birdCountToSlider(userBirdCount);
-                    const nextVal = Math.min(max, Math.max(0, cur + dir * max * 0.08)); // ~8% of range per press
+                    const nextVal = Math.min(max, Math.max(BIRD_SLIDER_MIN, cur + dir * max * 0.08)); // ~8% of range per press
                     userBirdCount = sliderToBirdCount(nextVal);
                     PRETTY_MODE = false;        // manual adjustment breaks pretty mode (matches the slider)
                     PERF_CAP_HIT = false;       // allow growing again after a manual change
@@ -6476,8 +6564,8 @@ ${initNearestCode}
                     // We add a small random jitter to the sampling index to prevent "striping"
                     // and ensure that over time, every bird is eventually seen.
                     // The array is kept Morton-sorted, so texels next to mine hold birds next to me
-                    // in space. Most of the budget reads that window directly; the remainder stays
-                    // random, to catch neighbours the Z-order curve happens to split across a seam.
+                    // in space, and the budget reads that window directly. A check the window leaves
+                    // over (NEIGHBOR_RANDOM_PROBES, or an odd maxChecks) reads a random bird instead.
                     float checkIdx;
                     if (uUseWindow > 0.5 && i < WINDOW_CHECKS) {
                         if (WINDOW_MULTISCALE < 0.5 || fi < float(WINDOW_NEAR_CHECKS)) {
@@ -8041,6 +8129,7 @@ ${ID_HASH_GLSL}
             uniform float uGlobalFade;
             uniform float uRevealEdge;
             uniform float uRevealBand;
+            uniform float uRevealCount;
             uniform float time;
             uniform vec2 resolution;
             uniform float uBirdBlur;
@@ -8145,11 +8234,13 @@ ${DEBUG_DISTRACT ? `
                 // opaque trailing edge and can't fade via the rolling band - ease in over time.
                 vAlpha *= uGlobalFade;
 
-                // Cold-start reveal (see START_REVEAL_SECONDS): a second ramp on the same spawn
-                // IDs, sweeping up from zero while every bird is already flying. Multiplied in
-                // rather than folded into the edge above, so a shrink's fade-out at the top and
-                // this fade-in from the bottom never fight. Out of reach (factor 1) otherwise.
-                vAlpha *= clamp((uRevealEdge - spawnId) / max(1.0, uRevealBand), 0.0, 1.0);
+                // Cold-start reveal (see START_REVEAL_SECONDS): a second ramp on the starting
+                // flock's spawn IDs (below uRevealCount), sweeping up from zero while every bird
+                // is already flying. Multiplied in rather than folded into the edge above, so a
+                // shrink's fade-out at the top and this fade-in from the bottom never fight. The
+                // birds the edge grows in above the starting flock fade in at the edge alone, so
+                // the growth need not wait for the reveal. Factor 1 otherwise.
+                if (spawnId < uRevealCount) vAlpha *= clamp((uRevealEdge - spawnId) / max(1.0, uRevealBand), 0.0, 1.0);
 
                 // -- Bird inspection --
                 // Identity check against the selection; spawn IDs are exact integers in a
@@ -9737,6 +9828,7 @@ ${DEBUG_DISTRACT ? `
                     uGlobalFade: { value: 0.0 }, // ramps 0->1 on a fresh start to fade the flock in
                     uRevealEdge: { value: REVEAL_DONE }, // cold-start reveal ramp, see START_REVEAL_SECONDS
                     uRevealBand: { value: 1.0 },
+                    uRevealCount: { value: 0.0 },        // the spawn IDs it covers: the starting flock
                     time: { value: 0.0 },
                     resolution: { value: new THREE.Vector2(WIDTH, WIDTH) },
                     uLightPos: { value: SUN_POSITION }, // Directional light postion
@@ -10363,13 +10455,13 @@ ${DEBUG_DISTRACT ? `
                         const fw = Math.max(1, u.uFadeWindow.value);
                         const maxB = u.uMaxBoids.value;
                         const gf = u.uGlobalFade.value;
-                        const rvE = u.uRevealEdge.value, rvB = Math.max(1, u.uRevealBand.value);
+                        const rvE = u.uRevealEdge.value, rvB = Math.max(1, u.uRevealBand.value), rvC = u.uRevealCount.value;
                         const rec = new Map();
                         for (let i = 0; i < WIDTH * rows; i++) {
                             const id = buf[i * 4 + 3];
                             if (!isFinite(id) || id >= maxB) continue;
                             const a = Math.min(1, Math.max(0, (act - id) / fw)) * gf
-                                    * Math.min(1, Math.max(0, (rvE - id) / rvB));
+                                    * (id < rvC ? Math.min(1, Math.max(0, (rvE - id) / rvB)) : 1);
                             v.set(buf[i*4], buf[i*4+1], buf[i*4+2]).project(camera);
                             rec.set(id, { a: a, cut: i >= inst,
                                 off: Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z < -1 || v.z > 1 });
@@ -10479,6 +10571,7 @@ ${DEBUG_DISTRACT ? `
             uniform float uGlobalFade;
             uniform float uRevealEdge;
             uniform float uRevealBand;
+            uniform float uRevealCount;
             uniform float uBirdSize;
             uniform vec2 uTapNdc;
             uniform vec2 uScreenPx;
@@ -10507,7 +10600,7 @@ ${DEBUG_DISTRACT ? `
                     //    keeps the candidate nearest the camera. --
                     if (aSlot > 0.5) return;
                     float alpha = clamp((uActiveBoids - spawnId) / max(1.0, uFadeWindow), 0.0, 1.0) * uGlobalFade
-                                * clamp((uRevealEdge - spawnId) / max(1.0, uRevealBand), 0.0, 1.0);
+                                * (spawnId < uRevealCount ? clamp((uRevealEdge - spawnId) / max(1.0, uRevealBand), 0.0, 1.0) : 1.0);
                     if (spawnId >= uMaxBoids || alpha < uMinAlpha) return;
                     vec4 viewPos = viewMatrix * vec4(pos, 1.0);
                     vec4 clipPos = projectionMatrix * viewPos;
@@ -10636,6 +10729,7 @@ ${DEBUG_DISTRACT ? `
                         uGlobalFade: { value: 1.0 },
                         uRevealEdge: { value: REVEAL_DONE },
                         uRevealBand: { value: 1.0 },
+                        uRevealCount: { value: 0.0 },
                         uBirdSize: { value: 1.0 },
                         uTapNdc: { value: new THREE.Vector2() },
                         uScreenPx: { value: new THREE.Vector2(1, 1) },
@@ -10940,6 +11034,7 @@ ${DEBUG_DISTRACT ? `
             u.uGlobalFade.value = material.uniforms.uGlobalFade.value;
             u.uRevealEdge.value = material.uniforms.uRevealEdge.value;
             u.uRevealBand.value = material.uniforms.uRevealBand.value;
+            u.uRevealCount.value = material.uniforms.uRevealCount.value;
             u.uBirdSize.value = material.uniforms.uBirdSize.value;
             u.uSelectedId.value = inspectSelectedId;
             inspectPickPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
@@ -11179,10 +11274,13 @@ ${DEBUG_DISTRACT ? `
         let lastFlockHealth = 0;
 
         // ?debug's PRECISION row. How this GPU computes mediump and lowp floats - mantissa bits:
-        // 23 is fp32, 10 is half precision - and a float texture read back through a sampler
-        // declared the way our shaders declare one, then through an explicitly lowp one. Spawn
-        // IDs only survive the first if it reads at full precision (see
-        // ShaderMaterial.prototype.onBeforeCompile); the second shows what this GPU does without.
+        // 23 is fp32, 10 is half precision - then a float texture read back the way the position
+        // and velocity shaders read the flock, texture2D at texel centres: through a sampler
+        // declared the way ours are, and through an explicitly lowp one. Spawn IDs only survive
+        // if the first reads exact (see ShaderMaterial.prototype.onBeforeCompile). The second is
+        // for comparison: 2049 -> 2048 there means this GPU reads a lowp sampler at half
+        // precision. It used to read with texelFetch, which came back exact through a lowp
+        // sampler on the very Adreno 740 that had rounded the flock.
         function samplerPrecisionReport() {
             const gl = renderer.getContext();
             const bits = (shader, type) => {
@@ -11203,7 +11301,7 @@ ${DEBUG_DISTRACT ? `
             const out = new Float32Array(values.length);
             const readThrough = (declaration) => {
                 const m = gpuCompute.createShaderMaterial(declaration +
-                    '\nvoid main() { gl_FragColor = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); }', { uTex: { value: tex } });
+                    '\nvoid main() { gl_FragColor = texture2D(uTex, gl_FragCoord.xy / vec2(2.0, 1.0)); }', { uTex: { value: tex } });
                 gpuCompute.doRenderTarget(m, target);
                 renderer.readRenderTargetPixels(target, 0, 0, 2, 1, out);
                 m.dispose();
@@ -11370,10 +11468,12 @@ ${DEBUG_DISTRACT ? `
 
                         // Hold the flock at 0 (empty sky) until a fresh start goes live (see
                         // birdFadeInAfter), and for as long as the device probe has yet to run.
-                        // A cold start's growth also waits for its reveal: the starting flock fades
-                        // in first, and the edge grows it once every one of those birds is in. A
-                        // shrink does not wait; the reveal was built to run alongside one.
-                        if (now >= birdFadeInAfter && !deviceProbePending && !(startRevealCount > 0 && edgeDist > 0)) {
+                        // A cold start grows from the moment it goes live, while its starting
+                        // flock is still fading in: the reveal covers only those birds' spawn IDs
+                        // (uRevealCount), and the ones the edge adds above them fade in at the
+                        // edge. It used to wait for the reveal, which held a phone at 250 birds for
+                        // the reveal's whole ten seconds after the calibration bar had gone.
+                        if (now >= birdFadeInAfter && !deviceProbePending) {
                             // Move the leading edge toward the target. Speed (birds/second) is a
                             // fraction of the CURRENT shown count - so growth accelerates as the flock
                             // grows and shrinking eases off as it empties - with an absolute floor so
@@ -11419,17 +11519,18 @@ ${DEBUG_DISTRACT ? `
                             Math.max(1, Math.ceil(smoothActiveBoids + simLookahead)));
 
                         // Cold-start reveal (see START_REVEAL_SECONDS). Every bird is already
-                        // flying; what sweeps up the spawn IDs is only their visibility, as a
-                        // second ramp the shader multiplies in (uRevealEdge / uRevealBand). A
-                        // product rather than a second edge, so if the governor shrinks the flock
-                        // meanwhile, its fade-out at the top and this fade-in from the bottom
-                        // never fight. The sweep runs on past the top bird so each one gets the
-                        // full START_REVEAL_BIRD_FADE, then parks out of reach.
+                        // flying; what sweeps up the starting flock's spawn IDs is only their
+                        // visibility, as a second ramp the shader multiplies in (uRevealEdge /
+                        // uRevealBand, below uRevealCount). A product rather than a second edge, so
+                        // if the governor shrinks the flock meanwhile, its fade-out at the top and
+                        // this fade-in from the bottom never fight. The sweep runs on past the top
+                        // starting bird so each one gets the full START_REVEAL_BIRD_FADE, then parks
+                        // out of reach.
                         if (startRevealCount > 0) {
                             const revealRate = startRevealCount / (START_REVEAL_SECONDS - START_REVEAL_BIRD_FADE);
                             startRevealBand = revealRate * START_REVEAL_BIRD_FADE;
                             startRevealEdge = revealRate * Math.max(0, now - birdFadeInAfter) / 1000;
-                            if (startRevealEdge >= Math.max(startRevealCount, smoothActiveBoids) + startRevealBand) {
+                            if (startRevealEdge >= startRevealCount + startRevealBand) {
                                 startRevealCount = 0;
                                 startRevealEdge = REVEAL_DONE;
                                 startRevealBand = 1.0;
@@ -11817,10 +11918,10 @@ ${DEBUG_DISTRACT ? `
                             const stepMore = MORE_BIRDS / 2;
                             const stepLess = LESS_BIRDS / 2;
 
-                            if (fps < MIN_FPS && activeBoids > 1000) {
+                            if (fps < MIN_FPS && activeBoids > MIN_BIRDS) {
                                 // Only set performance cap if the user hasn't interacted recently (within 5 seconds)
                                 if (performance.now() - lastUserInteractionTime > 5000) {
-                                    activeBoids = Math.max(1000, activeBoids - stepLess);
+                                    activeBoids = Math.max(MIN_BIRDS, activeBoids - stepLess);
                                     PERF_CAP_HIT = true;
                                     PERF_CAP_BIRDS = activeBoids;
                                     updateSliderMax();
@@ -11903,6 +12004,7 @@ ${DEBUG_DISTRACT ? `
                         m.uniforms.uGlobalFade.value = globalFade;
                         m.uniforms.uRevealEdge.value = startRevealEdge;
                         m.uniforms.uRevealBand.value = startRevealBand;
+                        m.uniforms.uRevealCount.value = startRevealCount;
                     }
                 });
 
@@ -12384,13 +12486,14 @@ ${DEBUG_DISTRACT ? `
             return (tier || flock) ? { tier, flock } : null;
         }
 
-        // A run with nothing to probe takes the flock an earlier probe found: its cap, if that
-        // flock did not fit.
+        // A run with nothing to probe takes the flock an earlier probe found: the governor's cap
+        // starts at the pretty flock if that fitted, or at its cap if it did not - as it does
+        // after a probe (see deviceProbeFinish).
         function applyKnownFlock() {
             if (!DEVICE_PROBE || !PRETTY_MODE || URL_BIRD_COUNT !== null) return;
             const f = knownFlock(prettyBirdsNow());
             if (!f) return;
-            if (f.cap !== undefined) activeBoids = Math.min(activeBoids, f.cap);
+            activeBoids = f.cap !== undefined ? f.cap : Math.max(activeBoids, Math.round(prettyBirdsNow()));
             deviceProbeResult = { stored: true, tier: QUALITY, want: f.want, cap: f.cap, steps: [] };
             const el = document.getElementById('val-device');
             if (el) el.textContent = `stored ${QUALITY} ${f.want}` + (f.cap !== undefined ? ` cap ${f.cap}` : '');
@@ -12438,23 +12541,27 @@ ${DEBUG_DISTRACT ? `
             updateDynamicParameters();
         }
 
-        // A count to time, and the frames timed at it so far. Its clock sits past the old start's
-        // global fade too, so every bird is drawn at full cost either way.
-        function deviceProbePoint(n) {
+        // A count to time (see DEVICE_PROBE_WARM_MS): warming for warmMs, then timed in windows.
+        // Its clock sits past the old start's global fade too, so every bird is drawn at full cost
+        // either way.
+        function deviceProbePoint(n, warmMs) {
             deviceProbeSetCount(n);
-            return { n, now: performance.now() + BIRD_FADE_SECONDS * 1000, carry: 0, frames: 0, times: [] };
+            return { n, now: performance.now() + BIRD_FADE_SECONDS * 1000, carry: 0, frames: 0,
+                     warmMs, warmFrom: performance.now(), timing: false, windowFrom: 0, windowFrames: 0, windows: [] };
         }
 
-        // One frame at the point's count, timed from its start to a one-pixel readback: that
-        // frame's physics steps (as many per frame as the loop runs at DEVICE_PROBE_FPS) and one
-        // rendered frame into the scratch target - and the readback cannot return before the GPU
-        // has finished everything the composite depends on, i.e. the whole frame. The first frame
-        // at a count is not timed: it is where the compute shaders compile. A count is done after
-        // DEVICE_PROBE_FRAMES timed frames, or early once they pass DEVICE_PROBE_POINT_MAX_MS:
-        // two are enough once they have taken the point's time, and one is enough if it took all
-        // of it alone - precision is no use that far over budget. True once the count is done.
-        function deviceProbeTimeFrame(pt, target) {
-            const t0 = performance.now();
+        // Waits for the GPU to finish everything drawn so far: a one-pixel readback of the scratch
+        // target can only return once the composite into it - and so the whole frame - is done.
+        function deviceProbeSync(target) {
+            renderer.readRenderTargetPixels(target, 0, 0, 1, 1, _probePixel);
+        }
+
+        // One frame at the point's count: the physics steps a frame runs at DEVICE_PROBE_FPS and
+        // one rendered frame into the scratch target, read back only where a warm-up or a window
+        // ends (see DEVICE_PROBE_WARM_MS). A window's cost per frame is from the readback before
+        // its first frame to the readback after its last - the frames as the display paced them,
+        // and whatever GPU work was still behind them. True once the count is done.
+        function deviceProbeFrame(pt, target, budgetMs) {
             pt.carry += (1000 / PHYSICS_STEP) / DEVICE_PROBE_FPS;
             while (pt.carry >= 1) {
                 pt.carry -= 1;
@@ -12463,22 +12570,34 @@ ${DEBUG_DISTRACT ? `
             }
             sortWorkPending = true;
             renderFrame(pt.now, PHYSICS_STEP, target);
-            renderer.readRenderTargetPixels(target, 0, 0, 1, 1, _probePixel);
-            if (pt.frames++ === 0) return false;
-            pt.times.push(performance.now() - t0);
-            const spent = pt.times.reduce((a, b) => a + b, 0);
-            return pt.times.length >= DEVICE_PROBE_FRAMES ||
-                (spent > DEVICE_PROBE_POINT_MAX_MS && (pt.times.length >= 2 || pt.times[0] > DEVICE_PROBE_POINT_MAX_MS));
+            pt.frames++;
+            if (!pt.timing) {
+                if (performance.now() - pt.warmFrom < pt.warmMs) return false;
+                deviceProbeSync(target);
+                pt.timing = true;
+                pt.windowFrom = performance.now();
+                return false;
+            }
+            pt.windowFrames++;
+            if (pt.windowFrames < DEVICE_PROBE_WINDOW_FRAMES &&
+                performance.now() - pt.windowFrom <= DEVICE_PROBE_WINDOW_MAX_MS) return false;
+            deviceProbeSync(target);
+            const end = performance.now();
+            const ms = (end - pt.windowFrom) / pt.windowFrames;
+            pt.windows.push(ms);
+            pt.windowFrom = end;
+            pt.windowFrames = 0;
+            const n = pt.windows.length;
+            if (ms >= 2 * budgetMs || n >= DEVICE_PROBE_MAX_WINDOWS) return true;
+            if (n < DEVICE_PROBE_MIN_WINDOWS) return false;
+            return ms > Math.min(...pt.windows.slice(0, -1)) * 0.95;
         }
 
-        // A finished count's cost, in ms: the mean of its timed frames within 1.5x of their
-        // median, so a stray hitch is dropped while the frames that carry an extra physics step
-        // are not.
+        // A finished count's cost, in ms per frame: its fastest window. The slower ones are the
+        // clocks still rising, or a hitch from something else on the device - the loop flies at
+        // the device's pace, and the governor answers for anything slower that lasts.
         function deviceProbePointResult(pt) {
-            const sorted = pt.times.slice().sort((a, b) => a - b);
-            const median = sorted[(sorted.length - 1) >> 1];
-            const kept = pt.times.filter(ms => ms <= median * 1.5);
-            return { n: pt.n, ms: kept.reduce((a, b) => a + b, 0) / kept.length, frames: pt.times.length };
+            return { n: pt.n, ms: Math.min(...pt.windows), frames: pt.frames, windows: pt.windows };
         }
 
         // The highest tier below the running one that the probe expects to fly `want` birds (scaled
@@ -12505,13 +12624,13 @@ ${DEBUG_DISTRACT ? `
         function deviceProbeAfterPoint(st) {
             const { plan, r } = st, step = st.step, budget = r.budgetMs, want = step.want;
             const hi = step.points[0], lo = step.points[1];
-            const floor = Math.min(DEVICE_PROBE_MIN_BIRDS, want);
+            const floor = Math.min(MIN_BIRDS, want);
             if (!lo) {
                 step.fits = hi.ms <= budget;
                 if (step.fits) return {};
                 const lowN = Math.max(Math.min(256, Math.round(want / 2)), Math.round(want / 4));
                 if (Math.max(hi.ms, 1e-3) / want * floor < budget && lowN < want) {
-                    st.point = deviceProbePoint(lowN);
+                    st.point = deviceProbePoint(lowN, DEVICE_PROBE_WARM_MS);
                     return { more: true };
                 }
             }
@@ -12533,9 +12652,9 @@ ${DEBUG_DISTRACT ? `
             if (plan.tier && QUALITY !== 'low') return { next: deviceProbePickTier(fixedMs, perBirdMs, want, plan.flock) };
             if (plan.flock) {
                 // The tier stays and cannot fly the pretty flock, so the count gives: the
-                // governor's cap comes down to what fits, and the flock grows that far.
+                // governor's cap is set to what fits, and the flock grows that far.
                 const cap = Math.round(Math.max(floor, Math.min(want, (budget - fixedMs) / perBirdMs)));
-                activeBoids = Math.min(activeBoids, cap);
+                activeBoids = cap;
                 r.cap = cap;
             }
             return {};
@@ -12590,9 +12709,9 @@ ${DEBUG_DISTRACT ? `
                     const want = Math.max(1, Math.round(plan.flock ? PRETTY_BIRDS : userBirdCount));
                     st.step = { tier: QUALITY, want, points: [] };
                     r.steps.push(st.step);
-                    st.point = deviceProbePoint(want);
+                    st.point = deviceProbePoint(want, r.steps.length === 1 ? DEVICE_PROBE_FIRST_WARM_MS : DEVICE_PROBE_WARM_MS);
                 }
-                const counted = deviceProbeTimeFrame(st.point, st.target);
+                const counted = deviceProbeFrame(st.point, st.target, r.budgetMs);
                 advanceCalibration();
                 if (counted) {
                     st.step.points.push(deviceProbePointResult(st.point));
@@ -12642,6 +12761,13 @@ ${DEBUG_DISTRACT ? `
                 r.want = last ? last.want : 0;
                 r.fits = !!(last && last.fits);
                 r.ms = Math.round(performance.now() - st.t0);
+                // The governor's cap starts at what the probe timed: the flock it found fits here
+                // (or the cap it found, above). FPS_CAP_START is a guess for a device nobody has
+                // measured - on a phone a tenth of MAX_BIRDS, 6,554, under most pretty flocks - and
+                // starting there capped the edge until the governor's own window had measured the
+                // frame rate and climbed at 5% of the flock a second, well after the probe had
+                // timed the whole flock.
+                if (!r.error && r.fits) activeBoids = Math.max(activeBoids, r.want);
                 // On a first run the tier it ends on is the device's from now on, whether it flew
                 // the pretty flock there or reached Low trying.
                 if (!r.error) {
@@ -12657,14 +12783,16 @@ ${DEBUG_DISTRACT ? `
                 const timed = r.steps.filter(s => s.points.length);
                 console.info(`Starlings device probe (${r.ms} ms; ${DEVICE_PROBE_FPS} fps is ${budget.toFixed(1)} ms): ` +
                     timed.map(s => `${QUALITY_MODES[s.tier].label} ${n(s.want)} birds in ${s.points[0].ms.toFixed(1)} ms` +
+                        ` (windows ${s.points[0].windows.map(w => w.toFixed(1)).join(', ')})` +
                         (s.fits || s.fixedMs === undefined ? '' : ` (${s.fixedMs.toFixed(1)} ms + ${s.perBirdUs.toFixed(2)} us/bird)`)).join(' > ') +
                     (r.error ? ` - failed: ${r.error}` : '') +
                     (r.fits ? ` - ${Q.label} flies the pretty flock` : '') +
                     (r.cap !== undefined ? ` - flock capped at ${n(r.cap)}` : ''));
                 const el = document.getElementById('val-device');
                 if (el) el.textContent = (r.error ? 'probe failed ' : '') +
-                    timed.map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms`).join(' > ') +
-                    (r.cap !== undefined ? ` cap ${n(r.cap)}` : '');
+                    timed.map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms ` +
+                        `[${s.points[0].windows.map(w => w.toFixed(1)).join(' ')}]`).join(' > ') +
+                    (r.cap !== undefined ? ` cap ${n(r.cap)}` : '') + ` in ${r.ms}ms`;
             }
 
             // Live once the bar has gone, on a clean clock: the probe's frames were long, and
