@@ -1610,6 +1610,11 @@
         // The same 250 a cold start goes live with (STARTING_BIRDS). The governor and the probe
         // used to stop at 1,000, the slider at a single bird.
         const MIN_BIRDS = 250;
+        // The lowest the bird slider's top end goes. While the frame-rate governor holds a cap, the
+        // slider ends at the cap (see updateSliderMax) - but never below this. A low cap would
+        // otherwise shrink the whole track to a sliver, and at the governor's floor (MIN_BIRDS, the
+        // slider's own minimum) leave none at all; moving the slider is what lifts the cap.
+        const BIRD_SLIDER_MAX_FLOOR = 5000;
         let LESS_BIRDS = isMobile ? 100 : 500; // Dynamically set by LESS_BIRDS_PCT below.
         let MORE_BIRDS = isMobile ? 800 : 4000; // Dynamically set by MORE_BIRDS_PCT below.
         const LESS_BIRDS_PCT = 0.01; // Reduce birds by this many per second when below MIN_FPS_PCT.
@@ -3516,8 +3521,11 @@
             if (val >= 1000) return MAX_BIRDS;
             return Math.max(MIN_BIRDS, Math.round(MAX_BIRDS * (Math.max(0, val) / 1000) ** 2));
         }
-        // The slider value at its floor.
-        const BIRD_SLIDER_MIN = birdCountToSlider(MIN_BIRDS);
+        // The slider value at its floor, rounded down to a whole step: the slider steps by 1 from
+        // its min, so a fractional min would put every step - the far right included - off the
+        // whole numbers, and the far right would fall just short of 1000 (MAX_BIRDS). Rounded
+        // down, sliderToBirdCount lifts the floor's own value back to MIN_BIRDS.
+        const BIRD_SLIDER_MIN = Math.floor(birdCountToSlider(MIN_BIRDS));
 
         let scene, camera, renderer;
         let gpuCompute;
@@ -4423,14 +4431,13 @@
             return Math.max(1, userBirdCount * (1 - POWER_SAVE_MAX_BIRD_CUT * share));
         }
 
+        // While the governor holds a cap, the slider's top end follows it, so the track shows how far
+        // this device goes - but never below BIRD_SLIDER_MAX_FLOOR birds.
         function updateSliderMax() {
             const birdSlider = document.getElementById('bird-slider');
             if (birdSlider) {
                 if (PERF_CAP_HIT) {
-                    // At least one step of travel, even with the governor at its floor (MIN_BIRDS,
-                    // the slider's own): moving the slider is what lifts the cap (see its input
-                    // handler), and a slider with no travel cannot be moved.
-                    birdSlider.max = Math.max(birdCountToSlider(PERF_CAP_BIRDS), BIRD_SLIDER_MIN + 1);
+                    birdSlider.max = birdCountToSlider(Math.min(MAX_BIRDS, Math.max(PERF_CAP_BIRDS, BIRD_SLIDER_MAX_FLOOR)));
                 } else {
                     birdSlider.max = 1000;
                 }
