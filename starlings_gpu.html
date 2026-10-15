@@ -6483,8 +6483,8 @@ ${initNearestCode}
                     // We add a small random jitter to the sampling index to prevent "striping"
                     // and ensure that over time, every bird is eventually seen.
                     // The array is kept Morton-sorted, so texels next to mine hold birds next to me
-                    // in space. Most of the budget reads that window directly; the remainder stays
-                    // random, to catch neighbours the Z-order curve happens to split across a seam.
+                    // in space, and the budget reads that window directly. A check the window leaves
+                    // over (NEIGHBOR_RANDOM_PROBES, or an odd maxChecks) reads a random bird instead.
                     float checkIdx;
                     if (uUseWindow > 0.5 && i < WINDOW_CHECKS) {
                         if (WINDOW_MULTISCALE < 0.5 || fi < float(WINDOW_NEAR_CHECKS)) {
