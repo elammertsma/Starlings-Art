@@ -95,9 +95,15 @@
     <!-- The library <script> tags now live at the bottom of <body> so they don't block first paint
          (letting the backdrop photo appear right away). These preload hints start the heavy downloads
          immediately and same-origin, so the scripts are already cached when the parser reaches them.
-         The backdrop is fetched at high priority so the user sees the scene before the flock loads. -->
-    <link rel="preload" as="image" href="Kinderdijk.webp" fetchpriority="high">
+         The backdrop is fetched at high priority so the user sees the scene before the flock loads.
+         crossorigin matches #backdrop-photo and the copy WebGL draws (see init), so all three share
+         this one download: a request in another mode cannot reuse a preload, and fetches again. -->
+    <link rel="preload" as="image" href="Kinderdijk.webp" fetchpriority="high" crossorigin="anonymous">
     <link rel="preload" as="script" href="vendor/three.min.js">
+    <!-- Before the first paint: the live wallpaper never shows the loading bar (see #loading). -->
+    <script>
+        if (new URLSearchParams(location.search).has('wallpaper')) document.documentElement.classList.add('wallpaper');
+    </script>
     <style>
         body, html {
             margin: 0;
@@ -115,16 +121,33 @@
             top: 0;
             left: 0;
             z-index: 1;
-            /* Paint the backdrop photo immediately as a plain CSS image, so the scene is on screen
-               while three.js and the flock load. The WebGL canvas is transparent (renderer alpha:true)
-               until its first frame, which draws this same image as scene.background. cover + center
-               match updateBackgroundCover()'s math, so the CSS-to-WebGL handoff is seamless and the
-               birds simply fade in on top a moment later. */
-            background-image: url('Kinderdijk.webp');
-            background-size: cover;
-            background-position: center;
-            background-repeat: no-repeat;
         }
+        /* The backdrop, under the WebGL canvas, which is transparent (renderer alpha:true) until
+           its first frame draws the same photo as scene.background. In the first paint, before
+           anything has downloaded, it is a 64 x 36 thumbnail of the photo inlined here, blurred by
+           the SVG it sits in (552 bytes; blurring at the size it is drawn, where a pre-blurred
+           image scaled up 20-fold shows its pixel grid). The photo itself, #backdrop-photo, fades
+           in over it once it has decoded. cover + center are updateBackgroundCover()'s math, so
+           the handoff to WebGL is seamless and the birds simply fade in on top. */
+        #backdrop {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            overflow: hidden;
+            background: #000 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 36' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='1'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='1 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cimage width='64' height='36' preserveAspectRatio='none' filter='url(%23b)' href='data:image/webp;base64,UklGRiACAABXRUJQVlA4IBQCAAAQDACdASpAACQAPrVGnksnIyKhrVZtsOAWiWwAnTL2hPlK/NwIu7vP/gm8jeLzT96Zjif0CQKYuojZTaoBIkNUWUtdgtTKxyC+6Kz4sLoqoF28KUErcfCzO2pLpDBn+n+8JQGS5yFb6WAA/vrskZK5tQDXZd3fjc81zpJ0WGHgcqByAC8pOSGDI1+rAsy7TssL+Lj63hU1DZ5sKTjhUpN092rSz8ITmuBALA9ljRLixyxbWje3fX0o0LQpIvx3gXC/u2k1MqhLYRQpIYoEllLIFlA1gkSPhgJOEJgxuq4GQ4fH7BYTmrs5xP5DM6adhRu31api0NGOj4nPWFabX+Ysh4FUO2is+Dc7hJ8YWuiz4XMTUgsJth6nnsqC8jL+jO0IuT+l1M71o10VETNQDS8GPjujtpdJlKmeSHTCQ8kpf4JM+IDhAmlOpuJe/7SAMNqZ9atlciEqS5Gv2ySHPFqDN/3vn8AxiR0CuuXTKkJ9UJ/1FI+cxZ8HJaL7/7ElqH1uDhLsbnnCQkNzSA4yTsNe3QBWLvThiJ+U8io0UXDr56iZMNnN+PQFYtXe/zGVs6kKiRFXr6mEOWmhZ5L1raEyhT5WZ3KdYD0k7Y6zz7t9jvebvKPTm6CTzTZbe1zrcJc+5FMtVYRDsevZcnHGujULM3ICRtWuVdDAlTZhNTo5bApsHdUnLuGe43Gep3EyqvxinuAA'/%3E%3C/svg%3E") center / cover no-repeat;
+        }
+        #backdrop-photo {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center;
+            opacity: 0;
+            transition: opacity 0.4s;
+        }
+        /* Set by the script after the img, once it has decoded - in the first paint already, when
+           the photo comes from the cache. */
+        #backdrop-photo.ready { opacity: 1; }
         #ui-container {
             position: absolute;
             top: 0;
@@ -197,13 +220,13 @@
             align-items: center;
         }
         /* Unified translucent panel styling shared by the slider container and the info modal */
-        #slider-background, #speed-slider-background, #info-modal {
+        #slider-background, #speed-slider-background, #quality-options, #info-modal {
             background: rgba(255, 216, 184, 0.2);
             backdrop-filter: blur(4px);
             -webkit-backdrop-filter: blur(4px);
             border: 1px solid rgba(255, 216, 184, 0.3);
         }
-        #slider-background, #speed-slider-background {
+        #slider-background, #speed-slider-background, #quality-options {
             padding: 8px 12px;
             align-items: center;
         }
@@ -459,71 +482,48 @@
         #debug-copy:active {
             background: rgba(255, 216, 184, 0.15);
         }
-        /* Quality selector (mobile): top-center, below the notch. Shown via JS only on mobile. */
-        #ui-top-center {
-            position: absolute;
-            top: calc(env(safe-area-inset-top, 0px) + 12px);
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 20;
-            display: none; /* JS flips to flex only in the mobile app (not wallpaper/desktop) */
-            flex-direction: column;
+        /* Quality: a row of the four tiers in the bottom-left settings, above the speed slider,
+           and shown with it (see setSettingsRowsVisible). One icon per tier on a panel like the
+           sliders' below it, and exactly as wide; the tier in force at full opacity, the others
+           faded. Built from QUALITY_MODES by the load handler. */
+        #quality-row {
+            display: none;
             align-items: center;
-            gap: 6px;
-            opacity: 0;
-            transition: opacity 0.4s;
         }
-        /* Translucent gold pills, matching the info modal / slider panel styling */
-        .quality-pill {
+        #quality-icon {
             display: flex;
-            align-items: center;
-            gap: 6px;
-            padding: 6px 6px 6px 12px;
-            border-radius: 8px;
-            background: rgba(255, 216, 184, 0.2);
-            backdrop-filter: blur(4px);
-            -webkit-backdrop-filter: blur(4px);
-            border: 1px solid rgba(255, 216, 184, 0.3);
-            color: rgba(255, 216, 184, 0.95);
-            font-size: 12px;
-            font-weight: bold;
-            text-shadow: 0 1px 2px rgba(0,0,0,0.8);
-            cursor: pointer;
+            color: rgba(255, 216, 184, 1.0);
+            opacity: 0.6;
         }
-        #quality-button { border: none; background: none; padding: 0; cursor: pointer; }
-        .quality-pill-label { opacity: 0.7; font-weight: normal; }
-        #quality-menu {
-            background: rgba(255, 216, 184, 0.2);
-            backdrop-filter: blur(4px);
-            -webkit-backdrop-filter: blur(4px);
-            border: 1px solid rgba(255, 216, 184, 0.3);
-            border-radius: 8px;
-            overflow: hidden;
-            min-width: 100px;
-            color: rgba(255, 216, 184, 0.95);
-            text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+        #quality-options {
+            /* The slider panels' width: their 120px input (#bird-slider), padding and border. */
+            width: calc(120px + 2 * 12px + 2px);
+            justify-content: space-between;
         }
-        #quality-menu.hidden { display: none; }
-        .quality-row {
+        .quality-option {
             display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 8px 14px;
+            padding: 0;
+            border: none;
+            background: none;
             cursor: pointer;
-            font-size: 13px;
-            transition: background 0.15s;
+            opacity: 0.4;
+            transition: opacity 0.15s;
         }
-        .quality-row:hover { background: rgba(255, 216, 184, 0.15); }
-        .quality-row.active { background: rgba(255, 216, 184, 0.3); font-weight: bold; }
+        .quality-option:hover { opacity: 0.7; }
+        .quality-option.active { opacity: 1; }
         /* Custom quality icons: drop-in SVG/PNG art from assets/images/, shown as-is. */
-        .q-icon { width: 18px; height: 18px; object-fit: contain; flex: none; }
-        /* Calibration bar: the device probe's progress, on a run that probes (see DEVICE_PROBE and
-           CALIBRATION_FADE_MS). A pill in the middle of the photo in the quality pill's gold - its
-           background and border for the track, its text colour for the fill. The fill is a
-           full-width pill slid in from the left, so both of its ends stay round at every width.
-           Only opacity and transform animate, which the compositor runs on its own: the bar
-           keeps moving while init() holds the main thread to build the shaders. */
-        #calibration {
+        .q-icon { width: 24px; height: 24px; object-fit: contain; flex: none; }
+        /* The loading bar (see LOADING_FADE_MS): from the first paint to the first bird, every
+           step of the start - the scripts, each shader built, the photo's upload, the device
+           probe, the flock's first frame - fills its share. A pill in the middle of the photo in
+           the slider panels' gold - their background and border for the track, their text colour
+           for the fill. The fill is a full-width pill slid in from the left, so both of its ends
+           stay round at every width. Only opacity and transform animate, which the compositor
+           runs on its own: the bar keeps moving while a step holds the main thread. It is up in
+           the first paint (the markup's "show"), and creeps on while the scripts download until
+           the script takes it over (see takeOverLoading). Never in the live wallpaper (the class
+           the head script sets), or without JavaScript (the noscript style). */
+        #loading {
             position: fixed;
             left: 50%;
             top: 50%;
@@ -537,32 +537,37 @@
             -webkit-backdrop-filter: blur(4px);
             border: 1px solid rgba(255, 216, 184, 0.3);
             box-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
-            opacity: 0;     /* the fades and the fill's steps are timed in JS - see showCalibration() */
+            opacity: 0;
             pointer-events: none;
             z-index: 5;
         }
-        #calibration.show { opacity: 1; }
-        #calibration-fill {
+        #loading.show {
+            opacity: 1;
+            animation: loading-in 0.4s ease-out;
+        }
+        .wallpaper #loading { display: none; }
+        #loading-fill {
             width: 100%;
             height: 100%;
             border-radius: inherit;
             background: rgba(255, 216, 184, 0.95);
             transform: translateX(-100%);
+            animation: loading-creep 4s cubic-bezier(0.25, 0.6, 0.35, 1) forwards;
         }
-        /* Bird inspection zoom panel: top-center, right below the quality selector. This DOM
-           element is only the FRAME - the same thin golden border and rounded corners as the
-           rest of the UI. The panel's content (the close-up of the selected bird over the
-           defocused backdrop) is rendered by WebGL into the canvas underneath, masked to the
-           same rounded rectangle, so the border sits flush on the picture. It deliberately
-           does NOT live inside #ui-top-center: that container auto-fades with the overlay,
-           and the panel must stay up as long as a bird is selected. JS refines `top` to sit
-           just under the live quality pill (this static value is the no-JS fallback). */
+        @keyframes loading-in { from { opacity: 0; } }
+        @keyframes loading-creep { to { transform: translateX(-88%); } }
+        /* Bird inspection zoom panel: top-center, below the notch. This DOM element is only the
+           FRAME - the same thin golden border and rounded corners as the rest of the UI. The
+           panel's content (the close-up of the selected bird over the defocused backdrop) is
+           rendered by WebGL into the canvas underneath, masked to the same rounded rectangle,
+           so the border sits flush on the picture. It does not live in an auto-fading overlay:
+           the panel must stay up as long as a bird is selected. */
         #zoom-panel {
             position: absolute;
-            top: calc(env(safe-area-inset-top, 0px) + 62px);
+            top: calc(env(safe-area-inset-top, 0px) + 12px);
             left: 50%;
             transform: translateX(-50%);
-            z-index: 15; /* over the canvas; under the quality menu (z 20) if it drops open */
+            z-index: 15; /* over the canvas; under the overlay controls (z 20) */
             display: none;
             width: clamp(150px, 40vw, 300px);
             aspect-ratio: 4 / 3;
@@ -572,6 +577,8 @@
             pointer-events: auto; /* swallow taps so the panel can't deselect through itself */
         }
     </style>
+    <!-- Without JavaScript: the photo as it loads, and no loading bar. -->
+    <noscript><style>#backdrop-photo { opacity: 1; } #loading { display: none; }</style></noscript>
 </head>
 <body>
 
@@ -588,10 +595,25 @@
         </p>
     </header>
 
+    <!-- The backdrop: the photo's blurred thumbnail in the first paint, the photo over it as soon
+         as it has decoded (see the #backdrop CSS). WebGL draws this same download (see init). -->
+    <div id="backdrop" aria-hidden="true"><img id="backdrop-photo" src="Kinderdijk.webp" alt=""
+         crossorigin="anonymous" fetchpriority="high" decoding="async"></div>
+    <script>
+        // Off the main thread: decode() resolves once the photo is ready to paint, and a photo
+        // that fails to load keeps its thumbnail. Ready already in the first paint when cached.
+        (function () {
+            var photo = document.getElementById('backdrop-photo');
+            var show = function () { if (photo.naturalWidth > 0) photo.classList.add('ready'); };
+            if (photo.decode) photo.decode().then(show, show);
+            else if (photo.complete) show();
+            else photo.addEventListener('load', show);
+        })();
+    </script>
     <div id="webgl-container"></div>
-    <!-- The device probe's progress, on a run that probes (see the #calibration CSS). -->
-    <div id="calibration" role="progressbar" aria-label="Calibrating for this device" hidden
-         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="calibration-fill"></div></div>
+    <!-- The start's progress, from the first paint to the first bird (see the #loading CSS). -->
+    <div id="loading" class="show" role="progressbar" aria-label="Loading"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="loading-fill"></div></div>
 
     <div id="ui-container" class="flex justify-between items-end">
         <div id="ui-top-left" class="flex pointer-events-auto">
@@ -624,19 +646,6 @@
             </div>
         </div>
 
-        <div id="ui-top-center" class="pointer-events-auto">
-            <div class="flex flex-row items-center gap-2">
-                <button id="quality-button" type="button" title="Rendering quality">
-                    <span class="quality-pill">
-                        <span class="quality-pill-label">Change Quality</span>
-                        <span id="quality-current">High</span>
-                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="m6 9 6 6 6-6"></path></svg>
-                    </span>
-                </button>
-            </div>
-            <div id="quality-menu" class="hidden"></div>
-        </div>
-
         <!-- Bird inspection zoom panel frame (content is drawn by WebGL beneath it; see the
              #zoom-panel CSS note). Shown only while a bird is selected. -->
         <div id="zoom-panel" title="Tap anywhere in the sky to deselect"></div>
@@ -644,10 +653,17 @@
         <div id="ui-bottom-left" class="relative z-20 pointer-events-auto flex flex-col items-start justify-start text-left group">
             <div class="flex flex-col gap-2 justify-start text-left items-left w-fit">
                 <div id="fps-counter" class="hidden group-hover:block">FPS: -- <br />Birds: -- </div>
+                <!-- Quality: one button per tier, built from QUALITY_MODES by the load handler. -->
+                <div id="quality-row" class="flex flex-row gap-2 justify-start items-center">
+                    <span id="quality-icon" title="Quality">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><path d="M10 8h4"></path><path d="M12 21v-9"></path><path d="M12 8V3"></path><path d="M17 16h4"></path><path d="M19 12V3"></path><path d="M19 21v-5"></path><path d="M3 14h4"></path><path d="M5 10V3"></path><path d="M5 21v-7"></path></svg>
+                    </span>
+                    <div id="quality-options" class="flex rounded-lg h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" role="group" aria-label="Quality"></div>
+                </div>
                 <div id="speed-row" class="flex flex-row gap-2 justify-start items-center">
                     <button id="speed-toggle" class="pr-0 rounded-lg" title="Adjust Speed">
                         <div class="flex flex-wrap overflow-hidden gap-2 items-center">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><path d="m12 14 4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path></svg>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><path d="M12 7v5l4 2"></path><path d="M16 8h5V3"></path><path d="m21 8-2.3-2.3A9.7 9.7 0 0 0 12 3a9 9 0 1 0 9 9"></path></svg>
                         </div>
                     </button>
 
@@ -672,7 +688,7 @@
                         <div id="slider-background" class="flex rounded-lg h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
                             <input type="range" id="bird-slider">
                         </div>
-                        <button id="pretty-toggle" class="flex rounded-lg block" title="Reset Bird Count">
+                        <button id="pretty-toggle" class="flex rounded-lg block" title="Measure performance again, and reset quality, speed and bird count">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path><path d="M7 21h10"></path><path d="M12 3v18"></path><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"></path></svg>
                         </button>
                     </div>
@@ -1030,15 +1046,14 @@
 
         // -- Quality presets -- //
         // Each mode bundles the constants with the biggest impact on performance vs. fidelity.
-        // EDIT THESE to tune each quality level. They drive the "Quality" dropdown (web + mobile)
-        // and the live wallpaper (which runs whichever mode the user last selected). The tier
-        // switches on the running page, so a new field read from Q also goes in
+        // EDIT THESE to tune each quality level. They drive the quality buttons in the settings
+        // (web + mobile) and the live wallpaper (which runs whichever mode the user last selected).
+        // The tier switches on the running page, so a new field read from Q also goes in
         // refreshTierSettings() below, and into applyQuality() if something built from it has to
         // be rebuilt.
         //   qualIcon     : filename of a drop-in icon in assets/images/ (SVG or PNG). It is copied
         //                  next to the served HTML under images/ on web, Android, and iOS — just add
         //                  a file there and reference its name here; no other code changes needed.
-        //   battery      : Lucide icon name shown next to "Battery" for relative power use (editable).
         //   renderScale  : offscreen render-target scale for the BIRD passes (MSAA + blur buffers).
         //   bgBlur       : how soft the background photo and the water look. 0 = sharp (their
         //                  buffer matches the canvas pixel for pixel); higher = softer. This
@@ -1078,10 +1093,10 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 10,  prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 30,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 1.5, aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 50,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 10,  prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 30,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', renderScale: 0.9,  bgBlur: 0.05, dprCap: 1.5, aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 50,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1091,11 +1106,12 @@
         // Old laptops, Chromebooks and cheap phones used to open on the platform's default tier
         // (Ultra on anything without a phone user agent, Chromebooks included) whatever they could
         // fly, and the frame-rate governor then shed about 1% of the flock a second. The probe
-        // picks the tier instead: as soon as the photo is up, behind the calibration bar, it times
-        // a few real frames of this device, offscreen, at the screen's pretty flock, and on a
-        // device's first run steps the tier down until that flock fits (see DEVICE_PROBE_FPS).
-        // What it finds is stored, and a later run with nothing new to decide skips it and the
-        // bar. Everything is in runDeviceProbe(); ?probe=0 skips it.
+        // picks the tier instead: in the start, behind the loading bar, once the shaders are built
+        // and the photo is up, it times a few real frames of this device, offscreen, at the
+        // screen's pretty flock, and on a device's first run steps the tier down until that flock
+        // fits (see DEVICE_PROBE_FPS). What it finds is stored, and a later run with nothing new
+        // to decide skips it. Everything is in runDeviceProbe(); ?probe=0 skips it, and the reset
+        // button runs it again (see recalibrate).
         const DEVICE_PROBE_ENABLED = true; // false = the platform's default tier and the screen's flock, as before
         const DEVICE_PROBE = DEVICE_PROBE_ENABLED && !WALLPAPER_MODE && STARLINGS_PARAMS.get('probe') !== '0';
         // Where the probe keeps what it found - the tier it picked, and per tier the pretty flock it
@@ -1124,9 +1140,9 @@
 
         // Active mode: ?quality= (passed by the wallpaper) > saved preference > the probe's pick >
         // default, then one tier down if the wallpaper is in power-save mode. QUALITY_SOURCE says
-        // which of those won: 'url', 'user', 'auto' or 'default'. Both are live: the menu, the TV
-        // remote and the device probe switch the tier on the running page (see switchQuality),
-        // and so is every value below that is read from Q.
+        // which of those won: 'url', 'user', 'auto' or 'default'. Both are live: the quality
+        // buttons, the TV remote and the device probe switch the tier on the running page (see
+        // switchQuality), and so is every value below that is read from Q.
         let QUALITY_SOURCE = 'default';
         let QUALITY = (() => {
             const chosen = (() => {
@@ -1172,8 +1188,8 @@
             SWARM_SHADOWS = VOLUMETRIC_SHADOWS && Q.swarmShadows;
             SORT_PASSES_PER_FRAME = Q.sortPasses;
         }
-        // The preset applies on every platform (web, mobile, wallpaper). The dropdown is shown
-        // everywhere except inside the wallpaper itself.
+        // The preset applies on every platform (web, mobile, wallpaper). The quality buttons are
+        // shown everywhere except inside the wallpaper itself.
         const QUALITY_UI = !WALLPAPER_MODE;
 
         // --- Target FPS --- //
@@ -1715,11 +1731,11 @@
         // second), so a 60 Hz panel's frames carry a little more than the loop's: the margin.
         const DEVICE_PROBE_FPS = 50;
         // The tier steps down only while it is the probe's own pick - never from the URL or the
-        // menu - and only on a device's first run: from the platform's default to the highest tier
-        // it expects to fly the pretty flock, switched to live (see applyQuality), and then that
-        // tier is timed too, so a step that fell short is followed by another, down to Low. The
-        // pick is stored (QUALITY_AUTO_STORAGE_KEY), and later runs open on it without deciding
-        // again.
+        // quality buttons - and only on a device's first run, or the reset button's: from the
+        // platform's default to the highest tier it expects to fly the pretty flock, switched to
+        // live (see applyQuality), and then that tier is timed too, so a step that fell short is
+        // followed by another, down to Low. The pick is stored (QUALITY_AUTO_STORAGE_KEY), and
+        // later runs open on it without deciding again.
         // Frame cost of each tier relative to Ultra, for choosing how far to step at once. An
         // estimate from what each tier does per bird - neighbour checks, sort passes, and the extra
         // bird passes (sun depth and density, trail copies) - and not a measurement, because the
@@ -1760,22 +1776,32 @@
         const DEVICE_PROBE_WINDOW_MAX_MS = 250;
         const DEVICE_PROBE_MIN_WINDOWS = 2;
         const DEVICE_PROBE_MAX_WINDOWS = 4;
-        // How long after init() a fresh start waits for the photo before going on without it - the
-        // probe, or with none to run, the flock. The frame that first draws it uploads ~17 MB,
-        // which is not a cost to size a flock against, nor a hitch to start the birds' fade-in on.
-        const DEVICE_PROBE_BACKDROP_WAIT_MS = 4000;
-        // The calibration bar (the #calibration CSS): up from the first frame the page paints on a
-        // run that probes, filled as the probe times frames, and gone before the first bird.
-        // Its fades, in and out; they match the 0.4 s of the rest of the UI.
-        const CALIBRATION_FADE_MS = 400;
-        const CALIBRATION_FILL_MS = 200;    // the fill's step to each new value, and to the end
-        // Neither the probe's length nor its number of frames is known up front - a tier that
-        // fits on a 60 Hz phone ends it after about 35, and each step down adds about two dozen -
-        // so each frame it flies closes this share of what is left of the bar, and the bar runs
-        // out to the end when the probe does. init() and the first frame, before it, take the
-        // first stretch.
-        const CALIBRATION_FILL_PER_FRAME = 0.05;
-        const CALIBRATION_START = 0.12;
+        // How long the start waits for the photo to download, from when it began, before going on
+        // without it - to the probe, or with none to run, the flock. Its upload is a step of the
+        // start (see STARTUP_STEPS): ~17 MB, which is not a cost to size a flock against, nor a
+        // hitch to start the birds' fade-in on. A photo that comes later is uploaded when it does.
+        const PHOTO_WAIT_MS = 4000;
+        // The loading bar (the #loading CSS): up in the first paint, filled as the start goes (see
+        // STARTUP_STEPS), and gone before the first bird. Its fades, in and out, match the 0.4 s
+        // of the rest of the UI.
+        const LOADING_FADE_MS = 400;
+        const LOADING_FILL_MS = 200;        // the fill's step for a probe frame, and to the end
+        // A step's stretch of the bar fills over this from the frame before it: soon enough to
+        // keep up with a fast device, whose steps take a frame each, and slow enough to be still
+        // moving through most of a slow device's longest one.
+        const LOADING_STEP_MS = 600;
+        // Where the bar stands as the start goes. The CSS's creep while the scripts download stops
+        // short of LOADING_INIT, which init() fills; the steps fill on to LOADING_WARM_TO, or with
+        // the device probe to run, to LOADING_WARM_TO_PROBE. Neither the probe's length nor its
+        // number of frames is known up front - a tier that fits on a 60 Hz phone ends it after
+        // about 35, and each step down adds about two dozen - so each frame it flies closes
+        // LOADING_PROBE_PER_FRAME of what is left to LOADING_PROBE_TO. The go-live runs the bar
+        // out to the end.
+        const LOADING_INIT = 0.2;
+        const LOADING_WARM_TO = 0.9;
+        const LOADING_WARM_TO_PROBE = 0.55;
+        const LOADING_PROBE_TO = 0.95;
+        const LOADING_PROBE_PER_FRAME = 0.05;
 
 
         // == Bird Properties == //
@@ -3188,14 +3214,18 @@
         // its neighbours around it.
         const INSPECT_DIST_WINGSPANS = 3.4;
         const INSPECT_MIN_DIST = 3.0;  // never closer than this (world units)
-        // Birds IN FRONT of the selected bird fade out of the panel rather than blacking out
-        // the close-up. The keep-clear zone is the panel camera's own view cone (its frustum
+        // Birds IN FRONT of the selected bird are hidden from the panel rather than blacking out
+        // the close-up: gone up to half a wingspan short of its depth, fading back in over the
+        // last stretch. The keep-clear zone is the panel camera's own view cone (its frustum
         // diagonal, padded by this factor), and each blocker is widened by its own
-        // half-wingspan, so a bird looming huge in the lens fades even when its centre sits
+        // half-wingspan, so a bird looming huge in the lens goes even when its centre sits
         // well off the sight line. The smoothstep feather across the cone's edge is what
         // makes a crossing bird fade QUICKLY but not pop - it sweeps through the band in
         // roughly 50-200ms at cruise speed. Birds beside or behind the selected bird are
-        // untouched: they are the "other nearby birds" the panel is meant to show.
+        // untouched: they are the "other nearby birds" the panel is meant to show. The selected
+        // bird is drawn last, over them all (see inspectRenderOverlays), and every bird's motion
+        // blur is its motion relative to the selected bird, which the camera flies with (see
+        // panelVel in birdVS).
         const INSPECT_OCCLUDE_CONE_PAD = 1.05; // keep-clear cone width vs the panel's frustum
         // How much larger the backdrop appears inside the panel than the same spot on the
         // screen around it. The optically "correct" crop - matching the panel camera's FOV
@@ -4501,7 +4531,7 @@
         // --- Bird Slider Logic ---
         window.addEventListener('load', () => {
             // --- Auto-fading UI overlays (bottom-left controls + bottom-right info) ---
-            const fadePanels = ['ui-bottom-left', 'ui-bottom-right', 'ui-top-center']
+            const fadePanels = ['ui-bottom-left', 'ui-bottom-right']
                 .map(id => document.getElementById(id))
                 .filter(Boolean);
             let uiHideTimer = null;
@@ -4782,10 +4812,14 @@
             const speedRowEl = document.getElementById('speed-row');
             const speedSliderEl = document.getElementById('speed-slider');
             const speedSliderContainerEl = document.getElementById('speed-slider-container');
-            const setSpeedRowVisible = (show) => {
+            // The quality row, above the speed slider (see QUALITY_UI).
+            const qualityRowEl = document.getElementById('quality-row');
+            // The rows above the bird slider open and close with it.
+            const setSettingsRowsVisible = (show) => {
                 if (speedRowEl) speedRowEl.style.display = show ? 'flex' : 'none';
                 if (speedSliderContainerEl) speedSliderContainerEl.style.display = show ? 'flex' : 'none';
                 if (show && speedSliderEl) speedSliderEl.value = speedMultiplier;
+                if (qualityRowEl && QUALITY_UI) qualityRowEl.style.display = show ? 'flex' : 'none';
             };
 
             if (isMobile && birdChase) {
@@ -4795,7 +4829,7 @@
             // The FPS / Birds readout stays up while the bird slider is open, as well as on hover.
             // Hover alone was all it had, and a phone only fakes hover - it leaves the last element
             // tapped "hovered" - so a tap anywhere else took the readout away with it, even one on
-            // the quality menu, which leaves the slider open: the slider stayed, the numbers went.
+            // the quality control, which leaves the slider open: the slider stayed, the numbers went.
             const setReadoutPinned = (on) => {
                 const readout = document.getElementById('fps-counter');
                 if (readout) readout.classList.toggle('pinned', !!on);
@@ -4804,10 +4838,10 @@
             if (birdToggle && sliderContainer && birdSlider && birdChase) {
                 birdToggle.addEventListener('click', () => {
                     const isHidden = window.getComputedStyle(sliderContainer).display === 'none';
-                    // The speed row rides with the bird slider rather than having its own
-                    // toggle: two separate disclosure controls for one panel of settings is a
-                    // control the user has to discover, and there is nothing to discover.
-                    setSpeedRowVisible(isHidden);
+                    // The speed and quality rows ride with the bird slider rather than having
+                    // their own toggles: separate disclosure controls for one panel of settings
+                    // are controls the user has to discover, and there is nothing to discover.
+                    setSettingsRowsVisible(isHidden);
                     setReadoutPinned(isHidden);
                     if (isHidden) {
                         // Opening slider, closing help text
@@ -4842,10 +4876,11 @@
                     const isClickOnToggle = birdToggle.contains(event.target);
                     
                     const isClickOnSpeed = speedRowEl && speedRowEl.contains(event.target);
-                    if (!isClickInsideSlider && !isClickOnToggle && !isClickOnSpeed) {
+                    const isClickOnQuality = qualityRowEl && qualityRowEl.contains(event.target);
+                    if (!isClickInsideSlider && !isClickOnToggle && !isClickOnSpeed && !isClickOnQuality) {
                         sliderContainer.style.display = 'none';
                         birdChase.style.display = 'flex';
-                        setSpeedRowVisible(false);
+                        setSettingsRowsVisible(false);
                         setReadoutPinned(false);
                     }
                 });
@@ -4922,21 +4957,14 @@
 
             if (prettyToggle) {
                 prettyToggle.addEventListener('click', () => {
-                    // Resets the SPEED too - it is the "put it back how it was" control, and
-                    // leaving one of the two sliders where the user dragged it makes it a
-                    // partial reset that has to be explained.
-                    applyTimeScale(1.0);
+                    // The "put it back how it was" control: the device measured afresh behind the
+                    // loading bar, and the quality it picks, the speed and the screen's pretty
+                    // flock all back to how a first visit sets them (see recalibrate). Ignored
+                    // while a start is still running.
+                    if (!recalibrate()) return;
                     if (speedSliderEl) speedSliderEl.value = speedMultiplier;
                     if (speedToggleEl) speedToggleEl.title = 'Speed ' + speedMultiplier.toFixed(2) + 'x';
-                    PRETTY_MODE = true;
-                    PERF_CAP_HIT = false; // Reset on pretty mode
-                    PERF_CAP_BIRDS = MAX_BIRDS;
-                    updateSliderMax();
-                    userBirdCount = PRETTY_BIRDS;
-                    updateDynamicParameters();
-                    if (birdSlider) {
-                        birdSlider.value = birdCountToSlider(userBirdCount);
-                    }
+                    if (birdSlider) birdSlider.value = birdCountToSlider(userBirdCount);
                 });
             }
 
@@ -4961,72 +4989,32 @@
                 });
             }
 
-            // --- Quality selector (mobile app only; hidden in wallpaper mode and on desktop) ---
-            const topCenter = document.getElementById('ui-top-center');
-            if (topCenter && QUALITY_UI) {
-                topCenter.style.display = 'flex';
-
-                // The four battery glyphs the quality rows can show. Every other icon on the
-                // page is inlined straight into the markup above; these cannot be, because
-                // which one a row gets is decided here, from the mode's `battery` field.
-                // Bodies lifted verbatim from lucide@0.344.0 (ISC), which this page used to
-                // load in full - 309 KB of blocking script to draw thirteen glyphs.
-                const BATTERY_ICONS = {
-                    'leaf':
-                        '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path>',
-                    'battery-medium':
-                        '<rect width="16" height="10" x="2" y="7" rx="2" ry="2"></rect><line x1="22" x2="22" y1="11" y2="13"></line><line x1="6" x2="6" y1="11" y2="13"></line><line x1="10" x2="10" y1="11" y2="13"></line>',
-                    'battery-low':
-                        '<rect width="16" height="10" x="2" y="7" rx="2" ry="2"></rect><line x1="22" x2="22" y1="11" y2="13"></line><line x1="6" x2="6" y1="11" y2="13"></line>',
-                    'battery-warning':
-                        '<path d="M14 7h2a2 2 0 0 1 2 2v6c0 1-1 2-2 2h-2"></path><path d="M6 7H4a2 2 0 0 0-2 2v6c0 1 1 2 2 2h2"></path><line x1="22" x2="22" y1="11" y2="13"></line><line x1="10" x2="10" y1="7" y2="13"></line><line x1="10" x2="10" y1="17" y2="17.01"></line>',
-                };
-                // Matches the attributes Lucide's own createIcons() emitted, so the rows are
-                // drawn exactly as before.
-                const batterySvg = (name, cls) => {
-                    const body = BATTERY_ICONS[name];
-                    if (!body) return '';
-                    return '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
-                         + 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
-                         + `stroke-linecap="round" stroke-linejoin="round" class="${cls}">${body}</svg>`;
-                };
-
-                const qButton = document.getElementById('quality-button');
-                const qCurrent = document.getElementById('quality-current');
-                const qMenu = document.getElementById('quality-menu');
-
-                // Reflect the active mode on the closed control.
-                qCurrent.textContent = Q.label;
-
-                // Build one row per mode; tapping a different mode switches to it on the running
-                // page, crossfading (see switchQuality), and keeps it for later visits.
+            // --- Quality: a button per tier in the settings, above the speed slider ---
+            // Hidden in the wallpaper, which takes its tier from the URL (see QUALITY_UI). Tapping
+            // a tier switches to it on the running page, crossfading (see switchQuality), and
+            // keeps it for later visits; the reset button hands the choice back to the probe.
+            const qualityOptions = document.getElementById('quality-options');
+            if (qualityOptions && QUALITY_UI) {
                 QUALITY_ORDER.forEach((key) => {
                     const mode = QUALITY_MODES[key];
-                    const row = document.createElement('div');
-                    row.className = 'quality-row' + (key === QUALITY ? ' active' : '');
-                    row.dataset.tier = key;
-                    // qualIcon is a drop-in file from assets/images/ (served next to the HTML under
-                    // images/). The battery glyph comes from BATTERY_ICONS above.
-                    row.innerHTML =
-                        `<img class="q-icon" src="images/${mode.qualIcon}" alt=""><span>${mode.label}</span>` + (isMobile ? batterySvg(mode.battery, 'w-4 h-4 ml-auto pl-4') : '');
-                    row.addEventListener('click', (event) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'quality-option';
+                    btn.dataset.tier = key;
+                    btn.title = mode.label;
+                    btn.setAttribute('aria-label', mode.label);
+                    // qualIcon is a drop-in file from assets/images/, served next to the HTML
+                    // under images/.
+                    btn.innerHTML = `<img class="q-icon" src="images/${mode.qualIcon}" alt="">`;
+                    btn.addEventListener('click', (event) => {
                         event.stopPropagation();
-                        qMenu.classList.add('hidden');
+                        if (startup) return;    // the start's probe is still picking one
                         if (key !== (qualitySwitch ? qualitySwitch.tier : QUALITY)) switchQuality(key);
+                        showUI();
                     });
-                    qMenu.appendChild(row);
+                    qualityOptions.appendChild(btn);
                 });
-
-                qButton.addEventListener('click', (event) => {
-                    event.stopPropagation();
-                    qMenu.classList.toggle('hidden');
-                    showUI(); // keep the overlay awake while choosing
-                });
-                // Tapping anywhere outside the control closes the menu.
-                document.addEventListener('click', (event) => {
-                    if (!topCenter.contains(event.target)) qMenu.classList.add('hidden');
-                });
-
+                refreshQualityUI();
             }
 
             // --- Android TV / Google TV: D-pad remote control ---
@@ -5041,13 +5029,15 @@
             // so nothing here affects phones, the web, or the wallpaper.
             if (IS_TV) {
                 const stepQuality = (dir) => {
+                    if (startup) return;    // the start's probe is still picking one
                     // From the tier a switch is already on its way to, so presses add up.
                     const cur = qualitySwitch ? qualitySwitch.tier : QUALITY;
                     const i = QUALITY_ORDER.indexOf(cur);
                     const next = Math.min(QUALITY_ORDER.length - 1, Math.max(0, i + dir));
                     if (QUALITY_ORDER[next] === cur) return; // already at the lowest/highest
                     switchQuality(QUALITY_ORDER[next]);
-                    showUI(); // the quality control shows the new tier
+                    setSettingsRowsVisible(true); // the quality row shows the new tier
+                    showUI();
                 };
 
                 const stepBirds = (dir) => {
@@ -8167,7 +8157,8 @@ ${ID_HASH_GLSL}
             // the main, sun and reflection passes are untouched by all of this.
             uniform float uSelectedId;
             uniform float uSelectedOnly;  // 1 = draw ONLY the selected bird (white overlay pass)
-            uniform float uOccludeFade;   // 1 = zoom panel pass: re-aim on the bird, fade blockers
+            uniform float uOccludeFade;   // zoom panel pass, re-aimed on the bird: 1 = the other birds, blockers
+                                          // hidden; 2 = the selected bird alone, drawn over them
             uniform vec3 uOccludeA;       // panel camera position
             uniform vec3 uOccludeB;       // the panel camera's aim point (eased selected position)
             uniform vec2 uOccludeC;       // x: tan of the padded keep-clear cone, y: selected wingspan
@@ -8266,6 +8257,9 @@ ${DEBUG_DISTRACT ? `
                     vAlpha = 0.0;
                 }
                 vec3 panelShift = vec3(0.0);
+                // The selected bird's velocity, in the zoom panel pass: its camera flies with that
+                // bird, so the motion blur below smears every bird by its motion relative to it.
+                vec3 panelVel = vec3(0.0);
                 if (uOccludeFade > 0.5) {
                     // Zoom panel pass. The CPU aimed the camera at uOccludeB using LAST
                     // frame's readback, but the bird has stepped on since. Shifting the whole
@@ -8274,15 +8268,19 @@ ${DEBUG_DISTRACT ? `
                     // every frame - zero latency, zero jitter however uneven the physics
                     // cadence - and neighbours move only by their small, smooth motion
                     // relative to it.
-                    vec4 selNow = texture2D(uSelTrack, vec2(0.25, 0.5));
+                    // Two draws (see inspectRenderOverlays): the other birds, then - over them,
+                    // the depth cleared between - the selected bird alone, so nothing can hide it.
+                    if (uOccludeFade > 1.5 ? isSelected < 0.5 : isSelected > 0.5) vAlpha = 0.0;
+                    vec4 selNow = vAlpha > 0.001 ? texture2D(uSelTrack, vec2(0.25, 0.5)) : vec4(0.0);
                     if (abs(selNow.w - (uSelectedId + 1.0)) < 0.5) {
                         panelShift = uOccludeB - selNow.xyz;
+                        panelVel = texture2D(uSelTrack, vec2(0.75, 0.5)).xyz;
                     }
-                    if (isSelected < 0.5) {
-                        // Fade birds that would block the view: anything IN FRONT of the
+                    if (isSelected < 0.5 && vAlpha > 0.001) {
+                        // Hide birds that would block the view: anything IN FRONT of the
                         // selected bird inside the panel camera's own (padded) view cone,
                         // each blocker widened by its own half-wingspan so a bird looming
-                        // huge in the lens fades even with its centre off the sight line.
+                        // huge in the lens goes even with its centre off the sight line.
                         // The smoothstep feathers make a crossing bird fade quickly rather
                         // than pop; birds beside or behind the bird stay visible.
                         vec3 p = posData.xyz + panelShift;
@@ -8296,10 +8294,10 @@ ${DEBUG_DISTRACT ? `
                         float coneR = uOccludeC.x * max(proj, 0.0) + 0.001;
                         float inCone = 1.0 - smoothstep(coneR * 0.7, coneR * 1.15,
                                                         max(axisDist - ownR, 0.0));
-                        // Fully faded until just short of the bird's own depth, untouched
-                        // at and beyond it.
+                        // Gone until half a wingspan short of the bird's own depth, untouched
+                        // from just short of it on.
                         float W = uOccludeC.y;
-                        float inFront = 1.0 - smoothstep(len - 0.8 * W, len - 0.1 * W, proj);
+                        float inFront = 1.0 - smoothstep(len - 0.5 * W, len - 0.15 * W, proj);
                         vAlpha *= 1.0 - inCone * inFront;
                     }
                 }
@@ -8376,7 +8374,7 @@ ${DEBUG_DISTRACT ? `
                 mat3 rot = mat3(xAxisBanked, cross(zAxis, xAxisBanked), zAxis);
                 float beat = pose1.w;
 #if MOTION_BLUR
-                float speed = length(rawVel);
+                float speed = length(rawVel - panelVel);   // relative, in the zoom panel (see panelVel)
 #endif
 
                 // ---- Wing morphing (see the MORPH_* block) --------------------------------
@@ -8543,15 +8541,24 @@ ${DEBUG_DISTRACT ? `
                     // frame's travel here, which is why the streak had no relationship to the
                     // bird's actual motion and had to be dialled by eye against a quantity it was
                     // not measuring.
-                    vec3 travel = rawVel * uTimeScale * uMotionBlurSize;
+                    // In the zoom panel the motion is relative to the selected bird, whose camera
+                    // flies with it (panelVel): smearing every bird by its whole flight, magnified
+                    // a hundredfold by that close lens, turned the panel into a jumble of streaks
+                    // across it, the selected bird's own included. Zero in every other pass.
+                    vec3 travel = (rawVel - panelVel) * uTimeScale * uMotionBlurSize;
                     vec4 posPrev = projectionMatrix * modelViewMatrix * vec4(worldPos - travel, 1.0);
-                    vec2 screenMotion = (gl_Position.xy / gl_Position.w - posPrev.xy / posPrev.w);
+                    // A vertex at or behind the camera plane, now or a shutter ago, has no screen
+                    // position to smear between - only in the zoom panel, whose camera sits among
+                    // the birds; the division would fling it across the frame.
+                    if (posPrev.w > 0.0 && gl_Position.w > 0.0) {
+                        vec2 screenMotion = (gl_Position.xy / gl_Position.w - posPrev.xy / posPrev.w);
 
-                    // Smear BACKWARDS from the body, tail-weighted, the way a shutter does: the
-                    // ramp starts a third of the way back from the bill and reaches ~0.89 at the
-                    // tail tip. The nose stays put, so the bird does not appear to lurch forward.
-                    float stretchWeight = clamp((0.6 - mPos.z) / 3.36, 0.0, 1.0);
-                    gl_Position.xy -= screenMotion * stretchWeight * gl_Position.w;
+                        // Smear BACKWARDS from the body, tail-weighted, the way a shutter does: the
+                        // ramp starts a third of the way back from the bill and reaches ~0.89 at the
+                        // tail tip. The nose stays put, so the bird does not appear to lurch forward.
+                        float stretchWeight = clamp((0.6 - mPos.z) / 3.36, 0.0, 1.0);
+                        gl_Position.xy -= screenMotion * stretchWeight * gl_Position.w;
+                    }
 
                     // Energy conserving, and this is what makes a smear read as blur rather than
                     // as a rubber band. The same bird now covers (1 + streak/body) times as many
@@ -8921,19 +8928,16 @@ ${DEBUG_DISTRACT ? `
         };
 
         let gpuInitialized = false;
-        // The flock's fade-in is held until performance.now() reaches this. A fresh start sets it to
-        // Infinity, and animate() brings it in: to the first frame drawn with the photo on screen,
-        // or, on a run that probes, to when the calibration bar has gone (see runDeviceProbe).
+        // The flock's reveal waits until performance.now() reaches this, and so does its flight. A
+        // fresh start sets it to Infinity, and the go-live brings it in, to when the loading bar
+        // will have gone (see startupGoLive); a restart, to the frame after its first one drawn.
         let birdFadeInAfter = 0;
-        // When init() finished; the wait for the photo counts from here (DEVICE_PROBE_BACKDROP_WAIT_MS).
-        let startedAt = 0;
         // The device probe (see DEVICE_PROBE). Pending from init until it has run, and while it is
-        // pending the flock does not go live: it runs as soon as the photo is on screen, and the
-        // flock starts from what it decided.
+        // pending the flock does not go live: it runs in the start, once the shaders are built
+        // and the photo is up, and the flock starts from what it decided.
         let deviceProbePending = false;
         let deviceProbeResult = null;   // what it measured and decided (starlingsDebug.deviceProbe)
-        let backdropLoaded = false;     // the photo has arrived...
-        let backdropDrawnAt = -1;       // ...and this frame drew it, which is the frame that uploaded it
+        let backdropUploaded = false;   // the photo is on the GPU (see uploadBackdrop)
         let isDebugVisible = false;
         let lastDebugUpdate = 0;
 
@@ -9272,7 +9276,7 @@ ${DEBUG_DISTRACT ? `
                 timeScaleLive = true;   // applyTimeScale may now push uniforms
                 initSpatialSort();
                 initBirdPose();
-                birdFadeInAfter = Infinity;   // until a frame has drawn the sky (see animate)
+                birdFadeInAfter = Infinity;   // until it goes live (see startupGoLive, and animate for a restart)
             }
         }
 
@@ -9692,12 +9696,15 @@ ${DEBUG_DISTRACT ? `
             renderer.setSize(width, height);
             container.appendChild(renderer.domElement);
 
-            // Load background image into WebGL
-            const backgroundTexture = new THREE.TextureLoader().load('Kinderdijk.webp', (texture) => {
-                updateBackgroundCover(texture, width, height);
-                backdropLoaded = true;
-            });
-            scene.background = backgroundTexture;
+            // The photo, for WebGL: the download the page's #backdrop-photo is already making - the
+            // same address in the same mode, so the browser hands this image the same bytes rather
+            // than fetching them again (TextureLoader asked in another mode, and fetched it twice).
+            // Not that element itself: a laid-out img reports its size on screen as its width,
+            // and three sizes the texture from that. Uploaded in the start (see uploadBackdrop).
+            const photo = new Image();
+            photo.crossOrigin = 'anonymous';
+            photo.src = 'Kinderdijk.webp';
+            scene.background = new THREE.Texture(photo);
 
             if (DEBUG_BOUNDARIES) {
                 const boundaryGroup = new THREE.Group();
@@ -9714,13 +9721,12 @@ ${DEBUG_DISTRACT ? `
                 event.preventDefault();
                 isPaused = true;
                 gpuInitialized = false;
-                // A probe cut off mid-way is let go: what it holds belongs to the lost context,
-                // and the restore starts the flock on the tier it had reached.
-                if (deviceProbePending) {
-                    deviceProbeState = null;
-                    deviceProbePending = false;
-                    hideCalibration();
-                }
+                // A start or a probe cut off mid-way is let go: what it holds belongs to the lost
+                // context. The restore starts again from the top, on the tier the probe had reached.
+                startup = null;
+                deviceProbeState = null;
+                deviceProbePending = false;
+                backdropUploaded = false;
                 showFpsCounterMessage("WebGL Context Lost. Attempting to restore...");
                 console.warn("WebGL Context Lost");
             }, false);
@@ -9734,6 +9740,10 @@ ${DEBUG_DISTRACT ? `
                     initWaterReflector();
                 }
                 resetSimulationState(); // This re-initializes the compute renderer
+                // Every program and the photo went with the context: the start again, with the
+                // bar, rather than all of it at once in the first frame.
+                showLoading();
+                beginStartup('restore');
                 resumeSimulation();
             }, false);
 
@@ -9835,7 +9845,7 @@ ${DEBUG_DISTRACT ? `
                     uLightPos: { value: SUN_POSITION }, // Directional light postion
                     fogColor: { value: new THREE.Color(0xeb7a5b) }, // Was warm peach 0xeb7a5b or cloud lavender 0x8C708C
                     fogDensity: { value: FOG_DENSITY }, 
-                    uEnvMap: { value: backgroundTexture },
+                    uEnvMap: { value: scene.background },
                     // Glossiness Uniforms (Modify constants at the top of the script to change these)
                     uBodyShininess: { value: BODY_SHININESS },
                     uBodySpecStrength: { value: BODY_SPEC_STRENGTH },
@@ -10082,11 +10092,11 @@ ${DEBUG_DISTRACT ? `
 
             observer.observe(container);
             updateDynamicParameters();
-            // Everything the probe times exists from here on; it runs as soon as the photo is up
-            // (see DEVICE_PROBE). A run with nothing to decide takes what an earlier one found.
+            // Everything the probe times exists from here on; it runs in the start, once the
+            // shaders are built and the photo is up (see DEVICE_PROBE). A run with nothing to
+            // decide takes what an earlier one found.
             deviceProbePending = deviceProbePlan() !== null;
             if (!deviceProbePending) applyKnownFlock();
-            startedAt = performance.now();
         }
 
         let lastFrameTime = performance.now();
@@ -10316,7 +10326,14 @@ ${DEBUG_DISTRACT ? `
             // frames }] }, and where the pretty flock did not fit, fixedMs + perBirdUs * n, its
             // frame-cost fit. tier is where it ended, tierPick what it stored, cap the flock cap.
             get deviceProbe()     { return deviceProbeResult; },
-            get calibration()     { return { up: calibrationUp, progress: calibrationProgress, liveAt: birdFadeInAfter }; },
+            // The loading bar and the start behind it: the step running (null once the flock is
+            // live), and when the flock's reveal starts.
+            get loading()         { return { up: loadingUp, progress: loadingProgress,
+                                             step: startup ? (startup.i < startup.steps.length ? startup.steps[startup.i][0]
+                                                              : deviceProbePending ? 'probe' : 'go-live') : null,
+                                             liveAt: birdFadeInAfter }; },
+            // The reset button's: the device measured afresh, and quality, speed and flock reset.
+            recalibrate: function () { return recalibrate(); },
             // The tier in force; switching to the tier a switch is waiting to commit (null when
             // none is); and fading, true while the crossfade from the old tier runs.
             get quality()         { return { tier: QUALITY, source: QUALITY_SOURCE,
@@ -10527,9 +10544,9 @@ ${DEBUG_DISTRACT ? `
         //    routed through it would vanish against the bright sky.
         //  - ZOOM PANEL: the flock rendered again from a camera sitting on the main
         //    camera's own sight line to the bird (same viewing angle, much closer), with
-        //    birds blocking that sight line faded out (see uOccludeFade in birdVS), then
-        //    composited over a magnified, defocused crop of the backdrop and masked to the
-        //    rounded rectangle of the #zoom-panel DOM frame.
+        //    birds blocking that sight line hidden and the selected bird drawn over the rest
+        //    (see uOccludeFade in birdVS), then composited over a magnified, defocused crop of
+        //    the backdrop and masked to the rounded rectangle of the #zoom-panel DOM frame.
         //
         // Everything is built lazily on the first tap, so the normal path pays nothing.
         let inspectSelectedId = -1;        // stable spawn ID, -1 = nothing selected
@@ -10814,16 +10831,6 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
-        // Tuck the panel frame just under the live quality pill (the CSS top is only a
-        // no-JS fallback). Re-run on show and on resize; cheap either way.
-        function inspectPositionPanel() {
-            if (!inspectPanelEl) return;
-            const qbtn = document.getElementById('quality-button');
-            if (qbtn && qbtn.offsetParent) {
-                inspectPanelEl.style.top = Math.round(qbtn.getBoundingClientRect().bottom + 10) + 'px';
-            }
-        }
-
         function inspectSelect(id, px, py, pz) {
             const changed = id !== inspectSelectedId;
             inspectSelectedId = id;
@@ -10834,10 +10841,7 @@ ${DEBUG_DISTRACT ? `
                 inspectHasSmooth = false;
                 inspectWhiteMaterial.uniforms.uSelectedId.value = id;
                 inspectPanelMaterial.uniforms.uSelectedId.value = id;
-                if (inspectPanelEl) {
-                    inspectPanelEl.style.display = 'block';
-                    inspectPositionPanel();
-                }
+                if (inspectPanelEl) inspectPanelEl.style.display = 'block';
             }
         }
 
@@ -11238,8 +11242,11 @@ ${DEBUG_DISTRACT ? `
             renderer.render(scene, camera);
 
             // 2. The zoom panel's bird pass: the flock from the panel camera, sight-line
-            //    blockers faded (uOccludeFade), the selected bird drawn exactly as the main
-            //    view draws it - pose, flapping, plumage, iridescence and all.
+            //    blockers hidden (uOccludeFade), the selected bird drawn exactly as the main
+            //    view draws it - pose, flapping, plumage, iridescence and all. In two draws: the
+            //    other birds, then the selected bird alone over them, the depth cleared between,
+            //    so a neighbour half-faded at the edge of the hidden zone - which still writes
+            //    depth - cannot cut it out.
             renderer.setRenderTarget(inspectPanelTarget);
             renderer.setClearColor(0x000000, 0);
             renderer.clear();
@@ -11253,7 +11260,12 @@ ${DEBUG_DISTRACT ? `
                 panelFine.instanceCount = panelGeo.instanceCount;
                 birdMesh.geometry = panelFine;
             }
+            inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
             renderer.render(scene, inspectPanelCamera);
+            renderer.clearDepth();
+            inspectPanelMaterial.uniforms.uOccludeFade.value = 2.0;
+            renderer.render(scene, inspectPanelCamera);
+            inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
             birdMesh.geometry = panelGeo;
             birdMesh.material = material;
 
@@ -11390,9 +11402,9 @@ ${DEBUG_DISTRACT ? `
                 animationFrameId = requestAnimationFrame(animate);
 
                 // A quality switch waiting on the frame loop (see switchQuality) - first, so its
-                // frame is timed from after it. Held while the device probe is mid-run: that
-                // times the tier it is on, and is done within a few frames.
-                if (qualitySwitch && !deviceProbeState) stepQualitySwitch();
+                // frame is timed from after it. Held through the start: the device probe times
+                // the tier it is on, and the steps before it build that tier's shaders.
+                if (qualitySwitch && !startup) stepQualitySwitch();
 
                 const now = performance.now();
                 let frameDelta = now - lastFrameTime;
@@ -11400,13 +11412,10 @@ ${DEBUG_DISTRACT ? `
                 lastFrameTime = now;
                 let dynamicBirdSize = 0.8;
 
-                // The device probe, once, before the flock goes live (see DEVICE_PROBE). It starts
-                // on the frame after the one that drew the photo - or DEVICE_PROBE_BACKDROP_WAIT_MS
-                // in, if the photo never comes - and times one frame per call, offscreen, so the
-                // screen holds the empty sky and the calibration bar moves while it runs.
-                if (deviceProbePending && gpuInitialized &&
-                    (backdropDrawnAt >= 0 || now - startedAt >= DEVICE_PROBE_BACKDROP_WAIT_MS)) {
-                    runDeviceProbe();
+                // The start (see STARTUP_STEPS): a step a frame - the device probe among them -
+                // and nothing else, behind the loading bar, until the flock goes live.
+                if (startup) {
+                    stepStartup(now);
                     return;
                 }
 
@@ -11443,14 +11452,9 @@ ${DEBUG_DISTRACT ? `
                         // window holds its neighbours. And re-tune now, not on the next rendered
                         // frame, or this step flies the zero-bird values (twice the size, a
                         // hundredth of the spacing).
+                        // (A start with the loading bar has spawned it already, in its go-live.)
                         if (START_AS_FLOCK && smoothActiveBoids === 0 && now >= birdFadeInAfter && !deviceProbePending) {
-                            const startCount = Math.min(STARTING_BIRDS, effectiveTarget);
-                            smoothActiveBoids = startCount;
-                            smoothFadeWindow = 0;
-                            startRevealCount = startCount;
-                            startTuneTarget = START_TUNED_AS_TARGET && effectiveTarget > startCount ? effectiveTarget : 0;
-                            sortSeedActive = -1;
-                            updateDynamicParameters();
+                            spawnStartingFlock(effectiveTarget);
                         }
                         const edgeDist = effectiveTarget - smoothActiveBoids; // signed
                         // WALL time, deliberately: the bird-count ramp and its fade band are
@@ -11473,7 +11477,7 @@ ${DEBUG_DISTRACT ? `
                         // flock is still fading in: the reveal covers only those birds' spawn IDs
                         // (uRevealCount), and the ones the edge adds above them fade in at the
                         // edge. It used to wait for the reveal, which held a phone at 250 birds for
-                        // the reveal's whole ten seconds after the calibration bar had gone.
+                        // the reveal's whole ten seconds after the loading bar had gone.
                         if (now >= birdFadeInAfter && !deviceProbePending) {
                             // Move the leading edge toward the target. Speed (birds/second) is a
                             // fraction of the CURRENT shown count - so growth accelerates as the flock
@@ -11785,8 +11789,10 @@ ${DEBUG_DISTRACT ? `
                         // Nothing flies before a cold start. The lookahead above would simulate 128
                         // birds through the empty sky before the go-live (the probe, the bar) with
                         // every other bird parked on one of them, so the full flock would go live
-                        // as 128 clumps.
-                        if (!START_AS_FLOCK || smoothActiveBoids > 0) {
+                        // as 128 clumps. Nor between the go-live and its reveal, while the bar
+                        // fades: the flock waits as the sort's sweep left it, and flies from the
+                        // moment it can be seen, as it did when it was spawned then.
+                        if (!START_AS_FLOCK || (smoothActiveBoids > 0 && now >= birdFadeInAfter)) {
                             updatePruneBound();
                             gpuCompute.compute();
                             didCompute = true;
@@ -11809,24 +11815,17 @@ ${DEBUG_DISTRACT ? `
                     return;
                 }
                 lastRenderTime = now;
+                // A photo that came after the start gave up waiting for it (PHOTO_WAIT_MS). Until
+                // then the canvas is transparent where it would be, and the page's own copy shows
+                // through: the composite keeps the background's alpha, which is zero.
+                if (!backdropUploaded) uploadBackdrop();
                 renderFrame(now, frameDelta, null);
                 // A quality switch's crossfade: the old tier's last frame, fading out over this one.
                 if (qualityFadeStart >= 0) drawQualityFade();
-                // The first frame drawn after the photo arrived is the one that uploaded it; the
-                // device probe waits for it (see DEVICE_PROBE_BACKDROP_WAIT_MS).
-                if (backdropLoaded && backdropDrawnAt < 0) backdropDrawnAt = now;
-                // A fresh start with no probe to run goes live on the next frame: this one drew
-                // the photo, and it or one before it compiled the shaders and uploaded the photo,
-                // hitches the first birds' fade-in should not start inside. Until the photo is up
-                // the canvas is fully transparent and the CSS backdrop shows through it, and birds
-                // composited then do not show at all: the composite keeps the background's alpha,
-                // which is zero. A restart (the page hidden for hours, a lost context) has its
-                // photo already, and goes live after its first frame. The probe sets the time
-                // itself, after the bar.
-                if (birdFadeInAfter === Infinity && !deviceProbePending &&
-                    (backdropDrawnAt >= 0 || now - startedAt >= DEVICE_PROBE_BACKDROP_WAIT_MS)) {
-                    birdFadeInAfter = now;
-                }
+                // A restart (the page hidden for hours - see resetSimulationState) goes live on the
+                // next frame: this one drew the empty sky. A start with the loading bar went live
+                // in its last step (startupGoLive).
+                if (birdFadeInAfter === Infinity) birdFadeInAfter = now;
 
                 // 6. Bird inspection overlays: the white selection marker, the zoom panel,
                 // and the tracking pass that re-finds the selected bird for the next frame.
@@ -12173,7 +12172,7 @@ ${DEBUG_DISTRACT ? `
         // force between two frames with the flock flying on, as it was: its positions and
         // velocities live in GPU textures that no tier owns.
         //
-        //   switchQuality()       the menu and the remote. Waits for the new velocity shader to
+        //   switchQuality()       the quality buttons and the remote. Waits for the new velocity shader to
         //                         compile in the background where it can, then commits with a
         //                         crossfade from the old tier's last frame.
         //   applyQuality()        the commit itself - also the device probe's way of stepping down,
@@ -12348,10 +12347,10 @@ ${DEBUG_DISTRACT ? `
             gl.deleteShader(job.fs);
         }
 
-        // Asks for tier `tier` from the menu or the remote; the frame loop does the rest (see
-        // stepQualitySwitch). The choice is the visitor's, so it is stored as theirs - and, like a
-        // tier picked in the menu before, it is what every later visit opens with. The menu shows
-        // it at once, whatever the frame loop is still doing.
+        // Asks for tier `tier` from the quality buttons or the remote; the frame loop does the rest
+        // (see stepQualitySwitch). The choice is the visitor's, so it is stored as theirs, and it
+        // is what every later visit opens with, until the reset button hands it back to the
+        // probe. The buttons show it at once, whatever the frame loop is still doing.
         function switchQuality(tier) {
             if (!QUALITY_MODES[tier] || WALLPAPER_MODE) return false;
             try { localStorage.setItem(QUALITY_STORAGE_KEY, tier); } catch (e) { /* not stored; still switches */ }
@@ -12438,20 +12437,20 @@ ${DEBUG_DISTRACT ? `
             renderer.autoClear = true;
         }
 
-        // The quality control shows the tier in force, or the one a switch is on its way to.
+        // The quality row lights the tier in force, or the one a switch is on its way to.
         function refreshQualityUI() {
             const tier = qualitySwitch ? qualitySwitch.tier : QUALITY;
-            const cur = document.getElementById('quality-current');
-            if (cur) cur.textContent = QUALITY_MODES[tier].label;
-            document.querySelectorAll('#quality-menu .quality-row').forEach(row => {
-                row.classList.toggle('active', row.dataset.tier === tier);
+            document.querySelectorAll('#quality-options .quality-option').forEach(btn => {
+                const on = btn.dataset.tier === tier;
+                btn.classList.toggle('active', on);
+                btn.setAttribute('aria-pressed', on ? 'true' : 'false');
             });
         }
 
         // --- Device probe (see DEVICE_PROBE) --------------------------------------------------
         const _probePixel = new Uint8Array(4);
         // The probe in progress. It times one frame per call (see runDeviceProbe), so the
-        // calibration bar moves between them.
+        // loading bar moves between them.
         let deviceProbeState = null;
 
         // The screen's pretty flock on the running tier. Whether a run probes is decided before
@@ -12713,7 +12712,7 @@ ${DEBUG_DISTRACT ? `
                     st.point = deviceProbePoint(want, r.steps.length === 1 ? DEVICE_PROBE_FIRST_WARM_MS : DEVICE_PROBE_WARM_MS);
                 }
                 const counted = deviceProbeFrame(st.point, st.target, r.budgetMs);
-                advanceCalibration();
+                advanceLoading();
                 if (counted) {
                     st.step.points.push(deviceProbePointResult(st.point));
                     const out = deviceProbeAfterPoint(st);
@@ -12743,8 +12742,8 @@ ${DEBUG_DISTRACT ? `
 
         // Puts everything back as the go-live expects it and keeps what the probe found. The
         // flock is re-seeded: the probe flew some of the birds and parked the rest on top of
-        // them, and a flock that went live like that would start as clumps. Then the bar goes,
-        // and the flock goes live once it has.
+        // them, and a flock that went live like that would start as clumps. The go-live is the
+        // start's next frame (see startupGoLive).
         function deviceProbeFinish(st) {
             deviceProbeState = null;
             deviceProbePending = false;
@@ -12774,7 +12773,7 @@ ${DEBUG_DISTRACT ? `
                 if (!r.error) {
                     storeDeviceProbe(plan, r);
                     if (plan.tier) {
-                        if (QUALITY_SOURCE === 'default') QUALITY_SOURCE = 'auto';  // not if the menu has been used since
+                        if (QUALITY_SOURCE === 'default') QUALITY_SOURCE = 'auto';  // not if a tier has been picked since
                         r.tierPick = QUALITY;
                     }
                 }
@@ -12795,64 +12794,310 @@ ${DEBUG_DISTRACT ? `
                         `[${s.points[0].windows.map(w => w.toFixed(1)).join(' ')}]`).join(' > ') +
                     (r.cap !== undefined ? ` cap ${n(r.cap)}` : '') + ` in ${r.ms}ms`;
             }
-
-            // Live once the bar has gone, on a clean clock: the probe's frames were long, and
-            // neither the physics accumulator nor the frame-rate sampler should take them for a
-            // slow device. The governor's calibration window opens afresh on the next frame
-            // drawn, over the empty sky the bar fades out on, as it would with no probe at all.
-            const now = performance.now();
-            birdFadeInAfter = now + hideCalibration();
-            lastFrameTime = now;
-            physicsAccumulator = 0;
-            markFrameAsOutlier();
-            fpsClockStarted = false;
         }
 
-        // --- Calibration bar (see CALIBRATION_FADE_MS and the #calibration CSS) ---------------
-        let calibrationUp = false;
-        let calibrationProgress = 0;    // 0..1, what the fill is on its way to
+        // --- The start ---------------------------------------------------------------------------
+        // From the first paint to the first bird, everything that holds the main thread for more
+        // than a moment gets a frame of its own and a stretch of the loading bar, in order (see
+        // STARTUP_STEPS): init(), then each shader program the first frames would otherwise build
+        // all at once, the photo's upload, the first frame drawn, the device probe when there is
+        // one, and the go-live. Until 0.57 a phone built eight programs in one block before it had
+        // painted anything (on a return visit, with no bar up), uploaded the photo in another,
+        // and built three more with the spatial sort's full sweep in the frame the flock went
+        // live, after the bar had gone; the distraction pass waited for the first distraction,
+        // mid-flight. The same sequence runs again, with the bar, when a lost GPU context is
+        // restored, and when the reset button measures the device afresh (see recalibrate).
+        let startup = null;     // { kind, steps, i, done, total, t0, warmTo } while one runs
+        const STARTUP_WAIT = 'wait';
 
-        function setCalibrationFill(p, ms) {
-            const bar = document.getElementById('calibration');
-            const fill = document.getElementById('calibration-fill');
-            if (!bar || !fill) return;
-            calibrationProgress = Math.max(calibrationProgress, Math.min(1, p));
+        // A program is built ahead of its first draw: a GPGPU one by drawing it once into a 1x1
+        // target of the compute renderer's own format (compileQualityPrograms has why that
+        // format), the rest by renderer.compile() on just their object, in the scene they draw
+        // in - three keys a program on the scene, its fog among other things, so another scene
+        // would build a second copy. Each is false (or 0) when there was nothing to build.
+        function warmGpgpuProgram(mat) {
+            if (!mat || !gpuInitialized || renderer.properties.get(mat).currentProgram) return false;
+            if (!compileScratch) compileScratch = gpuCompute.createRenderTarget(1, 1);
+            gpuCompute.doRenderTarget(mat, compileScratch);
+            return true;
+        }
+        function warmProgram(where, object, mat, cam) {
+            if (!object || !mat || renderer.properties.get(mat).currentProgram) return 0;
+            const all = where.children, prev = object.material;
+            where.children = [object];
+            object.material = mat;
+            try { renderer.compile(where, cam || camera); }
+            finally { object.material = prev; where.children = all; }
+            return 1;
+        }
+        // The followers' state pass (see distractEnsureState), built for the first distraction.
+        function warmDistractProgram() {
+            if ((DISTRACT_FOLLOW_WEIGHT <= 0.0 && !DEBUG_DISTRACT) || !gpuInitialized || !birdMesh) return false;
+            distractEnsureState();
+            return warmProgram(distractLocScene, distractLocPoints, distractLocMaterial) > 0;
+        }
+
+        // Uploads the photo, once it has downloaded: true when it is on the GPU from here on.
+        function uploadBackdrop() {
+            const tex = scene && scene.background;
+            if (backdropUploaded || !tex || !tex.isTexture) return backdropUploaded;
+            const img = tex.image;
+            if (!img || !img.complete || !(img.naturalWidth > 0)) return false;
+            const c = document.getElementById('webgl-container');
+            updateBackgroundCover(tex, c.clientWidth, c.clientHeight);
+            tex.needsUpdate = true;
+            renderer.initTexture(tex);
+            backdropUploaded = true;
+            return true;
+        }
+
+        // The steps, in order: [name, weight in the bar, run(now)]. run returns true when it did
+        // something worth its frame, false when there was nothing to do - a program built
+        // already, a pass this tier does not draw - and the next step runs in the same frame, or
+        // STARTUP_WAIT to run again on the next. The weights are rough costs, to share the bar.
+        const STARTUP_STEPS = [
+            ['velocity', 4, () => warmGpgpuProgram(velocityVariable && velocityVariable.material)],
+            ['position', 1, () => warmGpgpuProgram(positionVariable && positionVariable.material)],
+            ['sort',     1, () => warmGpgpuProgram(sortMaterial)],
+            ['pose',     1, () => warmGpgpuProgram(poseMaterial)],
+            ['birds',    2, () => warmProgram(scene, birdMesh, material) > 0],
+            ['sun',      2, () => SWARM_SHADOWS &&
+                (warmProgram(scene, birdMesh, sunDepthMaterial) + warmProgram(scene, birdMesh, sunDensityMaterial)) > 0],
+            ['trail',    1, () => warmProgram(scene, birdTrailMesh, birdTrailMaterial) > 0],
+            ['water',    2, () => warmProgram(scene, waterReflector, waterReflector && waterReflector.material) > 0],
+            ['screen',   1, () => (warmProgram(quadScene, fullScreenQuad, blurMaterial, quadCamera) +
+                                   warmProgram(quadScene, fullScreenQuad, birdCompositeMaterial, quadCamera)) > 0],
+            ['distract', 1, () => warmDistractProgram()],
+            // Waits for the download, up to PHOTO_WAIT_MS from the start; then goes on without it.
+            ['photo',    3, (now) => {
+                if (backdropUploaded) return false;
+                if (uploadBackdrop()) return true;
+                const img = scene.background && scene.background.image;
+                if (img && img.complete) return false;      // it failed to load: no photo to wait for
+                return now - startup.t0 < PHOTO_WAIT_MS ? STARTUP_WAIT : false;
+            }],
+            // The first frame drawn: the sky onto the canvas, which from now on covers the page's
+            // own copy of the photo - the two line up exactly. It builds the one program the steps
+            // above cannot reach, three's own for the photo, and is every other program's first
+            // draw, which is when some drivers finish building one.
+            ['frame',    2, (now) => { renderFrame(now, 0, null); return true; }],
+        ];
+        // What a recalibration does first (see recalibrate): the flock fades out over the empty
+        // sky - a tier switch's crossfade - and the tier goes back to the platform's default, as
+        // on a first visit: the probe only ever steps down from where it starts.
+        const RECALIBRATE_STEPS = [
+            ['fade', 1, (now) => {
+                renderFrame(now, 0, null);
+                if (qualityFadeStart >= 0) drawQualityFade();
+                return qualityFadeStart >= 0 ? STARTUP_WAIT : true;
+            }],
+            ['tier', 3, (now) => {
+                if (QUALITY === DEFAULT_QUALITY) return false;
+                applyQuality(DEFAULT_QUALITY);
+                renderFrame(now, 0, null);     // the resize cleared the canvas: the sky back on it
+                return true;
+            }],
+        ];
+
+        // Starts the sequence; animate() runs it, a step a frame (see stepStartup). On a load the
+        // bar is up already, and takes init()'s stretch first.
+        function beginStartup(kind) {
+            const steps = (kind === 'recalibrate' ? RECALIBRATE_STEPS : []).concat(STARTUP_STEPS);
+            const total = steps.reduce((sum, step) => sum + step[1], 0);
+            startup = { kind, steps, i: 0, done: 0, total, t0: performance.now(),
+                        warmTo: deviceProbePending ? LOADING_WARM_TO_PROBE : LOADING_WARM_TO };
+            setLoadingFill(startupMark(steps[0][1]), LOADING_STEP_MS);
+        }
+
+        // Where the bar stands once `weight` of the steps is done.
+        function startupMark(weight) {
+            const st = startup;
+            const from = st.kind === 'load' ? LOADING_INIT : 0;
+            return from + (st.warmTo - from) * Math.min(1, weight / st.total);
+        }
+
+        // One frame of the start. The steps first, then the probe's frames, then the go-live.
+        function stepStartup(now) {
+            const st = startup;
+            while (st.i < st.steps.length) {
+                const [name, weight, run] = st.steps[st.i];
+                let did;
+                try { did = run(now); }
+                catch (e) {
+                    // A step that failed leaves its program to be built where it is first drawn.
+                    console.warn(`Start-up step "${name}" failed; going on without it.`, e);
+                    did = false;
+                }
+                if (did === STARTUP_WAIT) return;
+                st.i++;
+                st.done += weight;
+                if (did) {
+                    // The step that runs next fills its stretch while it runs.
+                    const next = st.i < st.steps.length ? st.steps[st.i][1] : 0;
+                    setLoadingFill(startupMark(st.done + next), LOADING_STEP_MS);
+                    return;
+                }
+            }
+            if (deviceProbePending && gpuInitialized) {
+                setLoadingFill(st.warmTo, LOADING_FILL_MS);
+                runDeviceProbe();
+                return;
+            }
+            startupGoLive(now);
+        }
+
+        // The last step: the starting flock spawned under the bar, and the frame drawn with it,
+        // which runs the spatial sort's one full sweep - the longest frame of the start - while
+        // nothing of it shows: the reveal, and the flight with it, wait for birdFadeInAfter,
+        // when the bar will have gone. Then the clocks start afresh: the start's frames were
+        // long, and neither the physics accumulator nor the frame-rate governor should take them
+        // for a slow device. The governor's window opens on the next frame drawn, over the empty
+        // sky the bar fades out on.
+        function startupGoLive(now) {
+            startup = null;
+            try {
+                if (START_AS_FLOCK && gpuInitialized && smoothActiveBoids === 0) {
+                    spawnStartingFlock(Math.min(activeBoids, birdBudget()));
+                    sortWorkPending = true;
+                }
+                renderFrame(now, 0, null);
+            } finally {
+                const t = performance.now();
+                birdFadeInAfter = t + hideLoading();
+                lastFrameTime = t;
+                physicsAccumulator = 0;
+                markFrameAsOutlier();
+                fpsClockStarted = false;
+            }
+        }
+
+        // The starting flock (see START_AS_FLOCK) goes live in one step and is revealed bird by
+        // bird from birdFadeInAfter (see START_REVEAL_SECONDS); the edge grows it from there.
+        // The sort re-seeds on its next pass rather than after SORT_RESEED_MIN_MS: the arrays
+        // are still in spawn order, so no bird's window holds its neighbours. And it is tuned
+        // now, not on the next rendered frame, or the step that flies it would fly the zero-bird
+        // values (twice the size, a hundredth of the spacing).
+        function spawnStartingFlock(effectiveTarget) {
+            const startCount = Math.min(STARTING_BIRDS, effectiveTarget);
+            smoothActiveBoids = startCount;
+            smoothFadeWindow = 0;
+            startRevealCount = startCount;
+            const revealRate = startCount / (START_REVEAL_SECONDS - START_REVEAL_BIRD_FADE);
+            startRevealBand = revealRate * START_REVEAL_BIRD_FADE;
+            startRevealEdge = 0;
+            startTuneTarget = START_TUNED_AS_TARGET && effectiveTarget > startCount ? effectiveTarget : 0;
+            sortSeedActive = -1;
+            // The rows the physics will cover - which bound the sort's sweep (see runSortPasses).
+            const sim = Math.min(MAX_BIRDS, Math.ceil(startCount + Math.max(128, startCount * 0.05)));
+            velocityUniforms['activeBoids'].value = sim;
+            positionUniforms['activeBoids'].value = sim;
+            updateDynamicParameters();
+        }
+
+        // The reset button: everything back to how a first visit sets it - the speed, the
+        // screen's pretty flock, and the tier, which is the device probe's to pick again: the
+        // visitor's choice and what the probe found before are forgotten, and it measures afresh
+        // behind the loading bar. The flock fades out, and starts again once it is done.
+        function recalibrate() {
+            if (startup || deviceProbePending || WALLPAPER_MODE || !gpuInitialized) return false;
+            applyTimeScale(1.0);
+            PRETTY_MODE = true;
+            PERF_CAP_HIT = false;
+            PERF_CAP_BIRDS = MAX_BIRDS;
+            userBirdCount = PRETTY_BIRDS;
+            activeBoids = FPS_CAP_START;    // the governor's cap, as on a device nobody has measured
+            updateSliderMax();
+            try {
+                localStorage.removeItem(QUALITY_STORAGE_KEY);
+                localStorage.removeItem(QUALITY_AUTO_STORAGE_KEY);
+            } catch (e) { /* nothing stored, nothing to forget */ }
+            QUALITY_SOURCE = 'default';
+            if (qualitySwitch && qualitySwitch.precompile) endShaderPrecompile(qualitySwitch.precompile);
+            qualitySwitch = null;
+            deviceProbeResult = null;
+            captureQualityFade();           // the flock's last frame, to fade out over the empty sky
+            resetSimulationState();         // ...which this leaves
+            deviceProbePending = DEVICE_PROBE;
+            showLoading();
+            beginStartup('recalibrate');
+            refreshQualityUI();
+            updateDynamicParameters();
+            return true;
+        }
+
+        // --- The loading bar (see LOADING_FADE_MS and the #loading CSS) --------------------------
+        let loadingUp = false;
+        let loadingProgress = 0;        // 0..1, what the fill is on its way to
+        let loadingHideTimer = null;
+
+        function setLoadingFill(p, ms) {
+            if (!loadingUp) return;
+            const bar = document.getElementById('loading');
+            const fill = document.getElementById('loading-fill');
+            const to = Math.max(loadingProgress, Math.min(1, p));
+            if (!bar || !fill || to === loadingProgress) return;
+            loadingProgress = to;
             fill.style.transition = `transform ${ms}ms ease-out`;
-            fill.style.transform = `translateX(${((calibrationProgress - 1) * 100).toFixed(2)}%)`;
-            bar.setAttribute('aria-valuenow', String(Math.round(calibrationProgress * 100)));
+            fill.style.transform = `translateX(${((loadingProgress - 1) * 100).toFixed(2)}%)`;
+            bar.setAttribute('aria-valuenow', String(Math.round(loadingProgress * 100)));
         }
 
-        // Puts the bar up, fading in, and gives init() and the first frame its first stretch
-        // (CALIBRATION_START), filled at the pace of a slow device - the compositor runs both
-        // while init() holds the main thread.
-        function showCalibration() {
-            const bar = document.getElementById('calibration');
-            if (!bar) return;
-            bar.hidden = false;             // hidden until now, so no run that skips it announces it
-            getComputedStyle(bar).opacity;  // settle its resting style first, or there is nothing to fade from
-            bar.style.transition = `opacity ${CALIBRATION_FADE_MS}ms`;
-            bar.classList.add('show');
-            calibrationUp = true;
-            setCalibrationFill(CALIBRATION_START, 1500);
+        // Takes the bar over from the CSS, which put it up in the first paint and has its fill
+        // creeping on while the scripts download: the fill stops where it has got to, and goes on
+        // from there in the start's steps. Before the frame the boot waits for, so the takeover
+        // is on screen before init() holds the main thread.
+        function takeOverLoading() {
+            const bar = document.getElementById('loading');
+            const fill = document.getElementById('loading-fill');
+            if (!bar || !fill || WALLPAPER_MODE) return;
+            const width = fill.offsetWidth;
+            const m = getComputedStyle(fill).transform;     // matrix(1, 0, 0, 1, x, 0)
+            const x = m && m.startsWith('matrix(') ? parseFloat(m.split(',')[4]) : -width;
+            const at = width > 0 ? Math.min(1, Math.max(0, 1 + x / width)) : 0;
+            fill.style.animation = 'none';
+            fill.style.transition = 'none';
+            fill.style.transform = `translateX(${((at - 1) * 100).toFixed(2)}%)`;
+            getComputedStyle(fill).transform;   // settle it there, or the next value has nothing to move from
+            loadingUp = true;
+            loadingProgress = at;
+            setLoadingFill(LOADING_INIT, 2 * LOADING_STEP_MS);    // init()'s stretch
         }
 
-        // Each frame the probe times closes CALIBRATION_FILL_PER_FRAME of what is left.
-        function advanceCalibration() {
-            if (!calibrationUp) return;
-            setCalibrationFill(calibrationProgress + (1 - calibrationProgress) * CALIBRATION_FILL_PER_FRAME,
-                               CALIBRATION_FILL_MS);
+        // Puts the bar up for a start that comes later - a recalibration, a GPU context restored -
+        // fading in from empty. One already up stays where it is.
+        function showLoading() {
+            const bar = document.getElementById('loading');
+            const fill = document.getElementById('loading-fill');
+            if (!bar || !fill || WALLPAPER_MODE || loadingUp) return;
+            if (loadingHideTimer) { clearTimeout(loadingHideTimer); loadingHideTimer = null; }
+            bar.hidden = false;
+            bar.style.transition = 'none';
+            fill.style.animation = 'none';
+            fill.style.transition = 'none';
+            fill.style.transform = 'translateX(-100%)';
+            getComputedStyle(fill).transform;   // from empty, not from where the last start left it
+            bar.classList.add('show');          // fades in (loading-in)
+            loadingUp = true;
+            loadingProgress = 0;
+            bar.setAttribute('aria-valuenow', '0');
+        }
+
+        // Each frame the probe times closes LOADING_PROBE_PER_FRAME of what is left to LOADING_PROBE_TO.
+        function advanceLoading() {
+            setLoadingFill(loadingProgress + (LOADING_PROBE_TO - loadingProgress) * LOADING_PROBE_PER_FRAME,
+                           LOADING_FILL_MS);
         }
 
         // Runs the fill out to the end, then fades the bar; returns the ms until it has gone.
-        function hideCalibration() {
-            if (!calibrationUp) return 0;
-            calibrationUp = false;
-            setCalibrationFill(1, CALIBRATION_FILL_MS);
-            const bar = document.getElementById('calibration');
-            bar.style.transition = `opacity ${CALIBRATION_FADE_MS}ms ${CALIBRATION_FILL_MS}ms`;
+        function hideLoading() {
+            if (!loadingUp) return 0;
+            setLoadingFill(1, LOADING_FILL_MS);
+            loadingUp = false;
+            const bar = document.getElementById('loading');
+            bar.style.transition = `opacity ${LOADING_FADE_MS}ms ${LOADING_FILL_MS}ms`;
             bar.classList.remove('show');
-            const gone = CALIBRATION_FILL_MS + CALIBRATION_FADE_MS;
-            setTimeout(() => { bar.hidden = true; }, gone + 100);
+            const gone = LOADING_FILL_MS + LOADING_FADE_MS;
+            loadingHideTimer = setTimeout(() => { bar.hidden = true; loadingHideTimer = null; }, gone + 100);
             return gone;
         }
 
@@ -12931,9 +13176,7 @@ ${DEBUG_DISTRACT ? `
                 birdMesh.material.uniforms.uScreenResolution.value.set(rtWidth, rtHeight);
             }
 
-            // Keep the zoom panel frame tucked under the quality pill; its render target
-            // re-sizes itself from the DOM rect on the next frame.
-            inspectPositionPanel();
+            // (The zoom panel's render target re-sizes itself from its DOM rect on the next frame.)
 
             updateBoundaries();
         }
@@ -13134,32 +13377,31 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
+        // init(), then the start's steps a frame at a time (see STARTUP_STEPS). WebGL is checked
+        // for only if init() fails: a throwaway context on every load cost a context's creation.
         function boot() {
             try {
                 init();
-                animate();
+                beginStartup('load');
+                animationFrameId = requestAnimationFrame(animate);
             } catch (e) {
                 console.error(e);
-                hideCalibration();
-                showFpsCounterMessage("Crash: " + e.message);
+                hideLoading();
+                showFpsCounterMessage(isWebGLAvailable() ? "Crash: " + e.message :
+                    "WebGL is not supported or context was lost. Please refresh the page or restart your browser.");
             }
         }
 
+        // The bar and the photo are up from the first paint (see #loading and #backdrop); the
+        // script takes the bar over where it has got to, then lets a frame reach the screen
+        // before init() holds the main thread, so neither waits for it. The timeout is for an
+        // embedder that is slow to give the page a frame; a hidden tab simply boots on its return.
         try {
-            if (!isWebGLAvailable()) {
-                throw new Error("WebGL is not supported or context was lost. Please refresh the page or restart your browser.");
-            }
-            // A run that probes puts the calibration bar up first and lets one frame reach the
-            // screen before init(), which builds every shader and holds the main thread for as
-            // long as that takes: the photo and the bar are both up through it, and the bar's
-            // fade-in and first stretch run on the compositor meanwhile. A run with nothing to
-            // probe starts at once, and its flock goes live as soon as the photo is drawn.
-            if (deviceProbePlan()) {
-                showCalibration();
-                requestAnimationFrame(() => setTimeout(boot, 0));
-            } else {
-                boot();
-            }
+            takeOverLoading();
+            let booted = false;
+            const bootOnce = () => { if (!booted) { booted = true; boot(); } };
+            requestAnimationFrame(() => setTimeout(bootOnce, 0));
+            setTimeout(bootOnce, 500);
         } catch (e) {
             console.error(e);
             showFpsCounterMessage("Crash: " + e.message);
