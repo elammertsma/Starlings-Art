@@ -240,8 +240,8 @@ if the device cannot fly it:
   The tier it ends on is stored (`starlings_quality_auto` in localStorage), and later runs open on it.
   A tier picked in the menu or passed as `?quality=` always wins and is never changed;
 - **the bird count, only when the tier cannot give** — Low, or a tier the visitor chose: the
-  frame-rate governor's cap comes down to what does hold 50 fps (never below 1,000), so the flock grows
-  only that far.
+  frame-rate governor's cap comes down to what does hold 50 fps (never below `MIN_BIRDS`, 250, which is
+  also the governor's own floor and the bird slider's), so the flock grows only that far.
 
 What it finds is stored with the tier: per tier, the pretty flock it timed and the cap, if it needed
 one. A later run on that tier with a screen no more than a tenth bigger has nothing to decide, so it
