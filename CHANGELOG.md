@@ -9,6 +9,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-10-15
+
+### Changed
+
+- A quality level's first switch applies about as fast as later ones. Once the flock is flying, the
+  flight shaders of the levels not used yet are built in the background, one at a time, so the first
+  tap on Low or Ultra no longer waits seconds for its shader. Frames drawn while one builds cost the
+  flock no birds. This needs a browser that compiles shaders in the background
+  (`KHR_parallel_shader_compile`); elsewhere the switch builds the shader as before. The water, the
+  sun-shadow maps and the motion trail are still built at the first switch into a level that draws
+  them.
+
 ## [0.57.0] - 2026-10-15
 
 ### Added
