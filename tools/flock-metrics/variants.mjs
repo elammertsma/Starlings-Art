@@ -5,7 +5,10 @@
 
 // Applied to every run: the 'low' tier carries High-tier physics (30 checks, 8 sort passes) with
 // the cheapest render stack; the sort runs every physics step and the render is throttled by the
-// harness (window.__renderIntervalMs) so a SwiftShader run spends its time on the birds.
+// harness (window.__renderIntervalMs) so a SwiftShader run spends its time on the birds. The
+// count-tuned values (updateDynamicParameters) are refreshed every step too: the page does that on
+// RENDERED frames, which on a device is every step or so, but behind the throttle it went up to
+// renderEvery steps stale - 10 s at bounce.mjs's 600, flying the zero-bird tuning after a cold start.
 export const HARNESS_PATCHES = [
   // Low tier, three field-level patches keyed on the FIELD rather than its current value, so a
   // re-tune of the quality tiers in the page does not silently strand the harness (dev 0.36 moved
@@ -18,7 +21,7 @@ export const HARNESS_PATCHES = [
   ["const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;",
    "const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0; /*harness*/"],
   ["if (RENDER_MIN_INTERVAL > 0 && (now - lastRenderTime) < RENDER_MIN_INTERVAL - 1) {",
-   "if (sortWorkPending && window.__harnessSortEarly) { runSortPasses(); sortWorkPending = false; }\n                if ((window.__renderIntervalMs || RENDER_MIN_INTERVAL) > 0 && (now - lastRenderTime) < (window.__renderIntervalMs || RENDER_MIN_INTERVAL) - 1) {"],
+   "if (sortWorkPending && window.__harnessSortEarly) { runSortPasses(); sortWorkPending = false; }\n                if (window.__harnessSortEarly) updateDynamicParameters();\n                if ((window.__renderIntervalMs || RENDER_MIN_INTERVAL) > 0 && (now - lastRenderTime) < (window.__renderIntervalMs || RENDER_MIN_INTERVAL) - 1) {"],
 ];
 
 // A constant knob: K('NAME', 'new value'). Matched by NAME, not by its current value, so

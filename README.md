@@ -232,7 +232,11 @@ They are meant to be extended as the simulation changes — see **[docs/TESTING.
 
 ### Performance that tunes itself
 
-On launch, Starlings spends ~3 seconds measuring your device's peak frame rate. From that it derives a target band, then **adds birds while you have headroom and sheds them the instant frames dip** — in small per-frame increments so you never see a pop. If it hits a performance ceiling it remembers it, but it keeps probing, and the moment your device proves it can do more (you closed a background tab, the scene got simpler) it lifts the cap again. The bird count is also seeded from your **screen resolution** — more pixels, more birds — so a phone and a 4K monitor each get a flock that fits.
+Before the first bird appears, Starlings **times your device**. On its first visit, behind a small calibration bar over the sunset photo, it renders a few real frames offscreen at the flock your screen asks for; later visits remember the answer and go straight to the birds. The flock is the point, so if your device can't fly it smoothly, the **quality** gives way, not the birds: on its very first run on a device, an old laptop, a Chromebook or a budget phone steps down, on the spot, to the highest tier that can fly the full flock, and remembers it. Only if even the lightest tier can't does the flock itself get smaller. Anything you choose in the quality menu always wins — and it applies instantly, crossfading to the new look while the flock flies on.
+
+Then the sky fills the way it always has: a small flock of 250 fades in, scattered across the sunset, and more birds keep joining until the murmuration is complete.
+
+From there Starlings spends ~3 seconds measuring your display's peak frame rate and derives a target band, then **adds birds while you have headroom and sheds them the instant frames dip** — in small per-frame increments so you never see a pop. If it hits a performance ceiling it remembers it, but it keeps probing, and the moment your device proves it can do more (you closed a background tab, the scene got simpler) it lifts the cap again. The bird count is also seeded from your **screen resolution** — more pixels, more birds — so a phone and a 4K monitor each get a flock that fits.
 
 ### Flocking without the impossible math
 

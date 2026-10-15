@@ -1,0 +1,113 @@
+# Changelog
+
+All notable changes to Starlings are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version is the label in
+`.VERSION`, shown on `?debug`'s BUILD row. Each lands on `dev` first and reaches the live site when
+`dev` is promoted to `main`. The log starts at 0.51.0; earlier changes are in the git history.
+
+## [Unreleased]
+
+## [0.56.0] - 2026-10-15
+
+### Changed
+
+- The page no longer loads the Lucide icon library (309 KB of JavaScript that had to run before
+  anything else) for its thirteen icons. They are inline SVG now and draw with the page, so about
+  a third less JavaScript blocks the first paint. The icons look the same.
+
+## [0.55.0] - 2026-10-15
+
+### Fixed
+
+- Calibration picked a lower quality tier than the device could run: Medium or Low on a phone that
+  holds 60 fps at the full flock on High. It read every frame back before drawing the next, so the
+  CPU and GPU work the render loop overlaps ran one after the other, and it timed its first frames
+  before a phone's GPU had clocked up from idle. It now times frames as the loop runs them, reading
+  back only at the end of each eight-frame window, after a short warm-up, and keeps the fastest
+  window. Every device calibrates once more.
+
+### Changed
+
+- After calibration the flock starts growing as soon as it appears, while the 250 starting birds
+  are still fading in, instead of holding at 250 for ten seconds.
+- The frame-rate governor starts at the flock size calibration verified, or at the cap it found,
+  instead of at a tenth of the device's maximum. With the change above, a phone reaches its full
+  flock about ten seconds sooner.
+- Calibration takes about a second on a phone, up from a fraction of one.
+- `?debug`'s DEVICE row and the console's calibration line show each timing window.
+
+## [0.54.0] - 2026-10-15
+
+### Changed
+
+- Fewer neighbour checks per bird on High (60 → 40) and Ultra (80 → 50), about a fifth less physics
+  work per frame on those tiers. Clumping and spacing measured the same, and how closely birds
+  match their neighbours' headings only slightly lower. Low (20) and Medium (40) are unchanged: at
+  30 checks Medium's birds matched their neighbours' headings measurably less well.
+
+## [0.53.0] - 2026-10-15
+
+### Fixed
+
+- The flock collapsing into a tight ball at high bird counts on Low. Every tier spent 8 of its
+  neighbour checks on random birds from across the flock, which pulled each bird toward the middle
+  while it saw no one close enough to keep its distance from. Every check now reads the bird's own
+  neighbourhood in the sorted flock. At 20,000 birds on Low, the share of birds overlapping another
+  fell from about a third to 3–4%; Medium, High and Ultra clump the same or a little less.
+
+## [0.51.1] - 2026-10-15
+
+### Changed
+
+- The bird slider stops at 250 birds (it used to go down to one), and the frame-rate governor
+  sheds birds down to 250 instead of 1,000. Calibration's cap never goes below 250 either.
+- While the governor holds a cap, the bird slider still reaches at least 5,000 birds.
+
+### Fixed
+
+- The bird slider's far right stopping just short of the maximum (65,505 birds on a phone instead
+  of 65,536).
+- `?debug`'s PRECISION row reads its test texture the way the simulation reads the flock
+  (`texture2D`), so its low-precision half is a fair comparison.
+
+## [0.51.0] - 2026-10-14
+
+### Added
+
+- Calibration. On its first visit Starlings times a few frames of the device, offscreen at the
+  flock the screen asks for, behind a small calibration bar over the sunset photo. If the device
+  can't fly that flock smoothly, the quality tier steps down, live, to the highest one that can;
+  only when even Low can't does the flock get smaller. The result is remembered, a tier chosen in
+  the menu always wins, and `?probe=0` skips it.
+- Live quality switching: the menu and the TV remote change tier without a reload, crossfading to
+  the new look while the flock flies on.
+- `?debug`: a Copy button (every row, with the address, browser and screen, for bug reports) and
+  BUILD, GPU, PRECISION and FLOCK rows.
+- `tools/flock-metrics/coldstart.mjs` and `probe.mjs`, to measure the cold start and to check
+  calibration's decisions against modelled device costs.
+
+### Changed
+
+- Every flock goes live as an organised cluster of 250 birds that fades in, then grows to its full
+  count, instead of building up from a single bird. The one-second empty-sky pause is gone.
+- The privacy note says the timed flock sizes are stored too.
+
+### Fixed
+
+- On Adreno GPUs (Snapdragon phones), birds vanishing, popping in, blinking and bursting from one
+  spot at high counts: textures were read at half precision, which rounded birds' IDs onto each
+  other. Every shader now reads textures at full precision.
+- The spatial sort duplicating some birds and losing others on GPUs that compile its two key reads
+  differently.
+- Crowds of birds beating their wings in lockstep, and parked birds thawing as clumps, on GPUs that
+  evaluate `sin()` of large arguments at reduced precision.
+- The FPS and bird readout disappearing on a phone after a tap on the quality menu.
+
+[0.56.0]: https://github.com/elammertsma/Starlings-Art/pull/44
+[0.55.0]: https://github.com/elammertsma/Starlings-Art/pull/55
+[0.54.0]: https://github.com/elammertsma/Starlings-Art/pull/54
+[0.53.0]: https://github.com/elammertsma/Starlings-Art/pull/53
+[0.51.1]: https://github.com/elammertsma/Starlings-Art/pull/51
+[0.51.0]: https://github.com/elammertsma/Starlings-Art/pull/49

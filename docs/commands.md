@@ -206,14 +206,74 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 
 | Parameter | Effect |
 |---|---|
-| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors. Hidden without this — it is a development readout, not part of the piece. |
+| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors, then the build, the device probe's verdict, the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy** puts every row on the clipboard, with the address, browser and screen, for a bug report. Hidden without this — it is a development readout, not part of the piece. |
 | `?timescale=N` | Run the flock N times faster in wall-clock without touching a single force (0.25–4.0, default 1.0 = shipped behaviour exactly). See below. |
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
+| `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked in the menu), whatever the device. See below. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
 | `?wallpaper`, `?powersave` | Set by the Android wallpaper engine; not meant to be typed by hand |
+
+### The start, and the device probe
+
+**The start.** The photo is on screen from the first paint (a plain CSS image, while three.js and the
+shaders load). As soon as the WebGL canvas has drawn it, the flock goes live as an organised cluster of
+250 birds (`STARTING_BIRDS`, on every device and in every mode) and grows to its count from that moment
+at the rate the original start did: 50 birds/s, then 20% of the flock per second. The 250 fade in bird by
+bird, scattered through the flock, over the first ten seconds (`START_REVEAL_SECONDS`); the birds the
+growth adds fade in at its edge, so nothing waits for the reveal. While it grows it is tuned as the flock it is growing into
+(`START_TUNED_AS_TARGET`) — bird size, neighbour radii and speed are those of its final count — because
+a 250-bird flock tuned for its own size, far below the screen's pretty count, loses its local
+alignment within seconds.
+
+**The device probe.** On a run that has something to decide, a gold calibration bar fades in at the
+centre of the photo before anything else loads. Once the photo is drawn, the sim flies this device's
+frames at the screen's pretty flock, one per animation frame and offscreen, so the sky stays empty and
+the bar fills as it goes; when it is done the bar runs out to the end and fades, and the first birds
+fade in after it. It times them as the loop runs them: frames are read back only at the end of a timing
+window (eight frames), so the CPU and the GPU overlap as they do in the loop, and a count is flown
+untimed first (0.3 s for the first, so a phone's GPU has clocked up from idle) and costs its fastest
+window. Reading every frame back, as it did before `DEVICE_PROBE_VERSION` 3, ran the two one after the
+other and picked tiers below what a phone could fly. The pretty flock always applies; the probe only decides what gives way
+if the device cannot fly it:
+
+- **the quality tier, on a device's first run** — if the pretty flock does not hold 50 fps
+  (`DEVICE_PROBE_FPS`, the governor's own floor), the probe switches, live, to the highest tier it
+  expects to, and times that one too, so a step that fell short is followed by another, down to Low.
+  The tier it ends on is stored (`starlings_quality_auto` in localStorage), and later runs open on it.
+  A tier picked in the menu or passed as `?quality=` always wins and is never changed;
+- **the bird count, only when the tier cannot give** — Low, or a tier the visitor chose: the
+  frame-rate governor's cap is set to what does hold 50 fps (never below `MIN_BIRDS`, 250, which is
+  also the governor's own floor and the bird slider's), so the flock grows only that far.
+
+Either way the governor's cap starts at what the probe timed — the pretty flock, or the cap — not at
+its default for an unmeasured device (a tenth of the maximum, 6,554 on a phone), so the flock grows
+straight there instead of waiting for the governor to climb.
+
+What it finds is stored with the tier: per tier, the pretty flock it timed and the cap, if it needed
+one. A later run on that tier with a screen no more than a tenth bigger has nothing to decide, so it
+skips the probe and the bar and goes straight to the birds, applying the stored cap. A tier chosen in
+the menu, or a bigger screen, is timed once more the next time the page loads.
+
+Open the console for its one-line verdict (`Starlings device probe (…)`), or `?debug` for the DEVICE
+row; `starlingsDebug.deviceProbe` has each tier it timed (`steps`), or `stored: true` on a run that
+took an earlier one's result, and `starlingsDebug.calibration` the bar. It never resizes an explicit
+`?birds=N` flock, so with both `?birds=` and `?quality=` in the URL it does not run at all; the live
+wallpaper never runs it. To see a first run again, clear the site's storage (or run
+`localStorage.removeItem('starlings_quality_auto')` and `localStorage.removeItem('starlings_quality')`)
+and reload.
+
+**Switching quality.** The menu and the TV remote's Up/Down switch the tier on the running page — no
+reload, and the flock flies on — with a short crossfade from the old tier's last frame
+(`QUALITY_FADE_MS`). A tier with another `maxChecks` needs its own velocity shader; where the browser
+has `KHR_parallel_shader_compile` it is compiled in the background first, so the old tier keeps flying
+until it is ready (the menu shows the new tier at once). Without it, the compile happens at the switch
+and shows as a brief hold on the old frame before the crossfade. Every tier's shader is kept once
+built, so switching back is immediate. From the console: `starlingsDebug.setQuality('low')`, and
+`starlingsDebug.quality` for the tier, its source and whether a switch is compiling or fading. The live
+wallpaper still takes its tier from its URL and reloads for a new one.
 
 ### `?timescale` — how fast the flock flies
 
