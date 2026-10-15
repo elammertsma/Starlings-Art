@@ -1090,7 +1090,9 @@
         // is never mistaken for one the probe chose, and always beats it. Versioned: bump
         // DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = 'starlings_quality_auto';
-        const DEVICE_PROBE_VERSION = 2;
+        // 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each one back
+        // before the next and picked tiers below what a phone could fly.
+        const DEVICE_PROBE_VERSION = 3;
 
         // What the probe stored on an earlier run, or null.
         function readDeviceProbeRecord() {
@@ -1628,10 +1630,10 @@
         // 201 birds on screen, polarisation 0.16, nearest neighbour 19 units away.
         // Now the flock goes live as a cluster of STARTING_BIRDS already at flight spacing and
         // heading one way, all of them flying from the first step, and fades in bird by bird,
-        // scattered through a flock that is already organised (see START_REVEAL_SECONDS). Once
-        // every one of them is in, the edge grows it to its count at the rate the old start grew
-        // at - BIRD_SLIDER_MIN_DELTA birds/s, then BIRD_SLIDER_DELTA of the flock a second - so the
-        // sky still fills in front of the viewer, from a flock instead of from one bird.
+        // scattered through a flock that is already organised (see START_REVEAL_SECONDS). From the
+        // same moment the edge grows it to its count at the rate the old start grew at -
+        // BIRD_SLIDER_MIN_DELTA birds/s, then BIRD_SLIDER_DELTA of the flock a second - so the sky
+        // still fills in front of the viewer, from a flock instead of from one bird.
         const START_AS_FLOCK = true; // false = build the flock from one bird, as before.
         // The flock a cold start goes live with, on every device and in every mode - also where the
         // old start's 50 birds/s handed over to 20%/s. Tuned as the flock it grows into (below), 250
@@ -1661,8 +1663,10 @@
         // the cluster, so they turn up scattered through the flock rather than growing from one
         // side. Each takes START_REVEAL_BIRD_FADE seconds to fade in; arrivals are spread evenly
         // so the last one reaches full opacity exactly START_REVEAL_SECONDS after the empty-sky
-        // pause. The simulation does not wait for it: every bird flies from the first step, so
-        // the frame-rate governor trims birds that are not visible yet before ones that are.
+        // pause. Nothing waits for it: every bird flies from the first step, so the frame-rate
+        // governor trims birds that are not visible yet before ones that are, and the edge grows
+        // the flock past the starting birds while they are still coming in (the reveal covers
+        // only their spawn IDs; the birds the edge adds fade in at the edge).
         const START_REVEAL_SECONDS = 10.0;
         const START_REVEAL_BIRD_FADE = 3.0; // must be under START_REVEAL_SECONDS
         const REVEAL_DONE = 1e9; // reveal ramp parked out of reach of every spawn ID: factor 1
@@ -1671,9 +1675,9 @@
         // PRETTY_BIRDS is what the flock is for, so the probe never trades it away while a lighter
         // tier could fly it: the quality gives way first. A tier keeps the pretty flock if the probe
         // times it at this frame rate or better - the governor's own floor (MIN_FPS on a 60 Hz
-        // panel), so the probe never keeps a tier the governor would then have to thin out. The
-        // probe reads every frame back before the next, which serialises the CPU and GPU work the
-        // loop overlaps, so its frames are a little slower than the loop's: margin on top.
+        // panel), so the probe never keeps a tier the governor would then have to thin out. Each
+        // frame it times carries the physics steps a frame at this rate runs (1.2 at 60 steps a
+        // second), so a 60 Hz panel's frames carry a little more than the loop's: the margin.
         const DEVICE_PROBE_FPS = 50;
         // The tier steps down only while it is the probe's own pick - never from the URL or the
         // menu - and only on a device's first run: from the platform's default to the highest tier
@@ -1688,17 +1692,36 @@
         // to catches it.
         const DEVICE_PROBE_TIER_COST = { low: 0.42, medium: 0.56, high: 0.8, ultra: 1.0 };
         // Only when even Low cannot fly the pretty flock - or the tier was chosen, so it cannot
-        // give - does the bird count give instead: the governor's cap (activeBoids) comes down to
+        // give - does the bird count give instead: the governor's cap (activeBoids) is set to
         // what fits DEVICE_PROBE_FPS, never below this, so the flock grows only that far and the
         // governor takes over from there. Not a coherence floor (a flock is a flock from
         // STARTING_BIRDS up): it is the governor's own floor, under which the sky stops reading as
         // a murmuration.
         const DEVICE_PROBE_MIN_BIRDS = 1000;
-        // Timed frames per bird count, after one untimed warm-up that pays for the compute shaders'
-        // first compile. A count stops early once its timed frames pass DEVICE_PROBE_POINT_MAX_MS,
-        // keeping at least two, so a very slow device spends well under a second here.
-        const DEVICE_PROBE_FRAMES = 5;
-        const DEVICE_PROBE_POINT_MAX_MS = 400;
+        // How the probe times a bird count: as the loop flies it, one frame per frame of the page,
+        // offscreen - and without reading each frame back before drawing the next. It used to,
+        // which made every frame wait for the GPU before the CPU started the next one: the two
+        // ran one after the other where the loop overlaps them, plus a round trip to the GPU per
+        // frame. On an Adreno phone that timed High at the pretty flock well over budget while it
+        // held 60 fps in the loop, and the probe stepped it down to Medium or Low. Now only the
+        // end of a window reads a pixel back, which waits for everything drawn before it, so a
+        // window's time per frame is the loop's: its frames as the display paces them, plus any
+        // GPU work still behind them.
+        // A count flies untimed first, for DEVICE_PROBE_WARM_MS and at least one frame: shader
+        // compiles and first uploads, and on a phone the GPU clocking up from idle, which is why
+        // the probe's first count warms for longer (DEVICE_PROBE_FIRST_WARM_MS). Then it is timed
+        // in windows of DEVICE_PROBE_WINDOW_FRAMES frames - fewer once a window has run
+        // DEVICE_PROBE_WINDOW_MAX_MS, so a device far too slow for the count spends a frame or two
+        // there, not eight - and costs its fastest window. Windows run until one is no more than
+        // 5% faster than the best before it (clocks still rising), between
+        // DEVICE_PROBE_MIN_WINDOWS and DEVICE_PROBE_MAX_WINDOWS; one is enough if it came in at
+        // twice the budget or more, where precision is no use.
+        const DEVICE_PROBE_FIRST_WARM_MS = 300;
+        const DEVICE_PROBE_WARM_MS = 80;
+        const DEVICE_PROBE_WINDOW_FRAMES = 8;
+        const DEVICE_PROBE_WINDOW_MAX_MS = 250;
+        const DEVICE_PROBE_MIN_WINDOWS = 2;
+        const DEVICE_PROBE_MAX_WINDOWS = 4;
         // How long after init() a fresh start waits for the photo before going on without it - the
         // probe, or with none to run, the flock. The frame that first draws it uploads ~17 MB,
         // which is not a cost to size a flock against, nor a hitch to start the birds' fade-in on.
@@ -1709,10 +1732,11 @@
         const CALIBRATION_FADE_MS = 400;
         const CALIBRATION_FILL_MS = 200;    // the fill's step to each new value, and to the end
         // Neither the probe's length nor its number of frames is known up front - a tier that
-        // fits ends it after six, and each step down adds up to a dozen - so each frame it times
-        // closes this share of what is left of the bar, and the bar runs out to the end when the
-        // probe does. init() and the first frame, before it, take the first stretch.
-        const CALIBRATION_FILL_PER_FRAME = 0.08;
+        // fits on a 60 Hz phone ends it after about 35, and each step down adds about two dozen -
+        // so each frame it flies closes this share of what is left of the bar, and the bar runs
+        // out to the end when the probe does. init() and the first frame, before it, take the
+        // first stretch.
+        const CALIBRATION_FILL_PER_FRAME = 0.05;
         const CALIBRATION_START = 0.12;
 
 
@@ -8041,6 +8065,7 @@ ${ID_HASH_GLSL}
             uniform float uGlobalFade;
             uniform float uRevealEdge;
             uniform float uRevealBand;
+            uniform float uRevealCount;
             uniform float time;
             uniform vec2 resolution;
             uniform float uBirdBlur;
@@ -8145,11 +8170,13 @@ ${DEBUG_DISTRACT ? `
                 // opaque trailing edge and can't fade via the rolling band - ease in over time.
                 vAlpha *= uGlobalFade;
 
-                // Cold-start reveal (see START_REVEAL_SECONDS): a second ramp on the same spawn
-                // IDs, sweeping up from zero while every bird is already flying. Multiplied in
-                // rather than folded into the edge above, so a shrink's fade-out at the top and
-                // this fade-in from the bottom never fight. Out of reach (factor 1) otherwise.
-                vAlpha *= clamp((uRevealEdge - spawnId) / max(1.0, uRevealBand), 0.0, 1.0);
+                // Cold-start reveal (see START_REVEAL_SECONDS): a second ramp on the starting
+                // flock's spawn IDs (below uRevealCount), sweeping up from zero while every bird
+                // is already flying. Multiplied in rather than folded into the edge above, so a
+                // shrink's fade-out at the top and this fade-in from the bottom never fight. The
+                // birds the edge grows in above the starting flock fade in at the edge alone, so
+                // the growth need not wait for the reveal. Factor 1 otherwise.
+                if (spawnId < uRevealCount) vAlpha *= clamp((uRevealEdge - spawnId) / max(1.0, uRevealBand), 0.0, 1.0);
 
                 // -- Bird inspection --
                 // Identity check against the selection; spawn IDs are exact integers in a
@@ -9737,6 +9764,7 @@ ${DEBUG_DISTRACT ? `
                     uGlobalFade: { value: 0.0 }, // ramps 0->1 on a fresh start to fade the flock in
                     uRevealEdge: { value: REVEAL_DONE }, // cold-start reveal ramp, see START_REVEAL_SECONDS
                     uRevealBand: { value: 1.0 },
+                    uRevealCount: { value: 0.0 },        // the spawn IDs it covers: the starting flock
                     time: { value: 0.0 },
                     resolution: { value: new THREE.Vector2(WIDTH, WIDTH) },
                     uLightPos: { value: SUN_POSITION }, // Directional light postion
@@ -10363,13 +10391,13 @@ ${DEBUG_DISTRACT ? `
                         const fw = Math.max(1, u.uFadeWindow.value);
                         const maxB = u.uMaxBoids.value;
                         const gf = u.uGlobalFade.value;
-                        const rvE = u.uRevealEdge.value, rvB = Math.max(1, u.uRevealBand.value);
+                        const rvE = u.uRevealEdge.value, rvB = Math.max(1, u.uRevealBand.value), rvC = u.uRevealCount.value;
                         const rec = new Map();
                         for (let i = 0; i < WIDTH * rows; i++) {
                             const id = buf[i * 4 + 3];
                             if (!isFinite(id) || id >= maxB) continue;
                             const a = Math.min(1, Math.max(0, (act - id) / fw)) * gf
-                                    * Math.min(1, Math.max(0, (rvE - id) / rvB));
+                                    * (id < rvC ? Math.min(1, Math.max(0, (rvE - id) / rvB)) : 1);
                             v.set(buf[i*4], buf[i*4+1], buf[i*4+2]).project(camera);
                             rec.set(id, { a: a, cut: i >= inst,
                                 off: Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z < -1 || v.z > 1 });
@@ -10479,6 +10507,7 @@ ${DEBUG_DISTRACT ? `
             uniform float uGlobalFade;
             uniform float uRevealEdge;
             uniform float uRevealBand;
+            uniform float uRevealCount;
             uniform float uBirdSize;
             uniform vec2 uTapNdc;
             uniform vec2 uScreenPx;
@@ -10507,7 +10536,7 @@ ${DEBUG_DISTRACT ? `
                     //    keeps the candidate nearest the camera. --
                     if (aSlot > 0.5) return;
                     float alpha = clamp((uActiveBoids - spawnId) / max(1.0, uFadeWindow), 0.0, 1.0) * uGlobalFade
-                                * clamp((uRevealEdge - spawnId) / max(1.0, uRevealBand), 0.0, 1.0);
+                                * (spawnId < uRevealCount ? clamp((uRevealEdge - spawnId) / max(1.0, uRevealBand), 0.0, 1.0) : 1.0);
                     if (spawnId >= uMaxBoids || alpha < uMinAlpha) return;
                     vec4 viewPos = viewMatrix * vec4(pos, 1.0);
                     vec4 clipPos = projectionMatrix * viewPos;
@@ -10636,6 +10665,7 @@ ${DEBUG_DISTRACT ? `
                         uGlobalFade: { value: 1.0 },
                         uRevealEdge: { value: REVEAL_DONE },
                         uRevealBand: { value: 1.0 },
+                        uRevealCount: { value: 0.0 },
                         uBirdSize: { value: 1.0 },
                         uTapNdc: { value: new THREE.Vector2() },
                         uScreenPx: { value: new THREE.Vector2(1, 1) },
@@ -10940,6 +10970,7 @@ ${DEBUG_DISTRACT ? `
             u.uGlobalFade.value = material.uniforms.uGlobalFade.value;
             u.uRevealEdge.value = material.uniforms.uRevealEdge.value;
             u.uRevealBand.value = material.uniforms.uRevealBand.value;
+            u.uRevealCount.value = material.uniforms.uRevealCount.value;
             u.uBirdSize.value = material.uniforms.uBirdSize.value;
             u.uSelectedId.value = inspectSelectedId;
             inspectPickPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
@@ -11370,10 +11401,12 @@ ${DEBUG_DISTRACT ? `
 
                         // Hold the flock at 0 (empty sky) until a fresh start goes live (see
                         // birdFadeInAfter), and for as long as the device probe has yet to run.
-                        // A cold start's growth also waits for its reveal: the starting flock fades
-                        // in first, and the edge grows it once every one of those birds is in. A
-                        // shrink does not wait; the reveal was built to run alongside one.
-                        if (now >= birdFadeInAfter && !deviceProbePending && !(startRevealCount > 0 && edgeDist > 0)) {
+                        // A cold start grows from the moment it goes live, while its starting
+                        // flock is still fading in: the reveal covers only those birds' spawn IDs
+                        // (uRevealCount), and the ones the edge adds above them fade in at the
+                        // edge. It used to wait for the reveal, which held a phone at 250 birds for
+                        // the reveal's whole ten seconds after the calibration bar had gone.
+                        if (now >= birdFadeInAfter && !deviceProbePending) {
                             // Move the leading edge toward the target. Speed (birds/second) is a
                             // fraction of the CURRENT shown count - so growth accelerates as the flock
                             // grows and shrinking eases off as it empties - with an absolute floor so
@@ -11419,17 +11452,18 @@ ${DEBUG_DISTRACT ? `
                             Math.max(1, Math.ceil(smoothActiveBoids + simLookahead)));
 
                         // Cold-start reveal (see START_REVEAL_SECONDS). Every bird is already
-                        // flying; what sweeps up the spawn IDs is only their visibility, as a
-                        // second ramp the shader multiplies in (uRevealEdge / uRevealBand). A
-                        // product rather than a second edge, so if the governor shrinks the flock
-                        // meanwhile, its fade-out at the top and this fade-in from the bottom
-                        // never fight. The sweep runs on past the top bird so each one gets the
-                        // full START_REVEAL_BIRD_FADE, then parks out of reach.
+                        // flying; what sweeps up the starting flock's spawn IDs is only their
+                        // visibility, as a second ramp the shader multiplies in (uRevealEdge /
+                        // uRevealBand, below uRevealCount). A product rather than a second edge, so
+                        // if the governor shrinks the flock meanwhile, its fade-out at the top and
+                        // this fade-in from the bottom never fight. The sweep runs on past the top
+                        // starting bird so each one gets the full START_REVEAL_BIRD_FADE, then parks
+                        // out of reach.
                         if (startRevealCount > 0) {
                             const revealRate = startRevealCount / (START_REVEAL_SECONDS - START_REVEAL_BIRD_FADE);
                             startRevealBand = revealRate * START_REVEAL_BIRD_FADE;
                             startRevealEdge = revealRate * Math.max(0, now - birdFadeInAfter) / 1000;
-                            if (startRevealEdge >= Math.max(startRevealCount, smoothActiveBoids) + startRevealBand) {
+                            if (startRevealEdge >= startRevealCount + startRevealBand) {
                                 startRevealCount = 0;
                                 startRevealEdge = REVEAL_DONE;
                                 startRevealBand = 1.0;
@@ -11903,6 +11937,7 @@ ${DEBUG_DISTRACT ? `
                         m.uniforms.uGlobalFade.value = globalFade;
                         m.uniforms.uRevealEdge.value = startRevealEdge;
                         m.uniforms.uRevealBand.value = startRevealBand;
+                        m.uniforms.uRevealCount.value = startRevealCount;
                     }
                 });
 
@@ -12384,13 +12419,14 @@ ${DEBUG_DISTRACT ? `
             return (tier || flock) ? { tier, flock } : null;
         }
 
-        // A run with nothing to probe takes the flock an earlier probe found: its cap, if that
-        // flock did not fit.
+        // A run with nothing to probe takes the flock an earlier probe found: the governor's cap
+        // starts at the pretty flock if that fitted, or at its cap if it did not - as it does
+        // after a probe (see deviceProbeFinish).
         function applyKnownFlock() {
             if (!DEVICE_PROBE || !PRETTY_MODE || URL_BIRD_COUNT !== null) return;
             const f = knownFlock(prettyBirdsNow());
             if (!f) return;
-            if (f.cap !== undefined) activeBoids = Math.min(activeBoids, f.cap);
+            activeBoids = f.cap !== undefined ? f.cap : Math.max(activeBoids, Math.round(prettyBirdsNow()));
             deviceProbeResult = { stored: true, tier: QUALITY, want: f.want, cap: f.cap, steps: [] };
             const el = document.getElementById('val-device');
             if (el) el.textContent = `stored ${QUALITY} ${f.want}` + (f.cap !== undefined ? ` cap ${f.cap}` : '');
@@ -12438,23 +12474,27 @@ ${DEBUG_DISTRACT ? `
             updateDynamicParameters();
         }
 
-        // A count to time, and the frames timed at it so far. Its clock sits past the old start's
-        // global fade too, so every bird is drawn at full cost either way.
-        function deviceProbePoint(n) {
+        // A count to time (see DEVICE_PROBE_WARM_MS): warming for warmMs, then timed in windows.
+        // Its clock sits past the old start's global fade too, so every bird is drawn at full cost
+        // either way.
+        function deviceProbePoint(n, warmMs) {
             deviceProbeSetCount(n);
-            return { n, now: performance.now() + BIRD_FADE_SECONDS * 1000, carry: 0, frames: 0, times: [] };
+            return { n, now: performance.now() + BIRD_FADE_SECONDS * 1000, carry: 0, frames: 0,
+                     warmMs, warmFrom: performance.now(), timing: false, windowFrom: 0, windowFrames: 0, windows: [] };
         }
 
-        // One frame at the point's count, timed from its start to a one-pixel readback: that
-        // frame's physics steps (as many per frame as the loop runs at DEVICE_PROBE_FPS) and one
-        // rendered frame into the scratch target - and the readback cannot return before the GPU
-        // has finished everything the composite depends on, i.e. the whole frame. The first frame
-        // at a count is not timed: it is where the compute shaders compile. A count is done after
-        // DEVICE_PROBE_FRAMES timed frames, or early once they pass DEVICE_PROBE_POINT_MAX_MS:
-        // two are enough once they have taken the point's time, and one is enough if it took all
-        // of it alone - precision is no use that far over budget. True once the count is done.
-        function deviceProbeTimeFrame(pt, target) {
-            const t0 = performance.now();
+        // Waits for the GPU to finish everything drawn so far: a one-pixel readback of the scratch
+        // target can only return once the composite into it - and so the whole frame - is done.
+        function deviceProbeSync(target) {
+            renderer.readRenderTargetPixels(target, 0, 0, 1, 1, _probePixel);
+        }
+
+        // One frame at the point's count: the physics steps a frame runs at DEVICE_PROBE_FPS and
+        // one rendered frame into the scratch target, read back only where a warm-up or a window
+        // ends (see DEVICE_PROBE_WARM_MS). A window's cost per frame is from the readback before
+        // its first frame to the readback after its last - the frames as the display paced them,
+        // and whatever GPU work was still behind them. True once the count is done.
+        function deviceProbeFrame(pt, target, budgetMs) {
             pt.carry += (1000 / PHYSICS_STEP) / DEVICE_PROBE_FPS;
             while (pt.carry >= 1) {
                 pt.carry -= 1;
@@ -12463,22 +12503,34 @@ ${DEBUG_DISTRACT ? `
             }
             sortWorkPending = true;
             renderFrame(pt.now, PHYSICS_STEP, target);
-            renderer.readRenderTargetPixels(target, 0, 0, 1, 1, _probePixel);
-            if (pt.frames++ === 0) return false;
-            pt.times.push(performance.now() - t0);
-            const spent = pt.times.reduce((a, b) => a + b, 0);
-            return pt.times.length >= DEVICE_PROBE_FRAMES ||
-                (spent > DEVICE_PROBE_POINT_MAX_MS && (pt.times.length >= 2 || pt.times[0] > DEVICE_PROBE_POINT_MAX_MS));
+            pt.frames++;
+            if (!pt.timing) {
+                if (performance.now() - pt.warmFrom < pt.warmMs) return false;
+                deviceProbeSync(target);
+                pt.timing = true;
+                pt.windowFrom = performance.now();
+                return false;
+            }
+            pt.windowFrames++;
+            if (pt.windowFrames < DEVICE_PROBE_WINDOW_FRAMES &&
+                performance.now() - pt.windowFrom <= DEVICE_PROBE_WINDOW_MAX_MS) return false;
+            deviceProbeSync(target);
+            const end = performance.now();
+            const ms = (end - pt.windowFrom) / pt.windowFrames;
+            pt.windows.push(ms);
+            pt.windowFrom = end;
+            pt.windowFrames = 0;
+            const n = pt.windows.length;
+            if (ms >= 2 * budgetMs || n >= DEVICE_PROBE_MAX_WINDOWS) return true;
+            if (n < DEVICE_PROBE_MIN_WINDOWS) return false;
+            return ms > Math.min(...pt.windows.slice(0, -1)) * 0.95;
         }
 
-        // A finished count's cost, in ms: the mean of its timed frames within 1.5x of their
-        // median, so a stray hitch is dropped while the frames that carry an extra physics step
-        // are not.
+        // A finished count's cost, in ms per frame: its fastest window. The slower ones are the
+        // clocks still rising, or a hitch from something else on the device - the loop flies at
+        // the device's pace, and the governor answers for anything slower that lasts.
         function deviceProbePointResult(pt) {
-            const sorted = pt.times.slice().sort((a, b) => a - b);
-            const median = sorted[(sorted.length - 1) >> 1];
-            const kept = pt.times.filter(ms => ms <= median * 1.5);
-            return { n: pt.n, ms: kept.reduce((a, b) => a + b, 0) / kept.length, frames: pt.times.length };
+            return { n: pt.n, ms: Math.min(...pt.windows), frames: pt.frames, windows: pt.windows };
         }
 
         // The highest tier below the running one that the probe expects to fly `want` birds (scaled
@@ -12511,7 +12563,7 @@ ${DEBUG_DISTRACT ? `
                 if (step.fits) return {};
                 const lowN = Math.max(Math.min(256, Math.round(want / 2)), Math.round(want / 4));
                 if (Math.max(hi.ms, 1e-3) / want * floor < budget && lowN < want) {
-                    st.point = deviceProbePoint(lowN);
+                    st.point = deviceProbePoint(lowN, DEVICE_PROBE_WARM_MS);
                     return { more: true };
                 }
             }
@@ -12533,9 +12585,9 @@ ${DEBUG_DISTRACT ? `
             if (plan.tier && QUALITY !== 'low') return { next: deviceProbePickTier(fixedMs, perBirdMs, want, plan.flock) };
             if (plan.flock) {
                 // The tier stays and cannot fly the pretty flock, so the count gives: the
-                // governor's cap comes down to what fits, and the flock grows that far.
+                // governor's cap is set to what fits, and the flock grows that far.
                 const cap = Math.round(Math.max(floor, Math.min(want, (budget - fixedMs) / perBirdMs)));
-                activeBoids = Math.min(activeBoids, cap);
+                activeBoids = cap;
                 r.cap = cap;
             }
             return {};
@@ -12590,9 +12642,9 @@ ${DEBUG_DISTRACT ? `
                     const want = Math.max(1, Math.round(plan.flock ? PRETTY_BIRDS : userBirdCount));
                     st.step = { tier: QUALITY, want, points: [] };
                     r.steps.push(st.step);
-                    st.point = deviceProbePoint(want);
+                    st.point = deviceProbePoint(want, r.steps.length === 1 ? DEVICE_PROBE_FIRST_WARM_MS : DEVICE_PROBE_WARM_MS);
                 }
-                const counted = deviceProbeTimeFrame(st.point, st.target);
+                const counted = deviceProbeFrame(st.point, st.target, r.budgetMs);
                 advanceCalibration();
                 if (counted) {
                     st.step.points.push(deviceProbePointResult(st.point));
@@ -12642,6 +12694,13 @@ ${DEBUG_DISTRACT ? `
                 r.want = last ? last.want : 0;
                 r.fits = !!(last && last.fits);
                 r.ms = Math.round(performance.now() - st.t0);
+                // The governor's cap starts at what the probe timed: the flock it found fits here
+                // (or the cap it found, above). FPS_CAP_START is a guess for a device nobody has
+                // measured - on a phone a tenth of MAX_BIRDS, 6,554, under most pretty flocks - and
+                // starting there capped the edge until the governor's own window had measured the
+                // frame rate and climbed at 5% of the flock a second, well after the probe had
+                // timed the whole flock.
+                if (!r.error && r.fits) activeBoids = Math.max(activeBoids, r.want);
                 // On a first run the tier it ends on is the device's from now on, whether it flew
                 // the pretty flock there or reached Low trying.
                 if (!r.error) {
@@ -12657,14 +12716,16 @@ ${DEBUG_DISTRACT ? `
                 const timed = r.steps.filter(s => s.points.length);
                 console.info(`Starlings device probe (${r.ms} ms; ${DEVICE_PROBE_FPS} fps is ${budget.toFixed(1)} ms): ` +
                     timed.map(s => `${QUALITY_MODES[s.tier].label} ${n(s.want)} birds in ${s.points[0].ms.toFixed(1)} ms` +
+                        ` (windows ${s.points[0].windows.map(w => w.toFixed(1)).join(', ')})` +
                         (s.fits || s.fixedMs === undefined ? '' : ` (${s.fixedMs.toFixed(1)} ms + ${s.perBirdUs.toFixed(2)} us/bird)`)).join(' > ') +
                     (r.error ? ` - failed: ${r.error}` : '') +
                     (r.fits ? ` - ${Q.label} flies the pretty flock` : '') +
                     (r.cap !== undefined ? ` - flock capped at ${n(r.cap)}` : ''));
                 const el = document.getElementById('val-device');
                 if (el) el.textContent = (r.error ? 'probe failed ' : '') +
-                    timed.map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms`).join(' > ') +
-                    (r.cap !== undefined ? ` cap ${n(r.cap)}` : '');
+                    timed.map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms ` +
+                        `[${s.points[0].windows.map(w => w.toFixed(1)).join(' ')}]`).join(' > ') +
+                    (r.cap !== undefined ? ` cap ${n(r.cap)}` : '') + ` in ${r.ms}ms`;
             }
 
             // Live once the bar has gone, on a clean clock: the probe's frames were long, and
