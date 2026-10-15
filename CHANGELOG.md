@@ -152,6 +152,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.57.1]: https://github.com/elammertsma/Starlings-Art/pull/59
 [0.57.0]: https://github.com/elammertsma/Starlings-Art/pull/58
 [0.56.0]: https://github.com/elammertsma/Starlings-Art/pull/44
 [0.55.0]: https://github.com/elammertsma/Starlings-Art/pull/55
