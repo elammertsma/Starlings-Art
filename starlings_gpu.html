@@ -3498,7 +3498,12 @@
         }
 
         // --- Slider Mapping Functions --- //
-        // These functions map between a linear slider (0-1000) and a logarithmic bird count (1-MAX_BIRDS)
+        // These functions map between a linear slider (0-1000) and a logarithmic bird count (BIRD_SLIDER_MIN_BIRDS-MAX_BIRDS)
+        // The slider stops at BIRD_SLIDER_MIN_BIRDS, the same 250 a cold start goes live with
+        // (STARTING_BIRDS); it used to go down to a single bird. Its track starts at that count's
+        // position (BIRD_SLIDER_MIN) and the mapping is otherwise unchanged, so every other
+        // position gives the count it always did.
+        const BIRD_SLIDER_MIN_BIRDS = 250;
         function birdCountToSlider(count) {
             if (count <= 1) return 0;
             // (MAX_BIRDS * (val / 1000) ** 0.8)
@@ -3507,12 +3512,11 @@
         }
 
         function sliderToBirdCount(val) {
-            if (val <= 0) return 1;
             if (val >= 1000) return MAX_BIRDS;
-            // Never zero: the square law rounds the first slider step (two on mobile, where
-            // MAX_BIRDS is a quarter) to 0 birds, and an empty sky is not a setting.
-            return Math.max(1, Math.round(MAX_BIRDS * (val / 1000) ** 2));
+            return Math.max(BIRD_SLIDER_MIN_BIRDS, Math.round(MAX_BIRDS * (Math.max(0, val) / 1000) ** 2));
         }
+        // The slider value at its floor.
+        const BIRD_SLIDER_MIN = birdCountToSlider(BIRD_SLIDER_MIN_BIRDS);
 
         let scene, camera, renderer;
         let gpuCompute;
@@ -4748,8 +4752,8 @@
                         // Opening slider, closing help text
                         sliderContainer.style.display = 'flex';
                         birdChase.style.display = 'none';
-                        // Set range to 0-1000 for logarithmic mapping
-                        birdSlider.min = 0;
+                        // Range up to 1000 for the logarithmic mapping, from the floor's position
+                        birdSlider.min = BIRD_SLIDER_MIN;
                         updateSliderMax();
                         birdSlider.step = 1;
                         birdSlider.value = birdCountToSlider(userBirdCount);
@@ -4967,12 +4971,12 @@
                     if (sliderContainer) sliderContainer.style.display = 'flex';
                     if (birdChase) birdChase.style.display = 'none';
                     setReadoutPinned(true);
-                    birdSlider.min = 0;
+                    birdSlider.min = BIRD_SLIDER_MIN;
                     birdSlider.step = 1;
                     updateSliderMax();
                     const max = parseFloat(birdSlider.max) || 1000;
                     const cur = birdCountToSlider(userBirdCount);
-                    const nextVal = Math.min(max, Math.max(0, cur + dir * max * 0.08)); // ~8% of range per press
+                    const nextVal = Math.min(max, Math.max(BIRD_SLIDER_MIN, cur + dir * max * 0.08)); // ~8% of range per press
                     userBirdCount = sliderToBirdCount(nextVal);
                     PRETTY_MODE = false;        // manual adjustment breaks pretty mode (matches the slider)
                     PERF_CAP_HIT = false;       // allow growing again after a manual change
@@ -11179,10 +11183,13 @@ ${DEBUG_DISTRACT ? `
         let lastFlockHealth = 0;
 
         // ?debug's PRECISION row. How this GPU computes mediump and lowp floats - mantissa bits:
-        // 23 is fp32, 10 is half precision - and a float texture read back through a sampler
-        // declared the way our shaders declare one, then through an explicitly lowp one. Spawn
-        // IDs only survive the first if it reads at full precision (see
-        // ShaderMaterial.prototype.onBeforeCompile); the second shows what this GPU does without.
+        // 23 is fp32, 10 is half precision - then a float texture read back the way the position
+        // and velocity shaders read the flock, texture2D at texel centres: through a sampler
+        // declared the way ours are, and through an explicitly lowp one. Spawn IDs only survive
+        // if the first reads exact (see ShaderMaterial.prototype.onBeforeCompile). The second is
+        // for comparison: 2049 -> 2048 there means this GPU reads a lowp sampler at half
+        // precision. It used to read with texelFetch, which came back exact through a lowp
+        // sampler on the very Adreno 740 that had rounded the flock.
         function samplerPrecisionReport() {
             const gl = renderer.getContext();
             const bits = (shader, type) => {
@@ -11203,7 +11210,7 @@ ${DEBUG_DISTRACT ? `
             const out = new Float32Array(values.length);
             const readThrough = (declaration) => {
                 const m = gpuCompute.createShaderMaterial(declaration +
-                    '\nvoid main() { gl_FragColor = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); }', { uTex: { value: tex } });
+                    '\nvoid main() { gl_FragColor = texture2D(uTex, gl_FragCoord.xy / vec2(2.0, 1.0)); }', { uTex: { value: tex } });
                 gpuCompute.doRenderTarget(m, target);
                 renderer.readRenderTargetPixels(target, 0, 0, 2, 1, out);
                 m.dispose();

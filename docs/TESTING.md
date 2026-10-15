@@ -228,10 +228,14 @@ vec4 _h16(vec4 v) {
 #define texelFetch(s, c, l) _h16(texelFetch(s, c, l))
 ```
 
-On a device, `?debug` checks it. PRECISION reads a float texture back through a sampler declared the
-way ours are (`ours exact`) and through an explicitly lowp one (what the GPU does without). FLOCK
-checks that every live spawn ID is present once (`dup`, `lost`), finite, and inside the draw, and
-names the most-copied bird: duplicates from `#2048` up are IDs read at half precision.
+On a device, `?debug` checks it. PRECISION reads a float texture back the way the position and
+velocity shaders read the flock (`texture2D` at texel centres): through a sampler declared the way
+ours are, which has to read `ours exact`, and through an explicitly lowp one for comparison, where
+`lowp 2049 -> 2048` means the GPU reads a lowp sampler at half precision. Read with `texelFetch`
+instead, a lowp sampler came back exact on the same Adreno 740 that rounded the flock, so the probe
+reads the way the flock is read. FLOCK checks that every live spawn ID is present once (`dup`,
+`lost`), finite, and inside the draw, and names the most-copied bird: duplicates from `#2048` up are
+IDs read at half precision.
 
 ---
 
