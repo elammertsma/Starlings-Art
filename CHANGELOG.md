@@ -9,6 +9,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-10-15
+
+### Added
+
+- A loading bar from the first paint to the first bird, on every start, not only a device's first
+  visit. Every step of the start fills it: the scripts, building each shader, the photo's upload,
+  calibration when it runs, and the flock's first frame.
+- The balance button measures the device again, behind the loading bar, and puts the quality back
+  to the tier it picks, the speed back to normal and the flock back to the screen's pretty count.
+  It forgets the quality picked in the settings. The flock fades out and starts again.
+
+### Changed
+
+- The sunset is on screen from the first paint: a blurred thumbnail inlined in the page (552
+  bytes), sharpening into the photo as soon as it has downloaded and decoded, instead of black
+  until then.
+- The flock appears with nothing left to build. The shaders the first frames used to build at once,
+  the photo's upload and the spatial sort's first sweep all happen behind the loading bar now, one
+  per frame, instead of in a block before anything was painted on a return visit, and in a stall
+  as the flock went live. The pass that lets birds follow a distracted neighbour is built there
+  too, so the first distraction no longer stalls the flock.
+- Quality is a row of four buttons in the settings, above the speed slider, instead of a dropdown
+  at the top of the screen. The bird zoom panel moves up into the space it left.
+- The speed control's icon is a clock with a turning arrow.
+
+### Fixed
+
+- The bird zoom panel showing a jumble of stretched shapes over the selected bird. Every bird in it
+  was motion-blurred by its whole flight speed, which the panel's close lens magnifies many times
+  over, and birds near the lens were flung across it. Birds now blur by their motion relative to
+  the selected bird, which the panel's camera follows, so it is crisp; birds between it and the
+  camera are hidden, and it is drawn over the rest.
+- The photo was downloaded twice: WebGL asked for it in another mode from the page's own copy, so
+  the browser could not share the download. Both use the same one now.
+
 ## [0.56.0] - 2026-10-15
 
 ### Changed
@@ -105,6 +140,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.57.0]: https://github.com/elammertsma/Starlings-Art/pull/PRNUM
 [0.56.0]: https://github.com/elammertsma/Starlings-Art/pull/44
 [0.55.0]: https://github.com/elammertsma/Starlings-Art/pull/55
 [0.54.0]: https://github.com/elammertsma/Starlings-Art/pull/54
