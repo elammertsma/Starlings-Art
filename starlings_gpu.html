@@ -628,7 +628,7 @@
             <div class="flex flex-row items-center gap-2">
                 <button id="quality-button" type="button" title="Rendering quality">
                     <span class="quality-pill">
-                        <span class="quality-pill-label">Quality</span>
+                        <span class="quality-pill-label">Change Quality</span>
                         <span id="quality-current">High</span>
                         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="m6 9 6 6 6-6"></path></svg>
                     </span>
@@ -659,11 +659,11 @@
                 </div>
 
                 <div class="flex flex-row gap-2 justify-start items-center">
-                    <button id="bird-toggle" class="pr-0 rounded-lg" title="Adjust Bird Count">
+                    <button id="bird-toggle" class="pr-0 rounded-lg" title="Adjust Settings or Add Birds">
                         <div class="flex flex-wrap overflow-hidden gap-2 items-center">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><path d="M16 7h.01"></path><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"></path><path d="m20 7 2 .5-2 .5"></path><path d="M10 18v3"></path><path d="M14 17.75V21"></path><path d="M7 18a6 6 0 0 0 3.84-10.61"></path></svg>
                             <div id="bird-chase" class="w-fit h-fit text-left align-middle text-[12px] font-bold drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                                Click here for more birds<br />or chase them with your mouse!
+                                Change settings or add birds, here<br />or chase them with your mouse!
                             </div>
                         </div>
                     </button>
@@ -1078,9 +1078,9 @@
         //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
         //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 10,  prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 30,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 1.5, aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
             ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 50,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
@@ -4789,7 +4789,7 @@
             };
 
             if (isMobile && birdChase) {
-                birdChase.innerHTML = 'Tap here for more birds<br />or chase them with your finger!'
+                birdChase.innerHTML = 'Change settings or add birds, here<br />or chase them with your finger!'
             }
 
             // The FPS / Birds readout stays up while the bird slider is open, as well as on hover.
@@ -4860,7 +4860,8 @@
                 speedSliderEl.step = 0.01;
                 speedSliderEl.value = speedMultiplier;
                 const syncSpeedTitle = () => {
-                    speedToggleEl.title = 'Speed ' + speedMultiplier.toFixed(2) + 'x';
+                    // speedToggleEl.title = 'Speed ' + speedMultiplier.toFixed(2) + 'x';
+                    speedToggleEl.title = 'Change Speed';
                 };
                 syncSpeedTitle();
                 speedSliderEl.addEventListener('input', () => {
