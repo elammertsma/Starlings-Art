@@ -20,6 +20,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   (`KHR_parallel_shader_compile`); elsewhere the switch builds the shader as before. The water, the
   sun-shadow maps and the motion trail are still built at the first switch into a level that draws
   them.
+- Medium checks 30 neighbours per bird instead of 40, so each level now has its own flight shader
+  (Low 20, Medium 30, High 40, Ultra 50).
+- High caps the pixel ratio at 1.5 instead of 2, and Low runs 10 spatial-sort passes a frame instead
+  of 8.
+- The bird button's hint says it opens the settings as well as adding birds, and the speed button's
+  tooltip reads "Change Speed".
 
 ## [0.57.0] - 2026-10-15
 

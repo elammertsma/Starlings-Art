@@ -12360,8 +12360,8 @@ ${DEBUG_DISTRACT ? `
 
         // --- The other tiers' flight shaders, built ahead ---
         // A tier's first switch waited for its velocity shader: maxChecks is compiled into it, so
-        // Low (20), Medium and High (40) and Ultra (50) each have their own, and the start builds
-        // only the starting tier's - seconds on a phone, the old tier flying on meanwhile. Once
+        // every tier with a count of its own has a shader of its own, and the start builds only
+        // the starting tier's - seconds on a phone, the old tier flying on meanwhile. Once
         // the flock is flying, every one not built yet is compiled in the background instead, one
         // at a time, by the same non-blocking compile a switch uses (startShaderPrecompile): on
         // the driver's own threads, into the driver's program cache. A first switch's own compile
@@ -12391,7 +12391,7 @@ ${DEBUG_DISTRACT ? `
             while (tierWarmPending.length) {
                 const q = QUALITY_MODES[tierWarmPending.shift()];
                 const src = velocityFragmentSource(q);
-                if (tierWarmed.has(src)) continue;      // Medium and High share theirs
+                if (tierWarmed.has(src)) continue;      // tiers with the same maxChecks share one
                 tierWarmed.add(src);
                 try { tierWarmJob = startShaderPrecompile(q); }
                 catch (e) { tierWarmJob = null; }
