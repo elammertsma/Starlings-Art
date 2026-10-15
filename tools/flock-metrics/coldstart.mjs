@@ -1,7 +1,7 @@
 // Does a cold start fly as a flock from the first second - and down to what count?
-// Boots the page with the bird count pinned, finds the moment the flock goes live (the frame
-// after the photo is drawn, or after the device probe), and samples the flock's shape at fixed
-// sim times after it: polarisation,
+// Boots the page with the bird count pinned, finds the moment the flock goes live (when its
+// reveal starts and it flies: once the start's steps, any device probe and the loading bar are
+// done), and samples the flock's shape at fixed sim times after it: polarisation,
 // local alignment, strays, sub-flocks and spacing. Built to answer "how small can a low-end
 // device's starting flock be before the start turns back into the old mess?". Shares the page
 // boot with run.mjs (see boot.mjs).
@@ -67,8 +67,8 @@ const { page, t0, close } = await bootPage({
   renderEvery: +(args.renderEvery || 15), seed: +(args.seed || 1), extraPatches, waitRamp: false, probe: !!args.probe,
   stopAtMs: 50 });
 
-// The clock is held short of the go-live - which waits for the photo, and for the device probe
-// when there is one - then stepped on a few frames at a time until the flock is live, so every
+// The clock is held short of the go-live - which waits for the start's steps, the device probe
+// when there is one, and the loading bar - then stepped on a few frames at a time until the flock is live, so every
 // sample below lands on its exact sim time.
 const holdUntil = async (ms) => {
   await page.evaluate((ms) => { window.__stopAt = ms; }, ms);
