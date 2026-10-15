@@ -161,7 +161,7 @@ and their lighter tiers deliberately do not cost what the page's DEVICE_PROBE_TI
 | old-laptop | 1366x768 | Ultra | 4,659 birds in 19.6 ms |
 | chromebook | 1366x768 | Ultra -> Medium | 4,193 birds in 18.1 ms |
 | budget-phone | 360x800 @2 | High -> Low | 4,093 birds in 16.5 ms |
-| software-gl | 1366x768 | Ultra -> Low | 3,727 birds in 151 ms: the flock is capped at 1,000 |
+| software-gl | 1366x768 | Ultra -> Low | 3,727 birds in 151 ms: the flock is capped at 250 (`MIN_BIRDS`) |
 
 ### `distraction.mjs` — does the initiator go where it was sent?
 

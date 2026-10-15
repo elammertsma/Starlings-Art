@@ -1051,6 +1051,21 @@
         //   aaSamples    : hardware MSAA samples for the bird render (1 ≈ off, cheapest/shimmery).
         //   maxChecks : flocking neighbour sampling — the dominant GPGPU compute cost. This is a
         //               PRECISION dial: how accurately a bird resolves its nearest neighbours.
+        //               High 40 and Ultra 50, down from 60 and 80 once the random probes went
+        //               (see NEIGHBOR_RANDOM_PROBES) and every check read the sorted window. Low
+        //               and Medium keep 20 and 40. Measured headless on a phone viewport against
+        //               the old checks, no random probes either way, at 2,000 / 8,000 / 20,000
+        //               birds: clumping and spacing stayed inside the run-to-run spread (at 20,000,
+        //               2-6% of birds within a quarter wingspan of another either way), and how
+        //               well birds matched their true nearest neighbours' headings slipped only
+        //               slightly (mean cosine ~0.03 lower on average), while the physics pass at
+        //               8,400 birds under software GL went 17.6 -> 13.8 ms on High and 19.8 ->
+        //               15.5 on Ultra. Below a window of +/-20 that matching slips more: Medium at
+        //               30 checks fell from a mean cosine of 0.87-0.90 to 0.74-0.76 at 8,000 birds
+        //               (0.82-0.94 to 0.63-0.70 at 20,000) to save only 7% of its physics, so
+        //               Medium stays at 40. Low stays at 20: on its 8 sort passes its small flocks
+        //               are already the tightest (1.15-1.28 wingspans median spacing at 2,000
+        //               birds, against 1.3-2.0 on the others).
         //   numNeighbors is deliberately 7 on every tier. It is the MODEL, not the precision -
         //               starlings interact with ~6-7 neighbours (Ballerini et al.) whatever GPU you
         //               own - so varying it made quality change what the birds ARE rather than how
@@ -1067,8 +1082,8 @@
         const QUALITY_MODES = {
             low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', battery: 'leaf',               renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 8,   prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
             medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', battery: 'battery-medium',     renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 40,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 60,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 80,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', battery: 'battery-low',        renderScale: 0.9,  bgBlur: 0.05, dprCap: 2,   aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1 },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', battery: 'battery-warning',    renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 50,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 2, blurShutter: 1.0 },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1571,11 +1586,23 @@
         // here are the running tier's.
         let MAX_CHECKS = Q.maxChecks; // Per quality mode. Higher = better density awareness, lower FPS.
         // With the array sorted, most of a bird's sampling budget is spent reading the texels around
-        // it - those ARE its neighbours. A few probes stay random, because a Z-order curve separates
-        // some genuinely close pairs across a seam, and the random probes cover that tail.
-        // Measured on the sorted array: a +/-32 window captures ~60% of a bird's true 7 nearest, and
-        // +/-64 captures ~78%, against ~4% and ~8% for the same number of random samples.
-        const NEIGHBOR_RANDOM_PROBES = 8; // 0 = window only. Test 4-16; these cover Morton seams.
+        // it - those ARE its neighbours. Measured on the sorted array: a +/-32 window captures ~60%
+        // of a bird's true 7 nearest, and +/-64 captures ~78%, against ~4% and ~8% for the same
+        // number of random samples.
+        // None of the budget goes to random probes any more. Eight used to, to catch close pairs a
+        // Z-order curve splits across a seam - but among thousands of birds eight random picks
+        // almost never land on a real neighbour. What they did do was fill a bird's nearest seven
+        // with birds from across the flock whenever its window came up short, and from a few
+        // thousand birds up it often does: the sort cannot hold the array in order there (birds
+        // move relative to each other faster than it repairs). The bird was pulled toward the
+        // middle while it saw no one close enough to keep its distance from, and on Low, whose
+        // window was only 12 texels, the flock collapsed into a ball. Measured headless on a
+        // phone viewport, birds within a quarter wingspan of another at 20,000 birds: Low 33%
+        // with 8 probes, 3-4% without; at 2,000 birds Low's median nearest-neighbour spacing
+        // went from 0.96 to 1.15 wingspans. The wider windows of the other tiers dilute the
+        // pull: they measured the same either way, or a little better without (Ultra at 20,000
+        // birds, 3.3-5.0% -> 2.1-2.8%).
+        const NEIGHBOR_RANDOM_PROBES = 0; // 0 = window only. Was 8.
         // --- Multi-scale window -----------------------------------------------------------------
         // A purely CONTIGUOUS texel window has a structural blind spot that no amount of sorting
         // fixes: two birds wing-tip close in space but straddling a major bit-plane of the Morton
@@ -1607,6 +1634,16 @@
         const SAMPLING_STRIDE = 731; // 731. Use a larger prime to avoid sampling bias with spawn groups
 
         // -- Bird population control -- //
+        // The smallest flock the controls fly: the bird slider stops here, the frame-rate governor
+        // sheds birds down to here and no further, and the device probe's cap never goes below it.
+        // The same 250 a cold start goes live with (STARTING_BIRDS). The governor and the probe
+        // used to stop at 1,000, the slider at a single bird.
+        const MIN_BIRDS = 250;
+        // The lowest the bird slider's top end goes. While the frame-rate governor holds a cap, the
+        // slider ends at the cap (see updateSliderMax) - but never below this. A low cap would
+        // otherwise shrink the whole track to a sliver, and at the governor's floor (MIN_BIRDS, the
+        // slider's own minimum) leave none at all; moving the slider is what lifts the cap.
+        const BIRD_SLIDER_MAX_FLOOR = 5000;
         let LESS_BIRDS = isMobile ? 100 : 500; // Dynamically set by LESS_BIRDS_PCT below.
         let MORE_BIRDS = isMobile ? 800 : 4000; // Dynamically set by MORE_BIRDS_PCT below.
         const LESS_BIRDS_PCT = 0.01; // Reduce birds by this many per second when below MIN_FPS_PCT.
@@ -1689,15 +1726,18 @@
         // estimate from what each tier does per bird - neighbour checks, sort passes, and the extra
         // bird passes (sun depth and density, trail copies) - and not a measurement, because the
         // probe only ever times the tier it is running on. If it is out, timing the tier it steps
-        // to catches it.
-        const DEVICE_PROBE_TIER_COST = { low: 0.42, medium: 0.56, high: 0.8, ultra: 1.0 };
+        // to catches it. Re-derived when High and Ultra went from 60 / 80 checks to 40 / 50 and
+        // the random probes went: the physics pass at 8,400 birds under software GL measured
+        // 11.4 -> 10.9 ms on Low, 17.6 -> 13.8 on High and 19.8 -> 15.5 on Ultra (Medium ~5%
+        // cheaper, like Low), taken as half of Low's frame, 40% of Medium's, 30% of High's and
+        // 25% of Ultra's. High and Ultra got cheaper together, so Low and Medium rise slightly
+        // against Ultra (were 0.42 / 0.56 / 0.8).
+        const DEVICE_PROBE_TIER_COST = { low: 0.43, medium: 0.58, high: 0.79, ultra: 1.0 };
         // Only when even Low cannot fly the pretty flock - or the tier was chosen, so it cannot
         // give - does the bird count give instead: the governor's cap (activeBoids) is set to
-        // what fits DEVICE_PROBE_FPS, never below this, so the flock grows only that far and the
-        // governor takes over from there. Not a coherence floor (a flock is a flock from
-        // STARTING_BIRDS up): it is the governor's own floor, under which the sky stops reading as
-        // a murmuration.
-        const DEVICE_PROBE_MIN_BIRDS = 1000;
+        // what fits DEVICE_PROBE_FPS, never below the governor's own floor (MIN_BIRDS), so the
+        // flock grows only that far and the governor takes over from there.
+        //
         // How the probe times a bird count: as the loop flies it, one frame per frame of the page,
         // offscreen - and without reading each frame back before drawing the next. It used to,
         // which made every frame wait for the GPU before the CPU started the next one: the two
@@ -3522,7 +3562,10 @@
         }
 
         // --- Slider Mapping Functions --- //
-        // These functions map between a linear slider (0-1000) and a logarithmic bird count (1-MAX_BIRDS)
+        // These functions map between a linear slider (0-1000) and a logarithmic bird count (MIN_BIRDS-MAX_BIRDS)
+        // The slider stops at MIN_BIRDS; it used to go down to a single bird. Its track starts at
+        // that count's position (BIRD_SLIDER_MIN) and the mapping is otherwise unchanged, so every
+        // other position gives the count it always did.
         function birdCountToSlider(count) {
             if (count <= 1) return 0;
             // (MAX_BIRDS * (val / 1000) ** 0.8)
@@ -3531,12 +3574,14 @@
         }
 
         function sliderToBirdCount(val) {
-            if (val <= 0) return 1;
             if (val >= 1000) return MAX_BIRDS;
-            // Never zero: the square law rounds the first slider step (two on mobile, where
-            // MAX_BIRDS is a quarter) to 0 birds, and an empty sky is not a setting.
-            return Math.max(1, Math.round(MAX_BIRDS * (val / 1000) ** 2));
+            return Math.max(MIN_BIRDS, Math.round(MAX_BIRDS * (Math.max(0, val) / 1000) ** 2));
         }
+        // The slider value at its floor, rounded down to a whole step: the slider steps by 1 from
+        // its min, so a fractional min would put every step - the far right included - off the
+        // whole numbers, and the far right would fall just short of 1000 (MAX_BIRDS). Rounded
+        // down, sliderToBirdCount lifts the floor's own value back to MIN_BIRDS.
+        const BIRD_SLIDER_MIN = Math.floor(birdCountToSlider(MIN_BIRDS));
 
         let scene, camera, renderer;
         let gpuCompute;
@@ -4442,11 +4487,13 @@
             return Math.max(1, userBirdCount * (1 - POWER_SAVE_MAX_BIRD_CUT * share));
         }
 
+        // While the governor holds a cap, the slider's top end follows it, so the track shows how far
+        // this device goes - but never below BIRD_SLIDER_MAX_FLOOR birds.
         function updateSliderMax() {
             const birdSlider = document.getElementById('bird-slider');
             if (birdSlider) {
                 if (PERF_CAP_HIT) {
-                    birdSlider.max = birdCountToSlider(PERF_CAP_BIRDS);
+                    birdSlider.max = birdCountToSlider(Math.min(MAX_BIRDS, Math.max(PERF_CAP_BIRDS, BIRD_SLIDER_MAX_FLOOR)));
                 } else {
                     birdSlider.max = 1000;
                 }
@@ -4772,8 +4819,8 @@
                         // Opening slider, closing help text
                         sliderContainer.style.display = 'flex';
                         birdChase.style.display = 'none';
-                        // Set range to 0-1000 for logarithmic mapping
-                        birdSlider.min = 0;
+                        // Range up to 1000 for the logarithmic mapping, from the floor's position
+                        birdSlider.min = BIRD_SLIDER_MIN;
                         updateSliderMax();
                         birdSlider.step = 1;
                         birdSlider.value = birdCountToSlider(userBirdCount);
@@ -4991,12 +5038,12 @@
                     if (sliderContainer) sliderContainer.style.display = 'flex';
                     if (birdChase) birdChase.style.display = 'none';
                     setReadoutPinned(true);
-                    birdSlider.min = 0;
+                    birdSlider.min = BIRD_SLIDER_MIN;
                     birdSlider.step = 1;
                     updateSliderMax();
                     const max = parseFloat(birdSlider.max) || 1000;
                     const cur = birdCountToSlider(userBirdCount);
-                    const nextVal = Math.min(max, Math.max(0, cur + dir * max * 0.08)); // ~8% of range per press
+                    const nextVal = Math.min(max, Math.max(BIRD_SLIDER_MIN, cur + dir * max * 0.08)); // ~8% of range per press
                     userBirdCount = sliderToBirdCount(nextVal);
                     PRETTY_MODE = false;        // manual adjustment breaks pretty mode (matches the slider)
                     PERF_CAP_HIT = false;       // allow growing again after a manual change
@@ -6500,8 +6547,8 @@ ${initNearestCode}
                     // We add a small random jitter to the sampling index to prevent "striping"
                     // and ensure that over time, every bird is eventually seen.
                     // The array is kept Morton-sorted, so texels next to mine hold birds next to me
-                    // in space. Most of the budget reads that window directly; the remainder stays
-                    // random, to catch neighbours the Z-order curve happens to split across a seam.
+                    // in space, and the budget reads that window directly. A check the window leaves
+                    // over (NEIGHBOR_RANDOM_PROBES, or an odd maxChecks) reads a random bird instead.
                     float checkIdx;
                     if (uUseWindow > 0.5 && i < WINDOW_CHECKS) {
                         if (WINDOW_MULTISCALE < 0.5 || fi < float(WINDOW_NEAR_CHECKS)) {
@@ -11210,10 +11257,13 @@ ${DEBUG_DISTRACT ? `
         let lastFlockHealth = 0;
 
         // ?debug's PRECISION row. How this GPU computes mediump and lowp floats - mantissa bits:
-        // 23 is fp32, 10 is half precision - and a float texture read back through a sampler
-        // declared the way our shaders declare one, then through an explicitly lowp one. Spawn
-        // IDs only survive the first if it reads at full precision (see
-        // ShaderMaterial.prototype.onBeforeCompile); the second shows what this GPU does without.
+        // 23 is fp32, 10 is half precision - then a float texture read back the way the position
+        // and velocity shaders read the flock, texture2D at texel centres: through a sampler
+        // declared the way ours are, and through an explicitly lowp one. Spawn IDs only survive
+        // if the first reads exact (see ShaderMaterial.prototype.onBeforeCompile). The second is
+        // for comparison: 2049 -> 2048 there means this GPU reads a lowp sampler at half
+        // precision. It used to read with texelFetch, which came back exact through a lowp
+        // sampler on the very Adreno 740 that had rounded the flock.
         function samplerPrecisionReport() {
             const gl = renderer.getContext();
             const bits = (shader, type) => {
@@ -11234,7 +11284,7 @@ ${DEBUG_DISTRACT ? `
             const out = new Float32Array(values.length);
             const readThrough = (declaration) => {
                 const m = gpuCompute.createShaderMaterial(declaration +
-                    '\nvoid main() { gl_FragColor = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); }', { uTex: { value: tex } });
+                    '\nvoid main() { gl_FragColor = texture2D(uTex, gl_FragCoord.xy / vec2(2.0, 1.0)); }', { uTex: { value: tex } });
                 gpuCompute.doRenderTarget(m, target);
                 renderer.readRenderTargetPixels(target, 0, 0, 2, 1, out);
                 m.dispose();
@@ -11851,10 +11901,10 @@ ${DEBUG_DISTRACT ? `
                             const stepMore = MORE_BIRDS / 2;
                             const stepLess = LESS_BIRDS / 2;
 
-                            if (fps < MIN_FPS && activeBoids > 1000) {
+                            if (fps < MIN_FPS && activeBoids > MIN_BIRDS) {
                                 // Only set performance cap if the user hasn't interacted recently (within 5 seconds)
                                 if (performance.now() - lastUserInteractionTime > 5000) {
-                                    activeBoids = Math.max(1000, activeBoids - stepLess);
+                                    activeBoids = Math.max(MIN_BIRDS, activeBoids - stepLess);
                                     PERF_CAP_HIT = true;
                                     PERF_CAP_BIRDS = activeBoids;
                                     updateSliderMax();
@@ -12557,7 +12607,7 @@ ${DEBUG_DISTRACT ? `
         function deviceProbeAfterPoint(st) {
             const { plan, r } = st, step = st.step, budget = r.budgetMs, want = step.want;
             const hi = step.points[0], lo = step.points[1];
-            const floor = Math.min(DEVICE_PROBE_MIN_BIRDS, want);
+            const floor = Math.min(MIN_BIRDS, want);
             if (!lo) {
                 step.fits = hi.ms <= budget;
                 if (step.fits) return {};
