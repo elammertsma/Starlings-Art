@@ -214,15 +214,18 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
-| `?wallpaper`, `?powersave` | Set by the Android wallpaper engine; not meant to be typed by hand |
+| `?wallpaper`, `?powersave` | The page as a wallpaper: set by the Android wallpaper engine, or by a site that has the starlings as its background (unleashing.tech's iframe uses `?wallpaper=1`). See "The wallpaper" below. `?powersave` is the engine's alone. |
 
 ### The start, and the device probe
 
 **The start.** The sunset is on screen from the first paint: a 64 × 36 thumbnail of the photo inlined
 in the page's CSS, blurred by the SVG it sits in (552 bytes), with the photo itself (`#backdrop-photo`)
 fading in over it once it has downloaded and decoded, off the main thread. WebGL draws that same
-download — the page's `<img>`, the preload and the texture's image ask for it in one mode, so the
-browser fetches it once. The loading bar is up in the same first paint, creeping on in CSS while the
+download: it fetches it as a blob — from the HTTP cache the page's `<img>` and preload fill, so the
+browser fetches it from the network once — and decodes it off the main thread with `createImageBitmap`,
+flipped as three would flip it, so its upload is a copy rather than a second decode on the main thread
+(~0.3 s under software GL). Where that is not available (no `createImageBitmap` options, or no `fetch` for
+a `file://` page) it is an Image of the same address, as before. The loading bar is up in the same first paint, creeping on in CSS while the
 scripts download; the script takes it over where it has got to, and lets a frame reach the screen
 before `init()` holds the main thread.
 
@@ -230,8 +233,20 @@ Then everything that takes the main thread for more than a moment gets a frame o
 stretch of the bar (`STARTUP_STEPS`, run by `stepStartup()` from `animate()`): each shader program the
 first frames would otherwise build all at once — the flight, sort and pose passes, the birds, the sun
 maps, the trail, the water, the blur and composite, the followers' state pass — then the photo's upload
-(waiting for its download up to `PHOTO_WAIT_MS`, 4 s, then going on without it), then the first frame
-drawn, which builds three's own program for the photo; a step with nothing to build takes no frame.
+(waiting for its download and decode up to `PHOTO_WAIT_MS`, 4 s, then going on without it), then the
+first frame drawn, which builds three's own program for the photo; a step with nothing to build takes no
+frame.
+
+Building a program through three holds the page until the driver has finished it, and those steps held
+it for over a second — with Chrome's GPU process, which draws every page in the window, held up with
+them, so a site with the starlings as its background froze while they started. Where the browser
+compiles in the background (`KHR_parallel_shader_compile`), the start's first step (`stepPrebuild`)
+compiles all of them there first, on the driver's threads, and the steps after it build each through
+three from the driver's program cache. It gets the exact source three will build from a twin of each
+material: the same flags and defines, built the same way, with shaders that do nothing, whose source
+less its own shaders is the prefix three adds. `starlingsDebug.loading.prebuild` counts the programs
+compiled ahead and how many three then built from exactly that source (all of them, on every tier, in
+the headless checks). Without the extension the steps build them as before.
 Then the device probe, when there is one (below), and the go-live: the starting flock is spawned and
 the spatial sort's one full sweep runs, under the bar, in a frame drawn with the flock still invisible.
 The bar runs out and fades, and the flock flies from when it has gone. Nothing is left for the frames
@@ -287,10 +302,34 @@ Open the console for its one-line verdict (`Starlings device probe (…)`), or `
 row; `starlingsDebug.deviceProbe` has each tier it timed (`steps`), or `stored: true` on a run that
 took an earlier one's result, and `starlingsDebug.loading` the bar and the start's step in progress.
 It never resizes an explicit
-`?birds=N` flock, so with both `?birds=` and `?quality=` in the URL it does not run at all; the live
-wallpaper never runs it. To see a first run again, clear the site's storage (or run
+`?birds=N` flock, so with both `?birds=` and `?quality=` in the URL it does not run at all — the Android
+wallpaper's URL always has both. To see a first run again, clear the site's storage (or run
 `localStorage.removeItem('starlings_quality_auto')` and `localStorage.removeItem('starlings_quality')`)
 and reload.
+
+**The wallpaper.** With `?wallpaper` the page has no controls and no frame-rate governor: its flock is
+`?birds=N`, or the screen's pretty flock. A wallpaper whose URL names neither the tier nor the flock —
+a site's background, such as unleashing.tech's `?wallpaper=1` — is sized by the probe for **half the
+device**, the other half left to the page around it:
+
+- it opens a tier lower than the page would (High on a desktop, Medium on a phone), and steps down from
+  there as the probe above does;
+- each frame the probe times draws the flock twice (`WALLPAPER_PROBE_LOAD`), at the frame rate the
+  wallpaper draws at (its tier's `wallpaperFps`, never faster than the screen, which the probe times
+  first), and the flock fits if those double frames still keep that rate. Timing a single drawing could
+  not say so: frames come at the screen's pace however little each costs;
+- it is gentle with the page around it: its timing windows are four frames, each followed by as many
+  frames of rest; its warm-up draws the flock once every other frame; and where that warm-up already
+  takes three times a frame's budget, it decides from that without drawing the double frames at all.
+  A step down compiles the new tier's flight shader in the background first;
+- what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`). In another
+  site's frame the browser keeps that per site, so each site's visitors are measured once.
+
+A wallpaper inside another site's page (an iframe) also draws no faster than 60 fps
+(`WALLPAPER_EMBED_FPS`), whatever its tier's `wallpaperFps` (Ultra's 120 caps nothing on a 60 Hz
+screen). One that is a page of its own, like the Android wallpaper, keeps its tier's rate.
+`starlingsDebug.wallpaper` shows whether it is embedded, the frame rate it draws at and the screen
+rate the probe timed.
 
 **Switching quality.** The quality buttons (in the settings, above the speed slider) and the TV
 remote's Up/Down switch the tier on the running page — no

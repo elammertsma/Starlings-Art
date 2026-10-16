@@ -1100,7 +1100,11 @@
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
-        const DEFAULT_QUALITY = isMobile ? 'high' : 'ultra'; // sensible per-platform starting point
+        // A sensible per-platform starting point, a tier lower for a wallpaper whose URL names none:
+        // it is sized for half the device (see WALLPAPER_PROBE_LOAD), which Ultra seldom fits, and
+        // the probe's first frames - the heaviest, where the tier is too much - are drawn behind
+        // someone else's page.
+        const DEFAULT_QUALITY = WALLPAPER_MODE ? (isMobile ? 'medium' : 'high') : (isMobile ? 'high' : 'ultra');
 
         // -- Device probe -- //
         // Old laptops, Chromebooks and cheap phones used to open on the platform's default tier
@@ -1111,14 +1115,18 @@
         // screen's pretty flock, and on a device's first run steps the tier down until that flock
         // fits (see DEVICE_PROBE_FPS). What it finds is stored, and a later run with nothing new
         // to decide skips it. Everything is in runDeviceProbe(); ?probe=0 skips it, and the reset
-        // button runs it again (see recalibrate).
+        // button runs it again (see recalibrate). The wallpaper probes too - it used to open on
+        // the platform's default tier and the screen's whole flock, with no governor to thin it -
+        // for a flock that takes half the device (see WALLPAPER_PROBE_LOAD), unless its URL names
+        // the tier and the flock, as the Android wallpaper's always do (the app's own).
         const DEVICE_PROBE_ENABLED = true; // false = the platform's default tier and the screen's flock, as before
-        const DEVICE_PROBE = DEVICE_PROBE_ENABLED && !WALLPAPER_MODE && STARLINGS_PARAMS.get('probe') !== '0';
+        const DEVICE_PROBE = DEVICE_PROBE_ENABLED && STARLINGS_PARAMS.get('probe') !== '0';
         // Where the probe keeps what it found - the tier it picked, and per tier the pretty flock it
         // timed (see storeDeviceProbe) - apart from QUALITY_STORAGE_KEY so a tier the user chose
-        // is never mistaken for one the probe chose, and always beats it. Versioned: bump
+        // is never mistaken for one the probe chose, and always beats it. The wallpaper keeps its
+        // own: what fits in half the device is not what the page should fly. Versioned: bump
         // DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
-        const QUALITY_AUTO_STORAGE_KEY = 'starlings_quality_auto';
+        const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
         // 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each one back
         // before the next and picked tiers below what a phone could fly.
         const DEVICE_PROBE_VERSION = 3;
@@ -1166,9 +1174,9 @@
         let Q = QUALITY_MODES[QUALITY];
         // Re-reads every value the tier sets, once a live switch has changed Q (see
         // switchQuality). Each line mirrors the declaration of the same name further down: a value
-        // read from Q that is missing here keeps the tier the page loaded with. wallpaperFps is the
-        // one field left out on purpose - the wallpaper never switches live; its host restarts it
-        // with a new ?quality= instead.
+        // read from Q that is missing here keeps the tier the page loaded with. The wallpaper's
+        // frame rate is among them: its host restarts it with a new ?quality= to change its tier,
+        // but the device probe steps the tier down live there too.
         function refreshTierSettings() {
             RENDER_SCALE = Q.renderScale;
             ANTI_ALIASING_SAMPLES = Q.aaSamples;
@@ -1187,6 +1195,8 @@
             BIRD_SHADOWS = Q.birdShadows;
             SWARM_SHADOWS = VOLUMETRIC_SHADOWS && Q.swarmShadows;
             SORT_PASSES_PER_FRAME = Q.sortPasses;
+            WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? wallpaperFpsFor(QUALITY) : 0;
+            RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
         }
         // The preset applies on every platform (web, mobile, wallpaper). The quality buttons are
         // shown everywhere except inside the wallpaper itself.
@@ -1226,8 +1236,21 @@
         // Render frame-rate cap for the wallpaper — per quality mode (see wallpaperFps above). A 120Hz
         // panel otherwise runs the full ~8-pass render stack 120x/s behind the home screen.
         // Physics/compute still step via the accumulator; only the (dominant) render passes throttle.
-        const WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? Q.wallpaperFps : 0;
-        const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
+        // A wallpaper inside another site's page - an iframe, as on unleashing.tech - draws no
+        // faster than WALLPAPER_EMBED_FPS, whatever its tier's wallpaperFps (Ultra's 120 caps
+        // nothing on a 60 Hz screen): the page around it is drawn by the same GPU. One that is a
+        // page of its own, as the Android wallpaper is, keeps its tier's rate. Both follow the
+        // tier when the device probe steps it down (see refreshTierSettings).
+        const WALLPAPER_EMBEDDED = WALLPAPER_MODE && (() => {
+            try { return window.self !== window.top; } catch (e) { return true; }   // only a frame could throw
+        })();
+        const WALLPAPER_EMBED_FPS = 60;
+        function wallpaperFpsFor(tier) {
+            const fps = QUALITY_MODES[tier].wallpaperFps;
+            return WALLPAPER_EMBEDDED ? Math.min(fps, WALLPAPER_EMBED_FPS) : fps;
+        }
+        let WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? wallpaperFpsFor(QUALITY) : 0;
+        let RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
         // Use 60Hz on mobile/small screens to save performance, 120Hz on desktop for smoothness
         // In wallpaper mode, physics steps at the wallpaper's render rate (capped at 60Hz)
         // instead of a fixed 60Hz. The render cap used to gate only the draw half while compute
@@ -1780,10 +1803,38 @@
         const DEVICE_PROBE_WINDOW_MAX_MS = 250;
         const DEVICE_PROBE_MIN_WINDOWS = 2;
         const DEVICE_PROBE_MAX_WINDOWS = 4;
-        // How long the start waits for the photo to download, from when it began, before going on
-        // without it - to the probe, or with none to run, the flock. Its upload is a step of the
-        // start (see STARTUP_STEPS): ~17 MB, which is not a cost to size a flock against, nor a
-        // hitch to start the birds' fade-in on. A photo that comes later is uploaded when it does.
+        // The wallpaper's probe sizes the flock for half the device, the other half left to what
+        // it is the wallpaper of - a site's page, a home screen. Timing one frame of a flock
+        // cannot tell whether it fits in half a frame: frames come at the screen's pace however
+        // little each costs, so a flock that takes a third of one times as a whole one. So each
+        // frame it times draws the flock WALLPAPER_PROBE_LOAD times over, at the frame rate the
+        // wallpaper draws at (probeFpsFor), and the flock fits if those frames still keep that
+        // rate: one drawing of it then costs half a frame at most. It is gentle with the page
+        // around it, too: its windows are short, each is followed by as many frames of rest, and
+        // the warm-up draws every other frame.
+        const WALLPAPER_PROBE_LOAD = 2;
+        const WALLPAPER_PROBE_WINDOW_FRAMES = 4;
+        const WALLPAPER_PROBE_WINDOW_MAX_MS = 125;
+        const PROBE_SCREEN_FRAMES = 6;      // idle frames timed first, for the screen's rate (the wallpaper's probe)
+        let probeScreenFps = 0;             // the screen's frame rate as those frames came, 0 until timed
+
+        // The frame rate the probe sizes the flock for on tier `tier`: DEVICE_PROBE_FPS, or in the
+        // wallpaper the rate it draws at there - its wallpaperFps, capped in another site's page
+        // (wallpaperFpsFor), and never faster than the screen.
+        function probeFpsFor(tier) {
+            if (!WALLPAPER_MODE) return DEVICE_PROBE_FPS;
+            return Math.min(wallpaperFpsFor(tier), probeScreenFps || 60);
+        }
+        // What one frame of the probe's may cost on tier `tier`: a frame at that rate. In the
+        // wallpaper each of its frames draws the flock WALLPAPER_PROBE_LOAD times.
+        function probeBudgetMs(tier) {
+            return 1000 / probeFpsFor(tier);
+        }
+        // How long the start waits for the photo to be downloaded and decoded, from when it
+        // began, before going on without it - to the probe, or with none to run, the flock. Its
+        // upload is a step of the start (see STARTUP_STEPS): ~17 MB, which is not a cost to size a
+        // flock against, nor a hitch to start the birds' fade-in on. A photo that comes later is
+        // uploaded when it does.
         const PHOTO_WAIT_MS = 4000;
         // The loading bar (the #loading CSS): up in the first paint, filled as the start goes (see
         // STARTUP_STEPS), and gone before the first bird. Its fades, in and out, match the 0.4 s
@@ -9700,15 +9751,10 @@ ${DEBUG_DISTRACT ? `
             renderer.setSize(width, height);
             container.appendChild(renderer.domElement);
 
-            // The photo, for WebGL: the download the page's #backdrop-photo is already making - the
-            // same address in the same mode, so the browser hands this image the same bytes rather
-            // than fetching them again (TextureLoader asked in another mode, and fetched it twice).
-            // Not that element itself: a laid-out img reports its size on screen as its width,
-            // and three sizes the texture from that. Uploaded in the start (see uploadBackdrop).
-            const photo = new Image();
-            photo.crossOrigin = 'anonymous';
-            photo.src = 'Kinderdijk.webp';
-            scene.background = new THREE.Texture(photo);
+            // The photo, for WebGL: decoded off the main thread (see loadBackdropPhoto) and
+            // uploaded in the start (see uploadBackdrop).
+            scene.background = new THREE.Texture();
+            loadBackdropPhoto(scene.background);
 
             if (DEBUG_BOUNDARIES) {
                 const boundaryGroup = new THREE.Group();
@@ -9731,10 +9777,13 @@ ${DEBUG_DISTRACT ? `
                 deviceProbeState = null;
                 deviceProbePending = false;
                 backdropUploaded = false;
-                // And the shaders built ahead with it (see stepTierWarm): all again, after the restore.
+                // And the shaders built ahead with it (see stepTierWarm and stepPrebuild): all
+                // again, after the restore.
                 tierWarmJob = null;
                 tierWarmPending = null;
                 tierWarmed.clear();
+                prebuild = null;
+                prebuildSourceOf = new WeakMap();
                 showFpsCounterMessage("WebGL Context Lost. Attempting to restore...");
                 console.warn("WebGL Context Lost");
             }, false);
@@ -10336,7 +10385,8 @@ ${DEBUG_DISTRACT ? `
             get deviceProbe()     { return deviceProbeResult; },
             // The loading bar and the start behind it: the step running (null once the flock is
             // live), and when the flock's reveal starts.
-            get loading()         { return { up: loadingUp, progress: loadingProgress,
+            get loading()         { return { up: loadingUp, progress: loadingProgress, prebuild: { ...prebuildStats },
+                                             photo: backdropPhotoState,
                                              step: startup ? (startup.i < startup.steps.length ? startup.steps[startup.i][0]
                                                               : deviceProbePending ? 'probe' : 'go-live') : null,
                                              liveAt: birdFadeInAfter }; },
@@ -10356,6 +10406,9 @@ ${DEBUG_DISTRACT ? `
             // What the flock is allowed to reach: userBirdCount, less the power-save cut.
             get birdBudget()      { return Math.round(birdBudget()); },
             get powerSave()       { return POWER_SAVE; },
+            // The wallpaper's: inside another site's page, and the frame rate it draws at.
+            get wallpaper()       { return WALLPAPER_MODE ? { embedded: WALLPAPER_EMBEDDED, fps: WALLPAPER_RENDER_FPS,
+                                                              screenFps: Math.round(probeScreenFps) } : null; },
             get sorting()         { return SPATIAL_SORT_ENABLED && !!sortMaterial; },
             // Full bitonic sweeps since load, and how long ago the last one was. A sweep is the
             // single most expensive thing a frame can do, so a climbing count on a settled flock
@@ -12344,17 +12397,26 @@ ${DEBUG_DISTRACT ? `
             const fsSource = gl.getShaderSource(prog.fragmentShader);
             if (!vsSource || !fsSource || !fsSource.endsWith(cur.fragmentShader)) return null;
             const prefix = fsSource.slice(0, fsSource.length - cur.fragmentShader.length);
+            const job = beginBackgroundLink(gl, ext, vsSource, prefix + next);
+            job.src = next;
+            return job;
+        }
+
+        // Compiles and links a program from these sources without waiting for the driver: it is
+        // done once COMPLETION_STATUS_KHR says so (see shaderPrecompileDone), and ended - settled
+        // into the driver's program cache, and deleted - by endShaderPrecompile.
+        function beginBackgroundLink(gl, ext, vsSource, fsSource) {
             const vs = gl.createShader(gl.VERTEX_SHADER);
             const fs = gl.createShader(gl.FRAGMENT_SHADER);
             const program = gl.createProgram();
             gl.shaderSource(vs, vsSource);
             gl.compileShader(vs);
-            gl.shaderSource(fs, prefix + next);
+            gl.shaderSource(fs, fsSource);
             gl.compileShader(fs);
             gl.attachShader(program, vs);
             gl.attachShader(program, fs);
             gl.linkProgram(program);
-            return { gl, ext, program, vs, fs, src: next, t0: performance.now(), done: false };
+            return { gl, ext, program, vs, fs, src: fsSource, t0: performance.now(), done: false };
         }
 
         function shaderPrecompileDone(job) {
@@ -12628,7 +12690,8 @@ ${DEBUG_DISTRACT ? `
         function deviceProbePoint(n, warmMs) {
             deviceProbeSetCount(n);
             return { n, now: performance.now() + BIRD_FADE_SECONDS * 1000, carry: 0, frames: 0,
-                     warmMs, warmFrom: performance.now(), timing: false, windowFrom: 0, windowFrames: 0, windows: [] };
+                     warmMs, warmFrom: performance.now(), timing: false, windowFrom: 0, windowFrames: 0, windows: [],
+                     rest: 0, skip: false };
         }
 
         // Waits for the GPU to finish everything drawn so far: a one-pixel readback of the scratch
@@ -12643,29 +12706,52 @@ ${DEBUG_DISTRACT ? `
         // its first frame to the readback after its last - the frames as the display paced them,
         // and whatever GPU work was still behind them. True once the count is done.
         function deviceProbeFrame(pt, target, budgetMs) {
-            pt.carry += (1000 / PHYSICS_STEP) / DEVICE_PROBE_FPS;
-            while (pt.carry >= 1) {
-                pt.carry -= 1;
-                updatePruneBound();
-                gpuCompute.compute();
+            // The wallpaper's rest after a window, and its warm-up's every other frame: nothing
+            // drawn, and a window after a rest starts from it - the GPU has nothing left to do.
+            if (pt.rest > 0) {
+                if (--pt.rest === 0) pt.windowFrom = performance.now();
+                return false;
             }
-            sortWorkPending = true;
-            renderFrame(pt.now, PHYSICS_STEP, target);
+            if (WALLPAPER_MODE && !pt.timing && (pt.skip = !pt.skip)) return false;
+            const load = WALLPAPER_MODE && pt.timing ? WALLPAPER_PROBE_LOAD : 1;     // the warm-up only warms
+            for (let i = 0; i < load; i++) {
+                pt.carry += (1000 / PHYSICS_STEP) / probeFpsFor(QUALITY);
+                while (pt.carry >= 1) {
+                    pt.carry -= 1;
+                    updatePruneBound();
+                    gpuCompute.compute();
+                }
+                sortWorkPending = true;
+                renderFrame(pt.now, PHYSICS_STEP, target);
+            }
             pt.frames++;
             if (!pt.timing) {
                 if (performance.now() - pt.warmFrom < pt.warmMs) return false;
                 deviceProbeSync(target);
+                const now = performance.now();
+                // The wallpaper's warm-up, a drawing and a rest a frame: where that took three times
+                // a frame's budget, the double frames cannot fit, and drawing them would only hold
+                // the page up for longer. Its time, doubled, is the count's cost.
+                if (WALLPAPER_MODE) {
+                    const perFrame = (now - pt.warmFrom) / pt.frames;
+                    if (perFrame >= 3 * budgetMs) {
+                        pt.windows.push(perFrame * WALLPAPER_PROBE_LOAD);
+                        return true;
+                    }
+                }
                 pt.timing = true;
-                pt.windowFrom = performance.now();
+                pt.windowFrom = now;
                 return false;
             }
             pt.windowFrames++;
-            if (pt.windowFrames < DEVICE_PROBE_WINDOW_FRAMES &&
-                performance.now() - pt.windowFrom <= DEVICE_PROBE_WINDOW_MAX_MS) return false;
+            const windowFrames = WALLPAPER_MODE ? WALLPAPER_PROBE_WINDOW_FRAMES : DEVICE_PROBE_WINDOW_FRAMES;
+            const windowMaxMs = WALLPAPER_MODE ? WALLPAPER_PROBE_WINDOW_MAX_MS : DEVICE_PROBE_WINDOW_MAX_MS;
+            if (pt.windowFrames < windowFrames && performance.now() - pt.windowFrom <= windowMaxMs) return false;
             deviceProbeSync(target);
             const end = performance.now();
             const ms = (end - pt.windowFrom) / pt.windowFrames;
             pt.windows.push(ms);
+            if (WALLPAPER_MODE) pt.rest = pt.windowFrames;
             pt.windowFrom = end;
             pt.windowFrames = 0;
             const n = pt.windows.length;
@@ -12682,15 +12768,15 @@ ${DEBUG_DISTRACT ? `
         }
 
         // The highest tier below the running one that the probe expects to fly `want` birds (scaled
-        // by each tier's prettyScale, as the pretty flock is) at DEVICE_PROBE_FPS, or Low. The
-        // running tier's fit is measured; lower tiers are scaled from it by DEVICE_PROBE_TIER_COST.
+        // by each tier's prettyScale, as the pretty flock is) within its budget (probeBudgetMs),
+        // or Low. The running tier's fit is measured; lower tiers are scaled from it by
+        // DEVICE_PROBE_TIER_COST.
         function deviceProbePickTier(fixedMs, perBirdMs, want, wantScales) {
-            const budget = 1000 / DEVICE_PROBE_FPS;
             for (let i = QUALITY_ORDER.indexOf(QUALITY) - 1; i > 0; i--) {
                 const t = QUALITY_ORDER[i];
                 const k = DEVICE_PROBE_TIER_COST[t] / DEVICE_PROBE_TIER_COST[QUALITY];
                 const wantT = wantScales ? want * QUALITY_MODES[t].prettyScale / Q.prettyScale : want;
-                if (k * (fixedMs + perBirdMs * wantT) <= budget) return t;
+                if (k * (fixedMs + perBirdMs * wantT) <= probeBudgetMs(t)) return t;
             }
             return QUALITY_ORDER[0];
         }
@@ -12703,7 +12789,7 @@ ${DEBUG_DISTRACT ? `
         // only makes more so. Otherwise a second, smaller count splits the frame into fixed and
         // per-bird cost.
         function deviceProbeAfterPoint(st) {
-            const { plan, r } = st, step = st.step, budget = r.budgetMs, want = step.want;
+            const { plan, r } = st, step = st.step, budget = step.budgetMs, want = step.want;
             const hi = step.points[0], lo = step.points[1];
             const floor = Math.min(MIN_BIRDS, want);
             if (!lo) {
@@ -12773,8 +12859,36 @@ ${DEBUG_DISTRACT ? `
                 const plan = deviceProbePlan();
                 if (!plan || !birdMesh) { deviceProbeFinish(null); return; }
                 st = deviceProbeState = { plan, t0: performance.now(), target: null, step: null, point: null,
+                    screen: WALLPAPER_MODE && !probeScreenFps ? [] : null, stepTo: null, stepJob: null,
                     instanceCountBefore: birdMesh.geometry.instanceCount,
-                    r: { from: QUALITY, source: QUALITY_SOURCE, budgetMs: 1000 / DEVICE_PROBE_FPS, steps: [] } };
+                    r: { from: QUALITY, source: QUALITY_SOURCE, budgetMs: 0, steps: [] } };
+            }
+            // The wallpaper's first frames draw nothing: they time the screen (see probeFpsFor).
+            if (st.screen) {
+                st.screen.push(performance.now());
+                if (st.screen.length <= PROBE_SCREEN_FRAMES) return;
+                const gaps = st.screen.slice(1).map((t, i) => t - st.screen[i]).sort((a, b) => a - b);
+                probeScreenFps = Math.min(240, Math.max(20, 1000 / gaps[gaps.length >> 1]));
+                st.screen = null;
+            }
+            // A step down: the new tier's flight shader compiles in the background first (see
+            // startShaderPrecompile), the page free meanwhile, and the tier is applied once it is
+            // done - its compile then a cache hit, where it was a second's freeze in one frame.
+            if (st.stepTo) {
+                if (st.stepJob && !shaderPrecompileDone(st.stepJob) &&
+                    performance.now() - st.stepJob.t0 < QUALITY_PRECOMPILE_MAX_MS) return;
+                if (st.stepJob) endShaderPrecompile(st.stepJob);
+                const tier = st.stepTo;
+                st.stepTo = st.stepJob = null;
+                applyQuality(tier);
+                // The step may have resized the canvas, which clears it, and nothing has drawn to
+                // the screen since the probe began: draw the new tier's empty sky, so the photo
+                // stays up while the next frames time it.
+                deviceProbeReset();
+                renderFrame(performance.now(), 0, null);
+                st.step = null;
+                st.point = null;
+                return;
             }
             const { plan, r } = st;
             let next = null;    // the tier to time from the next frame, when this one does not do
@@ -12788,11 +12902,12 @@ ${DEBUG_DISTRACT ? `
                     if (!st.target) st.target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
                     else if (st.target.width !== w || st.target.height !== h) st.target.setSize(w, h);
                     const want = Math.max(1, Math.round(plan.flock ? PRETTY_BIRDS : userBirdCount));
-                    st.step = { tier: QUALITY, want, points: [] };
+                    st.step = { tier: QUALITY, want, points: [], budgetMs: probeBudgetMs(QUALITY) };
+                    if (!r.budgetMs) r.budgetMs = st.step.budgetMs;
                     r.steps.push(st.step);
                     st.point = deviceProbePoint(want, r.steps.length === 1 ? DEVICE_PROBE_FIRST_WARM_MS : DEVICE_PROBE_WARM_MS);
                 }
-                const counted = deviceProbeFrame(st.point, st.target, r.budgetMs);
+                const counted = deviceProbeFrame(st.point, st.target, st.step.budgetMs);
                 advanceLoading();
                 if (counted) {
                     st.step.points.push(deviceProbePointResult(st.point));
@@ -12808,14 +12923,9 @@ ${DEBUG_DISTRACT ? `
             }
 
             if (next) {
-                applyQuality(next);
-                // The step may have resized the canvas, which clears it, and nothing has drawn to
-                // the screen since the probe began: draw the new tier's empty sky, so the photo
-                // stays up while the next frames time it.
-                deviceProbeReset();
-                renderFrame(performance.now(), 0, null);
-                st.step = null;
-                st.point = null;
+                st.stepTo = next;
+                try { st.stepJob = startShaderPrecompile(QUALITY_MODES[next]); }
+                catch (e) { st.stepJob = null; }
                 return;
             }
             if (done) deviceProbeFinish(st);
@@ -12862,7 +12972,9 @@ ${DEBUG_DISTRACT ? `
                 const budget = r.budgetMs;
                 const n = (v) => Math.round(v).toLocaleString('en-US');
                 const timed = r.steps.filter(s => s.points.length);
-                console.info(`Starlings device probe (${r.ms} ms; ${DEVICE_PROBE_FPS} fps is ${budget.toFixed(1)} ms): ` +
+                const rate = WALLPAPER_MODE ? `wallpaper, ${WALLPAPER_PROBE_LOAD}x the flock at ${probeFpsFor(r.from)} fps`
+                                            : `${DEVICE_PROBE_FPS} fps`;
+                console.info(`Starlings device probe (${r.ms} ms; ${rate} is ${budget.toFixed(1)} ms): ` +
                     timed.map(s => `${QUALITY_MODES[s.tier].label} ${n(s.want)} birds in ${s.points[0].ms.toFixed(1)} ms` +
                         ` (windows ${s.points[0].windows.map(w => w.toFixed(1)).join(', ')})` +
                         (s.fits || s.fixedMs === undefined ? '' : ` (${s.fixedMs.toFixed(1)} ms + ${s.perBirdUs.toFixed(2)} us/bird)`)).join(' > ') +
@@ -12900,6 +13012,7 @@ ${DEBUG_DISTRACT ? `
             if (!mat || !gpuInitialized || renderer.properties.get(mat).currentProgram) return false;
             if (!compileScratch) compileScratch = gpuCompute.createRenderTarget(1, 1);
             gpuCompute.doRenderTarget(mat, compileScratch);
+            checkPrebuilt(mat);
             return true;
         }
         function warmProgram(where, object, mat, cam) {
@@ -12909,21 +13022,207 @@ ${DEBUG_DISTRACT ? `
             object.material = mat;
             try { renderer.compile(where, cam || camera); }
             finally { object.material = prev; where.children = all; }
+            checkPrebuilt(mat);
             return 1;
         }
-        // The followers' state pass (see distractEnsureState), built for the first distraction.
-        function warmDistractProgram() {
-            if ((DISTRACT_FOLLOW_WEIGHT <= 0.0 && !DEBUG_DISTRACT) || !gpuInitialized || !birdMesh) return false;
-            distractEnsureState();
-            return warmProgram(distractLocScene, distractLocPoints, distractLocMaterial) > 0;
+
+        // The programs a step of the start builds: [where, object, material, camera] for one drawn
+        // in a scene, [null, null, material] for a GPGPU one; none where the tier draws none. The
+        // distraction step's is the followers' state pass (see distractEnsureState), built for
+        // the first distraction.
+        const STARTUP_PROGRAM_STEPS = ['velocity', 'position', 'sort', 'pose', 'birds', 'sun', 'trail',
+                                       'water', 'screen', 'distract'];
+        function startupPrograms(name) {
+            switch (name) {
+                case 'velocity': return [[null, null, velocityVariable && velocityVariable.material]];
+                case 'position': return [[null, null, positionVariable && positionVariable.material]];
+                case 'sort':     return [[null, null, sortMaterial]];
+                case 'pose':     return [[null, null, poseMaterial]];
+                case 'birds':    return [[scene, birdMesh, material]];
+                case 'sun':      return SWARM_SHADOWS ? [[scene, birdMesh, sunDepthMaterial],
+                                                         [scene, birdMesh, sunDensityMaterial]] : [];
+                case 'trail':    return [[scene, birdTrailMesh, birdTrailMaterial]];
+                case 'water':    return [[scene, waterReflector, waterReflector && waterReflector.material]];
+                case 'screen':   return [[quadScene, fullScreenQuad, blurMaterial, quadCamera],
+                                         [quadScene, fullScreenQuad, birdCompositeMaterial, quadCamera]];
+                case 'distract':
+                    if ((DISTRACT_FOLLOW_WEIGHT <= 0.0 && !DEBUG_DISTRACT) || !gpuInitialized || !birdMesh) return [];
+                    distractEnsureState();
+                    return [[distractLocScene, distractLocPoints, distractLocMaterial]];
+            }
+            return [];
+        }
+        // Builds a step's programs through three: true when there was one to build.
+        function buildStartupPrograms(name) {
+            let built = 0;
+            for (const [where, object, mat, cam] of startupPrograms(name)) {
+                built += where ? warmProgram(where, object, mat, cam) : (warmGpgpuProgram(mat) ? 1 : 0);
+            }
+            return built > 0;
         }
 
-        // Uploads the photo, once it has downloaded: true when it is on the GPU from here on.
+        // --- The start's programs, compiled in the background ---
+        // Building a program through three holds the page until the driver has finished it - three
+        // reads a program back the moment it links it - and the start's dozen held it for over a
+        // second (1.2 s under software GL, a wallpaper starting at desktop size; the flight,
+        // position and sort passes the longest), with Chrome's GPU process held up too: it draws
+        // every page in the window, so a page with the starlings as its wallpaper froze while they
+        // started, though they run in a frame of their own. Where the browser compiles in the
+        // background (KHR_parallel_shader_compile), the start's first step now compiles them all
+        // there, on the driver's own threads, as a quality switch does its flight shader (see
+        // startShaderPrecompile); the steps after it build each through three as before, and
+        // three's compile is answered from the driver's program cache.
+        // That needs the exact source three will build, before three builds it. Three puts a
+        // prefix before a material's shaders - the version, precision, and its own defines and
+        // the material's - that depends on the material and on where it is drawn, never on the
+        // shaders' text. So a twin of each material - its flags and defines, built the same way,
+        // with shaders that do nothing - is built through three first, a few milliseconds each on
+        // a GPU (under software GL, ~0.1 s), and its source less its own shaders is the prefix. All the twins come before any real compile,
+        // so none waits on one. A program whose twin does not give its prefix, or that has not
+        // compiled within PREBUILD_MAX_MS, is built by its step regardless, as is every program
+        // where the browser lacks the extension; prebuildStats counts how many three found built
+        // from exactly the source compiled ahead.
+        const PREBUILD_VS = 'void main() { gl_Position = vec4(0.0); }';
+        const PREBUILD_FS = 'void main() { gl_FragColor = vec4(0.0); }';
+        const PREBUILD_FS3 = 'out highp vec4 prebuildColor;\nvoid main() { prebuildColor = vec4(0.0); }';
+        const PREBUILD_TWIN_MS = 6;         // the twins one frame builds, by time (at least one)
+        const PREBUILD_MAX_MS = 20000;      // a compile not done by then is left to its step
+        let prebuild = null;                // the background build, while the start's first step runs it
+        let prebuildSourceOf = new WeakMap();   // a material compiled ahead -> the source it was compiled from
+        const prebuildStats = { programs: 0, compiled: 0, matched: 0, differed: 0, ms: 0 };
+
+        // The source three will build `mat` from, drawn as the step draws it, from its twin.
+        function prebuildSources([where, object, mat, cam]) {
+            const twin = mat.clone();
+            twin.uniforms = {};
+            if (where) twin.vertexShader = PREBUILD_VS;     // a GPGPU twin keeps the compute renderer's pass-through
+            twin.fragmentShader = mat.glslVersion === THREE.GLSL3 ? PREBUILD_FS3 : PREBUILD_FS;
+            try {
+                if (where) warmProgram(where, object, twin, cam);
+                else warmGpgpuProgram(twin);
+                const prog = renderer.properties.get(twin).currentProgram;
+                const gl = renderer.getContext();
+                const vs = prog && gl.getShaderSource(prog.vertexShader);
+                const fs = prog && gl.getShaderSource(prog.fragmentShader);
+                if (!vs || !fs || !vs.endsWith(twin.vertexShader) || !fs.endsWith(twin.fragmentShader)) return null;
+                const src = { vs: vs.slice(0, vs.length - twin.vertexShader.length) + mat.vertexShader,
+                              fs: fs.slice(0, fs.length - twin.fragmentShader.length) + mat.fragmentShader };
+                prebuildSourceOf.set(mat, src);
+                return src;
+            } catch (e) {
+                return null;
+            } finally {
+                twin.dispose();
+            }
+        }
+
+        // Once three has built a program that was compiled ahead: was it the same source?
+        function checkPrebuilt(mat) {
+            const want = prebuildSourceOf.get(mat);
+            if (!want) return;
+            prebuildSourceOf.delete(mat);
+            const prog = renderer.properties.get(mat).currentProgram, gl = renderer.getContext();
+            const same = !!prog && gl.getShaderSource(prog.vertexShader) === want.vs &&
+                         gl.getShaderSource(prog.fragmentShader) === want.fs;
+            if (same) prebuildStats.matched++;
+            else prebuildStats.differed++;
+        }
+
+        function prebuildAvailable() {
+            return gpuInitialized && !!renderer.getContext().getExtension('KHR_parallel_shader_compile');
+        }
+
+        // The start's first step, a frame at a time: the twins, a few a frame; then every compile
+        // at once; then a frame at a time until they are all done, the page free meanwhile.
+        function stepPrebuild(now) {
+            let pb = prebuild;
+            if (!pb) {
+                if (!prebuildAvailable()) return false;
+                const twins = [];
+                for (const name of STARTUP_PROGRAM_STEPS) {
+                    for (const p of startupPrograms(name)) {
+                        if (p[2] && (!p[0] || p[1]) && !renderer.properties.get(p[2]).currentProgram) twins.push(p);
+                    }
+                }
+                if (!twins.length) return false;
+                const gl = renderer.getContext();
+                pb = prebuild = { gl, ext: gl.getExtension('KHR_parallel_shader_compile'), twins, sources: [],
+                                  jobs: null, left: -1, t0: now };
+                Object.assign(prebuildStats, { programs: 0, compiled: 0, matched: 0, differed: 0, ms: 0 });
+            }
+            if (pb.twins.length) {
+                const t = performance.now();
+                do {
+                    const src = prebuildSources(pb.twins.shift());
+                    if (src) pb.sources.push(src);
+                } while (pb.twins.length && performance.now() - t < PREBUILD_TWIN_MS);
+                return STARTUP_WAIT;
+            }
+            if (!pb.jobs) {
+                pb.jobs = pb.sources.map(src => beginBackgroundLink(pb.gl, pb.ext, src.vs, src.fs));
+                prebuildStats.programs = pb.jobs.length;
+                return pb.jobs.length ? STARTUP_WAIT : (prebuild = null, false);
+            }
+            let left = 0;
+            for (const job of pb.jobs) if (!shaderPrecompileDone(job)) left++;
+            if (left && now - pb.t0 < PREBUILD_MAX_MS) {
+                if (left !== pb.left) {
+                    // The bar fills with the compiles done.
+                    pb.left = left;
+                    const st = startup;
+                    setLoadingFill(startupMark(st.done + st.steps[st.i][1] * (1 - left / pb.jobs.length)), LOADING_STEP_MS);
+                }
+                return STARTUP_WAIT;
+            }
+            for (const job of pb.jobs) endShaderPrecompile(job);
+            prebuildStats.compiled = pb.jobs.length - left;
+            prebuildStats.ms = Math.round(now - pb.t0);
+            prebuild = null;
+            return true;
+        }
+
+        // --- The photo, for WebGL ---
+        // It was an Image of the address the page's #backdrop-photo loads, which three decoded
+        // again as it uploaded it - flipped and not premultiplied, a copy the browser cannot keep
+        // from the decode it made for the page - on the main thread: ~0.3 s for its 2752 x 1536
+        // pixels under software GL, the page frozen, the host page too where it is a wallpaper.
+        // Now it is fetched as a blob - from the HTTP cache the page's own download fills, which
+        // a fetch arriving while that runs waits for instead of fetching again - and decoded by
+        // createImageBitmap, already flipped as three would flip it. From a blob that decode runs
+        // off the main thread (from an img it does not: measured, it blocks as long as the
+        // upload did), and the upload is then a copy. Where any of it is missing - no
+        // createImageBitmap or its options, no fetch for the page's address (file:// in the
+        // Android wallpaper) - it is an Image of the address, as before: not the page's element
+        // itself, which reports its size on screen as its width, and three sizes the texture
+        // from that.
+        const PHOTO_URL = 'Kinderdijk.webp';
+        let backdropPhotoState = 'loading';     // 'ready' once the texture has its image; 'failed'
+
+        function loadBackdropPhoto(tex) {
+            const viaImage = () => {
+                const photo = new Image();
+                photo.crossOrigin = 'anonymous';
+                photo.onload = () => { tex.image = photo; backdropPhotoState = 'ready'; };
+                photo.onerror = () => { backdropPhotoState = 'failed'; };
+                photo.src = PHOTO_URL;
+            };
+            if (typeof createImageBitmap !== 'function' || typeof fetch !== 'function') { viaImage(); return; }
+            fetch(PHOTO_URL)
+                .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+                .then(blob => createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none' }))
+                .then(bitmap => {
+                    tex.image = bitmap;
+                    tex.flipY = false;      // flipped in the decode; WebGL ignores the flag for a bitmap
+                    backdropPhotoState = 'ready';
+                })
+                .catch(viaImage);
+        }
+
+        // Uploads the photo, once it is decoded: true when it is on the GPU from here on.
         function uploadBackdrop() {
             const tex = scene && scene.background;
             if (backdropUploaded || !tex || !tex.isTexture) return backdropUploaded;
-            const img = tex.image;
-            if (!img || !img.complete || !(img.naturalWidth > 0)) return false;
+            if (backdropPhotoState !== 'ready' || !tex.image) return false;
             const c = document.getElementById('webgl-container');
             updateBackgroundCover(tex, c.clientWidth, c.clientHeight);
             tex.needsUpdate = true;
@@ -12936,25 +13235,26 @@ ${DEBUG_DISTRACT ? `
         // something worth its frame, false when there was nothing to do - a program built
         // already, a pass this tier does not draw - and the next step runs in the same frame, or
         // STARTUP_WAIT to run again on the next. The weights are rough costs, to share the bar.
+        // A weight can be a function, read when the start begins: the background build weighs
+        // nothing where it cannot run.
         const STARTUP_STEPS = [
-            ['velocity', 4, () => warmGpgpuProgram(velocityVariable && velocityVariable.material)],
-            ['position', 1, () => warmGpgpuProgram(positionVariable && positionVariable.material)],
-            ['sort',     1, () => warmGpgpuProgram(sortMaterial)],
-            ['pose',     1, () => warmGpgpuProgram(poseMaterial)],
-            ['birds',    2, () => warmProgram(scene, birdMesh, material) > 0],
-            ['sun',      2, () => SWARM_SHADOWS &&
-                (warmProgram(scene, birdMesh, sunDepthMaterial) + warmProgram(scene, birdMesh, sunDensityMaterial)) > 0],
-            ['trail',    1, () => warmProgram(scene, birdTrailMesh, birdTrailMaterial) > 0],
-            ['water',    2, () => warmProgram(scene, waterReflector, waterReflector && waterReflector.material) > 0],
-            ['screen',   1, () => (warmProgram(quadScene, fullScreenQuad, blurMaterial, quadCamera) +
-                                   warmProgram(quadScene, fullScreenQuad, birdCompositeMaterial, quadCamera)) > 0],
-            ['distract', 1, () => warmDistractProgram()],
-            // Waits for the download, up to PHOTO_WAIT_MS from the start; then goes on without it.
+            ['prebuild', () => prebuildAvailable() ? 10 : 0, (now) => stepPrebuild(now)],
+            ['velocity', 4, () => buildStartupPrograms('velocity')],
+            ['position', 1, () => buildStartupPrograms('position')],
+            ['sort',     1, () => buildStartupPrograms('sort')],
+            ['pose',     1, () => buildStartupPrograms('pose')],
+            ['birds',    2, () => buildStartupPrograms('birds')],
+            ['sun',      2, () => buildStartupPrograms('sun')],
+            ['trail',    1, () => buildStartupPrograms('trail')],
+            ['water',    2, () => buildStartupPrograms('water')],
+            ['screen',   1, () => buildStartupPrograms('screen')],
+            ['distract', 1, () => buildStartupPrograms('distract')],
+            // Waits for the download and its decode, up to PHOTO_WAIT_MS from the start; then goes
+            // on without it.
             ['photo',    3, (now) => {
                 if (backdropUploaded) return false;
                 if (uploadBackdrop()) return true;
-                const img = scene.background && scene.background.image;
-                if (img && img.complete) return false;      // it failed to load: no photo to wait for
+                if (backdropPhotoState === 'failed') return false;     // no photo to wait for
                 return now - startup.t0 < PHOTO_WAIT_MS ? STARTUP_WAIT : false;
             }],
             // The first frame drawn: the sky onto the canvas, which from now on covers the page's
@@ -12983,7 +13283,8 @@ ${DEBUG_DISTRACT ? `
         // Starts the sequence; animate() runs it, a step a frame (see stepStartup). On a load the
         // bar is up already, and takes init()'s stretch first.
         function beginStartup(kind) {
-            const steps = (kind === 'recalibrate' ? RECALIBRATE_STEPS : []).concat(STARTUP_STEPS);
+            const steps = (kind === 'recalibrate' ? RECALIBRATE_STEPS : []).concat(STARTUP_STEPS)
+                .map(([name, weight, run]) => [name, typeof weight === 'function' ? weight() : weight, run]);
             const total = steps.reduce((sum, step) => sum + step[1], 0);
             startup = { kind, steps, i: 0, done: 0, total, t0: performance.now(),
                         warmTo: deviceProbePending ? LOADING_WARM_TO_PROBE : LOADING_WARM_TO };

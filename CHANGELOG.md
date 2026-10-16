@@ -9,6 +9,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-10-16
+
+### Added
+
+- The wallpaper measures the device when its URL names neither the tier nor the flock, as a site's
+  background does (unleashing.tech's `?wallpaper=1`). It sizes the flock for half the device and leaves
+  the other half to the page around it: each frame it times draws the flock twice, and the flock fits if
+  those frames still keep the wallpaper's frame rate. It times in short bursts with rests between them,
+  decides at once where the first frames are already far too slow, and stores its result apart from the
+  page's. Until now the wallpaper flew the platform's default tier and the screen's whole flock with no
+  governor.
+- A wallpaper inside another site's page draws no faster than 60 fps.
+
+### Changed
+
+- A wallpaper whose URL names no tier opens a tier lower than the page: High on a desktop, Medium on a
+  phone. The Android wallpaper is unchanged: its URL always names both.
+- The device probe's step down to a lighter tier compiles that tier's flight shader in the background
+  first, instead of in one frame.
+
+### Fixed
+
+- The page, and any page with the starlings as its background, locking up for a second or more while
+  they start. Where the browser can compile shaders in the background (`KHR_parallel_shader_compile`),
+  the start now compiles all of its programs there first, and builds each from the driver's cache. The
+  photo is decoded off the main thread before its upload instead of during it.
+
 ## [0.57.2] - 2026-10-15
 
 ### Changed
