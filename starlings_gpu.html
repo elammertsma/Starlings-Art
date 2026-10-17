@@ -1101,9 +1101,9 @@
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
         // A sensible per-platform starting point, a tier lower for a wallpaper whose URL names none:
-        // it is sized for half the device (see WALLPAPER_PROBE_LOAD), which Ultra seldom fits, and
-        // the probe's first frames - the heaviest, where the tier is too much - are drawn behind
-        // someone else's page.
+        // it is sized for two thirds of the device (see WALLPAPER_PROBE_LOAD), which Ultra seldom
+        // fits, and the probe's first frames - the heaviest, where the tier is too much - are drawn
+        // behind someone else's page.
         const DEFAULT_QUALITY = WALLPAPER_MODE ? (isMobile ? 'medium' : 'high') : (isMobile ? 'high' : 'ultra');
 
         // -- Device probe -- //
@@ -1117,19 +1117,23 @@
         // to decide skips it. Everything is in runDeviceProbe(); ?probe=0 skips it, and the reset
         // button runs it again (see recalibrate). The wallpaper probes too - it used to open on
         // the platform's default tier and the screen's whole flock, with no governor to thin it -
-        // for a flock that takes half the device (see WALLPAPER_PROBE_LOAD), unless its URL names
-        // the tier and the flock, as the Android wallpaper's always do (the app's own).
+        // for a flock that takes two thirds of the device (see WALLPAPER_PROBE_LOAD), unless its
+        // URL names the tier and the flock, as the Android wallpaper's always do (the app's own).
         const DEVICE_PROBE_ENABLED = true; // false = the platform's default tier and the screen's flock, as before
         const DEVICE_PROBE = DEVICE_PROBE_ENABLED && STARLINGS_PARAMS.get('probe') !== '0';
         // Where the probe keeps what it found - the tier it picked, and per tier the pretty flock it
         // timed (see storeDeviceProbe) - apart from QUALITY_STORAGE_KEY so a tier the user chose
         // is never mistaken for one the probe chose, and always beats it. The wallpaper keeps its
-        // own: what fits in half the device is not what the page should fly. Versioned: bump
-        // DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
+        // own: what fits in two thirds of the device is not what the page should fly. Versioned:
+        // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
-        // 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each one back
-        // before the next and picked tiers below what a phone could fly.
-        const DEVICE_PROBE_VERSION = 3;
+        // 4: a page's first count warms up for longer (DEVICE_PROBE_COLD_WARM_MS), windows are
+        // timed from their first frame (see deviceProbeFrame), and the wallpaper's probe neither
+        // rests nor skips frames; 3 timed a phone before it had clocked up, and picked a tier
+        // below what a reload after clearing its data did. 3: frames timed as the loop flies them
+        // (see DEVICE_PROBE_WARM_MS); 2 read each one back before the next and picked tiers below
+        // what a phone could fly.
+        const DEVICE_PROBE_VERSION = 4;
 
         // What the probe stored on an earlier run, or null.
         function readDeviceProbeRecord() {
@@ -1788,42 +1792,53 @@
         // end of a window reads a pixel back, which waits for everything drawn before it, so a
         // window's time per frame is the loop's: its frames as the display paces them, plus any
         // GPU work still behind them.
-        // A count flies untimed first, for DEVICE_PROBE_WARM_MS and at least one frame: shader
-        // compiles and first uploads, and on a phone the GPU clocking up from idle, which is why
-        // the probe's first count warms for longer (DEVICE_PROBE_FIRST_WARM_MS). Then it is timed
-        // in windows of DEVICE_PROBE_WINDOW_FRAMES frames - fewer once a window has run
+        // A count flies untimed first, for DEVICE_PROBE_WARM_MS and at least one window (read back,
+        // but not timed): shader compiles and first uploads, and on a phone the GPU clocking up
+        // from idle. A tier's first count warms for longer (DEVICE_PROBE_FIRST_WARM_MS): the GPU
+        // idled while its shaders were built. The first in a page's load longer again
+        // (DEVICE_PROBE_COLD_WARM_MS): the device comes to it from idle, with the page still
+        // loading. With 0.3 s there, a phone timed its first load before it had clocked up and
+        // picked Medium, where a reload after clearing its data picked High. (A pause first would
+        // not help: an idle GPU clocks down.) Then it is timed in windows of
+        // DEVICE_PROBE_WINDOW_FRAMES frames - fewer once a window has run
         // DEVICE_PROBE_WINDOW_MAX_MS, so a device far too slow for the count spends a frame or two
         // there, not eight - and costs its fastest window. Windows run until one is no more than
         // 5% faster than the best before it (clocks still rising), between
         // DEVICE_PROBE_MIN_WINDOWS and DEVICE_PROBE_MAX_WINDOWS; one is enough if it came in at
         // twice the budget or more, where precision is no use.
+        const DEVICE_PROBE_COLD_WARM_MS = 1500;
         const DEVICE_PROBE_FIRST_WARM_MS = 300;
         const DEVICE_PROBE_WARM_MS = 80;
         const DEVICE_PROBE_WINDOW_FRAMES = 8;
         const DEVICE_PROBE_WINDOW_MAX_MS = 250;
         const DEVICE_PROBE_MIN_WINDOWS = 2;
         const DEVICE_PROBE_MAX_WINDOWS = 4;
-        // The wallpaper's probe sizes the flock for half the device, the other half left to what
+        // The wallpaper's probe sizes the flock for two thirds of the device, a third left to what
         // it is the wallpaper of - a site's page, a home screen. Timing one frame of a flock
-        // cannot tell whether it fits in half a frame: frames come at the screen's pace however
-        // little each costs, so a flock that takes a third of one times as a whole one. So each
-        // frame it times draws the flock WALLPAPER_PROBE_LOAD times over, at the frame rate the
-        // wallpaper draws at (probeFpsFor), and the flock fits if those frames still keep that
-        // rate: one drawing of it then costs half a frame at most. It is gentle with the page
-        // around it, too: its windows are short, each is followed by as many frames of rest, and
-        // the warm-up draws every other frame.
-        const WALLPAPER_PROBE_LOAD = 2;
-        const WALLPAPER_PROBE_WINDOW_FRAMES = 4;
-        const WALLPAPER_PROBE_WINDOW_MAX_MS = 125;
-        const PROBE_SCREEN_FRAMES = 6;      // idle frames timed first, for the screen's rate (the wallpaper's probe)
-        let probeScreenFps = 0;             // the screen's frame rate as those frames came, 0 until timed
+        // cannot tell whether it fits in two thirds of a frame: frames come at the screen's pace
+        // however little each costs, so a flock that takes a third of one times as a whole one.
+        // So its frames draw the flock WALLPAPER_PROBE_LOAD times over - 1.5 is once and twice by
+        // turns - at the frame rate the wallpaper draws at (probeFpsFor), warm-up and all, and the
+        // flock fits if those frames still keep that rate: one drawing of it then costs two thirds
+        // of a frame at most. It used to draw it twice, and to rest after each window and draw
+        // only every other frame of its warm-up, to leave the page around it more of the GPU; but
+        // a phone's GPU clocks down whenever it rests, and timed so, an Adreno 740 phone (High on
+        // the page) came out at Low, its windows slowing as they went. What it keeps is the early
+        // end for a count far too slow (see deviceProbeFrame).
+        const WALLPAPER_PROBE_LOAD = 1.5;
+        const PROBE_SCREEN_FRAMES = 10;     // idle frames timed first, for the screen's rate (the wallpaper's probe)
+        let probeScreenFps = 0;             // the screen's frame rate (see runDeviceProbe), 0 until timed
+        // A flock that only just keeps up with the screen times at about a frame a frame, over or
+        // under by chance; so where the screen sets the wallpaper's rate, the probe sizes for a
+        // little under it.
+        const PROBE_SCREEN_PACE = 0.9;
 
         // The frame rate the probe sizes the flock for on tier `tier`: DEVICE_PROBE_FPS, or in the
         // wallpaper the rate it draws at there - its wallpaperFps, capped in another site's page
-        // (wallpaperFpsFor), and never faster than the screen.
+        // (wallpaperFpsFor), and never faster than the screen (PROBE_SCREEN_PACE).
         function probeFpsFor(tier) {
             if (!WALLPAPER_MODE) return DEVICE_PROBE_FPS;
-            return Math.min(wallpaperFpsFor(tier), probeScreenFps || 60);
+            return Math.min(wallpaperFpsFor(tier), (probeScreenFps || 60) * PROBE_SCREEN_PACE);
         }
         // What one frame of the probe's may cost on tier `tier`: a frame at that rate. In the
         // wallpaper each of its frames draws the flock WALLPAPER_PROBE_LOAD times.
@@ -1847,16 +1862,17 @@
         const LOADING_STEP_MS = 600;
         // Where the bar stands as the start goes. The CSS's creep while the scripts download stops
         // short of LOADING_INIT, which init() fills; the steps fill on to LOADING_WARM_TO, or with
-        // the device probe to run, to LOADING_WARM_TO_PROBE. Neither the probe's length nor its
-        // number of frames is known up front - a tier that fits on a 60 Hz phone ends it after
-        // about 35, and each step down adds about two dozen - so each frame it flies closes
-        // LOADING_PROBE_PER_FRAME of what is left to LOADING_PROBE_TO. The go-live runs the bar
-        // out to the end.
+        // the device probe to run, to LOADING_WARM_TO_PROBE. The probe's length is not known up
+        // front - about 2 s in a page's load where the first tier fits, under 1 s in a
+        // recalibration, and a second or more for each step down - so the bar closes on
+        // LOADING_PROBE_TO as it goes, all but 1/e of what is left in each LOADING_PROBE_MS. (A
+        // share of what was left a frame, as it was, ran out in the cold count's warm-up alone.)
+        // The go-live runs the bar out to the end.
         const LOADING_INIT = 0.2;
         const LOADING_WARM_TO = 0.9;
         const LOADING_WARM_TO_PROBE = 0.55;
         const LOADING_PROBE_TO = 0.95;
-        const LOADING_PROBE_PER_FRAME = 0.05;
+        const LOADING_PROBE_MS = 1200;
 
 
         // == Bird Properties == //
@@ -12689,9 +12705,9 @@ ${DEBUG_DISTRACT ? `
         // either way.
         function deviceProbePoint(n, warmMs) {
             deviceProbeSetCount(n);
-            return { n, now: performance.now() + BIRD_FADE_SECONDS * 1000, carry: 0, frames: 0,
-                     warmMs, warmFrom: performance.now(), timing: false, windowFrom: 0, windowFrames: 0, windows: [],
-                     rest: 0, skip: false };
+            const now = performance.now();
+            return { n, now: now + BIRD_FADE_SECONDS * 1000, carry: 0, owed: 0, frames: 0, warmMs, warmFrom: now,
+                     timing: false, windowFrom: 0, windowFrames: 0, windowDraws: 0, windows: [] };
         }
 
         // Waits for the GPU to finish everything drawn so far: a one-pixel readback of the scratch
@@ -12700,21 +12716,20 @@ ${DEBUG_DISTRACT ? `
             renderer.readRenderTargetPixels(target, 0, 0, 1, 1, _probePixel);
         }
 
-        // One frame at the point's count: the physics steps a frame runs at DEVICE_PROBE_FPS and
-        // one rendered frame into the scratch target, read back only where a warm-up or a window
-        // ends (see DEVICE_PROBE_WARM_MS). A window's cost per frame is from the readback before
-        // its first frame to the readback after its last - the frames as the display paced them,
-        // and whatever GPU work was still behind them. True once the count is done.
+        // One frame at the point's count: the physics steps a frame runs at the probe's rate
+        // (probeFpsFor) and one rendered frame into the scratch target - in the wallpaper,
+        // WALLPAPER_PROBE_LOAD of each - read back only where a window ends (see
+        // DEVICE_PROBE_WARM_MS). A window's cost per frame is from the start of its first frame to
+        // the readback after its last - the frames as the display paced them, and whatever GPU
+        // work was still behind them - per drawing, times the load: the same for any number of
+        // frames, once or twice by turns. It was from the readback before its first frame, which
+        // counted the wait for that frame too, the GPU idle - the readback had emptied it, as the
+        // loop never does: up to a frame a window, at 60 Hz 2 ms a frame, enough to put a frame
+        // of 19 ms over the page's 20 ms budget. True once the count is done.
         function deviceProbeFrame(pt, target, budgetMs) {
-            // The wallpaper's rest after a window, and its warm-up's every other frame: nothing
-            // drawn, and a window after a rest starts from it - the GPU has nothing left to do.
-            if (pt.rest > 0) {
-                if (--pt.rest === 0) pt.windowFrom = performance.now();
-                return false;
-            }
-            if (WALLPAPER_MODE && !pt.timing && (pt.skip = !pt.skip)) return false;
-            const load = WALLPAPER_MODE && pt.timing ? WALLPAPER_PROBE_LOAD : 1;     // the warm-up only warms
-            for (let i = 0; i < load; i++) {
+            const load = WALLPAPER_MODE ? WALLPAPER_PROBE_LOAD : 1;
+            if (pt.windowFrames === 0) pt.windowFrom = performance.now();
+            for (pt.owed += load; pt.owed >= 1; pt.owed--) {
                 pt.carry += (1000 / PHYSICS_STEP) / probeFpsFor(QUALITY);
                 while (pt.carry >= 1) {
                     pt.carry -= 1;
@@ -12723,37 +12738,33 @@ ${DEBUG_DISTRACT ? `
                 }
                 sortWorkPending = true;
                 renderFrame(pt.now, PHYSICS_STEP, target);
+                pt.windowDraws++;
             }
             pt.frames++;
-            if (!pt.timing) {
-                if (performance.now() - pt.warmFrom < pt.warmMs) return false;
-                deviceProbeSync(target);
-                const now = performance.now();
-                // The wallpaper's warm-up, a drawing and a rest a frame: where that took three times
-                // a frame's budget, the double frames cannot fit, and drawing them would only hold
-                // the page up for longer. Its time, doubled, is the count's cost.
-                if (WALLPAPER_MODE) {
-                    const perFrame = (now - pt.warmFrom) / pt.frames;
-                    if (perFrame >= 3 * budgetMs) {
-                        pt.windows.push(perFrame * WALLPAPER_PROBE_LOAD);
-                        return true;
-                    }
-                }
-                pt.timing = true;
-                pt.windowFrom = now;
-                return false;
-            }
             pt.windowFrames++;
-            const windowFrames = WALLPAPER_MODE ? WALLPAPER_PROBE_WINDOW_FRAMES : DEVICE_PROBE_WINDOW_FRAMES;
-            const windowMaxMs = WALLPAPER_MODE ? WALLPAPER_PROBE_WINDOW_MAX_MS : DEVICE_PROBE_WINDOW_MAX_MS;
-            if (pt.windowFrames < windowFrames && performance.now() - pt.windowFrom <= windowMaxMs) return false;
+            if (pt.windowFrames < DEVICE_PROBE_WINDOW_FRAMES &&
+                performance.now() - pt.windowFrom <= DEVICE_PROBE_WINDOW_MAX_MS) return false;
             deviceProbeSync(target);
             const end = performance.now();
-            const ms = (end - pt.windowFrom) / pt.windowFrames;
-            pt.windows.push(ms);
-            if (WALLPAPER_MODE) pt.rest = pt.windowFrames;
-            pt.windowFrom = end;
+            const ms = (end - pt.windowFrom) / pt.windowDraws * load;
             pt.windowFrames = 0;
+            pt.windowDraws = 0;
+            if (!pt.timing) {
+                // The warm-up's windows are read back too, untimed, so the GPU is never more than a
+                // window behind: a warm-up read back only at its end could leave a slow device
+                // seconds of frames to catch up on there. The wallpaper ends a count far too slow -
+                // three frames' budget a frame - once its warm-up has run DEVICE_PROBE_FIRST_WARM_MS,
+                // or all of a shorter one: timing it would only hold up the page around it for
+                // longer, and the window's time is its cost.
+                const warmed = end - pt.warmFrom;
+                if (WALLPAPER_MODE && ms >= 3 * budgetMs && warmed >= Math.min(pt.warmMs, DEVICE_PROBE_FIRST_WARM_MS)) {
+                    pt.windows.push(ms);
+                    return true;
+                }
+                if (warmed >= pt.warmMs) pt.timing = true;
+                return false;
+            }
+            pt.windows.push(ms);
             const n = pt.windows.length;
             if (ms >= 2 * budgetMs || n >= DEVICE_PROBE_MAX_WINDOWS) return true;
             if (n < DEVICE_PROBE_MIN_WINDOWS) return false;
@@ -12863,12 +12874,18 @@ ${DEBUG_DISTRACT ? `
                     instanceCountBefore: birdMesh.geometry.instanceCount,
                     r: { from: QUALITY, source: QUALITY_SOURCE, budgetMs: 0, steps: [] } };
             }
-            // The wallpaper's first frames draw nothing: they time the screen (see probeFpsFor).
+            // The wallpaper's first frames draw nothing: they time the screen (see probeFpsFor),
+            // each by the frame's own time - the document timeline's, in a frame callback the
+            // screen's frame - not by when the callback got to run. A frame held up (the GPU still
+            // busy with the photo, the page around it) only stretches its gap to two frames or
+            // more, so the screen's frame is the shortest gap; it takes the second shortest, past
+            // any one odd one. The middle gap by the clock, as it was, put a phone under 35 fps.
             if (st.screen) {
-                st.screen.push(performance.now());
+                const stamp = document.timeline && document.timeline.currentTime;
+                st.screen.push(typeof stamp === 'number' ? stamp : performance.now());
                 if (st.screen.length <= PROBE_SCREEN_FRAMES) return;
                 const gaps = st.screen.slice(1).map((t, i) => t - st.screen[i]).sort((a, b) => a - b);
-                probeScreenFps = Math.min(240, Math.max(20, 1000 / gaps[gaps.length >> 1]));
+                probeScreenFps = Math.min(240, Math.max(20, 1000 / gaps[1]));
                 st.screen = null;
             }
             // A step down: the new tier's flight shader compiles in the background first (see
@@ -12876,7 +12893,10 @@ ${DEBUG_DISTRACT ? `
             // done - its compile then a cache hit, where it was a second's freeze in one frame.
             if (st.stepTo) {
                 if (st.stepJob && !shaderPrecompileDone(st.stepJob) &&
-                    performance.now() - st.stepJob.t0 < QUALITY_PRECOMPILE_MAX_MS) return;
+                    performance.now() - st.stepJob.t0 < QUALITY_PRECOMPILE_MAX_MS) {
+                    advanceLoading();
+                    return;
+                }
                 if (st.stepJob) endShaderPrecompile(st.stepJob);
                 const tier = st.stepTo;
                 st.stepTo = st.stepJob = null;
@@ -12905,7 +12925,8 @@ ${DEBUG_DISTRACT ? `
                     st.step = { tier: QUALITY, want, points: [], budgetMs: probeBudgetMs(QUALITY) };
                     if (!r.budgetMs) r.budgetMs = st.step.budgetMs;
                     r.steps.push(st.step);
-                    st.point = deviceProbePoint(want, r.steps.length === 1 ? DEVICE_PROBE_FIRST_WARM_MS : DEVICE_PROBE_WARM_MS);
+                    const cold = r.steps.length === 1 && startup && startup.kind === 'load';
+                    st.point = deviceProbePoint(want, cold ? DEVICE_PROBE_COLD_WARM_MS : DEVICE_PROBE_FIRST_WARM_MS);
                 }
                 const counted = deviceProbeFrame(st.point, st.target, st.step.budgetMs);
                 advanceLoading();
@@ -12972,7 +12993,7 @@ ${DEBUG_DISTRACT ? `
                 const budget = r.budgetMs;
                 const n = (v) => Math.round(v).toLocaleString('en-US');
                 const timed = r.steps.filter(s => s.points.length);
-                const rate = WALLPAPER_MODE ? `wallpaper, ${WALLPAPER_PROBE_LOAD}x the flock at ${probeFpsFor(r.from)} fps`
+                const rate = WALLPAPER_MODE ? `wallpaper, ${WALLPAPER_PROBE_LOAD}x the flock at ${Math.round(probeFpsFor(r.from))} fps`
                                             : `${DEVICE_PROBE_FPS} fps`;
                 console.info(`Starlings device probe (${r.ms} ms; ${rate} is ${budget.toFixed(1)} ms): ` +
                     timed.map(s => `${QUALITY_MODES[s.tier].label} ${n(s.want)} birds in ${s.points[0].ms.toFixed(1)} ms` +
@@ -13466,9 +13487,11 @@ ${DEBUG_DISTRACT ? `
             bar.setAttribute('aria-valuenow', '0');
         }
 
-        // Each frame the probe times closes LOADING_PROBE_PER_FRAME of what is left to LOADING_PROBE_TO.
+        // The probe's stretch of the bar, as far as the time since it began has gone (see
+        // LOADING_PROBE_MS).
         function advanceLoading() {
-            setLoadingFill(loadingProgress + (LOADING_PROBE_TO - loadingProgress) * LOADING_PROBE_PER_FRAME,
+            const from = startup.warmTo, t = performance.now() - deviceProbeState.t0;
+            setLoadingFill(LOADING_PROBE_TO - (LOADING_PROBE_TO - from) * Math.exp(-t / LOADING_PROBE_MS),
                            LOADING_FILL_MS);
         }
 

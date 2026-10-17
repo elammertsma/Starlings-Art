@@ -267,12 +267,18 @@ alignment within seconds.
 built and the photo is up: the sim flies this device's frames at the screen's pretty flock, one per
 animation frame and offscreen, so the sky stays empty and the loading bar fills as it goes; the
 go-live follows it, and the first birds fade in once the bar has gone. It times them as the loop runs
-them: frames are read back only at the end of a timing
-window (eight frames), so the CPU and the GPU overlap as they do in the loop, and a count is flown
-untimed first (0.3 s for the first, so a phone's GPU has clocked up from idle) and costs its fastest
-window. Reading every frame back, as it did before `DEVICE_PROBE_VERSION` 3, ran the two one after the
-other and picked tiers below what a phone could fly. The pretty flock always applies; the probe only decides what gives way
-if the device cannot fly it:
+them: frames are read back only at the end of a window (eight frames), so the CPU and the GPU overlap
+as they do in the loop, and a window is timed from the start of its first frame. Reading every frame
+back, as it did before `DEVICE_PROBE_VERSION` 3, ran the two one after the other and picked tiers
+below what a phone could fly; timing each window from the readback before it, as it did before 4, also
+counted the GPU idling until that frame, up to 2 ms a frame at 60 Hz. A count is flown untimed first,
+in windows read back but not timed, so the GPU never falls more than a window behind, and costs its
+fastest timed window. The untimed stretch is 1.5 s for the first count of a page's load
+(`DEVICE_PROBE_COLD_WARM_MS`): the device comes to it from idle, with the page still loading, and with
+0.3 s a phone timed its first load before it had clocked up and picked Medium, where a reload after
+clearing its data picked High. Waiting first would not help: an idle GPU clocks down. A tier's first
+count otherwise (a recalibration, a step down) warms for 0.3 s, a second count for 80 ms. The pretty
+flock always applies; the probe only decides what gives way if the device cannot fly it:
 
 - **the quality tier, on a device's first run** — if the pretty flock does not hold 50 fps
   (`DEVICE_PROBE_FPS`, the governor's own floor), the probe switches, live, to the highest tier it
@@ -309,19 +315,22 @@ and reload.
 
 **The wallpaper.** With `?wallpaper` the page has no controls and no frame-rate governor: its flock is
 `?birds=N`, or the screen's pretty flock. A wallpaper whose URL names neither the tier nor the flock —
-a site's background, such as unleashing.tech's `?wallpaper=1` — is sized by the probe for **half the
-device**, the other half left to the page around it:
+a site's background, such as unleashing.tech's `?wallpaper=1` — is sized by the probe for **two thirds
+of the device**, a third left to the page around it:
 
-- it opens a tier lower than the page would (High on a desktop, Medium on a phone), and steps down from
-  there as the probe above does;
-- each frame the probe times draws the flock twice (`WALLPAPER_PROBE_LOAD`), at the frame rate the
-  wallpaper draws at (its tier's `wallpaperFps`, never faster than the screen, which the probe times
-  first), and the flock fits if those double frames still keep that rate. Timing a single drawing could
-  not say so: frames come at the screen's pace however little each costs;
-- it is gentle with the page around it: its timing windows are four frames, each followed by as many
-  frames of rest; its warm-up draws the flock once every other frame; and where that warm-up already
-  takes three times a frame's budget, it decides from that without drawing the double frames at all.
-  A step down compiles the new tier's flight shader in the background first;
+- it opens a tier lower than the page would (High on a desktop, Medium on a phone, so a phone's
+  wallpaper is Medium at most), and steps down from there as the probe above does;
+- each frame the probe flies draws the flock one and a half times (`WALLPAPER_PROBE_LOAD`: once and
+  twice by turns), warm-up and all, at the frame rate the wallpaper draws at — its tier's
+  `wallpaperFps`, never above nine tenths of the screen's rate (`PROBE_SCREEN_PACE`), which the probe
+  times first from the frames' own timestamps — and the flock fits if those frames still keep that
+  rate. Timing a single drawing could not say so: frames come at the screen's pace however little each
+  costs;
+- where a warm-up window 0.3 s in already takes three times a frame's budget, it ends the count there
+  rather than hold up the page around it to time it. It no longer rests between its windows or draws
+  only every other frame of its warm-up, as it first did to leave that page more of the GPU: a phone's
+  GPU clocks down whenever it rests, and an Adreno 740 timed that way came out at Low, its windows
+  slowing as they went. A step down compiles the new tier's flight shader in the background first;
 - what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`). In another
   site's frame the browser keeps that per site, so each site's visitors are measured once.
 

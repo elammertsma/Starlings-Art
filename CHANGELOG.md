@@ -9,17 +9,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
-## [0.58.0] - 2026-10-16
+## [0.58.0] - 2026-10-17
 
 ### Added
 
 - The wallpaper measures the device when its URL names neither the tier nor the flock, as a site's
-  background does (unleashing.tech's `?wallpaper=1`). It sizes the flock for half the device and leaves
-  the other half to the page around it: each frame it times draws the flock twice, and the flock fits if
-  those frames still keep the wallpaper's frame rate. It times in short bursts with rests between them,
-  decides at once where the first frames are already far too slow, and stores its result apart from the
-  page's. Until now the wallpaper flew the platform's default tier and the screen's whole flock with no
-  governor.
+  background does (unleashing.tech's `?wallpaper=1`). It sizes the flock for two thirds of the device
+  and leaves a third to the page around it: each frame it flies draws the flock one and a half times,
+  and the flock fits if those frames still keep the wallpaper's frame rate. It ends a count early where
+  the first frames are already far too slow, and stores its result apart from the page's. Until now the
+  wallpaper flew the platform's default tier and the screen's whole flock with no governor.
 - A wallpaper inside another site's page draws no faster than 60 fps.
 
 ### Changed
@@ -35,6 +34,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   they start. Where the browser can compile shaders in the background (`KHR_parallel_shader_compile`),
   the start now compiles all of its programs there first, and builds each from the driver's cache. The
   photo is decoded off the main thread before its upload instead of during it.
+- The device probe picking a tier below what the device can fly on a page's first load: it timed a
+  phone before the GPU had clocked up from idle (Medium on a first load, High on a reload). The first
+  count now flies untimed for 1.5 s instead of 0.3 s, read back as it goes so a slow device never falls
+  more than a window behind, and the loading bar fills by time through the probe instead of by frames.
+- The device probe counting idle GPU time in every window it timed, up to 2 ms a frame at 60 Hz: each
+  window is now timed from its first frame instead of from the readback before it. Devices the probe
+  measured before calibrate once more.
 
 ## [0.57.2] - 2026-10-15
 
