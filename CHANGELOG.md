@@ -9,6 +9,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-10-17
+
+### Added
+
+- A button in the settings, above the balance, copies a link that opens this view as a wallpaper:
+  `?wallpaper=1` with the quality, the flock and the speed it is flying, and the monogram if it is out,
+  for a desktop wallpaper app or another site's background. Web only: the app has its own live
+  wallpaper button.
+- A wallpaper on the web shows a small `© Eric Lammertsma` in the bottom-right corner, where the info
+  icon would be, linking to starlingsart.com. The Android live wallpaper does not.
+- `?debug`'s panel shows the lines its Copy button puts first: the build and the time, the address,
+  the browser, the screen, and the FPS / Birds readout, which the wallpaper showed nowhere.
+
+### Changed
+
+- A wallpaper draws at its quality's frame rate in whole refreshes of the screen, the nearest number
+  of them: High's 60 fps is 72 on a 144 Hz screen (every second refresh), where it was 48 (every
+  third), and Medium's 40 is 45 on a 90 Hz screen, where it was 30. The device probe times each tier
+  at the rate the wallpaper now draws it, and devices it measured calibrate once more.
+
+### Fixed
+
+- The flock lurching instead of flying evenly, worst in a wallpaper on a fast screen. The flight takes
+  68 steps a second, and each frame showed the flock where its last step left it, so on a 144 Hz
+  screen the wallpaper's 48 frames a second moved it one step or two by turns. Each bird is now drawn
+  where it is when its frame is seen, carried on along its velocity from its last step, and the flock
+  moves evenly at any frame rate. The page moves more evenly too: on a 60 Hz screen one frame in eight
+  showed two steps, and on a 120 Hz one the flock moved on some frames and not on others.
+
 ## [0.58.0] - 2026-10-17
 
 ### Added
@@ -219,6 +248,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.59.0]: https://github.com/elammertsma/Starlings-Art/pull/64
 [0.58.0]: https://github.com/elammertsma/Starlings-Art/pull/62
 [0.57.2]: https://github.com/elammertsma/Starlings-Art/pull/60
 [0.57.1]: https://github.com/elammertsma/Starlings-Art/pull/59

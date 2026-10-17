@@ -177,7 +177,7 @@
             display: block;
         }
         /* Unified icon-button styling shared by every overlay button */
-        #bird-toggle, #quality-icon, #speed-toggle, #pretty-toggle, #wallpaper-toggle, #info-toggle, #info-close {
+        #bird-toggle, #quality-icon, #speed-toggle, #pretty-toggle, #wallpaper-link, #wallpaper-toggle, #info-toggle, #info-close {
             border: none;
             background: none;
             cursor: pointer;
@@ -194,7 +194,7 @@
             display: none;
             align-items: center;
         }
-        #bird-toggle:hover, #quality-icon:hover, #speed-toggle:hover, #pretty-toggle:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
+        #bird-toggle:hover, #quality-icon:hover, #speed-toggle:hover, #pretty-toggle:hover, #wallpaper-link:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
             opacity: 1;
         }
         /* The info icon doubles as the secret-mode switch (press and hold): keep the browser's
@@ -416,6 +416,28 @@
             cursor: pointer;
             accent-color: rgba(255, 216, 184, 0.8);
         }
+        /* The web wallpaper's credit (see the load handler): where the info icon would be, and
+           as quiet as the readouts. */
+        #wallpaper-credit {
+            display: none;
+            position: absolute;
+            right: 16px;
+            bottom: 16px;
+            height: 40px;
+            align-items: center;
+            z-index: 20;
+            pointer-events: auto;
+            color: rgba(255, 216, 184, 1.0);
+            font-size: 12px;
+            font-weight: bold;
+            text-decoration: none;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+            opacity: 0.6;
+            transition: opacity 0.2s;
+        }
+        #wallpaper-credit:hover {
+            opacity: 1;
+        }
         #bird-chase {
             color: rgba(255, 216, 184, 1.0);
             display: flex;
@@ -466,6 +488,15 @@
             justify-content: space-between;
             align-items: center;
             gap: 12px;
+        }
+        /* The panel's first lines (see refreshDebugAbout): the address and the browser are long
+           and the address has no spaces, so they wrap anywhere rather than widen the panel. */
+        .debug-about {
+            max-width: 72ch;
+            overflow-wrap: anywhere;
+        }
+        #val-about-fps {
+            margin-bottom: 4px;
         }
         /* The panel lets taps through to the flock; the copy button takes its own. */
         #debug-copy {
@@ -618,6 +649,14 @@
             <div id="debug-panel" class="mt-2">
                 <div id="debug-head" class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters
                     <button id="debug-copy" type="button" title="Copy every row, to paste into a bug report">Copy</button></div>
+                <!-- What a report needs first, and what the wallpaper shows nowhere else: the
+                     build, the address, the browser, the screen, the FPS / Birds readout. Kept
+                     current while the panel is open (see refreshDebugAbout). -->
+                <div id="val-about-build" class="debug-about">--</div>
+                <div id="val-about-url" class="debug-about">--</div>
+                <div id="val-about-ua" class="debug-about">--</div>
+                <div id="val-about-screen" class="debug-about">--</div>
+                <div id="val-about-fps" class="debug-about">--</div>
                 <div>BIRD_SIZE: <span id="val-bird-size">--</span></div>
                 <div>SEP_DIST_SQ: <span id="val-sep-dist">--</span></div>
                 <div>COH_DIST_SQ: <span id="val-coh-dist">--</span></div>
@@ -666,6 +705,12 @@
                         <div id="speed-slider-background" class="flex rounded-lg h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
                             <input type="range" id="speed-slider">
                         </div>
+                        <!-- Above the balance: copies this view as a wallpaper's address (web only;
+                             see wallpaperLink). The tick shows for a moment once it is copied. -->
+                        <button id="wallpaper-link" class="flex rounded-lg block" title="Copy a link to this view as a wallpaper" style="display:none">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" style="display:none"><path d="M20 6 9 17l-5-5"></path></svg>
+                        </button>
                     </div>
                 </div>
 
@@ -699,6 +744,10 @@
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>
             </button>
         </div>
+
+        <!-- The web wallpaper's credit, in the info icon's place (see the load handler): a
+             wallpaper has no controls, and this says whose it is and where it comes from. -->
+        <a id="wallpaper-credit" href="https://starlingsart.com" target="_blank" rel="noopener">&copy; Eric Lammertsma</a>
 
         <div id="info-backdrop"></div>
         <div id="info-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
@@ -1090,8 +1139,11 @@
         //                  not a setting.
         //   swarmShadows : volumetric in-swarm shadows = two extra full scene passes (expensive).
         //   birdShadows  : per-bird drop shadow in the final composite (cheaper).
-        //   wallpaperFps : render frame-rate cap WHEN run as the live wallpaper (battery). A value
-        //                  >= the panel refresh (e.g. 120) is effectively uncapped. Ignored in-app.
+        //   wallpaperFps : the frame rate the flock is drawn at WHEN run as the live wallpaper
+        //                  (battery), as the whole number of screen refreshes nearest it (see
+        //                  wallpaperDrawFps): 60 is 72 on a 144 Hz screen, 40 is 30 on a 60 Hz one.
+        //                  A value >= the panel refresh (e.g. 120) is effectively uncapped.
+        //                  Ignored in-app.
         const QUALITY_MODES = {
             low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 10,  prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1 },
             medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 30,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1 },
@@ -1128,6 +1180,9 @@
         // own: what fits in two thirds of the device is not what the page should fly. Versioned:
         // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
+        // 7: the wallpaper times each tier at the rate it now draws at, in whole refreshes of the
+        // screen (see wallpaperDrawFps) - High at 72 fps on a 144 Hz screen, where 6 timed it at
+        // 60 and the wallpaper drew it at 48.
         // 6: steps down a tier at a time, decides nothing in a warm-up, and calls a count far too
         // slow on its second window, not its first (see DEVICE_PROBE_FPS and
         // DEVICE_PROBE_WARM_MS); 5 put a phone's wallpaper on Low, past a Medium that fitted. 5: a
@@ -1138,7 +1193,7 @@
         // phone before it had clocked up, and picked a tier below what a reload after clearing its
         // data did. 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each
         // one back before the next and picked tiers below what a phone could fly.
-        const DEVICE_PROBE_VERSION = 6;
+        const DEVICE_PROBE_VERSION = 7;
 
         // What the probe stored on an earlier run, or null.
         function readDeviceProbeRecord() {
@@ -1245,6 +1300,11 @@
         // Render frame-rate cap for the wallpaper — per quality mode (see wallpaperFps above). A 120Hz
         // panel otherwise runs the full ~8-pass render stack 120x/s behind the home screen.
         // Physics/compute still step via the accumulator; only the (dominant) render passes throttle.
+        // The cap is counted in whole screen refreshes (see wallpaperDrawFps and animate), and
+        // the flock is drawn where it is at each frame's own time (see uAhead in birdVS): it used
+        // to draw once a 60 fps interval had passed, which on a 144 Hz screen is every third
+        // refresh - 48 fps - and each of those frames showed one physics step or two by turns,
+        // the steps being 68 a second, so the flock lurched along at 48 fps.
         // A wallpaper inside another site's page - an iframe, as on unleashing.tech - draws no
         // faster than WALLPAPER_EMBED_FPS, whatever its tier's wallpaperFps (Ultra's 120 caps
         // nothing on a 60 Hz screen): the page around it is drawn by the same GPU. One that is a
@@ -1258,15 +1318,24 @@
             const fps = QUALITY_MODES[tier].wallpaperFps;
             return WALLPAPER_EMBEDDED ? Math.min(fps, WALLPAPER_EMBED_FPS) : fps;
         }
+        // How many refreshes of a screen refreshing `screenFps` times a second each wallpaper
+        // frame takes at `fps`: the whole number nearest, the larger on a tie - which is common
+        // (40 fps on a 60 Hz screen, 60 on a 90 Hz one) and must not flip between the two as the
+        // reading of the screen's rate wobbles. A rate between two of them would have to draw
+        // after two refreshes and then three, and a frame shown for longer than the last is a
+        // lurch however evenly the flock moves.
+        function wallpaperRefreshes(fps, screenFps) {
+            return Math.max(1, Math.round(screenFps / fps + 0.05));
+        }
+        // The rate the wallpaper draws at on tier `tier`, on that screen - what animate() counts.
+        function wallpaperDrawFps(tier, screenFps) {
+            return screenFps / wallpaperRefreshes(wallpaperFpsFor(tier), screenFps);
+        }
         let WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? wallpaperFpsFor(QUALITY) : 0;
         let RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
-        // Use 60Hz on mobile/small screens to save performance, 120Hz on desktop for smoothness
-        // In wallpaper mode, physics steps at the wallpaper's render rate (capped at 60Hz)
-        // instead of a fixed 60Hz. The render cap used to gate only the draw half while compute
-        // ran at full rate behind it - at the Low tier that fixed sim work was 93% of all shader
-        // invocations per second, which is why quality settings barely moved wallpaper battery.
-        // uDelta scales the integration, so flock speed is unchanged; a 30Hz step integrates
-        // coarser, which a wallpaper doesn't show.
+        // The wallpaper's physics steps at PHYSICS_STEP like everyone's, its cap throttling only
+        // the draw. (It once stepped at its own frame rate, with a coarser uDelta, to save the
+        // compute; the flock now flies the same everywhere.)
         // ==== SIMULATION TIME SCALE ====
         // How fast the flock runs in wall-clock, WITHOUT touching a single force, radius or
         // weight. 1.0 is the shipped behaviour, exactly - every derived value below collapses
@@ -1833,10 +1902,12 @@
 
         // The frame rate the probe sizes the flock for on tier `tier`: DEVICE_PROBE_FPS, or in the
         // wallpaper the rate it draws at there - its wallpaperFps, capped in another site's page
-        // (wallpaperFpsFor), and never faster than the screen (PROBE_SCREEN_PACE).
+        // (wallpaperFpsFor), in whole refreshes of this screen (wallpaperDrawFps), and never
+        // faster than the screen (PROBE_SCREEN_PACE).
         function probeFpsFor(tier) {
             if (!WALLPAPER_MODE) return DEVICE_PROBE_FPS;
-            return Math.min(wallpaperFpsFor(tier), (probeScreenFps || 60) * PROBE_SCREEN_PACE);
+            const screenFps = probeScreenFps || 60;
+            return Math.min(wallpaperDrawFps(tier, screenFps), screenFps * PROBE_SCREEN_PACE);
         }
         // What one frame of the probe's may cost on tier `tier`: a frame at that rate. In the
         // wallpaper each of its frames draws the flock WALLPAPER_PROBE_LOAD times.
@@ -4631,6 +4702,10 @@
             // skip the reveal listeners entirely.
             if (WALLPAPER_MODE) {
                 fadePanels.forEach(panel => { panel.style.display = 'none'; });
+                // On the web the wallpaper credits itself where the info icon would be - not in
+                // the Android app's live wallpaper, the app's own page at a file:// address.
+                const credit = document.getElementById('wallpaper-credit');
+                if (credit && /^https?:$/.test(location.protocol)) credit.style.display = 'flex';
             } else {
                 document.addEventListener('click', showUI);
                 document.addEventListener('touchstart', showUI, { passive: true });
@@ -4986,42 +5061,71 @@
                 });
             }
 
-            // Copies every row of the panel as text, with what a bug report needs around it: the
-            // build first (the BUILD row's, which is further down), the address, the browser, the
-            // screen, and the FPS / Birds readout. The FLOCK row is refreshed first, since it is
-            // otherwise up to a second old.
+            // Puts text on the clipboard; whether it got there. Shared by the panel's Copy and the
+            // wallpaper link below.
+            const copyText = async (text) => {
+                try {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                } catch (e) {
+                    // No async clipboard (an older WebView, say): the selection way.
+                    const area = document.createElement('textarea');
+                    area.value = text;
+                    area.setAttribute('readonly', '');
+                    area.style.position = 'fixed';
+                    area.style.opacity = '0';
+                    document.body.appendChild(area);
+                    area.select();
+                    let copied = false;
+                    try { copied = document.execCommand('copy'); } catch (e2) { copied = false; }
+                    area.remove();
+                    return copied;
+                }
+            };
+
+            // Copies every row of the panel as text, a line each - first the lines a bug report
+            // needs (see refreshDebugAbout): the build and the time, the address, the browser, the
+            // screen, and the FPS / Birds readout. Those and the FLOCK row are refreshed first,
+            // the FLOCK row being otherwise up to a second old.
             const debugCopy = document.getElementById('debug-copy');
             if (debugCopy && debugPanel) {
                 debugCopy.addEventListener('click', async () => {
                     try { refreshFlockHealth(performance.now()); } catch (e) { /* the rows as they stand */ }
+                    refreshDebugAbout();
                     const line = (el) => el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
-                    const rows = Array.from(debugPanel.children).slice(1).map(line);
-                    const text = [
-                        `Starlings ${buildRowText()} ?debug ${new Date().toISOString()}`,
-                        location.href,
-                        navigator.userAgent,
-                        `screen ${screen.width}x${screen.height} @${window.devicePixelRatio}, window ${window.innerWidth}x${window.innerHeight}`,
-                        line(document.getElementById('fps-counter')),
-                        ...rows
-                    ].filter(Boolean).join('\n');
-                    let copied = false;
-                    try {
-                        await navigator.clipboard.writeText(text);
-                        copied = true;
-                    } catch (e) {
-                        // No async clipboard (an older WebView, say): the selection way.
-                        const area = document.createElement('textarea');
-                        area.value = text;
-                        area.setAttribute('readonly', '');
-                        area.style.position = 'fixed';
-                        area.style.opacity = '0';
-                        document.body.appendChild(area);
-                        area.select();
-                        try { copied = document.execCommand('copy'); } catch (e2) { copied = false; }
-                        area.remove();
-                    }
+                    const text = Array.from(debugPanel.children).slice(1).map(line)
+                        .filter(Boolean).join('\n');
+                    const copied = await copyText(text);
                     debugCopy.textContent = copied ? 'Copied' : 'Copy failed';
                     setTimeout(() => { debugCopy.textContent = 'Copy'; }, 1500);
+                });
+            }
+
+            // --- Copy a wallpaper link (web only) ---
+            // The button above the balance: this view's address as a wallpaper's (see
+            // wallpaperLink), for a desktop wallpaper app or another site's background. The tick
+            // stands in for the icon for a moment once it is on the clipboard; where it cannot get
+            // there, the link is shown to copy by hand. Not in the app: its own button sets the
+            // live wallpaper, and its file:// address is no use anywhere else.
+            const wallpaperLinkEl = document.getElementById('wallpaper-link');
+            if (wallpaperLinkEl && !WALLPAPER_MODE && !window.ReactNativeWebView &&
+                /^https?:$/.test(location.protocol)) {
+                wallpaperLinkEl.style.display = 'flex';
+                const [copyIcon, doneIcon] = wallpaperLinkEl.querySelectorAll('svg');
+                let doneTimer = null;
+                wallpaperLinkEl.addEventListener('click', async () => {
+                    const url = wallpaperLink();
+                    if (!(await copyText(url))) {
+                        window.prompt('Copy this link to use the starlings as a wallpaper:', url);
+                        return;
+                    }
+                    copyIcon.style.display = 'none';
+                    doneIcon.style.display = '';
+                    clearTimeout(doneTimer);
+                    doneTimer = setTimeout(() => {
+                        doneIcon.style.display = 'none';
+                        copyIcon.style.display = '';
+                    }, 1500);
                 });
             }
 
@@ -8196,6 +8300,18 @@ ${ID_HASH_GLSL}
             uniform float uBirdBlur;
             uniform float uMotionBlurSize;
             uniform float uTimeScale;
+            // How far this frame's time is past the flock's last physics step, in 60 fps frames
+            // of SIM time - what a velocity is per - so a bird is drawn rawVel x uAhead further
+            // along. (animate() scales the wall-clock lead by TIME_SCALE, so this material's
+            // clones, whose uTimeScale nothing updates, need no clock of their own.) The steps
+            // are fixed - 68 a second at the shipped clock - and a frame comes whenever the
+            // screen asks for one, so a frame used to show the flock as its last step left it:
+            // one step since the frame before, or none, or two, by turns. Drawn this much further
+            // on, each bird is where it is when the frame is seen, and the flock moves evenly at
+            // any frame rate. 0 = as the step left it (the probe's frames, a frozen flock). At
+            // most a step's travel - about a third of a wingspan - so a bird the secret's
+            // corridor turns back (SECRET_HARD_FLOOR) can be drawn that far into it for a frame.
+            uniform float uAhead;
 #ifdef GHOST_TRAIL
             // Which copy this vertex belongs to, 0 .. uGhostCount-1. Constant across a copy, so
             // the whole copy shares one alpha and the silhouette stays a silhouette.
@@ -8411,7 +8527,10 @@ ${DEBUG_DISTRACT ? `
                 // (clip.x = P00 * viewX [+ P03], so a world radius r spans P00 * r in clip x).
                 if (uCullSlack > 0.0) {
                     vec4 cc = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
-                    float rw = MORPH_SPAN_MAX * uBirdSize * (1.0 + uBirdSizeVariance) * uCullSlack;
+                    // Plus the distance uAhead moves it below, at twice the top speed: the
+                    // velocity is fetched after this, for the birds that pass it.
+                    float rw = MORPH_SPAN_MAX * uBirdSize * (1.0 + uBirdSizeVariance) * uCullSlack
+                             + 2.0 * uMaxSpeed * abs(uAhead);
                     float mx = abs(projectionMatrix[0][0]) * rw;
                     float my = abs(projectionMatrix[1][1]) * rw;
                     float mz = abs(projectionMatrix[2][2]) * rw;
@@ -8424,6 +8543,10 @@ ${DEBUG_DISTRACT ? `
                 }
                 vec4 velData = texture2D(textureVelocity, reference);
                 vec3 rawVel = velData.xyz;
+                // Where the bird is at this frame's time (see uAhead). In the zoom panel, relative
+                // to the selected bird, which panelShift already pinned to the aim point: it stays
+                // there, and its neighbours move by their motion relative to it.
+                pos += (rawVel - panelVel) * uAhead;
                 vec4 pose1 = texture2D(texturePose1, reference);
                 vec4 pose2 = texture2D(texturePose2, reference);
                 vec4 pose3 = texture2D(texturePose3, reference);
@@ -9184,6 +9307,7 @@ ${DEBUG_DISTRACT ? `
             const now = performance.now();
             if (isDebugVisible && now - lastDebugUpdate > 100) {
                 lastDebugUpdate = now;
+                refreshDebugAbout();
                 const birdSizeEl = document.getElementById('val-bird-size');
                 const sepDistEl = document.getElementById('val-sep-dist');
                 const cohDistEl = document.getElementById('val-coh-dist');
@@ -9928,6 +10052,7 @@ ${DEBUG_DISTRACT ? `
                     uBirdBlur: { value: BIRD_BLUR },
                     uMotionBlurSize: { value: MOTION_BLUR_SIZE },
                     uTimeScale: { value: TIME_SCALE },
+                    uAhead: { value: 0.0 },     // set per frame by renderFrame (see birdVS)
                     uScreenResolution: { value: new THREE.Vector2(rtWidth, rtHeight) },
                     uBlockReflections: { value: BIRDS_BLOCK_REFLECTIONS ? 1.0 : 0.0 },
                     // Gates the VOLUMETRIC swarm shadow lookup in birdFS, which samples
@@ -10338,6 +10463,19 @@ ${DEBUG_DISTRACT ? `
 
         let physicsAccumulator = 0;
         let lastRenderTime = 0; // Timestamp of the last GPU render pass, for the wallpaper frame-rate cap.
+        // The screen's refresh interval, from requestAnimationFrame's own timestamps (see
+        // animate): the least gap between two frames, let rise slowly - a twentieth of the way
+        // a frame - so a move to a slower screen is followed and a dropped frame is not. The
+        // wallpaper's frame-rate cap counts in it.
+        let screenFrameMs = 1000 / 60;
+        let lastScreenFrameTs = -1;
+        function noteScreenFrame(ts) {
+            const gap = ts - lastScreenFrameTs;
+            if (lastScreenFrameTs >= 0 && gap > 1 && gap < 100) {
+                screenFrameMs = Math.min(gap, screenFrameMs + (gap - screenFrameMs) * 0.05);
+            }
+            lastScreenFrameTs = ts;
+        }
 
         let simulationTime = performance.now() * 0.0005;
 
@@ -10422,7 +10560,11 @@ ${DEBUG_DISTRACT ? `
             get birdBudget()      { return Math.round(birdBudget()); },
             get powerSave()       { return POWER_SAVE; },
             // The wallpaper's: inside another site's page, and the frame rate it draws at.
+            // fps is the tier's, drawFps what that comes to in whole refreshes of this screen
+            // (refreshFps, from the frames' own timestamps; screenFps is the probe's reading).
             get wallpaper()       { return WALLPAPER_MODE ? { embedded: WALLPAPER_EMBEDDED, fps: WALLPAPER_RENDER_FPS,
+                                                              drawFps: Math.round(wallpaperDrawFps(QUALITY, 1000 / screenFrameMs)),
+                                                              refreshFps: Math.round(1000 / screenFrameMs),
                                                               screenFps: Math.round(probeScreenFps) } : null; },
             get sorting()         { return SPATIAL_SORT_ENABLED && !!sortMaterial; },
             // Full bitonic sweeps since load, and how long ago the last one was. A sweep is the
@@ -11424,6 +11566,40 @@ ${DEBUG_DISTRACT ? `
         function buildRowText() {
             return `${appVersionLabel() || 'unknown build'}, probe v${DEVICE_PROBE_VERSION}`;
         }
+        // This view's address as a wallpaper's, for the button above the balance: ?wallpaper=1
+        // with the tier, the flock and the speed it is flying - what the app hands its live
+        // wallpaper - and the secret if it is out, so neither a probe nor the screen's pretty
+        // flock changes them; then whatever else the address carries (?timescale=, ?blur=, ...),
+        // less what only the app's own wrappers pass. At the site's root, not a dialog's deep link
+        // (/about, /privacy), which would open the dialog over the wallpaper.
+        function wallpaperLink() {
+            const url = new URL(location.origin + location.pathname.replace(/\/(about|privacy)\/?$/, '/'));
+            const p = url.searchParams;
+            p.set('wallpaper', '1');
+            p.set('quality', QUALITY);
+            p.set('birds', String(Math.round(userBirdCount)));
+            if (Math.abs(speedMultiplier - 1) >= 0.005) p.set('speed', speedMultiplier.toFixed(2));
+            if (secretMode) p.set('mp', '1');
+            const own = ['wallpaper', 'quality', 'birds', 'speed', 'mp', 'wallpaperSupported', 'tv', 'powersave'];
+            for (const [k, v] of STARLINGS_PARAMS) if (!own.includes(k)) p.append(k, v);
+            return url.href;
+        }
+        // The panel's first lines, which Copy copies first: the build and the time, the address,
+        // the browser, the screen and the window, and the FPS / Birds readout - the corner's,
+        // which the wallpaper never shows.
+        function refreshDebugAbout() {
+            const set = (id, text) => {
+                const el = document.getElementById(id);
+                if (el && el.textContent !== text) el.textContent = text;
+            };
+            set('val-about-build', `Starlings ${buildRowText()} ?debug ${new Date().toISOString()}`);
+            set('val-about-url', location.href);
+            set('val-about-ua', navigator.userAgent);
+            set('val-about-screen', `screen ${screen.width}x${screen.height} @${window.devicePixelRatio}, ` +
+                                    `window ${window.innerWidth}x${window.innerHeight}`);
+            const fps = document.getElementById('fps-counter');
+            set('val-about-fps', fps ? fps.textContent.replace(/\s+/g, ' ').trim() : '--');
+        }
         function refreshFlockHealth(now) {
             lastFlockHealth = now;
             const gpuEl = document.getElementById('val-gpu');
@@ -11488,7 +11664,7 @@ ${DEBUG_DISTRACT ? `
         let startRevealClock = 0; // seconds of the reveal drawn so far
         let goLiveFadeMs = -1;    // >= 0 from a go-live to the next frame: how long its bar takes to go
         let predatorFactor = 0.0; // Faded version of predatorActive
-        function animate() {
+        function animate(ts) {
             if (isPaused) return;
             try {
                 animationFrameId = requestAnimationFrame(animate);
@@ -11499,6 +11675,11 @@ ${DEBUG_DISTRACT ? `
                 if (qualitySwitch && !startup) stepQualitySwitch();
 
                 const now = performance.now();
+                // The frame's own time: the refresh requestAnimationFrame started it for, which
+                // is when it will be seen, where now is however late the callback ran. A direct
+                // call (a resume) has none, nor does a browser whose stamps are on another clock.
+                const frameTs = typeof ts === 'number' && Math.abs(ts - now) < 100 ? ts : now;
+                if (frameTs !== now) noteScreenFrame(frameTs);
                 let frameDelta = now - lastFrameTime;
                 if (frameDelta > 100) frameDelta = 100; // Cap at 100ms to prevent spiral of death
                 lastFrameTime = now;
@@ -11914,15 +12095,27 @@ ${DEBUG_DISTRACT ? `
                 // Frame-rate cap (wallpaper mode): the physics/compute above already advanced via the
                 // accumulator this tick; skip the expensive GPU render passes until a frame is due.
                 // The next rAF was scheduled at the top of animate(), so the loop keeps running.
-                if (RENDER_MIN_INTERVAL > 0 && (now - lastRenderTime) < RENDER_MIN_INTERVAL - 1) {
-                    return;
+                // Counted in whole refreshes of the screen (see wallpaperDrawFps), every one the
+                // same: a frame is due n refreshes after the last, n being the number nearest the
+                // tier's interval. Timed against the interval itself, a 60 fps cap drew every
+                // third refresh of a 144 Hz screen, 48 fps, and could slip to every second one
+                // whenever a callback ran late.
+                if (RENDER_MIN_INTERVAL > 0) {
+                    const n = wallpaperRefreshes(WALLPAPER_RENDER_FPS, 1000 / screenFrameMs);
+                    if (frameTs - lastRenderTime < (n - 0.5) * screenFrameMs) return;
                 }
-                lastRenderTime = now;
+                lastRenderTime = frameTs;
                 // A photo that came after the start gave up waiting for it (PHOTO_WAIT_MS). Until
                 // then the canvas is transparent where it would be, and the page's own copy shows
                 // through: the composite keeps the background's alpha, which is zero.
                 if (!backdropUploaded) uploadBackdrop();
-                renderFrame(now, frameDelta, null);
+                // Where the flock is at this frame's time: the accumulator holds the time since
+                // its last step (now - physicsAccumulator), and the frame is seen at frameTs. Not
+                // while it waits to fly (see the compute gate above) - it is not moving.
+                const flying = !START_AS_FLOCK || (smoothActiveBoids > 0 && now >= birdFadeInAfter);
+                const lead = flying ? Math.max(-PHYSICS_STEP, Math.min(PHYSICS_STEP,
+                                                  physicsAccumulator + frameTs - now)) : 0;
+                renderFrame(now, frameDelta, null, lead * TIME_SCALE / (1000 / 60));
                 // A quality switch's crossfade: the old tier's last frame, fading out over this one.
                 if (qualityFadeStart >= 0) drawQualityFade();
                 // A restart (the page hidden for hours - see resetSimulationState) goes live on the
@@ -12055,7 +12248,10 @@ ${DEBUG_DISTRACT ? `
         // background passes, and the composite. animate() calls it with finalTarget = null, which
         // is the screen; the device probe (see DEVICE_PROBE) calls it with a scratch target, so it
         // times exactly the passes a real frame runs and nothing it draws reaches the screen.
-        function renderFrame(now, frameDelta, finalTarget) {
+        // ahead: how far the frame's time is past the flock's last step, in 60 fps frames of sim
+        // time - how far along its velocity each bird is drawn (uAhead in birdVS). animate()
+        // passes it; 0 draws the flock as its last step left it.
+        function renderFrame(now, frameDelta, finalTarget, ahead = 0) {
             renderFrameCounter++;
 
             // Keep the arrays roughly Morton-sorted - once per rendered frame; it permutes
@@ -12110,6 +12306,7 @@ ${DEBUG_DISTRACT ? `
                         m.uniforms.uRevealEdge.value = startRevealEdge;
                         m.uniforms.uRevealBand.value = startRevealBand;
                         m.uniforms.uRevealCount.value = startRevealCount;
+                        m.uniforms.uAhead.value = ahead;
                     }
                 });
 
