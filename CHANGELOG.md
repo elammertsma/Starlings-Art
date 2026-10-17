@@ -20,6 +20,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   the first frames are already far too slow, and stores its result apart from the page's. Until now the
   wallpaper flew the platform's default tier and the screen's whole flock with no governor.
 - A wallpaper inside another site's page draws no faster than 60 fps.
+- `?debug`'s BUILD row, and the first line of what its Copy button copies, name the device probe's
+  version beside the app's, and the DEVICE row names the build that timed a stored result
+  (`stored high 9817 by 0.58.0 build 406`), so a report says which version it tested.
 
 ### Changed
 

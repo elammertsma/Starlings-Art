@@ -4991,8 +4991,9 @@
             }
 
             // Copies every row of the panel as text, with what a bug report needs around it: the
-            // address, the browser, the screen, and the FPS / Birds readout. The FLOCK row is
-            // refreshed first, since it is otherwise up to a second old.
+            // build first (the BUILD row's, which is further down), the address, the browser, the
+            // screen, and the FPS / Birds readout. The FLOCK row is refreshed first, since it is
+            // otherwise up to a second old.
             const debugCopy = document.getElementById('debug-copy');
             if (debugCopy && debugPanel) {
                 debugCopy.addEventListener('click', async () => {
@@ -5000,7 +5001,7 @@
                     const line = (el) => el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
                     const rows = Array.from(debugPanel.children).slice(1).map(line);
                     const text = [
-                        `Starlings ?debug ${new Date().toISOString()}`,
+                        `Starlings ${buildRowText()} ?debug ${new Date().toISOString()}`,
                         location.href,
                         navigator.userAgent,
                         `screen ${screen.width}x${screen.height} @${window.devicePixelRatio}, window ${window.innerWidth}x${window.innerHeight}`,
@@ -11412,6 +11413,18 @@ ${DEBUG_DISTRACT ? `
             return `${formats} | samplers: ours ${ours}, lowp ${lowp}`;
         }
         let flockHealthPos = null, flockHealthVel = null;
+        // The app's version as the build stamped it into the info panel's label ("0.58.0 build
+        // 406"; see scripts/version.js), or '?'.
+        function appVersionLabel() {
+            const info = document.getElementById('info-version');
+            const m = (info ? info.textContent : '').match(/Version\s+(\S+)\s+build\s+(\d+)/);
+            return m ? `${m[1]} build ${m[2]}` : '?';
+        }
+        // The BUILD row: the app's version and the device probe's (DEVICE_PROBE_VERSION), so a
+        // report says which build, and which probe rules, it came from.
+        function buildRowText() {
+            return `${appVersionLabel()}, probe v${DEVICE_PROBE_VERSION}`;
+        }
         function refreshFlockHealth(now) {
             lastFlockHealth = now;
             const gpuEl = document.getElementById('val-gpu');
@@ -11423,11 +11436,7 @@ ${DEBUG_DISTRACT ? `
                 } catch (e) { gpuEl.textContent = '?'; }
             }
             const buildEl = document.getElementById('val-build');
-            if (buildEl && buildEl.textContent === '--') {
-                const info = document.getElementById('info-version');
-                const m = (info ? info.textContent : '').match(/Version\s+(\S+)\s+build\s+(\d+)/);
-                buildEl.textContent = m ? `${m[1]} build ${m[2]}` : '?';
-            }
+            if (buildEl && buildEl.textContent === '--') buildEl.textContent = buildRowText();
             const precisionEl = document.getElementById('val-precision');
             if (precisionEl && precisionEl.textContent === '--' && gpuInitialized) {
                 try { precisionEl.textContent = samplerPrecisionReport(); }
@@ -12655,22 +12664,26 @@ ${DEBUG_DISTRACT ? `
             const f = knownFlock(prettyBirdsNow());
             if (!f) return;
             activeBoids = f.cap !== undefined ? f.cap : Math.max(activeBoids, Math.round(prettyBirdsNow()));
-            deviceProbeResult = { stored: true, tier: QUALITY, want: f.want, cap: f.cap, steps: [] };
+            deviceProbeResult = { stored: true, tier: QUALITY, want: f.want, cap: f.cap, build: f.build, steps: [] };
             const el = document.getElementById('val-device');
-            if (el) el.textContent = `stored ${QUALITY} ${f.want}` + (f.cap !== undefined ? ` cap ${f.cap}` : '');
+            if (el) el.textContent = `stored ${QUALITY} ${f.want}` + (f.cap !== undefined ? ` cap ${f.cap}` : '') +
+                (f.build ? ` by ${f.build}` : '');
         }
 
         // Keeps what the probe found for every later run (QUALITY_AUTO_STORAGE_KEY): on a first
         // run the tier it ended on, and the pretty flock it timed on that tier, with the cap it
-        // found if that flock did not fit. A later run on the tier takes the flock as found
-        // instead of timing it again (see knownFlock). The visitor's own choice of tier always
-        // wins (see QUALITY); if nothing can be stored, the next visit simply probes again.
+        // found if that flock did not fit and the build that timed it (for ?debug's DEVICE row).
+        // A later run on the tier takes the flock as found instead of timing it again (see
+        // knownFlock). The visitor's own choice of tier always wins (see QUALITY); if nothing can
+        // be stored, the next visit simply probes again.
         function storeDeviceProbe(plan, r) {
             const rec = readDeviceProbeRecord() || { v: DEVICE_PROBE_VERSION };
             if (plan.tier) rec.tier = QUALITY;
             if (plan.flock) {
                 rec.flock = rec.flock || {};
-                rec.flock[QUALITY] = r.cap !== undefined ? { want: r.want, cap: r.cap } : { want: r.want };
+                const f = { want: r.want, build: appVersionLabel() };
+                if (r.cap !== undefined) f.cap = r.cap;
+                rec.flock[QUALITY] = f;
             }
             try {
                 localStorage.setItem(QUALITY_AUTO_STORAGE_KEY, JSON.stringify(rec));

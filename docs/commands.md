@@ -206,7 +206,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 
 | Parameter | Effect |
 |---|---|
-| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors, then the build, the device probe's verdict, the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy** puts every row on the clipboard, with the address, browser and screen, for a bug report. Hidden without this — it is a development readout, not part of the piece. |
+| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors, then the build and the device probe's version (BUILD), the probe's verdict (DEVICE), the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy** puts every row on the clipboard, under a first line naming the build and the probe's version, with the address, browser and screen, for a bug report. Hidden without this — it is a development readout, not part of the piece. |
 | `?timescale=N` | Run the flock N times faster in wall-clock without touching a single force (0.25–4.0, default 1.0 = shipped behaviour exactly). See below. |
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
@@ -306,7 +306,9 @@ is done. From the console: `starlingsDebug.recalibrate()`.
 
 Open the console for its one-line verdict (`Starlings device probe (…)`), or `?debug` for the DEVICE
 row; `starlingsDebug.deviceProbe` has each tier it timed (`steps`), or `stored: true` on a run that
-took an earlier one's result, and `starlingsDebug.loading` the bar and the start's step in progress.
+took an earlier one's result, with the build that timed it (the DEVICE row's `stored … by …`), and
+`starlingsDebug.loading` the bar and the start's step in progress. The BUILD row, and the first line
+of what **Copy** copies, name the app's version and the probe's (`DEVICE_PROBE_VERSION`).
 It never resizes an explicit
 `?birds=N` flock, so with both `?birds=` and `?quality=` in the URL it does not run at all — the Android
 wallpaper's URL always has both. To see a first run again, clear the site's storage (or run
