@@ -1128,14 +1128,17 @@
         // own: what fits in two thirds of the device is not what the page should fly. Versioned:
         // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
-        // 5: a phone's wallpaper starts at High (see DEFAULT_QUALITY), where 4 started it at Medium
-        // and could pick nothing higher. 4: a page's first count warms up for longer
+        // 6: steps down a tier at a time, decides nothing in a warm-up, and calls a count far too
+        // slow on its second window, not its first (see DEVICE_PROBE_FPS and
+        // DEVICE_PROBE_WARM_MS); 5 put a phone's wallpaper on Low, past a Medium that fitted. 5: a
+        // phone's wallpaper starts at High (see DEFAULT_QUALITY), where 4 started it at Medium and
+        // could pick nothing higher. 4: a page's first count warms up for longer
         // (DEVICE_PROBE_COLD_WARM_MS), windows are timed from their first frame (see
         // deviceProbeFrame), and the wallpaper's probe neither rests nor skips frames; 3 timed a
         // phone before it had clocked up, and picked a tier below what a reload after clearing its
         // data did. 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each
         // one back before the next and picked tiers below what a phone could fly.
-        const DEVICE_PROBE_VERSION = 5;
+        const DEVICE_PROBE_VERSION = 6;
 
         // What the probe stored on an earlier run, or null.
         function readDeviceProbeRecord() {
@@ -1765,21 +1768,13 @@
         const DEVICE_PROBE_FPS = 50;
         // The tier steps down only while it is the probe's own pick - never from the URL or the
         // quality buttons - and only on a device's first run, or the reset button's: from the
-        // platform's default to the highest tier it expects to fly the pretty flock, switched to
-        // live (see applyQuality), and then that tier is timed too, so a step that fell short is
-        // followed by another, down to Low. The pick is stored (QUALITY_AUTO_STORAGE_KEY), and
-        // later runs open on it without deciding again.
-        // Frame cost of each tier relative to Ultra, for choosing how far to step at once. An
-        // estimate from what each tier does per bird - neighbour checks, sort passes, and the extra
-        // bird passes (sun depth and density, trail copies) - and not a measurement, because the
-        // probe only ever times the tier it is running on. If it is out, timing the tier it steps
-        // to catches it. Re-derived when High and Ultra went from 60 / 80 checks to 40 / 50 and
-        // the random probes went: the physics pass at 8,400 birds under software GL measured
-        // 11.4 -> 10.9 ms on Low, 17.6 -> 13.8 on High and 19.8 -> 15.5 on Ultra (Medium ~5%
-        // cheaper, like Low), taken as half of Low's frame, 40% of Medium's, 30% of High's and
-        // 25% of Ultra's. High and Ultra got cheaper together, so Low and Medium rise slightly
-        // against Ultra (were 0.42 / 0.56 / 0.8).
-        const DEVICE_PROBE_TIER_COST = { low: 0.43, medium: 0.58, high: 0.79, ultra: 1.0 };
+        // platform's default a tier at a time, each switched to live (see applyQuality) and timed
+        // in turn, until one flies the pretty flock or it reaches Low. The pick is stored
+        // (QUALITY_AUTO_STORAGE_KEY), and later runs open on it without deciding again. It used to
+        // step straight to the tier a cost model of the tiers (an estimate, from software GL)
+        // expected to fit, scaled from the one tier it had timed, and it never steps back up: a
+        // phone's wallpaper timed High before its GPU had clocked up, the model put Medium out of
+        // reach, and it went to Low, where Medium, when it was timed, mostly fitted.
         // Only when even Low cannot fly the pretty flock - or the tier was chosen, so it cannot
         // give - does the bird count give instead: the governor's cap (activeBoids) is set to
         // what fits DEVICE_PROBE_FPS, never below the governor's own floor (MIN_BIRDS), so the
@@ -1806,8 +1801,10 @@
         // DEVICE_PROBE_WINDOW_MAX_MS, so a device far too slow for the count spends a frame or two
         // there, not eight - and costs its fastest window. Windows run until one is no more than
         // 5% faster than the best before it (clocks still rising), between
-        // DEVICE_PROBE_MIN_WINDOWS and DEVICE_PROBE_MAX_WINDOWS; one is enough if it came in at
-        // twice the budget or more, where precision is no use.
+        // DEVICE_PROBE_MIN_WINDOWS and DEVICE_PROBE_MAX_WINDOWS, or past the first, until one
+        // comes in at twice the budget or more, where precision is no use. The first alone used
+        // to be enough there; after a step down, the GPU idle while the new tier compiled, a
+        // phone's first window took twice what its next did.
         const DEVICE_PROBE_COLD_WARM_MS = 1500;
         const DEVICE_PROBE_FIRST_WARM_MS = 300;
         const DEVICE_PROBE_WARM_MS = 80;
@@ -1825,8 +1822,7 @@
         // of a frame at most. It used to draw it twice, and to rest after each window and draw
         // only every other frame of its warm-up, to leave the page around it more of the GPU; but
         // a phone's GPU clocks down whenever it rests, and timed so, an Adreno 740 phone (High on
-        // the page) came out at Low, its windows slowing as they went. What it keeps is the early
-        // end for a count far too slow (see deviceProbeFrame).
+        // the page) came out at Low, its windows slowing as they went.
         const WALLPAPER_PROBE_LOAD = 1.5;
         const PROBE_SCREEN_FRAMES = 10;     // idle frames timed first, for the screen's rate (the wallpaper's probe)
         let probeScreenFps = 0;             // the screen's frame rate (see runDeviceProbe), 0 until timed
@@ -12772,22 +12768,16 @@ ${DEBUG_DISTRACT ? `
             if (!pt.timing) {
                 // The warm-up's windows are read back too, untimed, so the GPU is never more than a
                 // window behind: a warm-up read back only at its end could leave a slow device
-                // seconds of frames to catch up on there. The wallpaper ends a count far too slow -
-                // three frames' budget a frame - once its warm-up has run DEVICE_PROBE_FIRST_WARM_MS,
-                // or all of a shorter one: timing it would only hold up the page around it for
-                // longer, and the window's time is its cost.
-                const warmed = end - pt.warmFrom;
-                if (WALLPAPER_MODE && ms >= 3 * budgetMs && warmed >= Math.min(pt.warmMs, DEVICE_PROBE_FIRST_WARM_MS)) {
-                    pt.windows.push(ms);
-                    return true;
-                }
-                if (warmed >= pt.warmMs) pt.timing = true;
+                // seconds of frames to catch up on there. Nothing is decided in a warm-up. The
+                // wallpaper's probe used to end a count there that took three frames' budget a
+                // frame 0.3 s in, and a phone's High did, its GPU not yet clocked up.
+                if (end - pt.warmFrom >= pt.warmMs) pt.timing = true;
                 return false;
             }
             pt.windows.push(ms);
             const n = pt.windows.length;
-            if (ms >= 2 * budgetMs || n >= DEVICE_PROBE_MAX_WINDOWS) return true;
             if (n < DEVICE_PROBE_MIN_WINDOWS) return false;
+            if (ms >= 2 * budgetMs || n >= DEVICE_PROBE_MAX_WINDOWS) return true;
             return ms > Math.min(...pt.windows.slice(0, -1)) * 0.95;
         }
 
@@ -12798,27 +12788,14 @@ ${DEBUG_DISTRACT ? `
             return { n: pt.n, ms: Math.min(...pt.windows), frames: pt.frames, windows: pt.windows };
         }
 
-        // The highest tier below the running one that the probe expects to fly `want` birds (scaled
-        // by each tier's prettyScale, as the pretty flock is) within its budget (probeBudgetMs),
-        // or Low. The running tier's fit is measured; lower tiers are scaled from it by
-        // DEVICE_PROBE_TIER_COST.
-        function deviceProbePickTier(fixedMs, perBirdMs, want, wantScales) {
-            for (let i = QUALITY_ORDER.indexOf(QUALITY) - 1; i > 0; i--) {
-                const t = QUALITY_ORDER[i];
-                const k = DEVICE_PROBE_TIER_COST[t] / DEVICE_PROBE_TIER_COST[QUALITY];
-                const wantT = wantScales ? want * QUALITY_MODES[t].prettyScale / Q.prettyScale : want;
-                if (k * (fixedMs + perBirdMs * wantT) <= probeBudgetMs(t)) return t;
-            }
-            return QUALITY_ORDER[0];
-        }
-
-        // What a finished count decides: { more } when the step needs its second count, { next }
-        // with the tier to step down to, or {} at the end. The pretty flock either holds
-        // DEVICE_PROBE_FPS or it does not; if not, charging the whole frame per bird under-costs
-        // any smaller flock - the fixed passes do not shrink with it - so that model only stands
-        // where it cannot change the answer: even the floor does not fit, which the true cost
-        // only makes more so. Otherwise a second, smaller count splits the frame into fixed and
-        // per-bird cost.
+        // What a finished count decides: { next } with the tier to step down to, { more } when the
+        // step needs its second count, or {} at the end. The pretty flock either holds
+        // DEVICE_PROBE_FPS or it does not; if not, a tier the probe picked steps down to the next
+        // (see DEVICE_PROBE_FPS). A tier that cannot give - Low, or the visitor's - gives the flock
+        // instead, and charging the whole frame per bird under-costs any smaller flock - the fixed
+        // passes do not shrink with it - so that model only stands where it cannot change the
+        // answer: even the floor does not fit, which the true cost only makes more so. Otherwise a
+        // second, smaller count splits the frame into fixed and per-bird cost, for the cap.
         function deviceProbeAfterPoint(st) {
             const { plan, r } = st, step = st.step, budget = step.budgetMs, want = step.want;
             const hi = step.points[0], lo = step.points[1];
@@ -12826,6 +12803,7 @@ ${DEBUG_DISTRACT ? `
             if (!lo) {
                 step.fits = hi.ms <= budget;
                 if (step.fits) return {};
+                if (plan.tier && QUALITY !== 'low') return { next: QUALITY_ORDER[QUALITY_ORDER.indexOf(QUALITY) - 1] };
                 const lowN = Math.max(Math.min(256, Math.round(want / 2)), Math.round(want / 4));
                 if (Math.max(hi.ms, 1e-3) / want * floor < budget && lowN < want) {
                     st.point = deviceProbePoint(lowN, DEVICE_PROBE_WARM_MS);
@@ -12847,7 +12825,6 @@ ${DEBUG_DISTRACT ? `
             }
             step.fixedMs = fixedMs;
             step.perBirdUs = perBirdMs * 1000;
-            if (plan.tier && QUALITY !== 'low') return { next: deviceProbePickTier(fixedMs, perBirdMs, want, plan.flock) };
             if (plan.flock) {
                 // The tier stays and cannot fly the pretty flock, so the count gives: the
                 // governor's cap is set to what fits, and the flock grows that far.
@@ -12879,11 +12856,10 @@ ${DEBUG_DISTRACT ? `
         // Runs once the photo is up (see the call in animate()), one timed frame per call. Times
         // this device at the screen's pretty flock on the tier it is on. If that holds
         // DEVICE_PROBE_FPS, the tier stays - on a first run, as the device's tier from now on. If
-        // it does not, a second, smaller count splits the frame into fixed and per-bird cost, and
-        // a first run steps down, live, to the highest tier that split says will fly the pretty
-        // flock (see deviceProbePickTier) - and times that one in turn. Where the tier cannot give
-        // (Low, or a tier the visitor chose), the governor's cap comes down to the flock that fits
-        // instead.
+        // it does not, a first run steps down, live, to the next tier and times that one in turn.
+        // Where the tier cannot give (Low, or a tier the visitor chose), a second, smaller count
+        // splits the frame into fixed and per-bird cost, and the governor's cap comes down to the
+        // flock that fits instead.
         function runDeviceProbe() {
             let st = deviceProbeState;
             if (!st) {

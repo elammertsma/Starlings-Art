@@ -277,14 +277,20 @@ fastest timed window. The untimed stretch is 1.5 s for the first count of a page
 (`DEVICE_PROBE_COLD_WARM_MS`): the device comes to it from idle, with the page still loading, and with
 0.3 s a phone timed its first load before it had clocked up and picked Medium, where a reload after
 clearing its data picked High. Waiting first would not help: an idle GPU clocks down. A tier's first
-count otherwise (a recalibration, a step down) warms for 0.3 s, a second count for 80 ms. The pretty
-flock always applies; the probe only decides what gives way if the device cannot fly it:
+count otherwise (a recalibration, a step down) warms for 0.3 s, a second count for 80 ms. Nothing is
+decided during a warm-up, and a count needs two timed windows before one far over budget ends it: after
+a step down, with the GPU idle while the new tier compiled, a phone's first window took twice what its
+next did. The pretty flock always applies; the probe only decides what gives way if the device cannot
+fly it:
 
 - **the quality tier, on a device's first run** — if the pretty flock does not hold 50 fps
-  (`DEVICE_PROBE_FPS`, the governor's own floor), the probe switches, live, to the highest tier it
-  expects to, and times that one too, so a step that fell short is followed by another, down to Low.
-  The tier it ends on is stored (`starlings_quality_auto` in localStorage), and later runs open on it.
-  A tier picked with the quality buttons or passed as `?quality=` always wins and is never changed;
+  (`DEVICE_PROBE_FPS`, the governor's own floor), the probe switches, live, to the next tier down and
+  times that one too, a tier at a time down to Low, so it ends on the highest tier that fits. It used
+  to jump straight to the tier a cost model expected to fit, scaled from the one tier it had timed, and
+  it never steps back up: a phone's wallpaper timed High before its GPU had clocked up and went
+  straight to Low, past a Medium that fitted. The tier it ends on is stored (`starlings_quality_auto`
+  in localStorage), and later runs open on it. A tier picked with the quality buttons or passed as
+  `?quality=` always wins and is never changed;
 - **the bird count, only when the tier cannot give** — Low, or a tier the visitor chose: the
   frame-rate governor's cap is set to what does hold 50 fps (never below `MIN_BIRDS`, 250, which is
   also the governor's own floor and the bird slider's), so the flock grows only that far.
@@ -330,11 +336,12 @@ of the device**, a third left to the page around it:
   times first from the frames' own timestamps — and the flock fits if those frames still keep that
   rate. Timing a single drawing could not say so: frames come at the screen's pace however little each
   costs;
-- where a warm-up window 0.3 s in already takes three times a frame's budget, it ends the count there
-  rather than hold up the page around it to time it. It no longer rests between its windows or draws
-  only every other frame of its warm-up, as it first did to leave that page more of the GPU: a phone's
-  GPU clocks down whenever it rests, and an Adreno 740 timed that way came out at Low, its windows
-  slowing as they went. A step down compiles the new tier's flight shader in the background first;
+- it times the device as the page's probe does, warm-up and all. It first went easier on the page
+  around it, resting between its windows, drawing only every other frame of its warm-up, and ending a
+  count early where a warm-up window 0.3 s in took three times a frame's budget. But a phone's GPU
+  clocks down whenever it rests and has not clocked up by then: an Adreno 740 timed that way came out
+  at Low, a tier below the Medium that fitted. A step down compiles the new tier's flight shader in the
+  background first;
 - what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`). In another
   site's frame the browser keeps that per site, so each site's visitors are measured once.
 
