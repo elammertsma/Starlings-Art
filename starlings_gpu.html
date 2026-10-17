@@ -735,7 +735,7 @@
                     hand-warmer!
                 </p>
                 <p id="info-version">
-                    Version 0.50.0 build 345<br />
+                    Version 0.0.0 build 0<br />
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
@@ -11414,16 +11414,19 @@ ${DEBUG_DISTRACT ? `
         }
         let flockHealthPos = null, flockHealthVel = null;
         // The app's version as the build stamped it into the info panel's label ("0.58.0 build
-        // 406"; see scripts/version.js), or '?'.
+        // 406"; see scripts/version.js), or null where nothing stamped it: the source file's
+        // placeholder is 0.0.0, build 0, and the build writes 0.0.0 where it cannot read
+        // .VERSION. The source carried a real-looking 0.50.0 build 345, which an unstamped copy
+        // passed off as its own.
         function appVersionLabel() {
             const info = document.getElementById('info-version');
             const m = (info ? info.textContent : '').match(/Version\s+(\S+)\s+build\s+(\d+)/);
-            return m ? `${m[1]} build ${m[2]}` : '?';
+            return m && m[1] !== '0.0.0' ? `${m[1]} build ${m[2]}` : null;
         }
         // The BUILD row: the app's version and the device probe's (DEVICE_PROBE_VERSION), so a
         // report says which build, and which probe rules, it came from.
         function buildRowText() {
-            return `${appVersionLabel()}, probe v${DEVICE_PROBE_VERSION}`;
+            return `${appVersionLabel() || 'unknown build'}, probe v${DEVICE_PROBE_VERSION}`;
         }
         function refreshFlockHealth(now) {
             lastFlockHealth = now;
@@ -12681,8 +12684,10 @@ ${DEBUG_DISTRACT ? `
             if (plan.tier) rec.tier = QUALITY;
             if (plan.flock) {
                 rec.flock = rec.flock || {};
-                const f = { want: r.want, build: appVersionLabel() };
+                const f = { want: r.want };
                 if (r.cap !== undefined) f.cap = r.cap;
+                const build = appVersionLabel();
+                if (build) f.build = build;
                 rec.flock[QUALITY] = f;
             }
             try {

@@ -45,6 +45,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - The device probe counting idle GPU time in every window it timed, up to 2 ms a frame at 60 Hz: each
   window is now timed from its first frame instead of from the readback before it. Devices the probe
   measured before calibrate once more.
+- A copy of the page the build has not stamped, such as the source file itself, showing a stale
+  real-looking version (0.50.0 build 345) in the info panel and on `?debug`. Its placeholder is now
+  `Version 0.0.0 build 0`, which `?debug` shows as an unknown build and the probe does not store.
 
 ## [0.57.2] - 2026-10-15
 

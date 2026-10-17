@@ -308,7 +308,9 @@ Open the console for its one-line verdict (`Starlings device probe (…)`), or `
 row; `starlingsDebug.deviceProbe` has each tier it timed (`steps`), or `stored: true` on a run that
 took an earlier one's result, with the build that timed it (the DEVICE row's `stored … by …`), and
 `starlingsDebug.loading` the bar and the start's step in progress. The BUILD row, and the first line
-of what **Copy** copies, name the app's version and the probe's (`DEVICE_PROBE_VERSION`).
+of what **Copy** copies, name the app's version and the probe's (`DEVICE_PROBE_VERSION`). A copy the
+build has not stamped, such as the source file itself, keeps the placeholder `Version 0.0.0 build 0`
+and reads as `unknown build`.
 It never resizes an explicit
 `?birds=N` flock, so with both `?birds=` and `?quality=` in the URL it does not run at all — the Android
 wallpaper's URL always has both. To see a first run again, clear the site's storage (or run
