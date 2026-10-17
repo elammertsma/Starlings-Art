@@ -318,8 +318,8 @@ and reload.
 a site's background, such as unleashing.tech's `?wallpaper=1` — is sized by the probe for **two thirds
 of the device**, a third left to the page around it:
 
-- it opens a tier lower than the page would (High on a desktop, Medium on a phone, so a phone's
-  wallpaper is Medium at most), and steps down from there as the probe above does;
+- it opens on High — a tier lower than the page on a desktop, the page's own on a phone — and steps
+  down from there as the probe above does;
 - each frame the probe flies draws the flock one and a half times (`WALLPAPER_PROBE_LOAD`: once and
   twice by turns), warm-up and all, at the frame rate the wallpaper draws at — its tier's
   `wallpaperFps`, never above nine tenths of the screen's rate (`PROBE_SCREEN_PACE`), which the probe

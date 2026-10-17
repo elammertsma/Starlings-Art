@@ -23,8 +23,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ### Changed
 
-- A wallpaper whose URL names no tier opens a tier lower than the page: High on a desktop, Medium on a
-  phone. The Android wallpaper is unchanged: its URL always names both.
+- A wallpaper whose URL names no tier opens on High on a desktop too, a tier below the page, and the
+  device probe steps it down from there. The Android wallpaper is unchanged: its URL always names
+  both.
 - The device probe's step down to a lighter tier compiles that tier's flight shader in the background
   first, instead of in one frame.
 

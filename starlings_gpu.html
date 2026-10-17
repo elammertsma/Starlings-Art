@@ -1100,11 +1100,12 @@
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
-        // A sensible per-platform starting point, a tier lower for a wallpaper whose URL names none:
-        // it is sized for two thirds of the device (see WALLPAPER_PROBE_LOAD), which Ultra seldom
-        // fits, and the probe's first frames - the heaviest, where the tier is too much - are drawn
-        // behind someone else's page.
-        const DEFAULT_QUALITY = WALLPAPER_MODE ? (isMobile ? 'medium' : 'high') : (isMobile ? 'high' : 'ultra');
+        // A sensible per-platform starting point: High on a phone, Ultra elsewhere - and High for a
+        // wallpaper whose URL names none, on a desktop too: it is sized for two thirds of the device
+        // (see WALLPAPER_PROBE_LOAD), which Ultra seldom fits, and the probe's first frames - the
+        // heaviest, where the tier is too much - are drawn behind someone else's page. A phone's
+        // wallpaper started at Medium, which put High out of the probe's reach: it only steps down.
+        const DEFAULT_QUALITY = WALLPAPER_MODE || isMobile ? 'high' : 'ultra';
 
         // -- Device probe -- //
         // Old laptops, Chromebooks and cheap phones used to open on the platform's default tier
@@ -1127,13 +1128,14 @@
         // own: what fits in two thirds of the device is not what the page should fly. Versioned:
         // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
-        // 4: a page's first count warms up for longer (DEVICE_PROBE_COLD_WARM_MS), windows are
-        // timed from their first frame (see deviceProbeFrame), and the wallpaper's probe neither
-        // rests nor skips frames; 3 timed a phone before it had clocked up, and picked a tier
-        // below what a reload after clearing its data did. 3: frames timed as the loop flies them
-        // (see DEVICE_PROBE_WARM_MS); 2 read each one back before the next and picked tiers below
-        // what a phone could fly.
-        const DEVICE_PROBE_VERSION = 4;
+        // 5: a phone's wallpaper starts at High (see DEFAULT_QUALITY), where 4 started it at Medium
+        // and could pick nothing higher. 4: a page's first count warms up for longer
+        // (DEVICE_PROBE_COLD_WARM_MS), windows are timed from their first frame (see
+        // deviceProbeFrame), and the wallpaper's probe neither rests nor skips frames; 3 timed a
+        // phone before it had clocked up, and picked a tier below what a reload after clearing its
+        // data did. 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each
+        // one back before the next and picked tiers below what a phone could fly.
+        const DEVICE_PROBE_VERSION = 5;
 
         // What the probe stored on an earlier run, or null.
         function readDeviceProbeRecord() {
