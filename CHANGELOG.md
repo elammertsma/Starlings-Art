@@ -9,6 +9,51 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-10-17
+
+### Added
+
+- The wallpaper measures the device when its URL names neither the tier nor the flock, as a site's
+  background does (unleashing.tech's `?wallpaper=1`). It sizes the flock for two thirds of the device
+  and leaves a third to the page around it: each frame it flies draws the flock one and a half times,
+  and the flock fits if those frames still keep the wallpaper's frame rate. It stores its result apart
+  from the page's. Until now the wallpaper flew the platform's default tier and the screen's whole flock
+  with no governor.
+- A wallpaper inside another site's page draws no faster than 60 fps.
+- `?debug`'s BUILD row, and the first line of what its Copy button copies, name the device probe's
+  version beside the app's, and the DEVICE row names the build that timed a stored result
+  (`stored high 9817 by 0.58.0 build 406`), so a report says which version it tested.
+
+### Changed
+
+- A wallpaper whose URL names no tier opens on High on a desktop too, a tier below the page, and the
+  device probe steps it down from there. The Android wallpaper is unchanged: its URL always names
+  both.
+- The device probe's step down to a lighter tier compiles that tier's flight shader in the background
+  first, instead of in one frame.
+
+### Fixed
+
+- The page, and any page with the starlings as its background, locking up for a second or more while
+  they start. Where the browser can compile shaders in the background (`KHR_parallel_shader_compile`),
+  the start now compiles all of its programs there first, and builds each from the driver's cache. The
+  photo is decoded off the main thread before its upload instead of during it.
+- The device probe picking a tier below what the device can fly on a page's first load: it timed a
+  phone before the GPU had clocked up from idle (Medium on a first load, High on a reload). The first
+  count now flies untimed for 1.5 s instead of 0.3 s, read back as it goes so a slow device never falls
+  more than a window behind, and the loading bar fills by time through the probe instead of by frames.
+- The device probe counting idle GPU time in every window it timed, up to 2 ms a frame at 60 Hz: each
+  window is now timed from its first frame instead of from the readback before it. Devices the probe
+  measured before calibrate once more.
+- The device probe passing over a tier that fits on its way down. It stepped straight to the tier a cost
+  model expected to fit, scaled from the one tier it had timed, and it never steps back up, so a single
+  slow measurement took it past the right tier: a phone's wallpaper went from High straight to Low, past
+  a Medium that fitted. It now steps down a tier at a time and times each, decides nothing during a
+  warm-up, and needs two timed windows before it calls a count far over budget.
+- A copy of the page the build has not stamped, such as the source file itself, showing a stale
+  real-looking version (0.50.0 build 345) in the info panel and on `?debug`. Its placeholder is now
+  `Version 0.0.0 build 0`, which `?debug` shows as an unknown build and the probe does not store.
+
 ## [0.57.2] - 2026-10-15
 
 ### Changed
@@ -174,6 +219,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.58.0]: https://github.com/elammertsma/Starlings-Art/pull/62
 [0.57.2]: https://github.com/elammertsma/Starlings-Art/pull/60
 [0.57.1]: https://github.com/elammertsma/Starlings-Art/pull/59
 [0.57.0]: https://github.com/elammertsma/Starlings-Art/pull/58
