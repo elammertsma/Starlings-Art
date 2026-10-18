@@ -8971,7 +8971,7 @@ ${DEBUG_DISTRACT ? `
                 vec3 finalColor = emissive + finalBase * (ambient + lightColor * diff * sunOcclusion) + specular * sunOcclusion + iridescence * sunOcclusion;
 
                 float alignment = pow(max(0.0, dot(-viewDir, lightDir)), 13.0); 
-                vec3 bloom = vec3(1.000, 0.639, 0.302) * alignment * (1.0 + vFresnel * 4.0) * 0.45; 
+                vec3 bloom = vec3(1.0, 0.639, 0.302) * alignment * (1.0 + vFresnel * 4.0) * 0.45; 
                 finalColor += bloom * faceMask;
 
                 float fogDist = 1.0; 
@@ -9068,7 +9068,7 @@ ${DEBUG_DISTRACT ? `
             float getSkyMask(vec3 bgColor) {
                 float bgLum = dot(bgColor, vec3(0.3, 0.59, 0.11));
                 float coolness = max(bgColor.b - bgColor.g, 0.0);
-                return smoothstep(0.12, 0.20, bgLum + coolness * 1.5);
+                return smoothstep(0.12, 0.2, bgLum + coolness * 1.5);
             }
         `;
 
