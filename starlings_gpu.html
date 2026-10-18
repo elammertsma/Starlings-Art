@@ -1450,17 +1450,19 @@
                          fog: 0xeb7a5b, fogDensity: 0.0012 },
             },
             // The Wadden Sea at low tide: still water and wet flats to the horizon. Nothing stands
-            // above its horizon, so it has no sky mask. Its other values are not yet tuned to this
-            // photo: they were measured on the rocky shore it replaces (open sea over boulders),
-            // against Kinderdijk's numbers - a reflection mask opening over the darker foreground
-            // water, and a redder sun with less blue, a cooler ambient, the fog the sun's colour.
+            // above its horizon, so it has no sky mask. Its blur and its reflection mask's
+            // brightness edges are tuned on this photo (in ?debug); a 4 x 24 blur is twice
+            // Kinderdijk's samples, and so twice its water shader's cost. Its other values were
+            // measured on the rocky shore it replaced (open sea over boulders), against
+            // Kinderdijk's numbers: a redder sun with less blue, a cooler ambient, the fog the
+            // sun's colour.
             waddenzee: {
                 label: 'Waddenzee',
                 photo: 'waddenzee.webp',
                 // 530 long, so the plane's far edge sits just under the sea's horizon (1-3 px on
                 // 16:9, 21:9 and portrait screens); Kinderdijk's 400 ends where its canal does.
                 water: { width: 2500, length: 530, x: 0, y: -26, z: 0, rotation: 0, tilt: 11, opacity: 1.0 },
-                reflection: { blurH: 2, blurV: 24, yellow: [0.15, 0.55], lum: [0.05, 0.35] },
+                reflection: { blurH: 4, blurV: 24, yellow: [0.15, 0.55], lum: [0.34, 1.0] },
                 skyMask: null,
                 light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1.0, 0.61, 0.25],
                          fog: 0xe87248, fogDensity: 0.0012 },
@@ -5320,28 +5322,6 @@
                     }
                 });
             }
-
-            // Puts text on the clipboard; whether it got there. Shared by the panel's Copy and the
-            // wallpaper link below.
-            const copyText = async (text) => {
-                try {
-                    await navigator.clipboard.writeText(text);
-                    return true;
-                } catch (e) {
-                    // No async clipboard (an older WebView, say): the selection way.
-                    const area = document.createElement('textarea');
-                    area.value = text;
-                    area.setAttribute('readonly', '');
-                    area.style.position = 'fixed';
-                    area.style.opacity = '0';
-                    document.body.appendChild(area);
-                    area.select();
-                    let copied = false;
-                    try { copied = document.execCommand('copy'); } catch (e2) { copied = false; }
-                    area.remove();
-                    return copied;
-                }
-            };
 
             // Copies every row of the panel as text, a line each - first the lines a bug report
             // needs (see refreshDebugAbout): the build and the time, the address, the browser, the
@@ -10057,6 +10037,29 @@ ${DEBUG_DISTRACT ? `
             syncSceneUniforms();
             applySceneFog();
             if (reblurred) rebuildWaterReflection();
+        }
+
+        // Puts text on the clipboard; whether it got there. Shared by the debug panel's Copy, the
+        // tuning panel's Copy scene and the wallpaper link, so it lives out here, where the
+        // tuning panel's top-level code can reach it too.
+        async function copyText(text) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (e) {
+                // No async clipboard (an older WebView, say): the selection way.
+                const area = document.createElement('textarea');
+                area.value = text;
+                area.setAttribute('readonly', '');
+                area.style.position = 'fixed';
+                area.style.opacity = '0';
+                document.body.appendChild(area);
+                area.select();
+                let copied = false;
+                try { copied = document.execCommand('copy'); } catch (e2) { copied = false; }
+                area.remove();
+                return copied;
+            }
         }
 
         // The scene in force as a SCENES entry, to paste over the old one.
