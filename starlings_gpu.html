@@ -88,22 +88,50 @@
     </script>
     <!-- ========================================================================= -->
 
+    <!-- The scene, chosen before anything downloads (see SCENES): the one the address names
+         (?scene=), else the one this device chose, else Kinderdijk. A live wallpaper goes by its
+         address alone: it shares the app's storage, and a scene picked in the app must not change
+         a wallpaper set before it. The script then starts the scene's photo, at high priority so
+         the scene shows before the flock loads. crossorigin matches #backdrop-photo and the copy
+         WebGL draws (see loadBackdropPhoto), so all three share this one download: a request in
+         another mode cannot reuse a preload, and fetches again. It sits above the stylesheet,
+         which an inline script after it would wait for. SCENE_PHOTOS must name the same photos
+         as SCENES. Also before the first paint: the live wallpaper never shows the loading bar
+         (see #loading). -->
+    <script>
+        (function () {
+            var SCENE_PHOTOS = { kinderdijk: 'Kinderdijk.webp', shoreline: 'rocky_shore.webp' };
+            var known = function (id) { return Object.prototype.hasOwnProperty.call(SCENE_PHOTOS, id); };
+            var params = new URLSearchParams(location.search);
+            var wallpaper = params.has('wallpaper');
+            var id = params.get('scene'), source = 'url';
+            if (!known(id)) {
+                id = null;
+                source = 'user';
+                if (!wallpaper) try { id = localStorage.getItem('starlings_scene'); } catch (e) { /* none stored */ }
+                if (!known(id)) { id = 'kinderdijk'; source = 'default'; }
+            }
+            var root = document.documentElement;
+            if (wallpaper) root.classList.add('wallpaper');
+            root.setAttribute('data-scene', id);
+            window.__STARLINGS_SCENE__ = { id: id, photo: SCENE_PHOTOS[id], source: source };
+            var preload = document.createElement('link');
+            preload.rel = 'preload';
+            preload.as = 'image';
+            preload.crossOrigin = 'anonymous';
+            preload.setAttribute('fetchpriority', 'high');
+            preload.href = SCENE_PHOTOS[id];
+            document.head.appendChild(preload);
+        })();
+    </script>
     <!-- Precompiled Tailwind utilities. Replaces the ~400 KB cdn.tailwindcss.com runtime, which used
          to download and then compile the CSS in the browser on every load. Regenerate with
          `npm run build:css` after changing classes (see tailwind.config.js). -->
     <link rel="stylesheet" href="vendor/tailwind.css">
     <!-- The library <script> tags now live at the bottom of <body> so they don't block first paint
-         (letting the backdrop photo appear right away). These preload hints start the heavy downloads
-         immediately and same-origin, so the scripts are already cached when the parser reaches them.
-         The backdrop is fetched at high priority so the user sees the scene before the flock loads.
-         crossorigin matches #backdrop-photo and the copy WebGL draws (see init), so all three share
-         this one download: a request in another mode cannot reuse a preload, and fetches again. -->
-    <link rel="preload" as="image" href="Kinderdijk.webp" fetchpriority="high" crossorigin="anonymous">
+         (letting the backdrop photo appear right away). This preload hint starts the heaviest
+         download immediately and same-origin, so it is already cached when the parser reaches it. -->
     <link rel="preload" as="script" href="vendor/three.min.js">
-    <!-- Before the first paint: the live wallpaper never shows the loading bar (see #loading). -->
-    <script>
-        if (new URLSearchParams(location.search).has('wallpaper')) document.documentElement.classList.add('wallpaper');
-    </script>
     <style>
         body, html {
             margin: 0;
@@ -135,6 +163,10 @@
             z-index: 0;
             overflow: hidden;
             background: #000 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 36' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='1'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='1 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cimage width='64' height='36' preserveAspectRatio='none' filter='url(%23b)' href='data:image/webp;base64,UklGRiACAABXRUJQVlA4IBQCAAAQDACdASpAACQAPrVGnksnIyKhrVZtsOAWiWwAnTL2hPlK/NwIu7vP/gm8jeLzT96Zjif0CQKYuojZTaoBIkNUWUtdgtTKxyC+6Kz4sLoqoF28KUErcfCzO2pLpDBn+n+8JQGS5yFb6WAA/vrskZK5tQDXZd3fjc81zpJ0WGHgcqByAC8pOSGDI1+rAsy7TssL+Lj63hU1DZ5sKTjhUpN092rSz8ITmuBALA9ljRLixyxbWje3fX0o0LQpIvx3gXC/u2k1MqhLYRQpIYoEllLIFlA1gkSPhgJOEJgxuq4GQ4fH7BYTmrs5xP5DM6adhRu31api0NGOj4nPWFabX+Ysh4FUO2is+Dc7hJ8YWuiz4XMTUgsJth6nnsqC8jL+jO0IuT+l1M71o10VETNQDS8GPjujtpdJlKmeSHTCQ8kpf4JM+IDhAmlOpuJe/7SAMNqZ9atlciEqS5Gv2ySHPFqDN/3vn8AxiR0CuuXTKkJ9UJ/1FI+cxZ8HJaL7/7ElqH1uDhLsbnnCQkNzSA4yTsNe3QBWLvThiJ+U8io0UXDr56iZMNnN+PQFYtXe/zGVs6kKiRFXr6mEOWmhZ5L1raEyhT5WZ3KdYD0k7Y6zz7t9jvebvKPTm6CTzTZbe1zrcJc+5FMtVYRDsevZcnHGujULM3ICRtWuVdDAlTZhNTo5bApsHdUnLuGe43Gep3EyqvxinuAA'/%3E%3C/svg%3E") center / cover no-repeat;
+        }
+        /* Each other scene's own thumbnail, by the scene the <head> script chose (see SCENES). */
+        html[data-scene="shoreline"] #backdrop {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 36' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='1'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='1 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cimage width='64' height='36' preserveAspectRatio='none' filter='url(%23b)' href='data:image/webp;base64,UklGRgICAABXRUJQVlA4IPYBAABQDACdASpAACQAPp0+mUkloyIhLVmckLATiWQAqSclkU+he1He9tx+tffOekU6nP1uP2o9jH5tfOPGYanhCl4tUnB00hVchO4ZYbhuM/NS8tNeLua31TGTTPSWL7EL5rnJ3UcTaMd9PLRkWAD++vsBlcRGWUL9rktHVn3uWbnVo0c4vvZyLkVAwUu9oN4Kn7oyrCoH1Olasf0uu2U91fdW6fwrAoDa9T6gMbKnKx8VUOrsLeoo3RJJQzJ/3ddpzrXdnxY/Q5PxCWU3tsN/cCKqLVGNNWBUJnZNMaRwSYxt4PDINMmETvkP9mQsbPw0swhY9udz3HaRJZV/XsBpzXMtroeGEclQLRAeagTiY86n0NQc4uyxKftrzatsQIj0ZoZz9Jiyw1QrlsSa7NhUenAPkMFEPeu2kkGwWIg16oHiT9wHWmvCVH4MkZbwuOxcU7eNGyTW4eZcFXYUJEkK+ew6jh+4Zs1qw2oY6GpY6ykhUGhCZu4feNCv9XiZMz5sc2duJ/Wf/lYc6h64wwqulQ4RZswZm4KajTTbvL8eMnm5tPJpZbpX7ARrRW90nFXaEwZjOZFfiJcTsWGyvebVaJ2ZfJ5A2PLMEK5cMIUY3vtARvGDmADir+OnMnP6e1/43Pkd/3pymM+DrWwO94viJN1UgtZ0eAAA'/%3E%3C/svg%3E");
         }
         #backdrop-photo {
             display: block;
@@ -459,7 +491,11 @@
             gap: 12px;
             visibility: auto;
         }
-        #debug-toggle {
+        #debug-buttons {
+            display: flex;
+            gap: 8px;
+        }
+        #debug-toggle, #tune-toggle {
             background-color: rgba(105, 89, 76, 0.4);
             backdrop-filter: blur(4px);
             -webkit-backdrop-filter: blur(4px);
@@ -471,7 +507,7 @@
             align-items: center;
             transition: opacity 0.2s;
         }
-        #debug-toggle:hover {
+        #debug-toggle:hover, #tune-toggle:hover {
             opacity: 1;
         }
         #debug-panel {
@@ -504,8 +540,61 @@
         #val-about-fps {
             margin-bottom: 4px;
         }
+        /* The scene tuning panel (?debug, see buildTunePanel): the debug panel's look, but it takes
+           its own taps and drags, and scrolls when it is taller than the screen. */
+        #tune-panel {
+            display: none;
+            background: rgba(105, 89, 76, 0.6);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            padding: 12px;
+            border: 1px solid rgba(255, 216, 184, 0.2);
+            border-radius: 8px;
+            color: rgba(255, 216, 184, 0.9);
+            font-family: monospace;
+            font-size: 12px;
+            width: 300px;
+            max-width: calc(100vw - 30px);
+            max-height: calc(100vh - 90px);
+            overflow-y: auto;
+            line-height: 1.6;
+        }
+        #tune-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            font-weight: bold;
+        }
+        .tune-section {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 8px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+            font-weight: bold;
+        }
+        .tune-swatch {
+            width: 10px;
+            height: 10px;
+            border: 1px solid rgba(255, 216, 184, 0.5);
+        }
+        .tune-row {
+            display: grid;
+            grid-template-columns: 84px 1fr 64px;
+            align-items: center;
+            gap: 6px;
+        }
+        .tune-row input {
+            width: 100%;
+            min-width: 0;
+            accent-color: rgba(255, 216, 184, 0.8);
+        }
+        .tune-row output {
+            text-align: right;
+        }
         /* The panel lets taps through to the flock; the copy button takes its own. */
-        #debug-copy {
+        #debug-copy, #tune-head button {
             pointer-events: auto;
             font: inherit;
             font-weight: normal;
@@ -516,7 +605,7 @@
             padding: 0 8px;
             cursor: pointer;
         }
-        #debug-copy:active {
+        #debug-copy:active, #tune-head button:active {
             background: rgba(255, 216, 184, 0.15);
         }
         /* Quality: a row of the four tiers in the bottom-left settings, above the speed slider,
@@ -609,8 +698,9 @@
             pointer-events: auto; /* swallow taps so the panel can't deselect through itself */
         }
     </style>
-    <!-- Without JavaScript: the photo as it loads, and no loading bar. -->
-    <noscript><style>#backdrop-photo { opacity: 1; } #loading { display: none; }</style></noscript>
+    <!-- Without JavaScript: Kinderdijk's photo as it loads, and no loading bar. The script names
+         #backdrop-photo's photo, so without it the backdrop shows the photo itself. -->
+    <noscript><style>#backdrop { background-image: url("Kinderdijk.webp"); } #backdrop-photo { display: none; } #loading { display: none; }</style></noscript>
 </head>
 <body>
 
@@ -629,14 +719,16 @@
 
     <!-- The backdrop: the photo's blurred thumbnail in the first paint, the photo over it as soon
          as it has decoded (see the #backdrop CSS). WebGL draws this same download (see init). -->
-    <div id="backdrop" aria-hidden="true"><img id="backdrop-photo" src="Kinderdijk.webp" alt=""
+    <div id="backdrop" aria-hidden="true"><img id="backdrop-photo" alt=""
          crossorigin="anonymous" fetchpriority="high" decoding="async"></div>
     <script>
-        // Off the main thread: decode() resolves once the photo is ready to paint, and a photo
-        // that fails to load keeps its thumbnail. Ready already in the first paint when cached.
+        // The scene's photo, which the head script has already started downloading. Off the main
+        // thread: decode() resolves once the photo is ready to paint, and a photo that fails to
+        // load keeps its thumbnail. Ready already in the first paint when cached.
         (function () {
             var photo = document.getElementById('backdrop-photo');
             var show = function () { if (photo.naturalWidth > 0) photo.classList.add('ready'); };
+            photo.src = (window.__STARLINGS_SCENE__ || {}).photo || 'Kinderdijk.webp';
             if (photo.decode) photo.decode().then(show, show);
             else if (photo.complete) show();
             else photo.addEventListener('load', show);
@@ -649,9 +741,16 @@
 
     <div id="ui-container" class="flex justify-between items-end">
         <div id="ui-top-left" class="flex pointer-events-auto">
-            <button id="debug-toggle" class="p-2 rounded-lg w-10 h-10" title="Toggle Debug Info">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"></rect><rect width="7" height="7" x="3" y="14" rx="1"></rect><path d="M14 4h7"></path><path d="M14 9h7"></path><path d="M14 15h7"></path><path d="M14 20h7"></path></svg>
-            </button>
+            <!-- ?debug's two buttons, side by side: the readouts, and the scene tuning panel
+                 (see buildTunePanel). Their panels share the space below, one at a time. -->
+            <div id="debug-buttons">
+                <button id="debug-toggle" class="p-2 rounded-lg w-10 h-10" title="Toggle Debug Info">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"></rect><rect width="7" height="7" x="3" y="14" rx="1"></rect><path d="M14 4h7"></path><path d="M14 9h7"></path><path d="M14 15h7"></path><path d="M14 20h7"></path></svg>
+                </button>
+                <button id="tune-toggle" class="p-2 rounded-lg w-10 h-10" title="Tune the scene">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+                </button>
+            </div>
             <div id="debug-panel" class="mt-2">
                 <div id="debug-head" class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters
                     <button id="debug-copy" type="button" title="Copy every row, to paste into a bug report">Copy</button></div>
@@ -679,11 +778,13 @@
                 <div>TIMESCALE: <span id="val-timescale">--</span></div>
                 <div>CLOCK: <span id="val-clock">--</span></div>
                 <div>BUILD: <span id="val-build">--</span></div>
+                <div>SCENE: <span id="val-scene">--</span></div>
                 <div>DEVICE: <span id="val-device">--</span></div>
                 <div>GPU: <span id="val-gpu">--</span></div>
                 <div>PRECISION: <span id="val-precision">--</span></div>
                 <div>FLOCK: <span id="val-flock">--</span></div>
             </div>
+            <div id="tune-panel"></div>
         </div>
 
         <!-- Bird inspection zoom panel frame (content is drawn by WebGL beneath it; see the
@@ -1271,6 +1372,92 @@
         // The preset applies on every platform (web, mobile, wallpaper). The quality buttons are
         // shown everywhere except inside the wallpaper itself.
         const QUALITY_UI = !WALLPAPER_MODE;
+
+        // -- Scenes -- //
+        // The backdrop photo and everything tuned to it. EDIT THESE to tune each scene. The birds
+        // fly the same in every scene: nothing here reaches the flight shaders. What every scene
+        // shares stays out of this table - the horizon (every photo must put it ~0.8125 of the way
+        // down, as both do; see updateBoundaries), the camera and the flight box, which are all
+        // aligned to it, SUN_BRIGHTNESS (also compiled into the flight shader) and SUN_POSITION.
+        // The scene is chosen once per load, before any shader is built, because most of these are
+        // compiled into them; choosing another stores it and reloads.
+        //   photo      : the backdrop, served next to the HTML. Adding a scene also means naming its
+        //                photo in the <head> script (SCENE_PHOTOS), giving it a 64 x 36 placeholder
+        //                in the #backdrop CSS, and shipping it: MASTER_FILES in
+        //                scripts/sync-public.js (web) and htmlSource.ios.ts (iOS). Android copies
+        //                every photo beside the HTML by itself.
+        //   water      : the plane the reflections are drawn on. width/length in world units; x/z
+        //                its centre; y its height against the horizon (updateBoundaries adds the
+        //                screen's own offset); rotation about the vertical and tilt toward the
+        //                camera, in degrees (a tilt is unrealistic, but it makes the reflections
+        //                read as far away, and birds rarely reflect without one); opacity, the
+        //                reflections' strength.
+        //   reflection : blurH x blurV, the reflection's blur in samples (integers, compiled in as
+        //                the water shader's loop bounds; their product is its cost per pixel, and
+        //                REFLECTION_OVERSCAN caps blurV at 48). yellow and lum are the edges of
+        //                the mask keeping reflections to the bright water (see
+        //                REFLECTION_MASK_GLSL).
+        //   skyMask    : the edges and coolness boost of the mask that hides the flock behind dark
+        //                shapes standing above the horizon (see SKY_MASK_GLSL), or null for a scene
+        //                with none, whose composite then reads no photo at all.
+        //   light      : the birds' light, as 0-1 rgb: sun (times SUN_BRIGHTNESS), ambient (times
+        //                2), glow (the bloom looking into the sun); fog, its colour and density.
+        const SCENES = {
+            kinderdijk: {
+                label: 'Kinderdijk',
+                photo: 'Kinderdijk.webp',
+                water: { width: 2500, length: 400, x: 0, y: -26, z: 0, rotation: 0, tilt: 11, opacity: 1.0 },
+                reflection: { blurH: 2, blurV: 24, yellow: [0.0, 0.8], lum: [0.0, 0.8] },
+                skyMask: { lo: 0.12, hi: 0.2, cool: 1.5 },
+                light: { sun: [0.922, 0.478, 0.357], ambient: [0.29, 0.16, 0.29], glow: [1.0, 0.639, 0.302],
+                         fog: 0xeb7a5b, fogDensity: 0.0012 },
+            },
+            // Open sea to the horizon over dark boulders. Nothing stands above its horizon, so it
+            // has no sky mask. Measured on rocky_shore.webp against Kinderdijk's numbers: birds at
+            // flight height reflect into the foreground, the darker sea between the boulders, so
+            // its reflection mask opens there to 0.71 on average (Kinderdijk's canal: 0.83) while
+            // the boulders stay at 0.01 - only their wet highlights reach ~0.2 - because they are
+            // not yellow. Its light is the same relation to its own sky as Kinderdijk's: a redder
+            // sun with less blue, a cooler ambient, and the fog the sun's colour.
+            shoreline: {
+                label: 'Shoreline',
+                photo: 'rocky_shore.webp',
+                // 530 long, so the plane's far edge sits just under the sea's horizon (1-3 px on
+                // 16:9, 21:9 and portrait screens); Kinderdijk's 400 ends where its canal does.
+                water: { width: 2500, length: 530, x: 0, y: -26, z: 0, rotation: 0, tilt: 11, opacity: 1.0 },
+                reflection: { blurH: 2, blurV: 24, yellow: [0.15, 0.55], lum: [0.05, 0.35] },
+                skyMask: null,
+                light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1.0, 0.61, 0.25],
+                         fog: 0xe87248, fogDensity: 0.0012 },
+            },
+        };
+        const DEFAULT_SCENE = 'kinderdijk';
+        const SCENE_STORAGE_KEY = 'starlings_scene'; // also read by the <head> script
+        // The head script has already chosen (its result in window.__STARLINGS_SCENE__), so the
+        // photo it started and the scene drawn are always the same one; this only guards against
+        // a scene it knows and SCENES does not.
+        const SCENE_CHOICE = window.__STARLINGS_SCENE__ || {};
+        const SCENE_ID = Object.prototype.hasOwnProperty.call(SCENES, SCENE_CHOICE.id) ? SCENE_CHOICE.id : DEFAULT_SCENE;
+        const SCENE_SOURCE = SCENE_ID === SCENE_CHOICE.id ? SCENE_CHOICE.source : 'default';
+        const SCENE = SCENES[SCENE_ID];
+        if (SCENE_CHOICE.photo && SCENE_CHOICE.photo !== SCENE.photo) {
+            console.warn(`Scene ${SCENE_ID}: the <head> script started ${SCENE_CHOICE.photo}, SCENES names ${SCENE.photo}; the photo downloads twice`);
+        }
+        // Under ?debug the scene's compiled-in values are uniforms instead, which the tuning panel
+        // moves (see buildTunePanel); everywhere else they stay literals, so the shaders that ship
+        // are the same whether or not the panel exists. SCENE_SHIPPED is what Reset goes back to.
+        const SCENE_LIVE = DEBUG_UI;
+        const SCENE_SHIPPED = JSON.parse(JSON.stringify(SCENE));
+        // Those uniforms: one object each, shared by every material that reads it - three reads
+        // .value at draw time - and set from SCENE by syncSceneUniforms.
+        const sceneUniforms = {
+            uSceneSun: { value: new THREE.Vector3() },
+            uSceneAmbient: { value: new THREE.Vector3() },
+            uSceneGlow: { value: new THREE.Vector3() },
+            uReflMask: { value: new THREE.Vector4() },
+            uSkyMask: { value: new THREE.Vector3() },
+        };
+        syncSceneUniforms();
 
         // --- Target FPS --- //
         // These are percentages of the max FPS measured in the first 3 seconds (the inital calibration window)
@@ -2956,7 +3143,7 @@
         const WING_BOTTOM_SHININESS = 0.0; // 0.0
         const WING_BOTTOM_SPEC_STRENGTH = 0.05; // 0.05
         const WING_BOTTOM_REFLECT_STRENGTH = 0.25; // 0.2
-        const FOG_DENSITY = 0.0012; // 0.0012
+        const FOG_DENSITY = SCENE.light.fogDensity; // 0.0012 on Kinderdijk
 
 
         // Flapping //
@@ -3455,14 +3642,15 @@
         let VOLUMETRIC_SHADOW_DEPTH = VOLUMETRIC_SHADOW_DEPTH_FEW; // Live value; updateDynamicParameters recomputes it from the flock size every frame.
         
         // --- Water Configuration ---
-        let WATER_WIDTH = 2500;
-        let WATER_LENGTH = 400; 
-        let WATER_X = 0;
-        let WATER_Y = 0; // Dynamically calculated
-        let WATER_Z = 0;
-        let WATER_ROTATION = 0;
-        let WATER_TILT = 11; // 13. Unrealistic but ensures that the reflections look further away and "feels" right. Otherwise birds rarely reflect at zero tilt.
-        let WATER_REFLECTION = 1.0;
+        // The scene's (see SCENES).
+        let WATER_WIDTH = SCENE.water.width;
+        let WATER_LENGTH = SCENE.water.length;
+        let WATER_X = SCENE.water.x;
+        let WATER_Y = 0; // SCENE.water.y from the horizon, set by updateBoundaries
+        let WATER_Z = SCENE.water.z;
+        let WATER_ROTATION = SCENE.water.rotation;
+        let WATER_TILT = SCENE.water.tilt;
+        let WATER_REFLECTION = SCENE.water.opacity;
         // How far a bird's reflection falls, as a multiple of its height above the water. The
         // reflection is cast along the camera's own up axis rather than the water's normal, and that
         // is what keeps a bird and its reflection in the same screen column. The camera is pitched
@@ -3477,8 +3665,8 @@
         // soft and tinted, we render it below native resolution for a large fill saving with no
         // perceptible quality loss. 1.0 = native; 0.5 = quarter the pixels.
         const WATER_REFLECTION_SCALE = 0.8;
-        const REFLECTION_BLUR_H = 2; // 1 or 2. Integers only.
-        const REFLECTION_BLUR_V = 24; // 12+ looks amazing, matching the reflections of reeds in the photo. Integers only.
+        let REFLECTION_BLUR_H = SCENE.reflection.blurH; // 2 on Kinderdijk. Integers only. A let for the tuning panel (see rebuildWaterReflection).
+        let REFLECTION_BLUR_V = SCENE.reflection.blurV; // 24 on Kinderdijk, matching the reflections of its reeds. 12+ looks amazing. Integers only.
         // The reflection pass renders a frustum this much wider than the screen so the vertical blur
         // still has real geometry to read at the frame edges. Without it the blur ran off the end of
         // the reflection texture, which clamps, so the last row was replicated into hard vertical
@@ -3680,16 +3868,12 @@
             currentVarYoffset = (2752 / 1536) >= (width / height) ? 0 : (((2752 / 1536) - (width / height)) / (width / height) * 230);
             BOUNDARY_Y_OFFSET = BASE_BOUNDARY_Y_MIN + currentVarYoffset * 0.5;
             
-            const waterYSlider = document.getElementById('water-y-slider');
-            const sliderValY = waterYSlider ? parseFloat(waterYSlider.value) : 0;
-            WATER_Y = (sliderValY - 26) + currentVarYoffset * 1.0;
+            WATER_Y = SCENE.water.y + currentVarYoffset * 1.0;
 
             if (waterReflector) {
                 waterReflector.position.y = WATER_Y;
                 if (waterWireframe) waterWireframe.position.y = WATER_Y;
             }
-            const valWaterY = document.getElementById('val-water-y');
-            if (valWaterY) valWaterY.textContent = WATER_Y.toFixed(1);
 
             updateDynamicParameters();
             updateSecretPlacement(); // the monogram anchors to the box, so it tracks resizes
@@ -4608,6 +4792,15 @@
             if (birdMaterial.uniforms.uDistract) birdMaterial.uniforms.uDistract.value = distractUniform;
         }
 
+        // A clone of the bird material (clone() deep-copies its uniforms) pointed back at the
+        // tuning panel's light and the fog it moves, so the copy follows the panel too.
+        function shareSceneUniforms(birdMaterial) {
+            if (!SCENE_LIVE) return;
+            for (const name of ['uSceneSun', 'uSceneAmbient', 'uSceneGlow']) birdMaterial.uniforms[name] = sceneUniforms[name];
+            birdMaterial.uniforms.fogColor = material.uniforms.fogColor;
+            birdMaterial.uniforms.fogDensity = material.uniforms.fogDensity;
+        }
+
         function bindPoseUniforms(birdMaterial) {
             if (!poseMaterial || !birdMaterial) return;
             for (const name of POSE_SHARED_UNIFORMS) {
@@ -5056,6 +5249,8 @@
                 });
             }
 
+            const tuneToggle = document.getElementById('tune-toggle');
+            const tunePanel = document.getElementById('tune-panel');
             if (debugToggle && debugPanel) {
                 // The stylesheet hides the button; ?debug is what puts it on screen.
                 if (DEBUG_UI) debugToggle.style.display = 'flex';
@@ -5064,6 +5259,24 @@
                     debugPanel.style.display = isHidden ? 'block' : 'none';
                     isDebugVisible = isHidden;
                     if (isHidden) updateDynamicParameters();
+                    if (isHidden && tunePanel) tunePanel.style.display = 'none'; // one panel at a time
+                });
+            }
+
+            // --- Scene tuning (?debug) ---
+            // Its own button beside the debug one, as there is no room for both panels: a slider
+            // for each of the scene's values, applied as they move (see buildTunePanel).
+            if (SCENE_LIVE && tuneToggle && tunePanel) {
+                tuneToggle.style.display = 'flex';
+                buildTunePanel(tunePanel);
+                tuneToggle.addEventListener('click', () => {
+                    const isHidden = window.getComputedStyle(tunePanel).display === 'none';
+                    tunePanel.style.display = isHidden ? 'block' : 'none';
+                    if (isHidden) refreshTunePanel();
+                    if (isHidden && debugPanel) {
+                        debugPanel.style.display = 'none';
+                        isDebugVisible = false;
+                    }
                 });
             }
 
@@ -5268,119 +5481,6 @@
                 }, true);
 
                 showUI(); // reveal the overlay once on load so the controls are discoverable
-            }
-
-            // --- Water Slider Logic ---
-            const waterWidthSlider = document.getElementById('water-width-slider');
-            const waterLengthSlider = document.getElementById('water-length-slider');
-            const waterXSlider = document.getElementById('water-x-slider');
-            const waterYSlider = document.getElementById('water-y-slider');
-            const waterZSlider = document.getElementById('water-z-slider');
-            const waterRotationSlider = document.getElementById('water-rotation-slider');
-            const waterTiltSlider = document.getElementById('water-tilt-slider');
-            const waterReflectionSlider = document.getElementById('water-reflection-slider');
-            
-            const valWaterWidth = document.getElementById('val-water-width');
-            const valWaterLength = document.getElementById('val-water-length');
-            const valWaterX = document.getElementById('val-water-x');
-            const valWaterY = document.getElementById('val-water-y');
-            const valWaterZ = document.getElementById('val-water-z');
-            const valWaterRotation = document.getElementById('val-water-rotation');
-            const valWaterTilt = document.getElementById('val-water-tilt');
-            const valWaterReflection = document.getElementById('val-water-reflection');
-
-            function updateWaterGeometry() {
-                if (waterReflector) {
-                    waterReflector.geometry.dispose();
-                    const newGeo = new THREE.PlaneGeometry(WATER_WIDTH, WATER_LENGTH);
-                    waterReflector.geometry = newGeo;
-                    if (waterWireframe) {
-                        waterWireframe.geometry.dispose();
-                        waterWireframe.geometry = new THREE.EdgesGeometry(newGeo);
-                    }
-                }
-            }
-
-            if (waterWidthSlider && valWaterWidth) {
-                waterWidthSlider.addEventListener('input', () => {
-                    WATER_WIDTH = parseFloat(waterWidthSlider.value);
-                    valWaterWidth.textContent = WATER_WIDTH;
-                    updateWaterGeometry();
-                });
-            }
-
-            if (waterLengthSlider && valWaterLength) {
-                waterLengthSlider.addEventListener('input', () => {
-                    WATER_LENGTH = parseFloat(waterLengthSlider.value);
-                    valWaterLength.textContent = WATER_LENGTH;
-                    updateWaterGeometry();
-                });
-            }
-
-            if (waterXSlider && valWaterX) {
-                waterXSlider.addEventListener('input', () => {
-                    WATER_X = parseFloat(waterXSlider.value);
-                    valWaterX.textContent = WATER_X;
-                    if (waterReflector) {
-                        waterReflector.position.x = WATER_X;
-                        if (waterWireframe) waterWireframe.position.x = WATER_X;
-                    }
-                });
-            }
-
-            if (waterYSlider && valWaterY) {
-                waterYSlider.addEventListener('input', () => {
-                    const sliderVal = parseFloat(waterYSlider.value);
-                    WATER_Y = (sliderVal - 10) + currentVarYoffset;
-                    valWaterY.textContent = WATER_Y.toFixed(1);
-                    if (waterReflector) {
-                        waterReflector.position.y = WATER_Y;
-                        if (waterWireframe) waterWireframe.position.y = WATER_Y;
-                    }
-                });
-            }
-
-            if (waterZSlider && valWaterZ) {
-                waterZSlider.addEventListener('input', () => {
-                    WATER_Z = parseFloat(waterZSlider.value);
-                    valWaterZ.textContent = WATER_Z;
-                    if (waterReflector) {
-                        waterReflector.position.z = WATER_Z;
-                        if (waterWireframe) waterWireframe.position.z = WATER_Z;
-                    }
-                });
-            }
-
-            if (waterRotationSlider && valWaterRotation) {
-                waterRotationSlider.addEventListener('input', () => {
-                    WATER_ROTATION = parseFloat(waterRotationSlider.value);
-                    valWaterRotation.textContent = WATER_ROTATION;
-                    if (waterReflector) {
-                        waterReflector.rotation.z = WATER_ROTATION * Math.PI / 180;
-                        if (waterWireframe) waterWireframe.rotation.z = waterReflector.rotation.z;
-                    }
-                });
-            }
-
-            if (waterTiltSlider && valWaterTilt) {
-                waterTiltSlider.addEventListener('input', () => {
-                    WATER_TILT = parseFloat(waterTiltSlider.value);
-                    valWaterTilt.textContent = WATER_TILT;
-                    if (waterReflector) {
-                        waterReflector.rotation.x = -Math.PI / 2 + (WATER_TILT * Math.PI / 180);
-                        if (waterWireframe) waterWireframe.rotation.x = waterReflector.rotation.x;
-                    }
-                });
-            }
-
-            if (waterReflectionSlider && valWaterReflection) {
-                waterReflectionSlider.addEventListener('input', () => {
-                    WATER_REFLECTION = parseFloat(waterReflectionSlider.value);
-                    valWaterReflection.textContent = WATER_REFLECTION.toFixed(2);
-                    if (waterReflector) {
-                        waterReflector.material.uniforms.opacity.value = WATER_REFLECTION;
-                    }
-                });
             }
         });
 
@@ -6348,6 +6448,15 @@ ${DONOR_UV_GLSL}
         function glslFloat(v) {
             const t = String(v);
             return (t.includes('.') || t.includes('e') || t.includes('E')) ? t : t + '.0';
+        }
+        // An [r, g, b] (a scene's colours, see SCENES) as a GLSL vec3 literal.
+        function glslVec3(c) {
+            return `vec3(${c.map(glslFloat).join(', ')})`;
+        }
+        // A scene value in a shader: its literal, or under ?debug the uniform the tuning panel
+        // moves (see SCENE_LIVE).
+        function sceneGL(uniform, literal) {
+            return SCENE_LIVE ? uniform : literal;
         }
 
         // The velocity shader for tier q - the running one unless another is asked for. Its
@@ -8841,7 +8950,7 @@ ${DEBUG_DISTRACT ? `
             uniform float uIs2D;
             uniform float uBirdBlur;
             uniform vec3 fogColor;
-            uniform float fogDensity;
+            uniform float fogDensity;${SCENE_LIVE ? ' uniform vec3 uSceneSun; uniform vec3 uSceneAmbient; uniform vec3 uSceneGlow;' : ''}
             uniform sampler2D uEnvMap;
             uniform float uBlockReflections;
             uniform float uBirdShadows;
@@ -8870,8 +8979,8 @@ ${DEBUG_DISTRACT ? `
                 }
 
                 // Lighting parameters (View Space)
-                vec3 lightColor = vec3(0.922, 0.478, 0.357) * SUN_BRIGHTNESS; // 1.0 / Directional sunlight
-                vec3 ambient = vec3(0.29, 0.16, 0.29) * 2.0; // 0.4 / violet
+                vec3 lightColor = ${sceneGL('uSceneSun', glslVec3(SCENE.light.sun))} * SUN_BRIGHTNESS; // 1.0 / Directional sunlight
+                vec3 ambient = ${sceneGL('uSceneAmbient', glslVec3(SCENE.light.ambient))} * 2.0; // 0.4 / violet
 
                 // Per-surface plumage (see the plumage block in the config, matched against
                 // the ref/ flight photos). Body near-black; flight feathers a clearly lighter
@@ -8971,7 +9080,7 @@ ${DEBUG_DISTRACT ? `
                 vec3 finalColor = emissive + finalBase * (ambient + lightColor * diff * sunOcclusion) + specular * sunOcclusion + iridescence * sunOcclusion;
 
                 float alignment = pow(max(0.0, dot(-viewDir, lightDir)), 13.0); 
-                vec3 bloom = vec3(1.000, 0.639, 0.302) * alignment * (1.0 + vFresnel * 4.0) * 0.45; 
+                vec3 bloom = ${sceneGL('uSceneGlow', glslVec3(SCENE.light.glow))} * alignment * (1.0 + vFresnel * 4.0) * 0.45; 
                 finalColor += bloom * faceMask;
 
                 float fogDist = 1.0; 
@@ -9040,13 +9149,13 @@ ${DEBUG_DISTRACT ? `
         // getReflectionMask - keeps the mirrored birds to the bright, sunlit water:
         // a yellow term (r/g mix) times a wide luminosity ramp, so reflections build
         // up with brightness and the dark reeds stand in front of them.
-        const REFLECTION_MASK_GLSL = `
+        const REFLECTION_MASK_GLSL = `${SCENE_LIVE ? '\n            uniform vec4 uReflMask;' : ''}
             float getReflectionMask(vec3 bgColor) {
                 float bgYellow = mix(bgColor.r, bgColor.g, 0.5);
                 float bgLum = dot(bgColor, vec3(0.3, 0.59, 0.11));
                 // Inverse linear relationship: low yellow = low alpha (grass, shadows), high yellow = high alpha (sky)
                 // Also mask out dark areas (low luminosity). Higher smoothstep tops = more orange/brown and darker areas allowed.
-                return smoothstep(0.0, 0.8, bgYellow) * smoothstep(0.0, 0.8, bgLum);
+                return smoothstep(${sceneGL('uReflMask.x', glslFloat(SCENE.reflection.yellow[0]))}, ${sceneGL('uReflMask.y', glslFloat(SCENE.reflection.yellow[1]))}, bgYellow) * smoothstep(${sceneGL('uReflMask.z', glslFloat(SCENE.reflection.lum[0]))}, ${sceneGL('uReflMask.w', glslFloat(SCENE.reflection.lum[1]))}, bgLum);
             }
         `;
         // getSkyMask - hides the flock behind the dark silhouettes (windmills, trees,
@@ -9064,13 +9173,19 @@ ${DEBUG_DISTRACT ? `
         // pixel is fully foreground (birds hidden), above the high edge fully open
         // sky. Raise the high edge and dark clouds start swallowing birds again;
         // lower the window and only the blackest shapes keep occluding.
-        const SKY_MASK_GLSL = `
+        // A scene with nothing standing above its horizon has no sky mask (SCENES skyMask null):
+        // its composite neither defines one nor reads the photo for it.
+        const SKY_MASK_GLSL = SCENE.skyMask ? `${SCENE_LIVE ? '\n            uniform vec3 uSkyMask;' : ''}
             float getSkyMask(vec3 bgColor) {
                 float bgLum = dot(bgColor, vec3(0.3, 0.59, 0.11));
                 float coolness = max(bgColor.b - bgColor.g, 0.0);
-                return smoothstep(0.12, 0.20, bgLum + coolness * 1.5);
+                return smoothstep(${sceneGL('uSkyMask.x', glslFloat(SCENE.skyMask.lo))}, ${sceneGL('uSkyMask.y', glslFloat(SCENE.skyMask.hi))}, bgLum + coolness * ${sceneGL('uSkyMask.z', glslFloat(SCENE.skyMask.cool))});
             }
-        `;
+        ` : '';
+        const SKY_MASK_READ = SCENE.skyMask
+            ? `vec4 bgColor = texture2D(tBackground, vUv * uBackgroundRepeat + uBackgroundOffset);
+                    float skyMask = getSkyMask(bgColor.rgb);`
+            : `float skyMask = 1.0;`;
 
         const birdCompositeShader = {
             uniforms: {
@@ -9080,7 +9195,8 @@ ${DEBUG_DISTRACT ? `
                 'uBackgroundRepeat': { value: new THREE.Vector2(1, 1) }, // Photo cover-fit, synced in updateBackgroundCover
                 'uBackgroundOffset': { value: new THREE.Vector2(0, 0) },
                 'uShadowOffset': { value: new THREE.Vector2(0, 0) },
-                'uBirdShadows': { value: BIRD_SHADOWS ? 1.0 : 0.0 }
+                'uBirdShadows': { value: BIRD_SHADOWS ? 1.0 : 0.0 },
+                ...(SCENE_LIVE && SCENE.skyMask ? { 'uSkyMask': sceneUniforms.uSkyMask } : {})
             },
             vertexShader: blurVS,
             // Final fullscreen composite to the screen; no depth needed.
@@ -9113,8 +9229,7 @@ ${DEBUG_DISTRACT ? `
                     // trees and windmill silhouettes read as foreground, so the
                     // flock disappears "behind" them even where a bird is darker
                     // than they are - while the clouds, however dark, never hide it.
-                    vec4 bgColor = texture2D(tBackground, vUv * uBackgroundRepeat + uBackgroundOffset);
-                    float skyMask = getSkyMask(bgColor.rgb);
+                    ${SKY_MASK_READ}
 
                     // Plain source-over instead of the old darken (min) blend, so a
                     // bird's highlights can sit lighter than the sunset behind it.
@@ -9511,6 +9626,7 @@ ${DEBUG_DISTRACT ? `
                             tBackgroundOffset: { value: scene.background ? scene.background.offset : new THREE.Vector2(0, 0) },
                             textureMatrix: { value: oldMaterial.uniforms.textureMatrix.value },
                             opacity: { value: WATER_REFLECTION },
+                            ...(SCENE_LIVE ? { uReflMask: sceneUniforms.uReflMask } : {}),
                             resolution: { value: new THREE.Vector2(reflWidth, reflHeight) }
                         },
                         vertexShader: `
@@ -9771,6 +9887,253 @@ ${DEBUG_DISTRACT ? `
                 waterWireframe.geometry.dispose();
                 waterWireframe.material.dispose();
                 waterWireframe = null;
+            }
+        }
+
+        // --- Scene tuning (?debug) ---
+        // What the tuning panel and starlingsDebug.tuneScene() change is SCENE itself; these put
+        // each part of it on screen. Shader values move the uniforms that stand in for them under
+        // ?debug (see SCENE_LIVE), so the panel is only offered there.
+
+        // The water plane's size: a new plane under the same reflector (and its wireframe).
+        function updateWaterGeometry() {
+            WATER_WIDTH = SCENE.water.width;
+            WATER_LENGTH = SCENE.water.length;
+            if (!waterReflector) return;
+            waterReflector.geometry.dispose();
+            const plane = new THREE.PlaneGeometry(WATER_WIDTH, WATER_LENGTH);
+            waterReflector.geometry = plane;
+            if (waterWireframe) {
+                waterWireframe.geometry.dispose();
+                waterWireframe.geometry = new THREE.EdgesGeometry(plane);
+            }
+        }
+
+        // The water plane's place and slant, and its reflections' strength. Its height rides the
+        // horizon the way updateBoundaries sets it.
+        function applyWaterPlacement() {
+            WATER_X = SCENE.water.x;
+            WATER_Y = SCENE.water.y + currentVarYoffset * 1.0;
+            WATER_Z = SCENE.water.z;
+            WATER_ROTATION = SCENE.water.rotation;
+            WATER_TILT = SCENE.water.tilt;
+            WATER_REFLECTION = SCENE.water.opacity;
+            if (!waterReflector) return;
+            waterReflector.position.set(WATER_X, WATER_Y, WATER_Z);
+            waterReflector.rotation.x = -Math.PI / 2 + (WATER_TILT * Math.PI / 180);
+            waterReflector.rotation.z = WATER_ROTATION * Math.PI / 180;
+            waterReflector.material.uniforms.opacity.value = WATER_REFLECTION;
+            if (waterWireframe) {
+                waterWireframe.position.copy(waterReflector.position);
+                waterWireframe.rotation.copy(waterReflector.rotation);
+            }
+        }
+
+        // The reflection's blur is compiled into the water shader's loops, so a new one is a new
+        // water reflector - built once the slider rests, and never during a start or a tier switch,
+        // which build their own. A tier without water picks it up when its next one is built.
+        let waterRebuildTimer = 0;
+        function rebuildWaterReflection() {
+            REFLECTION_BLUR_H = SCENE.reflection.blurH;
+            REFLECTION_BLUR_V = SCENE.reflection.blurV;
+            clearTimeout(waterRebuildTimer);
+            waterRebuildTimer = setTimeout(function build() {
+                if (startup || qualitySwitch) { waterRebuildTimer = setTimeout(build, 250); return; }
+                if (!waterReflector) return;
+                disposeWaterReflector();
+                initWaterReflector();
+            }, 250);
+        }
+
+        // The uniforms standing in for the scene's compiled-in values under ?debug.
+        function syncSceneUniforms() {
+            if (!SCENE_LIVE) return;
+            const light = SCENE.light, refl = SCENE.reflection;
+            sceneUniforms.uSceneSun.value.fromArray(light.sun);
+            sceneUniforms.uSceneAmbient.value.fromArray(light.ambient);
+            sceneUniforms.uSceneGlow.value.fromArray(light.glow);
+            sceneUniforms.uReflMask.value.set(refl.yellow[0], refl.yellow[1], refl.lum[0], refl.lum[1]);
+            if (SCENE.skyMask) sceneUniforms.uSkyMask.value.set(SCENE.skyMask.lo, SCENE.skyMask.hi, SCENE.skyMask.cool);
+        }
+
+        function applySceneFog() {
+            if (!material) return;
+            material.uniforms.fogColor.value.setHex(SCENE.light.fog);
+            material.uniforms.fogDensity.value = SCENE.light.fogDensity;
+        }
+
+        // A partial SCENES entry - { water: { tilt: 9 }, light: { sun: [0.9, 0.45, 0.3] } } -
+        // merged into the scene in force and put on screen. Its values as they now stand, or false
+        // without ?debug. A scene without a sky mask cannot be given one: its composite has none.
+        function tuneScene(patch) {
+            if (!SCENE_LIVE) return false;
+            const blurWas = SCENE.reflection.blurH + 'x' + SCENE.reflection.blurV;
+            const sizeWas = SCENE.water.width + 'x' + SCENE.water.length;
+            const merge = (into, from) => {
+                for (const key of Object.keys(from || {})) {
+                    const v = from[key];
+                    if (v && typeof v === 'object' && !Array.isArray(v)) {
+                        if (into[key] && typeof into[key] === 'object') merge(into[key], v);
+                    } else if (key in into) {
+                        into[key] = Array.isArray(v) ? v.slice() : v;
+                    }
+                }
+            };
+            merge(SCENE, patch);
+            const r = SCENE.reflection;
+            r.blurH = Math.min(4, Math.max(1, Math.round(r.blurH)));
+            r.blurV = Math.min(48, Math.max(1, Math.round(r.blurV)));
+            applyScene(SCENE.water.width + 'x' + SCENE.water.length !== sizeWas, r.blurH + 'x' + r.blurV !== blurWas);
+            refreshTunePanel();
+            return JSON.parse(JSON.stringify(SCENE));
+        }
+
+        function applyScene(resized, reblurred) {
+            if (resized) updateWaterGeometry();
+            applyWaterPlacement();
+            syncSceneUniforms();
+            applySceneFog();
+            if (reblurred) rebuildWaterReflection();
+        }
+
+        // The scene in force as a SCENES entry, to paste over the old one.
+        function sceneEntryText() {
+            const n = (v) => String(+(+v).toFixed(4));
+            const list = (a) => `[${a.map(n).join(', ')}]`;
+            const w = SCENE.water, r = SCENE.reflection, m = SCENE.skyMask, l = SCENE.light;
+            return [
+                `            // ${buildRowText()}: ${SCENE_ID}, tuned in ?debug`,
+                `            ${SCENE_ID}: {`,
+                `                label: '${SCENE.label}',`,
+                `                photo: '${SCENE.photo}',`,
+                `                water: { width: ${n(w.width)}, length: ${n(w.length)}, x: ${n(w.x)}, y: ${n(w.y)}, z: ${n(w.z)}, rotation: ${n(w.rotation)}, tilt: ${n(w.tilt)}, opacity: ${n(w.opacity)} },`,
+                `                reflection: { blurH: ${r.blurH}, blurV: ${r.blurV}, yellow: ${list(r.yellow)}, lum: ${list(r.lum)} },`,
+                `                skyMask: ${m ? `{ lo: ${n(m.lo)}, hi: ${n(m.hi)}, cool: ${n(m.cool)} }` : 'null'},`,
+                `                light: { sun: ${list(l.sun)}, ambient: ${list(l.ambient)}, glow: ${list(l.glow)},`,
+                `                         fog: 0x${l.fog.toString(16).padStart(6, '0')}, fogDensity: ${n(l.fogDensity)} },`,
+                `            },`,
+            ].join('\n');
+        }
+
+        // The panel's rows: [section, label, path into SCENE, min, max, step]. light.fog.0-2 are
+        // the fog colour's red, green and blue (it is stored as a hex number).
+        const TUNE_ROWS = [
+            ['Water', 'width', 'water.width', 500, 6000, 10],
+            ['Water', 'length', 'water.length', 100, 2000, 5],
+            ['Water', 'x', 'water.x', -1000, 1000, 1],
+            ['Water', 'y', 'water.y', -120, 40, 0.5],
+            ['Water', 'z', 'water.z', -500, 500, 1],
+            ['Water', 'rotation', 'water.rotation', -30, 30, 0.1],
+            ['Water', 'tilt', 'water.tilt', -10, 40, 0.1],
+            ['Water', 'opacity', 'water.opacity', 0, 2, 0.01],
+            ['Reflection', 'blur H', 'reflection.blurH', 1, 4, 1],
+            ['Reflection', 'blur V', 'reflection.blurV', 1, 48, 1],
+            ['Reflection', 'yellow from', 'reflection.yellow.0', 0, 1, 0.005],
+            ['Reflection', 'yellow to', 'reflection.yellow.1', 0, 1.5, 0.005],
+            ['Reflection', 'lum from', 'reflection.lum.0', 0, 1, 0.005],
+            ['Reflection', 'lum to', 'reflection.lum.1', 0, 1.5, 0.005],
+            ['Sky mask', 'from', 'skyMask.lo', 0, 0.6, 0.005],
+            ['Sky mask', 'to', 'skyMask.hi', 0, 0.8, 0.005],
+            ['Sky mask', 'coolness', 'skyMask.cool', 0, 4, 0.05],
+            ['Sun', 'red', 'light.sun.0', 0, 1, 0.001],
+            ['Sun', 'green', 'light.sun.1', 0, 1, 0.001],
+            ['Sun', 'blue', 'light.sun.2', 0, 1, 0.001],
+            ['Ambient', 'red', 'light.ambient.0', 0, 1, 0.001],
+            ['Ambient', 'green', 'light.ambient.1', 0, 1, 0.001],
+            ['Ambient', 'blue', 'light.ambient.2', 0, 1, 0.001],
+            ['Glow', 'red', 'light.glow.0', 0, 1, 0.001],
+            ['Glow', 'green', 'light.glow.1', 0, 1, 0.001],
+            ['Glow', 'blue', 'light.glow.2', 0, 1, 0.001],
+            ['Fog', 'red', 'light.fog.0', 0, 1, 0.001],
+            ['Fog', 'green', 'light.fog.1', 0, 1, 0.001],
+            ['Fog', 'blue', 'light.fog.2', 0, 1, 0.001],
+            ['Fog', 'density', 'light.fogDensity', 0, 0.004, 0.00005],
+        ];
+
+        function tuneGet(path) {
+            const [group, key, i] = path.split('.');
+            if (key === 'fog' && i !== undefined) return ((SCENE.light.fog >> (16 - 8 * i)) & 255) / 255;
+            return i === undefined ? SCENE[group][key] : SCENE[group][key][+i];
+        }
+
+        // One slider's value as a patch for tuneScene.
+        function tunePatch(path, value) {
+            const [group, key, i] = path.split('.');
+            if (key === 'fog' && i !== undefined) {
+                const shift = 16 - 8 * i, byte = Math.round(Math.min(1, Math.max(0, value)) * 255);
+                return { light: { fog: (SCENE.light.fog & ~(255 << shift)) | (byte << shift) } };
+            }
+            if (i === undefined) return { [group]: { [key]: value } };
+            const list = SCENE[group][key].slice();
+            list[+i] = value;
+            return { [group]: { [key]: list } };
+        }
+
+        // The panel: a slider per TUNE_ROWS row the scene has (no sky mask rows for a scene
+        // without one), a swatch per colour, Reset and Copy scene.
+        function buildTunePanel(panel) {
+            const head = document.createElement('div');
+            head.id = 'tune-head';
+            head.innerHTML = `<span>${SCENE.label}</span><span><button type="button" data-act="reset" title="Back to the values in SCENES">Reset</button> ` +
+                             `<button type="button" data-act="copy" title="Copy these values as a SCENES entry">Copy scene</button></span>`;
+            panel.appendChild(head);
+            let section = null;
+            for (const [name, label, path, min, max, step] of TUNE_ROWS) {
+                if (path.startsWith('skyMask.') && !SCENE.skyMask) continue;
+                if (name !== section) {
+                    section = name;
+                    const title = document.createElement('div');
+                    title.className = 'tune-section';
+                    title.textContent = name;
+                    const colour = path.match(/^light\.(sun|ambient|glow|fog)\./);
+                    if (colour) {
+                        const swatch = document.createElement('span');
+                        swatch.className = 'tune-swatch';
+                        swatch.dataset.colour = colour[1];
+                        title.appendChild(swatch);
+                    }
+                    panel.appendChild(title);
+                }
+                const row = document.createElement('label');
+                row.className = 'tune-row';
+                row.innerHTML = `<span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output>`;
+                const input = row.querySelector('input');
+                input.dataset.path = path;
+                input.addEventListener('input', () => tuneScene(tunePatch(path, parseFloat(input.value))));
+                panel.appendChild(row);
+            }
+            head.addEventListener('click', async (event) => {
+                const act = event.target.dataset && event.target.dataset.act;
+                if (act === 'reset') {
+                    tuneScene(JSON.parse(JSON.stringify(SCENE_SHIPPED)));
+                } else if (act === 'copy') {
+                    const copied = await copyText(sceneEntryText());
+                    event.target.textContent = copied ? 'Copied' : 'Copy failed';
+                    setTimeout(() => { event.target.textContent = 'Copy scene'; }, 1500);
+                }
+            });
+            // The flock must not take the panel's drags and taps as its own.
+            for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'touchstart', 'touchmove', 'click', 'wheel']) {
+                panel.addEventListener(type, (event) => event.stopPropagation());
+            }
+            refreshTunePanel();
+        }
+
+        // The sliders, their readouts and the swatches, from SCENE as it now stands.
+        function refreshTunePanel() {
+            const panel = document.getElementById('tune-panel');
+            if (!panel) return;
+            for (const input of panel.querySelectorAll('input[data-path]')) {
+                const v = tuneGet(input.dataset.path);
+                input.value = v;
+                const decimals = (String(input.step).split('.')[1] || '').length;
+                input.nextElementSibling.textContent = (+v).toFixed(decimals);
+            }
+            const css = (rgb) => `rgb(${rgb.map(c => Math.round(Math.min(1, Math.max(0, c)) * 255)).join(',')})`;
+            for (const swatch of panel.querySelectorAll('.tune-swatch')) {
+                const key = swatch.dataset.colour;
+                swatch.style.background = key === 'fog'
+                    ? '#' + SCENE.light.fog.toString(16).padStart(6, '0') : css(SCENE.light[key]);
             }
         }
 
@@ -10045,9 +10408,11 @@ ${DEBUG_DISTRACT ? `
                     time: { value: 0.0 },
                     resolution: { value: new THREE.Vector2(WIDTH, WIDTH) },
                     uLightPos: { value: SUN_POSITION }, // Directional light postion
-                    fogColor: { value: new THREE.Color(0xeb7a5b) }, // Was warm peach 0xeb7a5b or cloud lavender 0x8C708C
+                    fogColor: { value: new THREE.Color(SCENE.light.fog) }, // Kinderdijk's warm peach 0xeb7a5b, the colour of its sun; was cloud lavender 0x8C708C
                     fogDensity: { value: FOG_DENSITY }, 
                     uEnvMap: { value: scene.background },
+                    ...(SCENE_LIVE ? { uSceneSun: sceneUniforms.uSceneSun, uSceneAmbient: sceneUniforms.uSceneAmbient,
+                                       uSceneGlow: sceneUniforms.uSceneGlow } : {}),
                     // Glossiness Uniforms (Modify constants at the top of the script to change these)
                     uBodyShininess: { value: BODY_SHININESS },
                     uBodySpecStrength: { value: BODY_SPEC_STRENGTH },
@@ -10500,6 +10865,13 @@ ${DEBUG_DISTRACT ? `
             get renderer()        { return renderer; },
             get camera()          { return camera; },
             get scene()           { return scene; },
+            // The backdrop scene in force (see SCENES; 'scene' above is three's): which, why - its
+            // source is 'url', 'user' or 'default' - and its values as tuned so far.
+            get sceneChoice()     { return { id: SCENE_ID, source: SCENE_SOURCE, label: SCENE.label, photo: SCENE.photo,
+                                             values: JSON.parse(JSON.stringify(SCENE)) }; },
+            // The tuning panel from a script: a partial SCENES entry, put on screen as it would
+            // be from the panel. Only under ?debug; false otherwise.
+            tuneScene: function (patch) { return tuneScene(patch); },
             get birdMesh()        { return birdMesh; },
             get material()        { return birdMesh && birdMesh.material; },
             get gpuCompute()      { return gpuCompute; },
@@ -11009,10 +11381,12 @@ ${DEBUG_DISTRACT ? `
                 inspectWhiteMaterial.uniforms.uSelectedOnly.value = 1.0;
                 inspectWhiteMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
                 shareDistractUniform(inspectWhiteMaterial);
+                shareSceneUniforms(inspectWhiteMaterial);
                 inspectPanelMaterial = material.clone();
                 inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
                 inspectPanelMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
                 shareDistractUniform(inspectPanelMaterial);
+                shareSceneUniforms(inspectPanelMaterial);
                 // The panel pass reads the selected bird's same-frame position from the
                 // tracking target to pin it to the panel centre (the jitter fix).
                 inspectPanelMaterial.uniforms.uSelTrack.value = inspectPickTarget.texture;
@@ -11618,6 +11992,8 @@ ${DEBUG_DISTRACT ? `
             }
             const buildEl = document.getElementById('val-build');
             if (buildEl && buildEl.textContent === '--') buildEl.textContent = buildRowText();
+            const sceneEl = document.getElementById('val-scene');
+            if (sceneEl && sceneEl.textContent === '--') sceneEl.textContent = `${SCENE_ID} (${SCENE_SOURCE})`;
             const precisionEl = document.getElementById('val-precision');
             if (precisionEl && precisionEl.textContent === '--' && gpuInitialized) {
                 try { precisionEl.textContent = samplerPrecisionReport(); }
@@ -13415,7 +13791,7 @@ ${DEBUG_DISTRACT ? `
         // Android wallpaper) - it is an Image of the address, as before: not the page's element
         // itself, which reports its size on screen as its width, and three sizes the texture
         // from that.
-        const PHOTO_URL = 'Kinderdijk.webp';
+        const PHOTO_URL = SCENE.photo;
         let backdropPhotoState = 'loading';     // 'ready' once the texture has its image; 'failed'
 
         function loadBackdropPhoto(tex) {

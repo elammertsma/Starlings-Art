@@ -4,8 +4,8 @@
  * Unlike Android (which stages everything into android_asset at prebuild — see
  * htmlSource.android.ts), iOS gets its copies through Metro: the files below are
  * `require()`d as assets, bundled into the app, then written side by side into one
- * cache directory so the HTML's relative references (`Kinderdijk.webp`,
- * `vendor/tailwind.css`, `images/…`) resolve over file://.
+ * cache directory so the HTML's relative references (the scene photos `Kinderdijk.webp`
+ * and `rocky_shore.webp`, `vendor/tailwind.css`, `images/…`) resolve over file://.
  *
  * Every asset require() in the project belongs in THIS file. Metro resolves
  * require() statically, so anything reachable from a shared module is copied into
@@ -16,8 +16,8 @@ import { Asset } from 'expo-asset';
 import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system';
 
-// Both files are unpacked to the same cache directory so the relative
-// `Kinderdijk.webp` reference in the HTML resolves correctly via file://.
+// Everything is unpacked to the same cache directory so the relative scene photo
+// references in the HTML (`Kinderdijk.webp`, `rocky_shore.webp`) resolve correctly via file://.
 const CACHE_DIR = FileSystem.cacheDirectory + 'starlings/';
 
 // The HTML ships referencing its libraries as local `vendor/<file>` paths (served from our own
@@ -42,9 +42,10 @@ export async function prepareHtml(): Promise<string> {
   await FileSystem.makeDirectoryAsync(CACHE_DIR, { intermediates: true });
   await FileSystem.makeDirectoryAsync(CACHE_DIR + 'vendor/', { intermediates: true });
 
-  const [htmlAsset, imgAsset, tailwindAsset] = await Promise.all([
+  const [htmlAsset, imgAsset, shoreAsset, tailwindAsset] = await Promise.all([
     Asset.fromModule(require('./starlings_gpu.html')).downloadAsync(),
     Asset.fromModule(require('./Kinderdijk.webp')).downloadAsync(),
+    Asset.fromModule(require('./rocky_shore.webp')).downloadAsync(),
     Asset.fromModule(require('./assets/vendor/tailwind.css')).downloadAsync(),
   ]);
 
@@ -68,6 +69,7 @@ export async function prepareHtml(): Promise<string> {
   await Promise.all([
     FileSystem.writeAsStringAsync(htmlPath, html),
     FileSystem.copyAsync({ from: imgAsset.localUri!, to: CACHE_DIR + 'Kinderdijk.webp' }),
+    FileSystem.copyAsync({ from: shoreAsset.localUri!, to: CACHE_DIR + 'rocky_shore.webp' }),
     FileSystem.copyAsync({ from: tailwindAsset.localUri!, to: CACHE_DIR + 'vendor/tailwind.css' }),
   ]);
 
