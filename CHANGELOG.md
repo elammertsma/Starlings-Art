@@ -9,6 +9,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+### Added
+
+- A second backdrop scene, Shoreline: open sea to the horizon over dark boulders, at
+  `?scene=shoreline` (the settings get a picker in a later change). The birds fly as they do over
+  Kinderdijk, which stays the default; the water, the reflection's mask, and the birds' sun, ambient,
+  glow and fog are its own, measured on its photo. Nothing stands above its horizon, so it has no sky
+  mask, and its final composite reads no photo at all.
+- Under `?debug`, a second button beside the debug panel's opens a scene tuning panel: a slider for each
+  of the scene's values, applied as they move, Reset, and Copy scene, which copies them as a `SCENES`
+  entry. The two panels take turns. From the console, `starlingsDebug.sceneChoice` and
+  `starlingsDebug.tuneScene()`. `?debug`'s panel names the scene in a SCENE row.
+
+### Changed
+
+- Everything tuned to the backdrop photo is gathered into one entry per scene (`SCENES`). Kinderdijk's
+  shaders compile from byte-identical source.
+- The photo starts downloading from the first script in `<head>`, which chooses the scene, instead of a
+  static preload: whichever scene it is, one photo downloads.
+
+### Removed
+
+- The water sliders' wiring, for sliders that no longer exist. Its water height disagreed with the page's
+  (-10 against -26).
+
 ## [0.59.0] - 2026-10-17
 
 ### Added
