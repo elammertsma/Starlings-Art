@@ -227,11 +227,15 @@ sun, ambient, glow and fog. The birds fly the same in every scene: nothing in a 
 shaders, and the horizon, camera and flight box are shared, so every photo must put its horizon about
 0.8125 of the way down.
 
-The scene is chosen once per load, before any shader is built, because most of its values are compiled
-into them: `?scene=` first, then the device's stored choice (`localStorage` `starlings_scene`), then
-Kinderdijk. The settings' top row lists the scenes (not in the wallpaper, nor on TV, whose remote cannot
-reach it); picking one stores it and reloads the page with every other parameter kept, and the reset
-button leaves it alone. The wallpaper goes by its address alone, as it shares the app's storage: "Set as
+A load opens on the scene the first script in `<head>` chooses: `?scene=` first, then the device's stored
+choice (`localStorage` `starlings_scene`), then Kinderdijk. The settings' top row lists the scenes (not in
+the wallpaper, nor on TV, whose remote cannot reach it); picking one switches it on the running page, the
+flock flying on: the new photo downloads and decodes while the old scene stays up, then the old frame
+crossfades out over the new scene (the quality switch's crossfade). The scene's light and masks reach the
+shaders as uniforms, so the only thing built for a switch is the water reflection, and only when the two
+scenes' blurs differ (it is the water shader's loop bounds). A scene without a sky mask switches the
+composite's mask off with a uniform rather than another program. The choice is stored, `?scene=` in the
+address follows it, and the reset button leaves it alone. The wallpaper goes by its address alone, as it shares the app's storage: "Set as
 Live Wallpaper" passes the scene on screen to the Android wallpaper (`scene` in its preferences, `&scene=`
 in its address), and a wallpaper set before scenes existed stays on Kinderdijk. `starlingsDebug.setScene('waddenzee')`
 does what the list does. Adding a scene means
@@ -240,9 +244,9 @@ its `SCENES` entry, its photo in the `<head>` script's `SCENE_PHOTOS`, a 64 × 3
 `htmlSource.ios.ts` (Android copies every photo beside the HTML itself).
 
 **Tuning one.** Under `?debug`, the palette button beside the debug panel's opens a slider for each of
-the scene's values, applied as they move: under `?debug` the compiled-in ones are uniforms instead (the
-shipped shaders keep their literals, so they are the same with or without the panel), and the blur, which
-is the water shader's loop bounds, rebuilds the water reflection once the slider rests. **Copy scene**
+the scene's values, applied as they move through the same uniforms a switch uses; the blur rebuilds the
+water reflection once the slider rests. The panel follows a scene switch, and Reset goes back to the scene
+in force's values in `SCENES`. **Copy scene**
 puts the values on the clipboard as a `SCENES` entry to paste over the old one; **Reset** goes back to it.
 From the console: `starlingsDebug.sceneChoice` for the scene, why it was chosen (`url`, `user` or
 `default`) and its values, and `starlingsDebug.tuneScene({ water: { tilt: 9 } })` for what a slider does.

@@ -9,6 +9,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-10-18
+
+### Changed
+
+- Picking a scene in the settings switches it on the running page, and the flock flies on. The old scene
+  stays up while the new photo downloads, then fades out over the new one, as a quality switch does.
+  Until now the page reloaded, and the flock started again.
+- A scene's light and masks reach the shaders as uniforms in every build, where only `?debug` had them,
+  so a switch compiles nothing but the water reflection, and that only when the scenes' blurs differ.
+  The composite has one program for every scene: a scene without a sky mask turns its mask off. Kinderdijk
+  draws as it did.
+- Waddenzee's water sits lower and steeper, to meet its horizon (height -70 from -26, tilt 20 degrees
+  from 11), and its reflection's horizontal blur is 3 samples, from 4.
+
 ## [0.60.0] - 2026-10-18
 
 Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starlings-Art/pull/66),
@@ -285,6 +299,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.61.0]: https://github.com/elammertsma/Starlings-Art/pull/71
 [0.60.0]: https://github.com/elammertsma/Starlings-Art/pull/69
 [0.59.0]: https://github.com/elammertsma/Starlings-Art/pull/64
 [0.58.0]: https://github.com/elammertsma/Starlings-Art/pull/62
