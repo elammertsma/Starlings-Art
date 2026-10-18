@@ -20,7 +20,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   so a switch compiles nothing but the water reflection, and that only when the scenes' blurs differ.
   The composite has one program for every scene: a scene without a sky mask turns its mask off. Kinderdijk
   draws as it did.
-- Waddenzee's water tilts 13 degrees, from 11.
+- Waddenzee's water sits lower and steeper, to meet its horizon (height -70 from -26, tilt 20 degrees
+  from 11), and its reflection's horizontal blur is 3 samples, from 4.
 
 ## [0.60.0] - 2026-10-18
 
