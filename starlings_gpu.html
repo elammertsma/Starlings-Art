@@ -100,7 +100,7 @@
          (see #loading). -->
     <script>
         (function () {
-            var SCENE_PHOTOS = { kinderdijk: 'Kinderdijk.webp', shoreline: 'rocky_shore.webp' };
+            var SCENE_PHOTOS = { kinderdijk: 'Kinderdijk.webp', waddenzee: 'waddenzee.webp' };
             var known = function (id) { return Object.prototype.hasOwnProperty.call(SCENE_PHOTOS, id); };
             var params = new URLSearchParams(location.search);
             var wallpaper = params.has('wallpaper');
@@ -165,8 +165,8 @@
             background: #000 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 36' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='1'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='1 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cimage width='64' height='36' preserveAspectRatio='none' filter='url(%23b)' href='data:image/webp;base64,UklGRiACAABXRUJQVlA4IBQCAAAQDACdASpAACQAPrVGnksnIyKhrVZtsOAWiWwAnTL2hPlK/NwIu7vP/gm8jeLzT96Zjif0CQKYuojZTaoBIkNUWUtdgtTKxyC+6Kz4sLoqoF28KUErcfCzO2pLpDBn+n+8JQGS5yFb6WAA/vrskZK5tQDXZd3fjc81zpJ0WGHgcqByAC8pOSGDI1+rAsy7TssL+Lj63hU1DZ5sKTjhUpN092rSz8ITmuBALA9ljRLixyxbWje3fX0o0LQpIvx3gXC/u2k1MqhLYRQpIYoEllLIFlA1gkSPhgJOEJgxuq4GQ4fH7BYTmrs5xP5DM6adhRu31api0NGOj4nPWFabX+Ysh4FUO2is+Dc7hJ8YWuiz4XMTUgsJth6nnsqC8jL+jO0IuT+l1M71o10VETNQDS8GPjujtpdJlKmeSHTCQ8kpf4JM+IDhAmlOpuJe/7SAMNqZ9atlciEqS5Gv2ySHPFqDN/3vn8AxiR0CuuXTKkJ9UJ/1FI+cxZ8HJaL7/7ElqH1uDhLsbnnCQkNzSA4yTsNe3QBWLvThiJ+U8io0UXDr56iZMNnN+PQFYtXe/zGVs6kKiRFXr6mEOWmhZ5L1raEyhT5WZ3KdYD0k7Y6zz7t9jvebvKPTm6CTzTZbe1zrcJc+5FMtVYRDsevZcnHGujULM3ICRtWuVdDAlTZhNTo5bApsHdUnLuGe43Gep3EyqvxinuAA'/%3E%3C/svg%3E") center / cover no-repeat;
         }
         /* Each other scene's own thumbnail, by the scene the <head> script chose (see SCENES). */
-        html[data-scene="shoreline"] #backdrop {
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 36' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='1'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='1 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cimage width='64' height='36' preserveAspectRatio='none' filter='url(%23b)' href='data:image/webp;base64,UklGRgICAABXRUJQVlA4IPYBAABQDACdASpAACQAPp0+mUkloyIhLVmckLATiWQAqSclkU+he1He9tx+tffOekU6nP1uP2o9jH5tfOPGYanhCl4tUnB00hVchO4ZYbhuM/NS8tNeLua31TGTTPSWL7EL5rnJ3UcTaMd9PLRkWAD++vsBlcRGWUL9rktHVn3uWbnVo0c4vvZyLkVAwUu9oN4Kn7oyrCoH1Olasf0uu2U91fdW6fwrAoDa9T6gMbKnKx8VUOrsLeoo3RJJQzJ/3ddpzrXdnxY/Q5PxCWU3tsN/cCKqLVGNNWBUJnZNMaRwSYxt4PDINMmETvkP9mQsbPw0swhY9udz3HaRJZV/XsBpzXMtroeGEclQLRAeagTiY86n0NQc4uyxKftrzatsQIj0ZoZz9Jiyw1QrlsSa7NhUenAPkMFEPeu2kkGwWIg16oHiT9wHWmvCVH4MkZbwuOxcU7eNGyTW4eZcFXYUJEkK+ew6jh+4Zs1qw2oY6GpY6ykhUGhCZu4feNCv9XiZMz5sc2duJ/Wf/lYc6h64wwqulQ4RZswZm4KajTTbvL8eMnm5tPJpZbpX7ARrRW90nFXaEwZjOZFfiJcTsWGyvebVaJ2ZfJ5A2PLMEK5cMIUY3vtARvGDmADir+OnMnP6e1/43Pkd/3pymM+DrWwO94viJN1UgtZ0eAAA'/%3E%3C/svg%3E");
+        html[data-scene="waddenzee"] #backdrop {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 36' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='1'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='1 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cimage width='64' height='36' preserveAspectRatio='none' filter='url(%23b)' href='data:image/webp;base64,UklGRqoBAABXRUJQVlA4IJ4BAABQCwCdASpAACQAPo06mEglI6KhNVYN+KARiUAWYACpW6ZlqJ//i33r9DVz/7NiiJYn9Sl7tGw+/x5nVrQPlvH7aA7pdUnYiHyMIBJoZ3ZrNHe2P9Q7ctm65YsRVTRQhb2U5jgA/va/a778Vy6UZRUsRlO2/4AzOQCifWGR22dBtJrNKDz4qW81drfmj1xIXXmphk+z6msyrCNNkRDsKk6QhBiRkgrHBIxUCQkbSSEdvWG6ufVbW6H7pT2qUpALwWbAKAPQdZ2Ji2A1dT7RfpOTojrsa96ahWBtEVFUZvP+b0SK7AuY335TU4iWPfbdmHTdu9iuAEcFiXBLnmOzfF9jXCcJBEDQKGikfWXjRP/RRmjy88zx79AklEAW2POrRiapJ7J83en6T3KzhUKhmBf/zLIZeKt+UU6xChrkala+v/qKLoF5qD8kqiyR77d84rOuz6MHep4D3dnl02r/7Nps98i+qxn+j6xcpT8cO6PpJ8GKJdz9HlQ4H52GLg3gg9Nhbj53ySEyoNGYmEjd1OuqfLUe9hJHZQod1Q5gAAA='/%3E%3C/svg%3E");
         }
         #backdrop-photo {
             display: block;
@@ -916,7 +916,7 @@
                     murmurations still gather over Dutch cities like my college city of Utrecht on late autumn evenings, 
                     swirling above the rooftops before settling to roost. I used to watch them from my dorm room 20 years 
                     ago and now, living far away and in a wave of nostalgia, I decided to recreate their majestic,
-                    hypnotizing display. For a change of scenery, the settings also offer a rocky <strong>Shoreline</strong>
+                    hypnotizing display. For a change of scenery, the settings also offer the <strong>Waddenzee</strong>
                     at sunset as an alternative.
                 </p>
                 <p>
@@ -1449,20 +1449,20 @@
                 light: { sun: [0.922, 0.478, 0.357], ambient: [0.29, 0.16, 0.29], glow: [1.0, 0.639, 0.302],
                          fog: 0xeb7a5b, fogDensity: 0.0012 },
             },
-            // Open sea to the horizon over dark boulders. Nothing stands above its horizon, so it
-            // has no sky mask. Measured on rocky_shore.webp against Kinderdijk's numbers: birds at
-            // flight height reflect into the foreground, the darker sea between the boulders, so
-            // its reflection mask opens there to 0.71 on average (Kinderdijk's canal: 0.83) while
-            // the boulders stay at 0.01 - only their wet highlights reach ~0.2 - because they are
-            // not yellow. Its light is the same relation to its own sky as Kinderdijk's: a redder
-            // sun with less blue, a cooler ambient, and the fog the sun's colour.
-            shoreline: {
-                label: 'Shoreline',
-                photo: 'rocky_shore.webp',
+            // The Wadden Sea at low tide: still water and wet flats to the horizon. Nothing stands
+            // above its horizon, so it has no sky mask. Its blur and its reflection mask's
+            // brightness edges are tuned on this photo (in ?debug); a 4 x 24 blur is twice
+            // Kinderdijk's samples, and so twice its water shader's cost. Its other values were
+            // measured on the rocky shore it replaced (open sea over boulders), against
+            // Kinderdijk's numbers: a redder sun with less blue, a cooler ambient, the fog the
+            // sun's colour.
+            waddenzee: {
+                label: 'Waddenzee',
+                photo: 'waddenzee.webp',
                 // 530 long, so the plane's far edge sits just under the sea's horizon (1-3 px on
                 // 16:9, 21:9 and portrait screens); Kinderdijk's 400 ends where its canal does.
                 water: { width: 2500, length: 530, x: 0, y: -26, z: 0, rotation: 0, tilt: 11, opacity: 1.0 },
-                reflection: { blurH: 2, blurV: 24, yellow: [0.15, 0.55], lum: [0.05, 0.35] },
+                reflection: { blurH: 4, blurV: 24, yellow: [0.15, 0.55], lum: [0.34, 1.0] },
                 skyMask: null,
                 light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1.0, 0.61, 0.25],
                          fog: 0xe87248, fogDensity: 0.0012 },
@@ -5322,28 +5322,6 @@
                     }
                 });
             }
-
-            // Puts text on the clipboard; whether it got there. Shared by the panel's Copy and the
-            // wallpaper link below.
-            const copyText = async (text) => {
-                try {
-                    await navigator.clipboard.writeText(text);
-                    return true;
-                } catch (e) {
-                    // No async clipboard (an older WebView, say): the selection way.
-                    const area = document.createElement('textarea');
-                    area.value = text;
-                    area.setAttribute('readonly', '');
-                    area.style.position = 'fixed';
-                    area.style.opacity = '0';
-                    document.body.appendChild(area);
-                    area.select();
-                    let copied = false;
-                    try { copied = document.execCommand('copy'); } catch (e2) { copied = false; }
-                    area.remove();
-                    return copied;
-                }
-            };
 
             // Copies every row of the panel as text, a line each - first the lines a bug report
             // needs (see refreshDebugAbout): the build and the time, the address, the browser, the
@@ -10059,6 +10037,29 @@ ${DEBUG_DISTRACT ? `
             syncSceneUniforms();
             applySceneFog();
             if (reblurred) rebuildWaterReflection();
+        }
+
+        // Puts text on the clipboard; whether it got there. Shared by the debug panel's Copy, the
+        // tuning panel's Copy scene and the wallpaper link, so it lives out here, where the
+        // tuning panel's top-level code can reach it too.
+        async function copyText(text) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (e) {
+                // No async clipboard (an older WebView, say): the selection way.
+                const area = document.createElement('textarea');
+                area.value = text;
+                area.setAttribute('readonly', '');
+                area.style.position = 'fixed';
+                area.style.opacity = '0';
+                document.body.appendChild(area);
+                area.select();
+                let copied = false;
+                try { copied = document.execCommand('copy'); } catch (e2) { copied = false; }
+                area.remove();
+                return copied;
+            }
         }
 
         // The scene in force as a SCENES entry, to paste over the old one.

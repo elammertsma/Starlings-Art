@@ -396,7 +396,7 @@ class StarlingsWallpaperService : WallpaperService() {
         // The speed slider's multiplier. 0 (or absent) means the user never set one, so the
         // page is left to its own TIME_SCALE_DEFAULT rather than being pinned to 1.0x.
         const val KEY_SPEED = "speed_mult"
-        // The scene it shows (see SCENES in the page): a name such as "shoreline". Absent on a
+        // The scene it shows (see SCENES in the page): a name such as "waddenzee". Absent on a
         // wallpaper set before scenes existed, which keeps the page's default.
         const val KEY_SCENE = "scene"
         private val SCENE_NAME = Regex("[a-z0-9_-]+")
