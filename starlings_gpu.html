@@ -1416,8 +1416,10 @@
         // shares stays out of this table - the horizon (every photo must put it ~0.8125 of the way
         // down, as both do; see updateBoundaries), the camera and the flight box, which are all
         // aligned to it, SUN_BRIGHTNESS (also compiled into the flight shader) and SUN_POSITION.
-        // The scene is chosen once per load, before any shader is built, because most of these are
-        // compiled into them; choosing another stores it and reloads.
+        // The <head> script chooses the scene a load opens on; picking another switches it on the
+        // running page (see switchScene). Only the blur is compiled into a shader - the rest reach
+        // the shaders as uniforms (see sceneUniforms) - so a switch rebuilds the water reflection
+        // at most.
         //   photo      : the backdrop, served next to the HTML. Adding a scene also means naming its
         //                photo in the <head> script (SCENE_PHOTOS), giving it a 64 x 36 placeholder
         //                in the #backdrop CSS, and shipping it: MASTER_FILES in
@@ -1436,7 +1438,7 @@
         //                REFLECTION_MASK_GLSL).
         //   skyMask    : the edges and coolness boost of the mask that hides the flock behind dark
         //                shapes standing above the horizon (see SKY_MASK_GLSL), or null for a scene
-        //                with none, whose composite then reads no photo at all.
+        //                with none, whose composite then skips the mask and its photo read.
         //   light      : the birds' light, as 0-1 rgb: sun (times SUN_BRIGHTNESS), ambient (times
         //                2), glow (the bloom looking into the sun); fog, its colour and density.
         const SCENES = {
@@ -1461,7 +1463,7 @@
                 photo: 'waddenzee.webp',
                 // 530 long, so the plane's far edge sits just under the sea's horizon (1-3 px on
                 // 16:9, 21:9 and portrait screens); Kinderdijk's 400 ends where its canal does.
-                water: { width: 2500, length: 530, x: 0, y: -26, z: 0, rotation: 0, tilt: 11, opacity: 1.0 },
+                water: { width: 2500, length: 530, x: 0, y: -26, z: 0, rotation: 0, tilt: 13, opacity: 1.0 },
                 reflection: { blurH: 4, blurV: 24, yellow: [0.15, 0.55], lum: [0.34, 1.0] },
                 skyMask: null,
                 light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1.0, 0.61, 0.25],
@@ -1473,29 +1475,31 @@
         // The head script has already chosen (its result in window.__STARLINGS_SCENE__), so the
         // photo it started and the scene drawn are always the same one; this only guards against
         // a scene it knows and SCENES does not.
+        // The scene in force; a pick in the settings changes it on the running page (switchScene).
         const SCENE_CHOICE = window.__STARLINGS_SCENE__ || {};
-        const SCENE_ID = Object.prototype.hasOwnProperty.call(SCENES, SCENE_CHOICE.id) ? SCENE_CHOICE.id : DEFAULT_SCENE;
-        const SCENE_SOURCE = SCENE_ID === SCENE_CHOICE.id ? SCENE_CHOICE.source : 'default';
-        const SCENE = SCENES[SCENE_ID];
+        let SCENE_ID = Object.prototype.hasOwnProperty.call(SCENES, SCENE_CHOICE.id) ? SCENE_CHOICE.id : DEFAULT_SCENE;
+        let SCENE_SOURCE = SCENE_ID === SCENE_CHOICE.id ? SCENE_CHOICE.source : 'default';
+        let SCENE = SCENES[SCENE_ID];
         if (SCENE_CHOICE.photo && SCENE_CHOICE.photo !== SCENE.photo) {
             console.warn(`Scene ${SCENE_ID}: the <head> script started ${SCENE_CHOICE.photo}, SCENES names ${SCENE.photo}; the photo downloads twice`);
         }
         // The scene list in the settings: not in the wallpaper, whose scene is its address's, nor
         // on TV, whose remote cannot reach it (see the D-pad block).
         const SCENE_UI = !WALLPAPER_MODE && !IS_TV;
-        // Under ?debug the scene's compiled-in values are uniforms instead, which the tuning panel
-        // moves (see buildTunePanel); everywhere else they stay literals, so the shaders that ship
-        // are the same whether or not the panel exists. SCENE_SHIPPED is what Reset goes back to.
-        const SCENE_LIVE = DEBUG_UI;
-        const SCENE_SHIPPED = JSON.parse(JSON.stringify(SCENE));
-        // Those uniforms: one object each, shared by every material that reads it - three reads
-        // .value at draw time - and set from SCENE by syncSceneUniforms.
+        // Every scene as it ships, for the tuning panel's Reset: SCENES itself takes its changes.
+        const SCENES_SHIPPED = JSON.parse(JSON.stringify(SCENES));
+        // The scene's light and masks reach the shaders as these uniforms, not as literals, so
+        // another scene - or the tuning panel - changes them on the running page with nothing to
+        // recompile. One object each, shared by every material that reads it (three reads .value
+        // at draw time), and set from SCENE by syncSceneUniforms. uSkyMaskOn is 0 for a scene
+        // with no sky mask, whose composite then skips the mask and the photo read it needs.
         const sceneUniforms = {
             uSceneSun: { value: new THREE.Vector3() },
             uSceneAmbient: { value: new THREE.Vector3() },
             uSceneGlow: { value: new THREE.Vector3() },
             uReflMask: { value: new THREE.Vector4() },
             uSkyMask: { value: new THREE.Vector3() },
+            uSkyMaskOn: { value: 0.0 },
         };
         syncSceneUniforms();
 
@@ -4833,9 +4837,8 @@
         }
 
         // A clone of the bird material (clone() deep-copies its uniforms) pointed back at the
-        // tuning panel's light and the fog it moves, so the copy follows the panel too.
+        // scene's light and fog, so the copy follows a scene switch and the tuning panel too.
         function shareSceneUniforms(birdMaterial) {
-            if (!SCENE_LIVE) return;
             for (const name of ['uSceneSun', 'uSceneAmbient', 'uSceneGlow']) birdMaterial.uniforms[name] = sceneUniforms[name];
             birdMaterial.uniforms.fogColor = material.uniforms.fogColor;
             birdMaterial.uniforms.fogDensity = material.uniforms.fogDensity;
@@ -5309,7 +5312,7 @@
             // --- Scene tuning (?debug) ---
             // Its own button beside the debug one, as there is no room for both panels: a slider
             // for each of the scene's values, applied as they move (see buildTunePanel).
-            if (SCENE_LIVE && tuneToggle && tunePanel) {
+            if (DEBUG_UI && tuneToggle && tunePanel) {
                 tuneToggle.style.display = 'flex';
                 buildTunePanel(tunePanel);
                 tuneToggle.addEventListener('click', () => {
@@ -5433,24 +5436,24 @@
             }
 
             // --- Scene: a button per scene in the settings, above the quality row ---
-            // Not in the wallpaper or on TV (see SCENE_UI). The scene is compiled into the
-            // shaders, so tapping another keeps it for later visits and reloads (see switchScene).
+            // Not in the wallpaper or on TV (see SCENE_UI). Tapping another switches to it on the
+            // running page, crossfading, and keeps it for later visits (see switchScene).
             const sceneOptions = document.getElementById('scene-options');
             if (sceneOptions && SCENE_UI) {
                 for (const [key, entry] of Object.entries(SCENES)) {
                     const btn = document.createElement('button');
                     btn.type = 'button';
-                    btn.className = 'scene-option' + (key === SCENE_ID ? ' active' : '');
+                    btn.className = 'scene-option';
                     btn.dataset.scene = key;
                     btn.textContent = entry.label;
-                    btn.setAttribute('aria-pressed', key === SCENE_ID ? 'true' : 'false');
                     btn.addEventListener('click', (event) => {
                         event.stopPropagation();
-                        if (key !== SCENE_ID) switchScene(key);
+                        switchScene(key);
                         showUI();
                     });
                     sceneOptions.appendChild(btn);
                 }
+                refreshSceneUI();
             }
 
             // --- Android TV / Google TV: D-pad remote control ---
@@ -6492,15 +6495,7 @@ ${DONOR_UV_GLSL}
             const t = String(v);
             return (t.includes('.') || t.includes('e') || t.includes('E')) ? t : t + '.0';
         }
-        // An [r, g, b] (a scene's colours, see SCENES) as a GLSL vec3 literal.
-        function glslVec3(c) {
-            return `vec3(${c.map(glslFloat).join(', ')})`;
-        }
-        // A scene value in a shader: its literal, or under ?debug the uniform the tuning panel
-        // moves (see SCENE_LIVE).
-        function sceneGL(uniform, literal) {
-            return SCENE_LIVE ? uniform : literal;
-        }
+
 
         // The velocity shader for tier q - the running one unless another is asked for. Its
         // neighbour sampling is compiled in (see MAX_CHECKS), so each tier has its own; a live
@@ -8993,7 +8988,10 @@ ${DEBUG_DISTRACT ? `
             uniform float uIs2D;
             uniform float uBirdBlur;
             uniform vec3 fogColor;
-            uniform float fogDensity;${SCENE_LIVE ? ' uniform vec3 uSceneSun; uniform vec3 uSceneAmbient; uniform vec3 uSceneGlow;' : ''}
+            uniform float fogDensity;
+            uniform vec3 uSceneSun;     // the scene's light (see sceneUniforms)
+            uniform vec3 uSceneAmbient;
+            uniform vec3 uSceneGlow;
             uniform sampler2D uEnvMap;
             uniform float uBlockReflections;
             uniform float uBirdShadows;
@@ -9022,8 +9020,8 @@ ${DEBUG_DISTRACT ? `
                 }
 
                 // Lighting parameters (View Space)
-                vec3 lightColor = ${sceneGL('uSceneSun', glslVec3(SCENE.light.sun))} * SUN_BRIGHTNESS; // 1.0 / Directional sunlight
-                vec3 ambient = ${sceneGL('uSceneAmbient', glslVec3(SCENE.light.ambient))} * 2.0; // 0.4 / violet
+                vec3 lightColor = uSceneSun * SUN_BRIGHTNESS; // 1.0 / Directional sunlight
+                vec3 ambient = uSceneAmbient * 2.0; // 0.4 / violet
 
                 // Per-surface plumage (see the plumage block in the config, matched against
                 // the ref/ flight photos). Body near-black; flight feathers a clearly lighter
@@ -9123,7 +9121,7 @@ ${DEBUG_DISTRACT ? `
                 vec3 finalColor = emissive + finalBase * (ambient + lightColor * diff * sunOcclusion) + specular * sunOcclusion + iridescence * sunOcclusion;
 
                 float alignment = pow(max(0.0, dot(-viewDir, lightDir)), 13.0); 
-                vec3 bloom = ${sceneGL('uSceneGlow', glslVec3(SCENE.light.glow))} * alignment * (1.0 + vFresnel * 4.0) * 0.45; 
+                vec3 bloom = uSceneGlow * alignment * (1.0 + vFresnel * 4.0) * 0.45; 
                 finalColor += bloom * faceMask;
 
                 float fogDist = 1.0; 
@@ -9192,13 +9190,14 @@ ${DEBUG_DISTRACT ? `
         // getReflectionMask - keeps the mirrored birds to the bright, sunlit water:
         // a yellow term (r/g mix) times a wide luminosity ramp, so reflections build
         // up with brightness and the dark reeds stand in front of them.
-        const REFLECTION_MASK_GLSL = `${SCENE_LIVE ? '\n            uniform vec4 uReflMask;' : ''}
+        const REFLECTION_MASK_GLSL = `
+            uniform vec4 uReflMask; // the scene's edges: yellow from, to; lum from, to
             float getReflectionMask(vec3 bgColor) {
                 float bgYellow = mix(bgColor.r, bgColor.g, 0.5);
                 float bgLum = dot(bgColor, vec3(0.3, 0.59, 0.11));
                 // Inverse linear relationship: low yellow = low alpha (grass, shadows), high yellow = high alpha (sky)
                 // Also mask out dark areas (low luminosity). Higher smoothstep tops = more orange/brown and darker areas allowed.
-                return smoothstep(${sceneGL('uReflMask.x', glslFloat(SCENE.reflection.yellow[0]))}, ${sceneGL('uReflMask.y', glslFloat(SCENE.reflection.yellow[1]))}, bgYellow) * smoothstep(${sceneGL('uReflMask.z', glslFloat(SCENE.reflection.lum[0]))}, ${sceneGL('uReflMask.w', glslFloat(SCENE.reflection.lum[1]))}, bgLum);
+                return smoothstep(uReflMask.x, uReflMask.y, bgYellow) * smoothstep(uReflMask.z, uReflMask.w, bgLum);
             }
         `;
         // getSkyMask - hides the flock behind the dark silhouettes (windmills, trees,
@@ -9216,19 +9215,19 @@ ${DEBUG_DISTRACT ? `
         // pixel is fully foreground (birds hidden), above the high edge fully open
         // sky. Raise the high edge and dark clouds start swallowing birds again;
         // lower the window and only the blackest shapes keep occluding.
-        // A scene with nothing standing above its horizon has no sky mask (SCENES skyMask null):
-        // its composite neither defines one nor reads the photo for it.
-        const SKY_MASK_GLSL = SCENE.skyMask ? `${SCENE_LIVE ? '\n            uniform vec3 uSkyMask;' : ''}
+        // The edges and the coolness boost are the scene's (uSkyMask: from, to, boost). A scene
+        // with nothing standing above its horizon has no sky mask (SCENES skyMask null): there
+        // uSkyMaskOn is 0, and the composite skips the mask and the photo read that feeds it.
+        // One program serves every scene, built in the start, so a switch builds nothing here.
+        const SKY_MASK_GLSL = `
+            uniform vec3 uSkyMask;
+            uniform float uSkyMaskOn;
             float getSkyMask(vec3 bgColor) {
                 float bgLum = dot(bgColor, vec3(0.3, 0.59, 0.11));
                 float coolness = max(bgColor.b - bgColor.g, 0.0);
-                return smoothstep(${sceneGL('uSkyMask.x', glslFloat(SCENE.skyMask.lo))}, ${sceneGL('uSkyMask.y', glslFloat(SCENE.skyMask.hi))}, bgLum + coolness * ${sceneGL('uSkyMask.z', glslFloat(SCENE.skyMask.cool))});
+                return smoothstep(uSkyMask.x, uSkyMask.y, bgLum + coolness * uSkyMask.z);
             }
-        ` : '';
-        const SKY_MASK_READ = SCENE.skyMask
-            ? `vec4 bgColor = texture2D(tBackground, vUv * uBackgroundRepeat + uBackgroundOffset);
-                    float skyMask = getSkyMask(bgColor.rgb);`
-            : `float skyMask = 1.0;`;
+        `;
 
         const birdCompositeShader = {
             uniforms: {
@@ -9239,7 +9238,8 @@ ${DEBUG_DISTRACT ? `
                 'uBackgroundOffset': { value: new THREE.Vector2(0, 0) },
                 'uShadowOffset': { value: new THREE.Vector2(0, 0) },
                 'uBirdShadows': { value: BIRD_SHADOWS ? 1.0 : 0.0 },
-                ...(SCENE_LIVE && SCENE.skyMask ? { 'uSkyMask': sceneUniforms.uSkyMask } : {})
+                'uSkyMask': sceneUniforms.uSkyMask,
+                'uSkyMaskOn': sceneUniforms.uSkyMaskOn
             },
             vertexShader: blurVS,
             // Final fullscreen composite to the screen; no depth needed.
@@ -9272,7 +9272,11 @@ ${DEBUG_DISTRACT ? `
                     // trees and windmill silhouettes read as foreground, so the
                     // flock disappears "behind" them even where a bird is darker
                     // than they are - while the clouds, however dark, never hide it.
-                    ${SKY_MASK_READ}
+                    float skyMask = 1.0;
+                    if (uSkyMaskOn > 0.5) {
+                        vec4 bgColor = texture2D(tBackground, vUv * uBackgroundRepeat + uBackgroundOffset);
+                        skyMask = getSkyMask(bgColor.rgb);
+                    }
 
                     // Plain source-over instead of the old darken (min) blend, so a
                     // bird's highlights can sit lighter than the sunset behind it.
@@ -9669,7 +9673,7 @@ ${DEBUG_DISTRACT ? `
                             tBackgroundOffset: { value: scene.background ? scene.background.offset : new THREE.Vector2(0, 0) },
                             textureMatrix: { value: oldMaterial.uniforms.textureMatrix.value },
                             opacity: { value: WATER_REFLECTION },
-                            ...(SCENE_LIVE ? { uReflMask: sceneUniforms.uReflMask } : {}),
+                            uReflMask: sceneUniforms.uReflMask,
                             resolution: { value: new THREE.Vector2(reflWidth, reflHeight) }
                         },
                         vertexShader: `
@@ -9933,10 +9937,9 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
-        // --- Scene tuning (?debug) ---
-        // What the tuning panel and starlingsDebug.tuneScene() change is SCENE itself; these put
-        // each part of it on screen. Shader values move the uniforms that stand in for them under
-        // ?debug (see SCENE_LIVE), so the panel is only offered there.
+        // --- Scene tuning and switching ---
+        // What a scene switch, the tuning panel (?debug) and starlingsDebug.tuneScene() change is
+        // SCENE; these put each part of it on screen, without a reload.
 
         // The water plane's size: a new plane under the same reflector (and its wireframe).
         function updateWaterGeometry() {
@@ -9973,29 +9976,32 @@ ${DEBUG_DISTRACT ? `
         }
 
         // The reflection's blur is compiled into the water shader's loops, so a new one is a new
-        // water reflector - built once the slider rests, and never during a start or a tier switch,
-        // which build their own. A tier without water picks it up when its next one is built.
+        // water reflector - at once for a scene switch, once the slider rests for the tuning
+        // panel, and never during a start or a tier switch, which build their own. A tier without
+        // water picks it up when its next one is built.
         let waterRebuildTimer = 0;
-        function rebuildWaterReflection() {
+        function rebuildWaterReflection(delayMs = 250) {
             REFLECTION_BLUR_H = SCENE.reflection.blurH;
             REFLECTION_BLUR_V = SCENE.reflection.blurV;
             clearTimeout(waterRebuildTimer);
-            waterRebuildTimer = setTimeout(function build() {
+            const build = () => {
                 if (startup || qualitySwitch) { waterRebuildTimer = setTimeout(build, 250); return; }
                 if (!waterReflector) return;
                 disposeWaterReflector();
                 initWaterReflector();
-            }, 250);
+            };
+            if (delayMs > 0) waterRebuildTimer = setTimeout(build, delayMs);
+            else build();
         }
 
-        // The uniforms standing in for the scene's compiled-in values under ?debug.
+        // The scene's light and masks, as the shaders read them (see sceneUniforms).
         function syncSceneUniforms() {
-            if (!SCENE_LIVE) return;
             const light = SCENE.light, refl = SCENE.reflection;
             sceneUniforms.uSceneSun.value.fromArray(light.sun);
             sceneUniforms.uSceneAmbient.value.fromArray(light.ambient);
             sceneUniforms.uSceneGlow.value.fromArray(light.glow);
             sceneUniforms.uReflMask.value.set(refl.yellow[0], refl.yellow[1], refl.lum[0], refl.lum[1]);
+            sceneUniforms.uSkyMaskOn.value = SCENE.skyMask ? 1.0 : 0.0;
             if (SCENE.skyMask) sceneUniforms.uSkyMask.value.set(SCENE.skyMask.lo, SCENE.skyMask.hi, SCENE.skyMask.cool);
         }
 
@@ -10006,10 +10012,9 @@ ${DEBUG_DISTRACT ? `
         }
 
         // A partial SCENES entry - { water: { tilt: 9 }, light: { sun: [0.9, 0.45, 0.3] } } -
-        // merged into the scene in force and put on screen. Its values as they now stand, or false
-        // without ?debug. A scene without a sky mask cannot be given one: its composite has none.
+        // merged into the scene in force and put on screen; its values as they now stand. A scene
+        // without a sky mask is not given one here: the panel has no rows for it.
         function tuneScene(patch) {
-            if (!SCENE_LIVE) return false;
             const blurWas = SCENE.reflection.blurH + 'x' + SCENE.reflection.blurV;
             const sizeWas = SCENE.water.width + 'x' + SCENE.water.length;
             const merge = (into, from) => {
@@ -10031,12 +10036,94 @@ ${DEBUG_DISTRACT ? `
             return JSON.parse(JSON.stringify(SCENE));
         }
 
-        function applyScene(resized, reblurred) {
+        function applyScene(resized, reblurred, rebuildDelayMs) {
             if (resized) updateWaterGeometry();
             applyWaterPlacement();
             syncSceneUniforms();
             applySceneFog();
-            if (reblurred) rebuildWaterReflection();
+            if (reblurred) rebuildWaterReflection(rebuildDelayMs);
+        }
+
+        // Another scene, from the scene list or the debug remote, put in place on the running
+        // page: the flock flies on. The choice is kept for this device; an address naming a
+        // scene is changed to it (it would win at the next load), and where nothing can be kept,
+        // the address carries it. The old scene stays up while the new photo downloads and
+        // decodes; then the frame on screen is held, to fade out over the new scene (see
+        // captureQualityFade), and the new scene's photo, water, masks and light go in at once.
+        // Only the water's blur is compiled, so the water reflection is rebuilt when the two
+        // scenes' blurs differ. A newer pick overtakes one still loading; picking the scene in
+        // force cancels it. Not in the wallpaper or on TV, nor while the start runs; false when
+        // nothing happens.
+        let sceneSwitchTo = null;               // the scene whose photo is loading for a switch
+        function switchScene(id) {
+            if (!SCENE_UI || startup || !Object.prototype.hasOwnProperty.call(SCENES, id)) return false;
+            if (id === (sceneSwitchTo || SCENE_ID)) return false;
+            let stored = false;
+            try { localStorage.setItem(SCENE_STORAGE_KEY, id); stored = localStorage.getItem(SCENE_STORAGE_KEY) === id; }
+            catch (e) { /* the address carries it instead */ }
+            const url = new URL(location.href);
+            if (!stored || url.searchParams.has('scene')) {
+                url.searchParams.set('scene', id);
+                history.replaceState(history.state, '', url.href);
+            }
+            if (id === SCENE_ID) {                  // back to the scene in force: drop the pending one
+                sceneSwitchTo = null;
+                refreshSceneUI();
+                return true;
+            }
+            sceneSwitchTo = id;
+            refreshSceneUI();
+            decodePhoto(SCENES[id].photo).then((photo) => {
+                if (sceneSwitchTo === id) putSceneInPlace(id, photo);
+                else if (photo.image.close) photo.image.close();    // overtaken: an unused bitmap
+            }, () => {
+                if (sceneSwitchTo !== id) return;
+                sceneSwitchTo = null;               // no photo, no switch: the old scene stays
+                refreshSceneUI();
+            });
+            return true;
+        }
+
+        function putSceneInPlace(id, photo) {
+            sceneSwitchTo = null;
+            const tex = scene && scene.background;
+            const was = SCENE;
+            captureQualityFade();                   // the old scene's last frame, to fade out
+            SCENE_ID = id;
+            SCENE = SCENES[id];
+            SCENE_SOURCE = 'user';
+            if (tex && tex.isTexture) {
+                const old = tex.image;
+                tex.image = photo.image;
+                tex.flipY = photo.flipY;
+                tex.needsUpdate = true;
+                const c = document.getElementById('webgl-container');
+                updateBackgroundCover(tex, c.clientWidth, c.clientHeight);
+                if (old && old !== photo.image && old.close) old.close();   // the GPU has its own copy
+            }
+            applyScene(
+                SCENE.water.width !== was.water.width || SCENE.water.length !== was.water.length,
+                SCENE.reflection.blurH !== was.reflection.blurH || SCENE.reflection.blurV !== was.reflection.blurV,
+                0);
+            // The page under the canvas, and what it shows while the canvas is gone (see #backdrop).
+            document.documentElement.setAttribute('data-scene', id);
+            const img = document.getElementById('backdrop-photo');
+            if (img) img.src = SCENE.photo;         // the same address and mode as the fetch: cached
+            const row = document.getElementById('val-scene');
+            if (row) row.textContent = `${SCENE_ID} (${SCENE_SOURCE})`;
+            const tunePanel = document.getElementById('tune-panel');
+            if (tunePanel && tunePanel.childElementCount) fillTunePanel(tunePanel);
+            refreshSceneUI();
+        }
+
+        // The scene list lights the scene in force, or the one a switch is on its way to.
+        function refreshSceneUI() {
+            const id = sceneSwitchTo || SCENE_ID;
+            document.querySelectorAll('#scene-options .scene-option').forEach(btn => {
+                const on = btn.dataset.scene === id;
+                btn.classList.toggle('active', on);
+                btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
         }
 
         // Puts text on the clipboard; whether it got there. Shared by the debug panel's Copy, the
@@ -10136,8 +10223,17 @@ ${DEBUG_DISTRACT ? `
         }
 
         // The panel: a slider per TUNE_ROWS row the scene has (no sky mask rows for a scene
-        // without one), a swatch per colour, Reset and Copy scene.
+        // without one), a swatch per colour, Reset and Copy scene. Filled again for another scene.
         function buildTunePanel(panel) {
+            // The flock must not take the panel's drags and taps as its own.
+            for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'touchstart', 'touchmove', 'click', 'wheel']) {
+                panel.addEventListener(type, (event) => event.stopPropagation());
+            }
+            fillTunePanel(panel);
+        }
+
+        function fillTunePanel(panel) {
+            panel.replaceChildren();
             const head = document.createElement('div');
             head.id = 'tune-head';
             head.innerHTML = `<span>${SCENE.label}</span><span><button type="button" data-act="reset" title="Back to the values in SCENES">Reset</button> ` +
@@ -10171,17 +10267,13 @@ ${DEBUG_DISTRACT ? `
             head.addEventListener('click', async (event) => {
                 const act = event.target.dataset && event.target.dataset.act;
                 if (act === 'reset') {
-                    tuneScene(JSON.parse(JSON.stringify(SCENE_SHIPPED)));
+                    tuneScene(JSON.parse(JSON.stringify(SCENES_SHIPPED[SCENE_ID])));
                 } else if (act === 'copy') {
                     const copied = await copyText(sceneEntryText());
                     event.target.textContent = copied ? 'Copied' : 'Copy failed';
                     setTimeout(() => { event.target.textContent = 'Copy scene'; }, 1500);
                 }
             });
-            // The flock must not take the panel's drags and taps as its own.
-            for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'touchstart', 'touchmove', 'click', 'wheel']) {
-                panel.addEventListener(type, (event) => event.stopPropagation());
-            }
             refreshTunePanel();
         }
 
@@ -10477,8 +10569,9 @@ ${DEBUG_DISTRACT ? `
                     fogColor: { value: new THREE.Color(SCENE.light.fog) }, // Kinderdijk's warm peach 0xeb7a5b, the colour of its sun; was cloud lavender 0x8C708C
                     fogDensity: { value: FOG_DENSITY }, 
                     uEnvMap: { value: scene.background },
-                    ...(SCENE_LIVE ? { uSceneSun: sceneUniforms.uSceneSun, uSceneAmbient: sceneUniforms.uSceneAmbient,
-                                       uSceneGlow: sceneUniforms.uSceneGlow } : {}),
+                    uSceneSun: sceneUniforms.uSceneSun,
+                    uSceneAmbient: sceneUniforms.uSceneAmbient,
+                    uSceneGlow: sceneUniforms.uSceneGlow,
                     // Glossiness Uniforms (Modify constants at the top of the script to change these)
                     uBodyShininess: { value: BODY_SHININESS },
                     uBodySpecStrength: { value: BODY_SPEC_STRENGTH },
@@ -10934,11 +11027,11 @@ ${DEBUG_DISTRACT ? `
             // The backdrop scene in force (see SCENES; 'scene' above is three's): which, why - its
             // source is 'url', 'user' or 'default' - and its values as tuned so far.
             get sceneChoice()     { return { id: SCENE_ID, source: SCENE_SOURCE, label: SCENE.label, photo: SCENE.photo,
-                                             values: JSON.parse(JSON.stringify(SCENE)) }; },
+                                             switching: sceneSwitchTo, values: JSON.parse(JSON.stringify(SCENE)) }; },
             // The tuning panel from a script: a partial SCENES entry, put on screen as it would
             // be from the panel. Only under ?debug; false otherwise.
             tuneScene: function (patch) { return tuneScene(patch); },
-            // The scene list's choice: stored, then a reload (see switchScene). False when nothing
+            // The scene list's choice, switched in place (see switchScene). False when nothing
             // happens - an unknown scene, the one in force, the wallpaper or TV, a start running.
             setScene: function (id) { return switchScene(id); },
             get birdMesh()        { return birdMesh; },
@@ -13254,27 +13347,6 @@ ${DEBUG_DISTRACT ? `
             renderer.autoClear = true;
         }
 
-        // Another scene, from the scene list or the debug remote. Its values are compiled into the
-        // shaders, so it is stored for this device and the page reloads into it - the same address,
-        // which keeps every other parameter (the app's wallpaperSupported and tv, ?debug). An
-        // address naming a scene would win over the stored one, so that is changed in it; and
-        // where nothing can be stored, the address carries it. Not in the wallpaper or on TV, nor
-        // while the start runs; false when nothing happens.
-        function switchScene(id) {
-            if (!SCENE_UI || startup || id === SCENE_ID || !Object.prototype.hasOwnProperty.call(SCENES, id)) return false;
-            let stored = false;
-            try { localStorage.setItem(SCENE_STORAGE_KEY, id); stored = localStorage.getItem(SCENE_STORAGE_KEY) === id; }
-            catch (e) { /* the address carries it instead */ }
-            const url = new URL(location.href);
-            if (stored && !url.searchParams.has('scene')) {
-                location.reload();
-            } else {
-                url.searchParams.set('scene', id);
-                location.replace(url.href);
-            }
-            return true;
-        }
-
         // The quality row lights the tier in force, or the one a switch is on its way to.
         function refreshQualityUI() {
             const tier = qualitySwitch ? qualitySwitch.tier : QUALITY;
@@ -13885,22 +13957,29 @@ ${DEBUG_DISTRACT ? `
         let backdropPhotoState = 'loading';     // 'ready' once the texture has its image; 'failed'
 
         function loadBackdropPhoto(tex) {
-            const viaImage = () => {
+            decodePhoto(PHOTO_URL).then(({ image, flipY }) => {
+                tex.image = image;
+                tex.flipY = flipY;
+                backdropPhotoState = 'ready';
+            }, () => { backdropPhotoState = 'failed'; });
+        }
+
+        // A photo decoded as above, for the start and for a scene switch: { image, flipY } for
+        // the texture, or a rejection when it cannot load.
+        function decodePhoto(url) {
+            const viaImage = () => new Promise((resolve, reject) => {
                 const photo = new Image();
                 photo.crossOrigin = 'anonymous';
-                photo.onload = () => { tex.image = photo; backdropPhotoState = 'ready'; };
-                photo.onerror = () => { backdropPhotoState = 'failed'; };
-                photo.src = PHOTO_URL;
-            };
-            if (typeof createImageBitmap !== 'function' || typeof fetch !== 'function') { viaImage(); return; }
-            fetch(PHOTO_URL)
+                photo.onload = () => resolve({ image: photo, flipY: true });
+                photo.onerror = reject;
+                photo.src = url;
+            });
+            if (typeof createImageBitmap !== 'function' || typeof fetch !== 'function') return viaImage();
+            return fetch(url)
                 .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
                 .then(blob => createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none' }))
-                .then(bitmap => {
-                    tex.image = bitmap;
-                    tex.flipY = false;      // flipped in the decode; WebGL ignores the flag for a bitmap
-                    backdropPhotoState = 'ready';
-                })
+                // flipped in the decode; WebGL ignores the flag for a bitmap
+                .then(bitmap => ({ image: bitmap, flipY: false }))
                 .catch(viaImage);
         }
 
