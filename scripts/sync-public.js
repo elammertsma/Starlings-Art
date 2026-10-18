@@ -19,7 +19,7 @@ const { applyVersionToHtml } = require('./version');
 const ROOT = path.join(__dirname, '..');
 const PUBLIC = path.join(ROOT, 'public');
 
-const MASTER_FILES = ['starlings_gpu.html', 'Kinderdijk.webp', 'rocky_shore.webp'];
+const MASTER_FILES = ['starlings_gpu.html', 'Kinderdijk.webp', 'waddenzee.webp'];
 
 fs.mkdirSync(PUBLIC, { recursive: true });
 
