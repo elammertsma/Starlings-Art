@@ -211,7 +211,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
-| `?scene=kinderdijk\|shoreline` | Show this backdrop scene, over the one the device has stored. An unknown name is ignored. See "Scenes" below. |
+| `?scene=kinderdijk\|shoreline` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
@@ -229,7 +229,12 @@ shaders, and the horizon, camera and flight box are shared, so every photo must 
 
 The scene is chosen once per load, before any shader is built, because most of its values are compiled
 into them: `?scene=` first, then the device's stored choice (`localStorage` `starlings_scene`), then
-Kinderdijk. The wallpaper goes by its address alone, as it shares the app's storage. Adding a scene means
+Kinderdijk. The settings' top row lists the scenes (not in the wallpaper, nor on TV, whose remote cannot
+reach it); picking one stores it and reloads the page with every other parameter kept, and the reset
+button leaves it alone. The wallpaper goes by its address alone, as it shares the app's storage: "Set as
+Live Wallpaper" passes the scene on screen to the Android wallpaper (`scene` in its preferences, `&scene=`
+in its address), and a wallpaper set before scenes existed stays on Kinderdijk. `starlingsDebug.setScene('shoreline')`
+does what the list does. Adding a scene means
 its `SCENES` entry, its photo in the `<head>` script's `SCENE_PHOTOS`, a 64 × 36 placeholder in the
 `#backdrop` CSS, and shipping the photo: `MASTER_FILES` in `scripts/sync-public.js` and
 `htmlSource.ios.ts` (Android copies every photo beside the HTML itself).

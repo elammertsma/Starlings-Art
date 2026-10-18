@@ -13,11 +13,18 @@ Scenes, on the `shoreline` branch until they reach `dev`: [#66](https://github.c
 
 ### Added
 
-- A second backdrop scene, Shoreline: open sea to the horizon over dark boulders, at
-  `?scene=shoreline` (the settings get a picker in a later change). The birds fly as they do over
+- A second backdrop scene, Shoreline: open sea to the horizon over dark boulders. The birds fly as they do over
   Kinderdijk, which stays the default; the water, the reflection's mask, and the birds' sun, ambient,
   glow and fog are its own, measured on its photo. Nothing stands above its horizon, so it has no sky
   mask, and its final composite reads no photo at all.
+- A Scene row at the top of the settings, under a cloud-and-sun icon: Kinderdijk and Shoreline as a
+  list, dimmed and lit as the quality icons are. The choice is kept on the device, and the reset button
+  leaves it alone. Picking one reloads the page into it, as the scene is compiled into the shaders.
+  `?scene=` names one for a visit. Not in the wallpaper, nor on TV, whose remote cannot reach it.
+- Set as Live Wallpaper takes the scene on screen to the Android wallpaper. A wallpaper set before
+  scenes existed stays on Kinderdijk.
+- The info panel says Shoreline is there, and the privacy page that the scene choice is kept on the
+  device.
 - Under `?debug`, a second button beside the debug panel's opens a scene tuning panel: a slider for each
   of the scene's values, applied as they move, Reset, and Copy scene, which copies them as a `SCENES`
   entry. The two panels take turns. From the console, `starlingsDebug.sceneChoice` and

@@ -72,22 +72,22 @@ class StarlingsWallpaperService : WallpaperService() {
         private var hiddenSince = 0L
 
         private val prefs by lazy { getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
-        private var pendingQualityReload = false
+        private var pendingReload = false
 
         /** Whether the document currently loaded was built for power save. See [buildUrl]. */
         private var loadedPowerSave = false
         private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
 
-        // Re-setting the wallpaper from the app writes new bird-count/quality prefs but does NOT
-        // recreate an already-running engine, so a running page has to pick the change up itself.
-        // A bird count applies live; quality cannot (several of its constants are compiled into
-        // the GPGPU shaders at init - which is why the in-app quality picker reloads too), so
-        // that is the only one worth re-parsing a 660 KB document and recompiling every shader for.
+        // Re-setting the wallpaper from the app writes new prefs but does NOT recreate an
+        // already-running engine, so a running page has to pick the change up itself. A bird
+        // count applies live; quality and scene cannot (both are compiled into the shaders at
+        // init - which is why the in-app scene picker reloads too), so those are worth re-parsing
+        // a 660 KB document and recompiling every shader for.
         private val applyPrefs = Runnable {
             val web = webView ?: return@Runnable
             val birds = prefs.getInt(KEY_BIRDS, 0)
-            if (pendingQualityReload || birds <= 0) {
-                pendingQualityReload = false
+            if (pendingReload || birds <= 0) {
+                pendingReload = false
                 web.loadUrl(buildUrl())
             } else {
                 web.evaluateJavascript(jsSetBirdCount(birds), null)
@@ -96,11 +96,12 @@ class StarlingsWallpaperService : WallpaperService() {
 
         // (Strong field reference required: SharedPreferences holds the listener only weakly.)
         private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key != KEY_BIRDS && key != KEY_QUALITY && key != KEY_SPEED) return@OnSharedPreferenceChangeListener
-            // Quality and speed both bake into the page at load - quality compiles the shaders,
-            // speed sets the physics cadence - so both need the full reload, not a JS call.
-            if (key == KEY_QUALITY || key == KEY_SPEED) pendingQualityReload = true
-            // Both keys are written in one commit, which notifies once per changed key. Coalesce,
+            if (key != KEY_BIRDS && key != KEY_QUALITY && key != KEY_SPEED && key != KEY_SCENE) return@OnSharedPreferenceChangeListener
+            // Quality, speed and scene all bake into the page at load - quality and scene compile
+            // the shaders, speed sets the physics cadence - so they need the full reload, not a JS
+            // call. A scene changed on its own, with the rest as they were, reloads too.
+            if (key == KEY_QUALITY || key == KEY_SPEED || key == KEY_SCENE) pendingReload = true
+            // The keys are written in one commit, which notifies once per changed key. Coalesce,
             // so setting the wallpaper again is one reload rather than a reload plus a stray call.
             mainHandler.removeCallbacks(applyPrefs)
             mainHandler.post(applyPrefs)
@@ -285,8 +286,8 @@ class StarlingsWallpaperService : WallpaperService() {
                 return
             }
 
-            // A fresh build already reads the current prefs, so any quality change is now applied.
-            pendingQualityReload = false
+            // A fresh build already reads the current prefs, so any quality or scene change is now applied.
+            pendingReload = false
             web.loadUrl(buildUrl())
         }
 
@@ -342,20 +343,24 @@ class StarlingsWallpaperService : WallpaperService() {
         }
 
         /**
-         * Asset URL for the current bird-count + quality prefs, and the power state it is built
-         * for - which it records in [loadedPowerSave], so a later change can be spotted.
+         * Asset URL for the current bird-count + quality + speed + scene prefs, and the power state
+         * it is built for - which it records in [loadedPowerSave], so a later change can be spotted.
+         * The scene goes in only as a plain name; the page ignores one it does not know. No scene
+         * pref - a wallpaper set before scenes existed - opens on the page's default, Kinderdijk.
          */
         private fun buildUrl(): String {
             val birds = prefs.getInt(KEY_BIRDS, 0)
             val quality = prefs.getString(KEY_QUALITY, null)
             val speed = prefs.getFloat(KEY_SPEED, 0f)
+            val scene = prefs.getString(KEY_SCENE, null)
             val birdsParam = if (birds > 0) "&birds=$birds" else ""
             val qualityParam = if (!quality.isNullOrEmpty()) "&quality=$quality" else ""
             val speedParam = if (speed > 0f) "&speed=$speed" else ""
+            val sceneParam = if (scene != null && SCENE_NAME.matches(scene)) "&scene=$scene" else ""
             loadedPowerSave = powerSaveActive()
             val powerSaveParam = if (loadedPowerSave) "&powersave=1" else ""
             return "file:///android_asset/starlings_gpu.html" +
-                "?wallpaper=1$birdsParam$qualityParam$speedParam$powerSaveParam"
+                "?wallpaper=1$birdsParam$qualityParam$speedParam$sceneParam$powerSaveParam"
         }
 
         // Guarded so they are harmless on a document that has not defined them yet (about:blank
@@ -391,6 +396,10 @@ class StarlingsWallpaperService : WallpaperService() {
         // The speed slider's multiplier. 0 (or absent) means the user never set one, so the
         // page is left to its own TIME_SCALE_DEFAULT rather than being pinned to 1.0x.
         const val KEY_SPEED = "speed_mult"
+        // The scene it shows (see SCENES in the page): a name such as "shoreline". Absent on a
+        // wallpaper set before scenes existed, which keeps the page's default.
+        const val KEY_SCENE = "scene"
+        private val SCENE_NAME = Regex("[a-z0-9_-]+")
 
         /** Every engine alive in this process. See [StarlingsEngine.evictSurplusPipelines]. */
         private val engines = CopyOnWriteArrayList<StarlingsEngine>()

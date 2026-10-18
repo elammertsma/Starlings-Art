@@ -3,7 +3,7 @@
 ## Features
 [ ] Separate the lower and upper Y bounds so that the top can be soft and the bottom harsher, creating the classic flat-bottomed murmuration.
 [ ] Reduce the slider max to 50k birds and add a flame icon button to the right of the balanced button that toggles the max to 262,144 (enabling stress testing a device). Above the FPS, the text "Stress test!" shoulld appear while a value above 50k is selected. The balanced button still resets to the pretty-birds value but also resets the max to 50k.
-[ ] Make another backdrop with presets for the changed variables and elements (likely the sun position and color, lighting colors, horizon, water level and reflections, and perhaps things like the bird box, camera position, etc.). Actually, maybe don't do this. It's a huge amount of work because so much is fine-tuned to the Kinderdijk background.
+[x] Make another backdrop with presets for the changed variables and elements. DONE as scenes: Shoreline beside Kinderdijk, each an entry in `SCENES` (water, reflection blur and mask, sky mask, light), picked in the settings and passed to the wallpaper, with a `?debug` panel to tune them. The horizon, camera and flight box stay shared, so a new photo must match the horizon.
 
 ## Realism roadmap
 
