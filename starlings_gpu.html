@@ -209,7 +209,7 @@
             display: block;
         }
         /* Unified icon-button styling shared by every overlay button */
-        #bird-toggle, #quality-icon, #speed-toggle, #pretty-toggle, #wallpaper-link, #wallpaper-toggle, #info-toggle, #info-close {
+        #bird-toggle, #scene-icon, #quality-icon, #speed-toggle, #pretty-toggle, #wallpaper-link, #wallpaper-toggle, #info-toggle, #info-close {
             border: none;
             background: none;
             cursor: pointer;
@@ -218,7 +218,7 @@
             align-items: center;
             transition: opacity 0.2s;
         }
-        #bird-toggle, #quality-icon, #info-toggle {
+        #bird-toggle, #scene-icon, #quality-icon, #info-toggle {
             display: flex;
         }
         /* The gauge appears with the bird slider, not on its own - see the speed slider block. */
@@ -226,7 +226,7 @@
             display: none;
             align-items: center;
         }
-        #bird-toggle:hover, #quality-icon:hover, #speed-toggle:hover, #pretty-toggle:hover, #wallpaper-link:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
+        #bird-toggle:hover, #scene-icon:hover, #quality-icon:hover, #speed-toggle:hover, #pretty-toggle:hover, #wallpaper-link:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
             opacity: 1;
         }
         /* The info icon doubles as the secret-mode switch (press and hold): keep the browser's
@@ -252,13 +252,13 @@
             align-items: center;
         }
         /* Unified translucent panel styling shared by the slider container and the info modal */
-        #slider-background, #speed-slider-background, #quality-options, #info-modal {
+        #slider-background, #speed-slider-background, #scene-options, #quality-options, #info-modal {
             background: rgba(255, 216, 184, 0.2);
             backdrop-filter: blur(4px);
             -webkit-backdrop-filter: blur(4px);
             border: 1px solid rgba(255, 216, 184, 0.3);
         }
-        #slider-background, #speed-slider-background, #quality-options {
+        #slider-background, #speed-slider-background, #scene-options, #quality-options {
             padding: 8px 12px;
             align-items: center;
         }
@@ -634,6 +634,35 @@
         .quality-option.active { opacity: 1; }
         /* Custom quality icons: drop-in SVG/PNG art from assets/images/, shown as-is. */
         .q-icon { width: 24px; height: 24px; object-fit: contain; flex: none; }
+        /* Scene: the backdrop scenes (see SCENES), a row at the top of the bottom-left settings,
+           shown with them (see setSettingsRowsVisible). The quality panel's look and width, but
+           a list, one scene's name a line, dimmed the same way: the scene in force at full
+           opacity, the others faded. Built from SCENES by the load handler. */
+        #scene-row {
+            display: none;
+            align-items: center;
+        }
+        #scene-options {
+            width: calc(120px + 2 * 12px + 2px);
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .scene-option {
+            padding: 2px 0;
+            border: none;
+            background: none;
+            cursor: pointer;
+            text-align: left;
+            color: rgba(255, 216, 184, 1.0);
+            font-size: 12px;
+            font-weight: bold;
+            line-height: 20px;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+            opacity: 0.4;
+            transition: opacity 0.15s;
+        }
+        .scene-option:hover { opacity: 0.7; }
+        .scene-option.active { opacity: 1; }
         /* The loading bar (see LOADING_FADE_MS): from the first paint to the first bird, every
            step of the start - the scripts, each shader built, the photo's upload, the device
            probe, the flock's first frame - fills its share. A pill in the middle of the photo in
@@ -794,6 +823,13 @@
         <div id="ui-bottom-left" class="relative z-20 pointer-events-auto flex flex-col items-start justify-start text-left group">
             <div class="flex flex-col gap-2 justify-start text-left items-left w-fit">
                 <div id="fps-counter" class="hidden group-hover:block">FPS: -- <br />Birds: -- </div>
+                <!-- Scene: one button per scene, built from SCENES by the load handler. -->
+                <div id="scene-row" class="flex flex-row gap-2 justify-start items-center">
+                    <span id="scene-icon" title="Change Scene">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-10 h-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"><path d="M12 2v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="M20 12h2"></path><path d="m19.07 4.93-1.41 1.41"></path><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"></path><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"></path></svg>
+                    </span>
+                    <div id="scene-options" class="flex rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" role="group" aria-label="Scene"></div>
+                </div>
                 <!-- Quality: one button per tier, built from QUALITY_MODES by the load handler. -->
                 <div id="quality-row" class="flex flex-row gap-2 justify-start items-center">
                     <span id="quality-icon" title="Change Quality">
@@ -880,7 +916,8 @@
                     murmurations still gather over Dutch cities like my college city of Utrecht on late autumn evenings, 
                     swirling above the rooftops before settling to roost. I used to watch them from my dorm room 20 years 
                     ago and now, living far away and in a wave of nostalgia, I decided to recreate their majestic,
-                    hypnotizing display.
+                    hypnotizing display. For a change of scenery, the settings also offer a rocky <strong>Shoreline</strong>
+                    at sunset as an alternative.
                 </p>
                 <p>
                     <a href="/about" id="about-link">How does this simulation work?</a>
@@ -1059,7 +1096,7 @@
                 <p>
                     There are no cookies, no advertising trackers and no code from other companies
                     running in your browser. Everything the page needs, from the birds to the
-                    photograph of Kinderdijk behind them, comes from Starlings itself, so nobody else
+                    photographs behind them, comes from Starlings itself, so nobody else
                     sees your visit. Nothing is ever sold or shared, because there is nothing to sell
                     or share.
                 </p>
@@ -1094,11 +1131,11 @@
                 <h3>What stays on your device</h3>
                 <p>
                     Starlings remembers your display settings so that it looks the way you left it: the
-                    quality level you chose (or, until you choose one, the level it picked for your
+                    scene you picked, the quality level you chose (or, until you choose one, the level it picked for your
                     device the first time it ran, by timing a few frames of the animation right there
                     on the device), how many birds that timing found each level can fly, so it does
-                    not have to time them again, and in the app the number of birds you picked for your
-                    live wallpaper. They are saved on your own device, in your browser or in the app's
+                    not have to time them again, and in the app the number of birds and the scene you
+                    picked for your live wallpaper. They are saved on your own device, in your browser or in the app's
                     own private storage. They are not tracking cookies, they never leave your device,
                     and clearing your browsing data or uninstalling the app erases them completely.
                 </p>
@@ -1443,6 +1480,9 @@
         if (SCENE_CHOICE.photo && SCENE_CHOICE.photo !== SCENE.photo) {
             console.warn(`Scene ${SCENE_ID}: the <head> script started ${SCENE_CHOICE.photo}, SCENES names ${SCENE.photo}; the photo downloads twice`);
         }
+        // The scene list in the settings: not in the wallpaper, whose scene is its address's, nor
+        // on TV, whose remote cannot reach it (see the D-pad block).
+        const SCENE_UI = !WALLPAPER_MODE && !IS_TV;
         // Under ?debug the scene's compiled-in values are uniforms instead, which the tuning panel
         // moves (see buildTunePanel); everywhere else they stay literals, so the shaders that ship
         // are the same whether or not the panel exists. SCENE_SHIPPED is what Reset goes back to.
@@ -5155,14 +5195,16 @@
             const speedRowEl = document.getElementById('speed-row');
             const speedSliderEl = document.getElementById('speed-slider');
             const speedSliderContainerEl = document.getElementById('speed-slider-container');
-            // The quality row, above the speed slider (see QUALITY_UI).
+            // The quality row, above the speed slider (see QUALITY_UI), and the scene row above it.
             const qualityRowEl = document.getElementById('quality-row');
+            const sceneRowEl = document.getElementById('scene-row');
             // The rows above the bird slider open and close with it.
             const setSettingsRowsVisible = (show) => {
                 if (speedRowEl) speedRowEl.style.display = show ? 'flex' : 'none';
                 if (speedSliderContainerEl) speedSliderContainerEl.style.display = show ? 'flex' : 'none';
                 if (show && speedSliderEl) speedSliderEl.value = speedMultiplier;
                 if (qualityRowEl && QUALITY_UI) qualityRowEl.style.display = show ? 'flex' : 'none';
+                if (sceneRowEl && SCENE_UI) sceneRowEl.style.display = show ? 'flex' : 'none';
             };
 
             if (isMobile && birdChase) {
@@ -5181,7 +5223,7 @@
             if (birdToggle && sliderContainer && birdSlider && birdChase) {
                 birdToggle.addEventListener('click', () => {
                     const isHidden = window.getComputedStyle(sliderContainer).display === 'none';
-                    // The speed and quality rows ride with the bird slider rather than having
+                    // The speed, quality and scene rows ride with the bird slider rather than having
                     // their own toggles: separate disclosure controls for one panel of settings
                     // are controls the user has to discover, and there is nothing to discover.
                     setSettingsRowsVisible(isHidden);
@@ -5220,7 +5262,8 @@
                     
                     const isClickOnSpeed = speedRowEl && speedRowEl.contains(event.target);
                     const isClickOnQuality = qualityRowEl && qualityRowEl.contains(event.target);
-                    if (!isClickInsideSlider && !isClickOnToggle && !isClickOnSpeed && !isClickOnQuality) {
+                    const isClickOnScene = sceneRowEl && sceneRowEl.contains(event.target);
+                    if (!isClickInsideSlider && !isClickOnToggle && !isClickOnSpeed && !isClickOnQuality && !isClickOnScene) {
                         sliderContainer.style.display = 'none';
                         birdChase.style.display = 'flex';
                         setSettingsRowsVisible(false);
@@ -5376,7 +5419,8 @@
                             type: 'setLiveWallpaper',
                             birdCount: Math.round(userBirdCount),
                             quality: QUALITY, // the wallpaper opens with the currently selected mode
-                            speed: speedMultiplier // ...and at the speed the slider is set to
+                            speed: speedMultiplier, // ...at the speed the slider is set to
+                            scene: SCENE_ID // ...and over the scene on screen
                         }));
                     }
                 });
@@ -5408,6 +5452,27 @@
                     qualityOptions.appendChild(btn);
                 });
                 refreshQualityUI();
+            }
+
+            // --- Scene: a button per scene in the settings, above the quality row ---
+            // Not in the wallpaper or on TV (see SCENE_UI). The scene is compiled into the
+            // shaders, so tapping another keeps it for later visits and reloads (see switchScene).
+            const sceneOptions = document.getElementById('scene-options');
+            if (sceneOptions && SCENE_UI) {
+                for (const [key, entry] of Object.entries(SCENES)) {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'scene-option' + (key === SCENE_ID ? ' active' : '');
+                    btn.dataset.scene = key;
+                    btn.textContent = entry.label;
+                    btn.setAttribute('aria-pressed', key === SCENE_ID ? 'true' : 'false');
+                    btn.addEventListener('click', (event) => {
+                        event.stopPropagation();
+                        if (key !== SCENE_ID) switchScene(key);
+                        showUI();
+                    });
+                    sceneOptions.appendChild(btn);
+                }
             }
 
             // --- Android TV / Google TV: D-pad remote control ---
@@ -10872,6 +10937,9 @@ ${DEBUG_DISTRACT ? `
             // The tuning panel from a script: a partial SCENES entry, put on screen as it would
             // be from the panel. Only under ?debug; false otherwise.
             tuneScene: function (patch) { return tuneScene(patch); },
+            // The scene list's choice: stored, then a reload (see switchScene). False when nothing
+            // happens - an unknown scene, the one in force, the wallpaper or TV, a start running.
+            setScene: function (id) { return switchScene(id); },
             get birdMesh()        { return birdMesh; },
             get material()        { return birdMesh && birdMesh.material; },
             get gpuCompute()      { return gpuCompute; },
@@ -13185,6 +13253,27 @@ ${DEBUG_DISTRACT ? `
             renderer.autoClear = true;
         }
 
+        // Another scene, from the scene list or the debug remote. Its values are compiled into the
+        // shaders, so it is stored for this device and the page reloads into it - the same address,
+        // which keeps every other parameter (the app's wallpaperSupported and tv, ?debug). An
+        // address naming a scene would win over the stored one, so that is changed in it; and
+        // where nothing can be stored, the address carries it. Not in the wallpaper or on TV, nor
+        // while the start runs; false when nothing happens.
+        function switchScene(id) {
+            if (!SCENE_UI || startup || id === SCENE_ID || !Object.prototype.hasOwnProperty.call(SCENES, id)) return false;
+            let stored = false;
+            try { localStorage.setItem(SCENE_STORAGE_KEY, id); stored = localStorage.getItem(SCENE_STORAGE_KEY) === id; }
+            catch (e) { /* the address carries it instead */ }
+            const url = new URL(location.href);
+            if (stored && !url.searchParams.has('scene')) {
+                location.reload();
+            } else {
+                url.searchParams.set('scene', id);
+                location.replace(url.href);
+            }
+            return true;
+        }
+
         // The quality row lights the tier in force, or the one a switch is on its way to.
         function refreshQualityUI() {
             const tier = qualitySwitch ? qualitySwitch.tier : QUALITY;
@@ -13987,6 +14076,7 @@ ${DEBUG_DISTRACT ? `
             userBirdCount = PRETTY_BIRDS;
             activeBoids = FPS_CAP_START;    // the governor's cap, as on a device nobody has measured
             updateSliderMax();
+            // The scene stays (SCENE_STORAGE_KEY): it is a choice of view, not a measurement.
             try {
                 localStorage.removeItem(QUALITY_STORAGE_KEY);
                 localStorage.removeItem(QUALITY_AUTO_STORAGE_KEY);
