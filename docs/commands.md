@@ -206,15 +206,15 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 
 | Parameter | Effect |
 |---|---|
-| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors, then the build and the device probe's version (BUILD), the probe's verdict (DEVICE), the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy** puts every row on the clipboard, under a first line naming the build and the probe's version, with the address, browser and screen, for a bug report. Hidden without this — it is a development readout, not part of the piece. |
-| `?timescale=N` | Run the flock N times faster in wall-clock without touching a single force (0.25–4.0, default 1.0 = shipped behaviour exactly). See below. |
+| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: first the build and the probe's version with the time, the address, the browser, the screen and window, and the FPS / Birds readout (which the wallpaper shows nowhere else); then bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors, then the build and the device probe's version (BUILD), the probe's verdict (DEVICE), the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy** puts every row on the clipboard, a line each, for a bug report. Hidden without this — it is a development readout, not part of the piece. |
+| `?timescale=N` | Run the flock N times faster in wall-clock without touching a single force (0.25–4.0, default 1.7; 1.0 is the original clock). See below. |
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
-| `?wallpaper`, `?powersave` | The page as a wallpaper: set by the Android wallpaper engine, or by a site that has the starlings as its background (unleashing.tech's iframe uses `?wallpaper=1`). See "The wallpaper" below. `?powersave` is the engine's alone. |
+| `?wallpaper`, `?powersave` | The page as a wallpaper: set by the Android wallpaper engine, or by a site that has the starlings as its background (unleashing.tech's iframe uses `?wallpaper=1`). On the web it shows `© Eric Lammertsma` bottom right, linking to starlingsart.com. The settings' copy button (above the balance) copies one with the view's quality, flock and speed. See "The wallpaper" below. `?powersave` is the engine's alone. |
 
 ### The start, and the device probe
 
@@ -332,8 +332,9 @@ of the device**, a third left to the page around it:
   down from there as the probe above does;
 - each frame the probe flies draws the flock one and a half times (`WALLPAPER_PROBE_LOAD`: once and
   twice by turns), warm-up and all, at the frame rate the wallpaper draws at — its tier's
-  `wallpaperFps`, never above nine tenths of the screen's rate (`PROBE_SCREEN_PACE`), which the probe
-  times first from the frames' own timestamps — and the flock fits if those frames still keep that
+  `wallpaperFps` in whole refreshes of the screen (below), never above nine tenths of the screen's rate
+  (`PROBE_SCREEN_PACE`), which the probe times first from the frames' own timestamps — and the flock
+  fits if those frames still keep that
   rate. Timing a single drawing could not say so: frames come at the screen's pace however little each
   costs;
 - it times the device as the page's probe does, warm-up and all. It first went easier on the page
@@ -345,11 +346,26 @@ of the device**, a third left to the page around it:
 - what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`). In another
   site's frame the browser keeps that per site, so each site's visitors are measured once.
 
-A wallpaper inside another site's page (an iframe) also draws no faster than 60 fps
-(`WALLPAPER_EMBED_FPS`), whatever its tier's `wallpaperFps` (Ultra's 120 caps nothing on a 60 Hz
-screen). One that is a page of its own, like the Android wallpaper, keeps its tier's rate.
-`starlingsDebug.wallpaper` shows whether it is embedded, the frame rate it draws at and the screen
-rate the probe timed.
+A wallpaper draws at its tier's `wallpaperFps` (Low 30, Medium 40, High 60, Ultra 120) in whole
+refreshes of the screen: each frame comes the nearest whole number of refreshes after the last, the
+larger number on a tie (`wallpaperRefreshes`), so every frame is on screen for as long as the one
+before. On a 144 Hz screen High draws every second refresh, 72 fps; Medium on a 60 Hz screen every
+second, 30 fps; on a 90 Hz one, 45. It used to draw once a frame's interval had passed, which is every
+third refresh of a 144 Hz screen (48 fps for High) and could slip to every second whenever a callback
+ran late. A wallpaper inside another site's page (an iframe) takes 60 fps at most as its rate
+(`WALLPAPER_EMBED_FPS`), whatever its tier's (Ultra's 120 caps nothing on a 60 Hz screen); one that is
+a page of its own, like the Android wallpaper, keeps its tier's. `starlingsDebug.wallpaper` shows
+whether it is embedded, the tier's rate (`fps`), the rate that comes to on this screen (`drawFps`), the
+screen's refresh rate (`refreshFps`) and the one the probe timed (`screenFps`).
+
+On the web a wallpaper shows a small `© Eric Lammertsma` in the bottom-right corner, where the info icon
+would be, linking to starlingsart.com; the Android live wallpaper, a `file://` page, does not. The
+page's settings carry a copy button above the balance (web only — the app has its own live wallpaper
+button), which copies this view's address as a wallpaper's: `?wallpaper=1` with the quality, the flock
+and the speed it is flying (`?quality=`, `?birds=`, and `?speed=` unless it is 1), `?mp=1` if the
+monogram is out, and whatever else the address carries, such as `?timescale=` — so the probe sizes
+nothing and the wallpaper flies what the page did. For a desktop wallpaper app or another site's
+background.
 
 **Switching quality.** The quality buttons (in the settings, above the speed slider) and the TV
 remote's Up/Down switch the tier on the running page — no
@@ -386,8 +402,9 @@ starling cruises near 30.
 
 | `?timescale` | physics rate | `uDelta` | SPANS/S (cruise) |
 |---|---|---|---|
-| 1.0 (default) | 60 Hz | 1.00 | 10 |
+| 1.0 | 60 Hz | 1.00 | 10 |
 | 1.5 | 60 Hz | 1.50 | 15 |
+| 1.7 (default) | 68 Hz | 1.50 | 17 |
 | 2.0 | 80 Hz | 1.50 | 20 |
 | 2.9 | 116 Hz | 1.50 | 29 |
 
@@ -396,6 +413,14 @@ rest with extra physics steps, which is close to linear in GPU cost. It splits t
 coarser integration eventually lets birds pass through thin things: travel per step is 0.28
 wingspans at 1.0 and 0.86 at 2.9, against a collision core of one wingspan that a *closing*
 pair covers twice as fast. `TIME_SCALE_MAX_UDELTA` in the source is that cap.
+
+The steps come at that fixed rate whatever the screen's, so a frame seldom lands on one. Each bird is
+drawn where it is when its frame is seen: carried on along its velocity from the flock's last step, by
+the time since that step (`uAhead` in the bird shader, never more than a step's travel, about a third
+of a wingspan). The flock then moves evenly at any frame rate. It used to be drawn where the last step
+left it, so at 68 steps a second a 60 Hz screen moved it two steps one frame in eight, a 120 Hz one
+moved it on some frames and not on others, and a wallpaper's 48 fps on a 144 Hz screen moved it one
+step or two by turns.
 
 The panel's two **MPH** rows move in opposite directions: you cannot have a life-size bird, a
 real starling's airspeed and one *g* at the same time (three constraints, two free
