@@ -10000,8 +10000,9 @@ ${DEBUG_DISTRACT ? `
             sceneUniforms.uSceneAmbient.value.fromArray(light.ambient);
             sceneUniforms.uSceneGlow.value.fromArray(light.glow);
             sceneUniforms.uReflMask.value.set(refl.yellow[0], refl.yellow[1], refl.lum[0], refl.lum[1]);
-            sceneUniforms.uSkyMaskOn.value = SCENE.skyMask ? 1.0 : 0.0;
-            if (SCENE.skyMask) sceneUniforms.uSkyMask.value.set(SCENE.skyMask.lo, SCENE.skyMask.hi, SCENE.skyMask.cool);
+            const sky = SCENE.skyMask;
+            sceneUniforms.uSkyMaskOn.value = sky ? 1.0 : 0.0;
+            sceneUniforms.uSkyMask.value.set(sky ? sky.lo : 0, sky ? sky.hi : 0, sky ? sky.cool : 0);
         }
 
         function applySceneFog() {
