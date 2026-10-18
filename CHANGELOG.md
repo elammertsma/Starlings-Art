@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+Scenes, on the `shoreline` branch until they reach `dev`: [#66](https://github.com/elammertsma/Starlings-Art/pull/66).
+
 ### Added
 
 - A second backdrop scene, Shoreline: open sea to the horizon over dark boulders, at
