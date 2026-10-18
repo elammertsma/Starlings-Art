@@ -80,8 +80,9 @@ class StarlingsWallpaperService : WallpaperService() {
 
         // Re-setting the wallpaper from the app writes new prefs but does NOT recreate an
         // already-running engine, so a running page has to pick the change up itself. A bird
-        // count applies live; quality and scene cannot (both are compiled into the shaders at
-        // init - which is why the in-app scene picker reloads too), so those are worth re-parsing
+        // count applies live; quality and scene are applied by a reload here (quality is
+        // compiled into the GPGPU shaders at init; the page can switch a scene in place, but the
+        // wallpaper's is changed from the app, out of its sight), so those are worth re-parsing
         // a 660 KB document and recompiling every shader for.
         private val applyPrefs = Runnable {
             val web = webView ?: return@Runnable
