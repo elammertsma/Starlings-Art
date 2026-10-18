@@ -9,6 +9,43 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-10-18
+
+Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starlings-Art/pull/66),
+[#67](https://github.com/elammertsma/Starlings-Art/pull/67) and [#68](https://github.com/elammertsma/Starlings-Art/pull/68).
+
+### Added
+
+- A second backdrop scene, Waddenzee: the Wadden Sea at low tide, still water and wet flats to the
+  horizon. The birds fly as they do over Kinderdijk, which stays the default; the water, the reflection's
+  mask, and the birds' sun, ambient, glow and fog are its own: its reflection's blur and mask tuned on
+  its photo, its light measured on a rocky shore photo it replaced. Nothing stands above its horizon, so it has no sky
+  mask, and its final composite reads no photo at all.
+- A Scene row at the top of the settings, under a cloud-and-sun icon: Kinderdijk and Waddenzee as a
+  list, dimmed and lit as the quality icons are. The choice is kept on the device, and the reset button
+  leaves it alone. Picking one reloads the page into it, as the scene is compiled into the shaders.
+  `?scene=` names one for a visit. Not in the wallpaper, nor on TV, whose remote cannot reach it.
+- Set as Live Wallpaper takes the scene on screen to the Android wallpaper. A wallpaper set before
+  scenes existed stays on Kinderdijk.
+- The info panel says Waddenzee is there, and the privacy page that the scene choice is kept on the
+  device.
+- Under `?debug`, a second button beside the debug panel's opens a scene tuning panel: a slider for each
+  of the scene's values, applied as they move, Reset, and Copy scene, which copies them as a `SCENES`
+  entry. The two panels take turns. From the console, `starlingsDebug.sceneChoice` and
+  `starlingsDebug.tuneScene()`. `?debug`'s panel names the scene in a SCENE row.
+
+### Changed
+
+- Everything tuned to the backdrop photo is gathered into one entry per scene (`SCENES`). Kinderdijk's
+  shaders compile from byte-identical source.
+- The photo starts downloading from the first script in `<head>`, which chooses the scene, instead of a
+  static preload: whichever scene it is, one photo downloads.
+
+### Removed
+
+- The water sliders' wiring, for sliders that no longer exist. Its water height disagreed with the page's
+  (-10 against -26).
+
 ## [0.59.0] - 2026-10-17
 
 ### Added
@@ -248,6 +285,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.60.0]: https://github.com/elammertsma/Starlings-Art/pull/69
 [0.59.0]: https://github.com/elammertsma/Starlings-Art/pull/64
 [0.58.0]: https://github.com/elammertsma/Starlings-Art/pull/62
 [0.57.2]: https://github.com/elammertsma/Starlings-Art/pull/60

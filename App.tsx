@@ -16,7 +16,7 @@ SplashScreen.preventAutoHideAsync();
 // dev/release builds; undefined on web and iOS, so every access is guarded.
 interface LiveWallpaperModule {
   isSupported: boolean;
-  openChooser(birdCount: number, quality: string, speed: number): void;
+  openChooser(birdCount: number, quality: string, speed: number, scene: string): void;
 }
 const LiveWallpaper: LiveWallpaperModule | undefined =
   Platform.OS === 'android' ? (NativeModules.LiveWallpaper as LiveWallpaperModule | undefined) : undefined;
@@ -32,13 +32,15 @@ function handleMessage(event: WebViewMessageEvent) {
     if (msg?.type === 'setLiveWallpaper' && LiveWallpaper) {
       const count = Number(msg.birdCount);
       const quality = typeof msg.quality === 'string' ? msg.quality : '';
-      // 0 means "unset" for all three, so the wallpaper falls back to its own defaults
+      // 0 (or '') means "unset" for all four, so the wallpaper falls back to its own defaults
       // rather than opening at a speed the user never chose.
       const speed = Number(msg.speed);
+      const scene = typeof msg.scene === 'string' ? msg.scene : '';
       LiveWallpaper.openChooser(
         Number.isFinite(count) ? count : 0,
         quality,
         Number.isFinite(speed) && speed > 0 ? speed : 0,
+        scene,
       );
     }
   } catch {

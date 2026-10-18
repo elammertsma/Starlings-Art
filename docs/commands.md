@@ -206,20 +206,53 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 
 | Parameter | Effect |
 |---|---|
-| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: first the build and the probe's version with the time, the address, the browser, the screen and window, and the FPS / Birds readout (which the wallpaper shows nowhere else); then bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors, then the build and the device probe's version (BUILD), the probe's verdict (DEVICE), the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy** puts every row on the clipboard, a line each, for a bug report. Hidden without this — it is a development readout, not part of the piece. |
+| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: first the build and the probe's version with the time, the address, the browser, the screen and window, and the FPS / Birds readout (which the wallpaper shows nowhere else); then bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors, then the build and the device probe's version (BUILD), the probe's verdict (DEVICE), the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy** puts every row on the clipboard, a line each, for a bug report. Beside it, the scene tuning panel's button (a palette): see "Scenes" below. The two panels share the corner, one at a time. Hidden without this — it is a development readout, not part of the piece. |
 | `?timescale=N` | Run the flock N times faster in wall-clock without touching a single force (0.25–4.0, default 1.7; 1.0 is the original clock). See below. |
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
+| `?scene=kinderdijk\|waddenzee` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
 | `?wallpaper`, `?powersave` | The page as a wallpaper: set by the Android wallpaper engine, or by a site that has the starlings as its background (unleashing.tech's iframe uses `?wallpaper=1`). On the web it shows `© Eric Lammertsma` bottom right, linking to starlingsart.com. The settings' copy button (above the balance) copies one with the view's quality, flock and speed. See "The wallpaper" below. `?powersave` is the engine's alone. |
 
+### Scenes
+
+The backdrop photo and everything tuned to it is a scene: an entry in `SCENES` in `starlings_gpu.html`
+(Kinderdijk, the default, and Waddenzee). Each holds the water plane the reflections are drawn on, the
+reflection's blur and the mask that keeps it to the bright water, the sky mask that hides the flock
+behind dark shapes above the horizon (or none — Waddenzee has nothing standing there), and the birds'
+sun, ambient, glow and fog. The birds fly the same in every scene: nothing in a scene reaches the flight
+shaders, and the horizon, camera and flight box are shared, so every photo must put its horizon about
+0.8125 of the way down.
+
+The scene is chosen once per load, before any shader is built, because most of its values are compiled
+into them: `?scene=` first, then the device's stored choice (`localStorage` `starlings_scene`), then
+Kinderdijk. The settings' top row lists the scenes (not in the wallpaper, nor on TV, whose remote cannot
+reach it); picking one stores it and reloads the page with every other parameter kept, and the reset
+button leaves it alone. The wallpaper goes by its address alone, as it shares the app's storage: "Set as
+Live Wallpaper" passes the scene on screen to the Android wallpaper (`scene` in its preferences, `&scene=`
+in its address), and a wallpaper set before scenes existed stays on Kinderdijk. `starlingsDebug.setScene('waddenzee')`
+does what the list does. Adding a scene means
+its `SCENES` entry, its photo in the `<head>` script's `SCENE_PHOTOS`, a 64 × 36 placeholder in the
+`#backdrop` CSS, and shipping the photo: `MASTER_FILES` in `scripts/sync-public.js` and
+`htmlSource.ios.ts` (Android copies every photo beside the HTML itself).
+
+**Tuning one.** Under `?debug`, the palette button beside the debug panel's opens a slider for each of
+the scene's values, applied as they move: under `?debug` the compiled-in ones are uniforms instead (the
+shipped shaders keep their literals, so they are the same with or without the panel), and the blur, which
+is the water shader's loop bounds, rebuilds the water reflection once the slider rests. **Copy scene**
+puts the values on the clipboard as a `SCENES` entry to paste over the old one; **Reset** goes back to it.
+From the console: `starlingsDebug.sceneChoice` for the scene, why it was chosen (`url`, `user` or
+`default`) and its values, and `starlingsDebug.tuneScene({ water: { tilt: 9 } })` for what a slider does.
+
 ### The start, and the device probe
 
-**The start.** The sunset is on screen from the first paint: a 64 × 36 thumbnail of the photo inlined
-in the page's CSS, blurred by the SVG it sits in (552 bytes), with the photo itself (`#backdrop-photo`)
+**The start.** The first script in `<head>` chooses the scene (see "Scenes" below) and starts its photo
+downloading at high priority, before the stylesheet, so whichever scene it is, one photo downloads. The
+sunset is on screen from the first paint: a 64 × 36 thumbnail of the scene's photo inlined in the page's
+CSS, blurred by the SVG it sits in (about 550 bytes each), with the photo itself (`#backdrop-photo`)
 fading in over it once it has downloaded and decoded, off the main thread. WebGL draws that same
 download: it fetches it as a blob — from the HTTP cache the page's `<img>` and preload fill, so the
 browser fetches it from the network once — and decodes it off the main thread with `createImageBitmap`,
