@@ -9,14 +9,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
-Scenes, on the `shoreline` branch until they reach `dev`: [#66](https://github.com/elammertsma/Starlings-Art/pull/66), [#67](https://github.com/elammertsma/Starlings-Art/pull/67).
+## [0.60.0] - 2026-10-18
+
+Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starlings-Art/pull/66),
+[#67](https://github.com/elammertsma/Starlings-Art/pull/67) and [#68](https://github.com/elammertsma/Starlings-Art/pull/68).
 
 ### Added
 
 - A second backdrop scene, Waddenzee: the Wadden Sea at low tide, still water and wet flats to the
   horizon. The birds fly as they do over Kinderdijk, which stays the default; the water, the reflection's
-  mask, and the birds' sun, ambient, glow and fog are its own (first measured on a rocky shore photo it
-  replaced, and not yet retuned). Nothing stands above its horizon, so it has no sky
+  mask, and the birds' sun, ambient, glow and fog are its own: its reflection's blur and mask tuned on
+  its photo, its light measured on a rocky shore photo it replaced. Nothing stands above its horizon, so it has no sky
   mask, and its final composite reads no photo at all.
 - A Scene row at the top of the settings, under a cloud-and-sun icon: Kinderdijk and Waddenzee as a
   list, dimmed and lit as the quality icons are. The choice is kept on the device, and the reset button
@@ -282,6 +285,7 @@ Scenes, on the `shoreline` branch until they reach `dev`: [#66](https://github.c
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.60.0]: https://github.com/elammertsma/Starlings-Art/pull/69
 [0.59.0]: https://github.com/elammertsma/Starlings-Art/pull/64
 [0.58.0]: https://github.com/elammertsma/Starlings-Art/pull/62
 [0.57.2]: https://github.com/elammertsma/Starlings-Art/pull/60
