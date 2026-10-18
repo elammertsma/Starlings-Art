@@ -107,10 +107,10 @@ an A/B rig: each entry is a patch applied to a scratch copy of the sim. **Change
 variant.** The jitter hunt compared five and found four made no difference while one accounted
 for nearly all of it — only visible because they were isolated.
 
-Give it enough time. A cold start simulates the whole flock from the first step
-(`START_AT_FULL_COUNT`) and only fades the birds in over `START_REVEAL_SECONDS`, but its first
-few seconds are the start-up cluster relaxing, and a count change through the slider or the
-frame-rate governor still ramps the bird count - both read worse than the settled state.
+Give it enough time. A cold start goes live at 250 birds (`STARTING_BIRDS`) and grows from there
+while they fade in over `START_REVEAL_SECONDS`, its first few seconds are the start-up cluster
+relaxing, and a count change through the slider or the frame-rate governor still ramps the bird
+count - all read worse than the settled state.
 
 **If Chrome will not start**, pass its flags through `STARLINGS_CHROME_FLAGS` rather than
 editing the tool — a container running as root needs `--no-sandbox`, a machine with no GPU
@@ -139,6 +139,19 @@ sub-flocks and strays, with screenshots. Variants are constants-only patches in
 `summarize.mjs` tabulates it. Built for the edge-sharpness research in
 [FLOCK_EDGES.md](FLOCK_EDGES.md); see `tools/flock-metrics/README.md` for the metric definitions.
 
+`flock-metrics/coldstart.mjs` watches a cold start itself: it holds the virtual clock so samples land
+at exact times after the go-live, and reports how organised the flock is at each as it fades in and
+grows, for any starting count, flock and device - including the old start (`--old`, the flock grown
+from one bird) as the yardstick for chaos. **Measure with `--pivot screen`** unless you mean
+otherwise: what a visitor gets is a flock tuned against the screen's pretty count, and a small flock
+behaves very differently against that than against its own count. `flock-metrics/probe.mjs` checks
+the page's device probe (`DEVICE_PROBE`): the probe times real frames, which SwiftShader cannot stand
+in for, so this tool describes a device by a frame-cost model, patches the probe's timer to return
+it, and runs everything else for real - the tiers it steps through (each a live switch, timed in
+turn), and the cap it sets when even Low cannot fly the pretty flock. Both are in `tools/flock-metrics/README.md`, with what they
+found. The harness loads pages with `?probe=0` unless a tool asks for the probe, so the other tools
+keep their deterministic spawn.
+
 `flock-metrics/distraction.mjs` answers the one question about a distracted bird that reading the
 code cannot: **does an initiator fly where it was told?** The bank split resolves a steering
 command in the bird's own frame — the sideways part becomes a roll, lagged by
@@ -156,7 +169,7 @@ same window for every kick, because the flock has vertical churn of its own and 
 pitch in isolation says nothing. That control is what showed the initiators were *not* pitching
 more than their neighbours — the horizontal turn was simply missing.
 
-## Three rules that are easy to get wrong
+## Five rules that are easy to get wrong
 
 **1. `tools/lib/pose-model.js` is a hand-transcribed mirror of the shaders. Update it in the
 same commit as `birdPoseFS` or `birdVS`.** Constants flow through automatically — they are
@@ -180,6 +193,49 @@ the median is ~0.29–0.47. `measure-live.js` deliberately opens a visible windo
 **3. The server serves `dist/`.** Editing `starlings_gpu.html` changes nothing you can see until
 `node scripts/build-web.js` runs. `shoot.js` and `measure-live.js` do it for you; if you point a
 browser at `localhost:8080` yourself, do it manually.
+
+**4. SwiftShader computes `sin` exactly; a real GPU does not.** A GPU evaluates `sin(x)` by
+wrapping `x` to whole turns in fp32 first, so a large argument keeps only its top few bits. The
+classic `fract(sin(id * 12.9898) * 43758.5453)` hash on a spawn ID therefore collapses on hardware:
+emulated, birds 40,000-65,535 got 61 distinct wingbeat phases between them - crowds of hundreds
+beating and resting in lockstep - and the birds parked past the live count landed on 33 donors
+instead of ~4,000. Every headless run, on SwiftShader, looks fine either way. Key per-bird
+randomness off `idHash` (`ID_HASH_GLSL` in the sim) or keep the argument small the way the velocity
+shader's `idSeed` does. To see what hardware would, wrap the argument the way its GPU does in a
+scratch copy: `sin(fract(x * 0.15915494) * 6.2831853)`.
+
+**5. A sampler must be highp, or a phone reads the texture at half precision.** three r128 heads a
+shader with precision statements for float and int only, so its samplers keep GLSL ES's default,
+lowp, and a texture lookup returns values at its sampler's precision. SwiftShader and desktop GPUs
+compute everything at fp32 whatever the qualifier says, so no headless run and no PC, Chrome's mobile
+emulation included, ever shows it. An Adreno 740 takes it literally: it read the RGBA32F flock state
+at half precision, which holds whole numbers exactly only to 2,048 and nothing past 65,504. Spawn IDs
+above 2,048 rounded onto their neighbours, so `?debug`'s FLOCK row counted exactly as many unique
+birds as there are half-precision values below the count (4,231 of 9,269). At the cap every ID past
+65,504, the parked tail included, saturated to bird #65504: tens of thousands of copies parked on one
+donor, bursting out as one tight clump with their wings beating in step.
+`ShaderMaterial.prototype.onBeforeCompile` now puts `precision highp sampler2D` at the top of every
+ShaderMaterial; a material with an `onBeforeCompile` of its own has to do the same. To see what such
+a GPU does, round every texture read in a scratch copy, right after three's `precision highp int;`
+line:
+
+```glsl
+vec4 _h16(vec4 v) {
+    v = clamp(v, -65504.0, 65504.0);
+    return vec4(unpackHalf2x16(packHalf2x16(v.xy)), unpackHalf2x16(packHalf2x16(v.zw)));
+}
+#define texture(s, c) _h16(texture(s, c))
+#define texelFetch(s, c, l) _h16(texelFetch(s, c, l))
+```
+
+On a device, `?debug` checks it. PRECISION reads a float texture back the way the position and
+velocity shaders read the flock (`texture2D` at texel centres): through a sampler declared the way
+ours are, which has to read `ours exact`, and through an explicitly lowp one for comparison, where
+`lowp 2049 -> 2048` means the GPU reads a lowp sampler at half precision. Read with `texelFetch`
+instead, a lowp sampler came back exact on the same Adreno 740 that rounded the flock, so the probe
+reads the way the flock is read. FLOCK checks that every live spawn ID is present once (`dup`,
+`lost`), finite, and inside the draw, and names the most-copied bird: duplicates from `#2048` up are
+IDs read at half precision.
 
 ---
 

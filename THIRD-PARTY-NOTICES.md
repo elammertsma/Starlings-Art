@@ -10,11 +10,15 @@ these components are governed solely by their respective licenses.
 | three.js | [assets/vendor/three.min.js](assets/vendor/three.min.js) | MIT | © 2010–present three.js authors |
 | GPUComputationRenderer (three.js examples) | [assets/vendor/GPUComputationRenderer.js](assets/vendor/GPUComputationRenderer.js) | MIT | © 2010–present three.js authors |
 | Reflector (three.js examples) | [assets/vendor/Reflector.js](assets/vendor/Reflector.js) | MIT | © 2010–present three.js authors |
-| Tailwind CSS | [assets/vendor/tailwind.cdn.js](assets/vendor/tailwind.cdn.js) | MIT | © Tailwind Labs, Inc. and contributors |
-| Lucide | [assets/vendor/lucide.min.js](assets/vendor/lucide.min.js) | ISC | © Lucide Contributors |
+| Tailwind CSS | [assets/vendor/tailwind.css](assets/vendor/tailwind.css) | MIT | © Tailwind Labs, Inc. and contributors |
+| Lucide | icon paths inlined in [starlings_gpu.html](starlings_gpu.html) | ISC | © Lucide Contributors |
 
 The original license headers are retained within each vendored file. Refer to
 each upstream project for the full license text.
+
+Lucide is no longer bundled as a library: the icons this project uses
+are inlined into the HTML as SVG, taken verbatim from `lucide@0.344.0`. The
+path data remains Lucide's work under the ISC license reproduced below.
 
 ## MIT License
 

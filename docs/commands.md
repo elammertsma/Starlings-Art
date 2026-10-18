@@ -83,13 +83,13 @@ it from getting worse:
 - **R8** is on for release builds (`enableProguardInReleaseBuilds` in [`app.json`](../app.json)),
   with a keep rule for `com.starlings.app.**` because the live wallpaper's classes are
   reached by name rather than by a call R8 can trace. **Smoke-test a release build on a
-  device after touching the native code** — set the wallpaper, open the quality menu.
+  device after touching the native code** — set the wallpaper, switch the quality.
 - **Asset requires are platform-split** — see [`htmlSource.ios.ts`](../htmlSource.ios.ts)
   and the README. Android must never `require()` the HTML or the photo; it already ships
   them via the plugin, and Metro would happily bundle a second copy.
 
-Further levers, in rough order of payoff: subset `vendor/lucide.min.js` (317 KB for 12
-icons), swap `vendor/three.min.js` (603 KB) for a tree-shaken build, or enable
+Further levers, in rough order of payoff: swap `vendor/three.min.js` (603 KB) for a
+tree-shaken build, or enable
 `enableShrinkResourcesInReleaseBuilds` (small win here — the app has few Android
 resources — and it can strip resources that are only looked up by name, so verify before
 shipping).
@@ -119,7 +119,7 @@ These are wired through [`app.config.js`](../app.config.js) into `versionName`/`
 
 | Command | Description |
 |---|---|
-| `npm run vendor` | Download the JS libraries (Three.js, lucide, Reflector, GPUComputationRenderer) into `assets/vendor/` |
+| `npm run vendor` | Download the JS libraries (Three.js, Reflector, GPUComputationRenderer) into `assets/vendor/` |
 | `npm run build:css` | Recompile `assets/vendor/tailwind.css` from the classes used in the HTML |
 
 > The HTML loads its libraries from local `vendor/<file>` paths on **all** platforms — no third-party CDNs on web or Android — which removes the cross-origin download waterfall and the in-browser Tailwind compile from page load. `assets/vendor/` is committed so builds are reproducible:
@@ -206,14 +206,214 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 
 | Parameter | Effect |
 |---|---|
-| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors. Hidden without this — it is a development readout, not part of the piece. |
-| `?timescale=N` | Run the flock N times faster in wall-clock without touching a single force (0.25–4.0, default 1.0 = shipped behaviour exactly). See below. |
+| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: first the build and the probe's version with the time, the address, the browser, the screen and window, and the FPS / Birds readout (which the wallpaper shows nowhere else); then bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors, then the build and the device probe's version (BUILD), the probe's verdict (DEVICE), the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy** puts every row on the clipboard, a line each, for a bug report. Beside it, the scene tuning panel's button (a palette): see "Scenes" below. The two panels share the corner, one at a time. Hidden without this — it is a development readout, not part of the piece. |
+| `?timescale=N` | Run the flock N times faster in wall-clock without touching a single force (0.25–4.0, default 1.7; 1.0 is the original clock). See below. |
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
+| `?scene=kinderdijk\|waddenzee` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
+| `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
-| `?wallpaper`, `?powersave` | Set by the Android wallpaper engine; not meant to be typed by hand |
+| `?wallpaper`, `?powersave` | The page as a wallpaper: set by the Android wallpaper engine, or by a site that has the starlings as its background (unleashing.tech's iframe uses `?wallpaper=1`). On the web it shows `© Eric Lammertsma` bottom right, linking to starlingsart.com. The settings' copy button (above the balance) copies one with the view's quality, flock and speed. See "The wallpaper" below. `?powersave` is the engine's alone. |
+
+### Scenes
+
+The backdrop photo and everything tuned to it is a scene: an entry in `SCENES` in `starlings_gpu.html`
+(Kinderdijk, the default, and Waddenzee). Each holds the water plane the reflections are drawn on, the
+reflection's blur and the mask that keeps it to the bright water, the sky mask that hides the flock
+behind dark shapes above the horizon (or none — Waddenzee has nothing standing there), and the birds'
+sun, ambient, glow and fog. The birds fly the same in every scene: nothing in a scene reaches the flight
+shaders, and the horizon, camera and flight box are shared, so every photo must put its horizon about
+0.8125 of the way down.
+
+The scene is chosen once per load, before any shader is built, because most of its values are compiled
+into them: `?scene=` first, then the device's stored choice (`localStorage` `starlings_scene`), then
+Kinderdijk. The settings' top row lists the scenes (not in the wallpaper, nor on TV, whose remote cannot
+reach it); picking one stores it and reloads the page with every other parameter kept, and the reset
+button leaves it alone. The wallpaper goes by its address alone, as it shares the app's storage: "Set as
+Live Wallpaper" passes the scene on screen to the Android wallpaper (`scene` in its preferences, `&scene=`
+in its address), and a wallpaper set before scenes existed stays on Kinderdijk. `starlingsDebug.setScene('waddenzee')`
+does what the list does. Adding a scene means
+its `SCENES` entry, its photo in the `<head>` script's `SCENE_PHOTOS`, a 64 × 36 placeholder in the
+`#backdrop` CSS, and shipping the photo: `MASTER_FILES` in `scripts/sync-public.js` and
+`htmlSource.ios.ts` (Android copies every photo beside the HTML itself).
+
+**Tuning one.** Under `?debug`, the palette button beside the debug panel's opens a slider for each of
+the scene's values, applied as they move: under `?debug` the compiled-in ones are uniforms instead (the
+shipped shaders keep their literals, so they are the same with or without the panel), and the blur, which
+is the water shader's loop bounds, rebuilds the water reflection once the slider rests. **Copy scene**
+puts the values on the clipboard as a `SCENES` entry to paste over the old one; **Reset** goes back to it.
+From the console: `starlingsDebug.sceneChoice` for the scene, why it was chosen (`url`, `user` or
+`default`) and its values, and `starlingsDebug.tuneScene({ water: { tilt: 9 } })` for what a slider does.
+
+### The start, and the device probe
+
+**The start.** The first script in `<head>` chooses the scene (see "Scenes" below) and starts its photo
+downloading at high priority, before the stylesheet, so whichever scene it is, one photo downloads. The
+sunset is on screen from the first paint: a 64 × 36 thumbnail of the scene's photo inlined in the page's
+CSS, blurred by the SVG it sits in (about 550 bytes each), with the photo itself (`#backdrop-photo`)
+fading in over it once it has downloaded and decoded, off the main thread. WebGL draws that same
+download: it fetches it as a blob — from the HTTP cache the page's `<img>` and preload fill, so the
+browser fetches it from the network once — and decodes it off the main thread with `createImageBitmap`,
+flipped as three would flip it, so its upload is a copy rather than a second decode on the main thread
+(~0.3 s under software GL). Where that is not available (no `createImageBitmap` options, or no `fetch` for
+a `file://` page) it is an Image of the same address, as before. The loading bar is up in the same first paint, creeping on in CSS while the
+scripts download; the script takes it over where it has got to, and lets a frame reach the screen
+before `init()` holds the main thread.
+
+Then everything that takes the main thread for more than a moment gets a frame of its own and its
+stretch of the bar (`STARTUP_STEPS`, run by `stepStartup()` from `animate()`): each shader program the
+first frames would otherwise build all at once — the flight, sort and pose passes, the birds, the sun
+maps, the trail, the water, the blur and composite, the followers' state pass — then the photo's upload
+(waiting for its download and decode up to `PHOTO_WAIT_MS`, 4 s, then going on without it), then the
+first frame drawn, which builds three's own program for the photo; a step with nothing to build takes no
+frame.
+
+Building a program through three holds the page until the driver has finished it, and those steps held
+it for over a second — with Chrome's GPU process, which draws every page in the window, held up with
+them, so a site with the starlings as its background froze while they started. Where the browser
+compiles in the background (`KHR_parallel_shader_compile`), the start's first step (`stepPrebuild`)
+compiles all of them there first, on the driver's threads, and the steps after it build each through
+three from the driver's program cache. It gets the exact source three will build from a twin of each
+material: the same flags and defines, built the same way, with shaders that do nothing, whose source
+less its own shaders is the prefix three adds. `starlingsDebug.loading.prebuild` counts the programs
+compiled ahead and how many three then built from exactly that source (all of them, on every tier, in
+the headless checks). Without the extension the steps build them as before.
+Then the device probe, when there is one (below), and the go-live: the starting flock is spawned and
+the spatial sort's one full sweep runs, under the bar, in a frame drawn with the flock still invisible.
+The bar runs out and fades, and the flock flies from when it has gone. Nothing is left for the frames
+after it: no shader builds, no upload, no sweep. The same sequence runs again, with the bar, after a
+lost GPU context is restored, and when the reset button measures the device again (below).
+
+The flock goes live as an organised cluster of 250 birds (`STARTING_BIRDS`, on every device and in
+every mode) and grows to its count from that moment at the rate the original start did: 50 birds/s,
+then 20% of the flock per second. The 250 fade in bird by
+bird, scattered through the flock, over the five seconds after the bar has gone (`START_REVEAL_SECONDS`),
+timed by the frames drawn so a slow first frame cannot skip any of it; the birds the growth adds fade in
+at its edge, so nothing waits for the reveal. While it grows it is tuned as the flock it is growing into
+(`START_TUNED_AS_TARGET`) — bird size, neighbour radii and speed are those of its final count — because
+a 250-bird flock tuned for its own size, far below the screen's pretty count, loses its local
+alignment within seconds.
+
+**The device probe.** On a run that has something to decide, the start runs it once the shaders are
+built and the photo is up: the sim flies this device's frames at the screen's pretty flock, one per
+animation frame and offscreen, so the sky stays empty and the loading bar fills as it goes; the
+go-live follows it, and the first birds fade in once the bar has gone. It times them as the loop runs
+them: frames are read back only at the end of a window (eight frames), so the CPU and the GPU overlap
+as they do in the loop, and a window is timed from the start of its first frame. Reading every frame
+back, as it did before `DEVICE_PROBE_VERSION` 3, ran the two one after the other and picked tiers
+below what a phone could fly; timing each window from the readback before it, as it did before 4, also
+counted the GPU idling until that frame, up to 2 ms a frame at 60 Hz. A count is flown untimed first,
+in windows read back but not timed, so the GPU never falls more than a window behind, and costs its
+fastest timed window. The untimed stretch is 1.5 s for the first count of a page's load
+(`DEVICE_PROBE_COLD_WARM_MS`): the device comes to it from idle, with the page still loading, and with
+0.3 s a phone timed its first load before it had clocked up and picked Medium, where a reload after
+clearing its data picked High. Waiting first would not help: an idle GPU clocks down. A tier's first
+count otherwise (a recalibration, a step down) warms for 0.3 s, a second count for 80 ms. Nothing is
+decided during a warm-up, and a count needs two timed windows before one far over budget ends it: after
+a step down, with the GPU idle while the new tier compiled, a phone's first window took twice what its
+next did. The pretty flock always applies; the probe only decides what gives way if the device cannot
+fly it:
+
+- **the quality tier, on a device's first run** — if the pretty flock does not hold 50 fps
+  (`DEVICE_PROBE_FPS`, the governor's own floor), the probe switches, live, to the next tier down and
+  times that one too, a tier at a time down to Low, so it ends on the highest tier that fits. It used
+  to jump straight to the tier a cost model expected to fit, scaled from the one tier it had timed, and
+  it never steps back up: a phone's wallpaper timed High before its GPU had clocked up and went
+  straight to Low, past a Medium that fitted. The tier it ends on is stored (`starlings_quality_auto`
+  in localStorage), and later runs open on it. A tier picked with the quality buttons or passed as
+  `?quality=` always wins and is never changed;
+- **the bird count, only when the tier cannot give** — Low, or a tier the visitor chose: the
+  frame-rate governor's cap is set to what does hold 50 fps (never below `MIN_BIRDS`, 250, which is
+  also the governor's own floor and the bird slider's), so the flock grows only that far.
+
+Either way the governor's cap starts at what the probe timed — the pretty flock, or the cap — not at
+its default for an unmeasured device (a tenth of the maximum, 6,554 on a phone), so the flock grows
+straight there instead of waiting for the governor to climb.
+
+What it finds is stored with the tier: per tier, the pretty flock it timed and the cap, if it needed
+one. A later run on that tier with a screen no more than a tenth bigger has nothing to decide, so it
+skips the probe, applying the stored cap (the bar still shows the rest of the start). A tier chosen
+with the quality buttons, or a bigger screen, is timed once more the next time the page loads.
+
+**The reset button** (the balance, beside the bird slider) hands everything back to the probe: the
+flock fades out, the tier goes back to the platform's default, the visitor's choice and what the probe
+stored are forgotten, and the probe measures the device again behind the loading bar, as on a first
+visit. The speed and the screen's pretty flock are reset with it, and the flock starts again once it
+is done. From the console: `starlingsDebug.recalibrate()`.
+
+Open the console for its one-line verdict (`Starlings device probe (…)`), or `?debug` for the DEVICE
+row; `starlingsDebug.deviceProbe` has each tier it timed (`steps`), or `stored: true` on a run that
+took an earlier one's result, with the build that timed it (the DEVICE row's `stored … by …`), and
+`starlingsDebug.loading` the bar and the start's step in progress. The BUILD row, and the first line
+of what **Copy** copies, name the app's version and the probe's (`DEVICE_PROBE_VERSION`). A copy the
+build has not stamped, such as the source file itself, keeps the placeholder `Version 0.0.0 build 0`
+and reads as `unknown build`.
+It never resizes an explicit
+`?birds=N` flock, so with both `?birds=` and `?quality=` in the URL it does not run at all — the Android
+wallpaper's URL always has both. To see a first run again, clear the site's storage (or run
+`localStorage.removeItem('starlings_quality_auto')` and `localStorage.removeItem('starlings_quality')`)
+and reload.
+
+**The wallpaper.** With `?wallpaper` the page has no controls and no frame-rate governor: its flock is
+`?birds=N`, or the screen's pretty flock. A wallpaper whose URL names neither the tier nor the flock —
+a site's background, such as unleashing.tech's `?wallpaper=1` — is sized by the probe for **two thirds
+of the device**, a third left to the page around it:
+
+- it opens on High — a tier lower than the page on a desktop, the page's own on a phone — and steps
+  down from there as the probe above does;
+- each frame the probe flies draws the flock one and a half times (`WALLPAPER_PROBE_LOAD`: once and
+  twice by turns), warm-up and all, at the frame rate the wallpaper draws at — its tier's
+  `wallpaperFps` in whole refreshes of the screen (below), never above nine tenths of the screen's rate
+  (`PROBE_SCREEN_PACE`), which the probe times first from the frames' own timestamps — and the flock
+  fits if those frames still keep that
+  rate. Timing a single drawing could not say so: frames come at the screen's pace however little each
+  costs;
+- it times the device as the page's probe does, warm-up and all. It first went easier on the page
+  around it, resting between its windows, drawing only every other frame of its warm-up, and ending a
+  count early where a warm-up window 0.3 s in took three times a frame's budget. But a phone's GPU
+  clocks down whenever it rests and has not clocked up by then: an Adreno 740 timed that way came out
+  at Low, a tier below the Medium that fitted. A step down compiles the new tier's flight shader in the
+  background first;
+- what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`). In another
+  site's frame the browser keeps that per site, so each site's visitors are measured once.
+
+A wallpaper draws at its tier's `wallpaperFps` (Low 30, Medium 40, High 60, Ultra 120) in whole
+refreshes of the screen: each frame comes the nearest whole number of refreshes after the last, the
+larger number on a tie (`wallpaperRefreshes`), so every frame is on screen for as long as the one
+before. On a 144 Hz screen High draws every second refresh, 72 fps; Medium on a 60 Hz screen every
+second, 30 fps; on a 90 Hz one, 45. It used to draw once a frame's interval had passed, which is every
+third refresh of a 144 Hz screen (48 fps for High) and could slip to every second whenever a callback
+ran late. A wallpaper inside another site's page (an iframe) takes 60 fps at most as its rate
+(`WALLPAPER_EMBED_FPS`), whatever its tier's (Ultra's 120 caps nothing on a 60 Hz screen); one that is
+a page of its own, like the Android wallpaper, keeps its tier's. `starlingsDebug.wallpaper` shows
+whether it is embedded, the tier's rate (`fps`), the rate that comes to on this screen (`drawFps`), the
+screen's refresh rate (`refreshFps`) and the one the probe timed (`screenFps`).
+
+On the web a wallpaper shows a small `© Eric Lammertsma` in the bottom-right corner, where the info icon
+would be, linking to starlingsart.com; the Android live wallpaper, a `file://` page, does not. The
+page's settings carry a copy button above the balance (web only — the app has its own live wallpaper
+button), which copies this view's address as a wallpaper's: `?wallpaper=1` with the quality, the flock
+and the speed it is flying (`?quality=`, `?birds=`, and `?speed=` unless it is 1), `?mp=1` if the
+monogram is out, and whatever else the address carries, such as `?timescale=` — so the probe sizes
+nothing and the wallpaper flies what the page did. For a desktop wallpaper app or another site's
+background.
+
+**Switching quality.** The quality buttons (in the settings, above the speed slider) and the TV
+remote's Up/Down switch the tier on the running page — no
+reload, and the flock flies on — with a short crossfade from the old tier's last frame
+(`QUALITY_FADE_MS`). A tier with another `maxChecks` needs its own velocity shader. Where the browser
+has `KHR_parallel_shader_compile`, the ones the start did not build are compiled in the background
+once the flock is flying, one at a time, so even a tier's first switch commits within a frame or two.
+A switch that comes before its shader is ready waits for it with the old tier still flying (the
+buttons show the new tier at once). Without the extension, the compile happens at the switch and shows
+as a brief hold on the old frame before the crossfade. The passes only some tiers draw (water, sun
+maps, trail) still compile at the first switch into a tier that draws them. Every tier's shader is
+kept once built, so switching back is immediate. From the console: `starlingsDebug.setQuality('low')`,
+and `starlingsDebug.quality` for the tier, its source, whether a switch is compiling or fading, and the
+background build (`buildingAhead`, `builtAhead`). The live wallpaper still takes its tier from its URL
+and reloads for a new one.
 
 ### `?timescale` — how fast the flock flies
 
@@ -235,8 +435,9 @@ starling cruises near 30.
 
 | `?timescale` | physics rate | `uDelta` | SPANS/S (cruise) |
 |---|---|---|---|
-| 1.0 (default) | 60 Hz | 1.00 | 10 |
+| 1.0 | 60 Hz | 1.00 | 10 |
 | 1.5 | 60 Hz | 1.50 | 15 |
+| 1.7 (default) | 68 Hz | 1.50 | 17 |
 | 2.0 | 80 Hz | 1.50 | 20 |
 | 2.9 | 116 Hz | 1.50 | 29 |
 
@@ -245,6 +446,14 @@ rest with extra physics steps, which is close to linear in GPU cost. It splits t
 coarser integration eventually lets birds pass through thin things: travel per step is 0.28
 wingspans at 1.0 and 0.86 at 2.9, against a collision core of one wingspan that a *closing*
 pair covers twice as fast. `TIME_SCALE_MAX_UDELTA` in the source is that cap.
+
+The steps come at that fixed rate whatever the screen's, so a frame seldom lands on one. Each bird is
+drawn where it is when its frame is seen: carried on along its velocity from the flock's last step, by
+the time since that step (`uAhead` in the bird shader, never more than a step's travel, about a third
+of a wingspan). The flock then moves evenly at any frame rate. It used to be drawn where the last step
+left it, so at 68 steps a second a 60 Hz screen moved it two steps one frame in eight, a 120 Hz one
+moved it on some frames and not on others, and a wallpaper's 48 fps on a 144 Hz screen moved it one
+step or two by turns.
 
 The panel's two **MPH** rows move in opposite directions: you cannot have a life-size bird, a
 real starling's airspeed and one *g* at the same time (three constraints, two free

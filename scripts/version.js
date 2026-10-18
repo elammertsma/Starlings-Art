@@ -11,9 +11,9 @@
  *   - plugins/withLiveWallpaper -> stamps it into the android_asset HTML (app + wallpaper)
  *   - `npm run version:print` / the build scripts -> shows the values before building
  *
- * The master starlings_gpu.html keeps a placeholder ("Version X.Y.Z build N"); the real
- * values are stamped into the generated copies at build time, so nothing needs manual edits
- * and the tracked master never churns.
+ * The master starlings_gpu.html keeps a placeholder ("Version 0.0.0 build 0", which its
+ * ?debug panel reads as an unknown build); the real values are stamped into the generated
+ * copies at build time, so nothing needs manual edits and the tracked master never churns.
  */
 const fs = require('fs');
 const path = require('path');

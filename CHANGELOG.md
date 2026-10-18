@@ -1,0 +1,299 @@
+# Changelog
+
+All notable changes to Starlings are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version is the label in
+`.VERSION`, shown on `?debug`'s BUILD row. Each lands on `dev` first and reaches the live site when
+`dev` is promoted to `main`. The log starts at 0.51.0; earlier changes are in the git history.
+
+## [Unreleased]
+
+## [0.60.0] - 2026-10-18
+
+Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starlings-Art/pull/66),
+[#67](https://github.com/elammertsma/Starlings-Art/pull/67) and [#68](https://github.com/elammertsma/Starlings-Art/pull/68).
+
+### Added
+
+- A second backdrop scene, Waddenzee: the Wadden Sea at low tide, still water and wet flats to the
+  horizon. The birds fly as they do over Kinderdijk, which stays the default; the water, the reflection's
+  mask, and the birds' sun, ambient, glow and fog are its own: its reflection's blur and mask tuned on
+  its photo, its light measured on a rocky shore photo it replaced. Nothing stands above its horizon, so it has no sky
+  mask, and its final composite reads no photo at all.
+- A Scene row at the top of the settings, under a cloud-and-sun icon: Kinderdijk and Waddenzee as a
+  list, dimmed and lit as the quality icons are. The choice is kept on the device, and the reset button
+  leaves it alone. Picking one reloads the page into it, as the scene is compiled into the shaders.
+  `?scene=` names one for a visit. Not in the wallpaper, nor on TV, whose remote cannot reach it.
+- Set as Live Wallpaper takes the scene on screen to the Android wallpaper. A wallpaper set before
+  scenes existed stays on Kinderdijk.
+- The info panel says Waddenzee is there, and the privacy page that the scene choice is kept on the
+  device.
+- Under `?debug`, a second button beside the debug panel's opens a scene tuning panel: a slider for each
+  of the scene's values, applied as they move, Reset, and Copy scene, which copies them as a `SCENES`
+  entry. The two panels take turns. From the console, `starlingsDebug.sceneChoice` and
+  `starlingsDebug.tuneScene()`. `?debug`'s panel names the scene in a SCENE row.
+
+### Changed
+
+- Everything tuned to the backdrop photo is gathered into one entry per scene (`SCENES`). Kinderdijk's
+  shaders compile from byte-identical source.
+- The photo starts downloading from the first script in `<head>`, which chooses the scene, instead of a
+  static preload: whichever scene it is, one photo downloads.
+
+### Removed
+
+- The water sliders' wiring, for sliders that no longer exist. Its water height disagreed with the page's
+  (-10 against -26).
+
+## [0.59.0] - 2026-10-17
+
+### Added
+
+- A button in the settings, above the balance, copies a link that opens this view as a wallpaper:
+  `?wallpaper=1` with the quality, the flock and the speed it is flying, and the monogram if it is out,
+  for a desktop wallpaper app or another site's background. Web only: the app has its own live
+  wallpaper button.
+- A wallpaper on the web shows a small `© Eric Lammertsma` in the bottom-right corner, where the info
+  icon would be, linking to starlingsart.com. The Android live wallpaper does not.
+- `?debug`'s panel shows the lines its Copy button puts first: the build and the time, the address,
+  the browser, the screen, and the FPS / Birds readout, which the wallpaper showed nowhere.
+
+### Changed
+
+- A wallpaper draws at its quality's frame rate in whole refreshes of the screen, the nearest number
+  of them: High's 60 fps is 72 on a 144 Hz screen (every second refresh), where it was 48 (every
+  third), and Medium's 40 is 45 on a 90 Hz screen, where it was 30. The device probe times each tier
+  at the rate the wallpaper now draws it, and devices it measured calibrate once more.
+
+### Fixed
+
+- The flock lurching instead of flying evenly, worst in a wallpaper on a fast screen. The flight takes
+  68 steps a second, and each frame showed the flock where its last step left it, so on a 144 Hz
+  screen the wallpaper's 48 frames a second moved it one step or two by turns. Each bird is now drawn
+  where it is when its frame is seen, carried on along its velocity from its last step, and the flock
+  moves evenly at any frame rate. The page moves more evenly too: on a 60 Hz screen one frame in eight
+  showed two steps, and on a 120 Hz one the flock moved on some frames and not on others.
+
+## [0.58.0] - 2026-10-17
+
+### Added
+
+- The wallpaper measures the device when its URL names neither the tier nor the flock, as a site's
+  background does (unleashing.tech's `?wallpaper=1`). It sizes the flock for two thirds of the device
+  and leaves a third to the page around it: each frame it flies draws the flock one and a half times,
+  and the flock fits if those frames still keep the wallpaper's frame rate. It stores its result apart
+  from the page's. Until now the wallpaper flew the platform's default tier and the screen's whole flock
+  with no governor.
+- A wallpaper inside another site's page draws no faster than 60 fps.
+- `?debug`'s BUILD row, and the first line of what its Copy button copies, name the device probe's
+  version beside the app's, and the DEVICE row names the build that timed a stored result
+  (`stored high 9817 by 0.58.0 build 406`), so a report says which version it tested.
+
+### Changed
+
+- A wallpaper whose URL names no tier opens on High on a desktop too, a tier below the page, and the
+  device probe steps it down from there. The Android wallpaper is unchanged: its URL always names
+  both.
+- The device probe's step down to a lighter tier compiles that tier's flight shader in the background
+  first, instead of in one frame.
+
+### Fixed
+
+- The page, and any page with the starlings as its background, locking up for a second or more while
+  they start. Where the browser can compile shaders in the background (`KHR_parallel_shader_compile`),
+  the start now compiles all of its programs there first, and builds each from the driver's cache. The
+  photo is decoded off the main thread before its upload instead of during it.
+- The device probe picking a tier below what the device can fly on a page's first load: it timed a
+  phone before the GPU had clocked up from idle (Medium on a first load, High on a reload). The first
+  count now flies untimed for 1.5 s instead of 0.3 s, read back as it goes so a slow device never falls
+  more than a window behind, and the loading bar fills by time through the probe instead of by frames.
+- The device probe counting idle GPU time in every window it timed, up to 2 ms a frame at 60 Hz: each
+  window is now timed from its first frame instead of from the readback before it. Devices the probe
+  measured before calibrate once more.
+- The device probe passing over a tier that fits on its way down. It stepped straight to the tier a cost
+  model expected to fit, scaled from the one tier it had timed, and it never steps back up, so a single
+  slow measurement took it past the right tier: a phone's wallpaper went from High straight to Low, past
+  a Medium that fitted. It now steps down a tier at a time and times each, decides nothing during a
+  warm-up, and needs two timed windows before it calls a count far over budget.
+- A copy of the page the build has not stamped, such as the source file itself, showing a stale
+  real-looking version (0.50.0 build 345) in the info panel and on `?debug`. Its placeholder is now
+  `Version 0.0.0 build 0`, which `?debug` shows as an unknown build and the probe does not store.
+
+## [0.57.2] - 2026-10-15
+
+### Changed
+
+- The starting flock fades in over 5 seconds instead of 10, counted from when the loading bar has
+  gone.
+
+### Fixed
+
+- The starting flock appearing all at once as the loading bar went, instead of fading in. Its fade
+  ran on the wall clock, so when the first frames after the bar came late, it could be part or all
+  of the way through by the first frame on screen. It now runs on the frames drawn, and starts once
+  the bar has finished fading out, counted from the first frame after the flock goes live.
+
+## [0.57.1] - 2026-10-15
+
+### Changed
+
+- A quality level's first switch applies about as fast as later ones. Once the flock is flying, the
+  flight shaders of the levels not used yet are built in the background, one at a time, so the first
+  tap on Low or Ultra no longer waits seconds for its shader. Frames drawn while one builds cost the
+  flock no birds. This needs a browser that compiles shaders in the background
+  (`KHR_parallel_shader_compile`); elsewhere the switch builds the shader as before. The water, the
+  sun-shadow maps and the motion trail are still built at the first switch into a level that draws
+  them.
+- Medium checks 30 neighbours per bird instead of 40, so each level now has its own flight shader
+  (Low 20, Medium 30, High 40, Ultra 50).
+- High caps the pixel ratio at 1.5 instead of 2, and Low runs 10 spatial-sort passes a frame instead
+  of 8.
+- The bird button's hint says it opens the settings as well as adding birds, and the speed button's
+  tooltip reads "Change Speed".
+- The About text is in US English and says more about how banking makes a murmuration's flashes,
+  and the quality icon is styled like the other buttons, with the tooltip "Change Quality".
+
+## [0.57.0] - 2026-10-15
+
+### Added
+
+- A loading bar from the first paint to the first bird, on every start, not only a device's first
+  visit. Every step of the start fills it: the scripts, building each shader, the photo's upload,
+  calibration when it runs, and the flock's first frame.
+- The balance button measures the device again, behind the loading bar, and puts the quality back
+  to the tier it picks, the speed back to normal and the flock back to the screen's pretty count.
+  It forgets the quality picked in the settings. The flock fades out and starts again.
+
+### Changed
+
+- The sunset is on screen from the first paint: a blurred thumbnail inlined in the page (552
+  bytes), sharpening into the photo as soon as it has downloaded and decoded, instead of black
+  until then.
+- The flock appears with nothing left to build. The shaders the first frames used to build at once,
+  the photo's upload and the spatial sort's first sweep all happen behind the loading bar now, one
+  per frame, instead of in a block before anything was painted on a return visit, and in a stall
+  as the flock went live. The pass that lets birds follow a distracted neighbour is built there
+  too, so the first distraction no longer stalls the flock.
+- Quality is a row of four buttons in the settings, above the speed slider, instead of a dropdown
+  at the top of the screen. The bird zoom panel moves up into the space it left.
+- The speed control's icon is a clock with a turning arrow.
+
+### Fixed
+
+- The bird zoom panel showing a jumble of stretched shapes over the selected bird. Every bird in it
+  was motion-blurred by its whole flight speed, which the panel's close lens magnifies many times
+  over, and birds near the lens were flung across it. Birds now blur by their motion relative to
+  the selected bird, which the panel's camera follows, so it is crisp; birds between it and the
+  camera are hidden, and it is drawn over the rest.
+- The photo was downloaded twice: WebGL asked for it in another mode from the page's own copy, so
+  the browser could not share the download. Both use the same one now.
+
+## [0.56.0] - 2026-10-15
+
+### Changed
+
+- The page no longer loads the Lucide icon library (309 KB of JavaScript that had to run before
+  anything else) for its thirteen icons. They are inline SVG now and draw with the page, so about
+  a third less JavaScript blocks the first paint. The icons look the same.
+
+## [0.55.0] - 2026-10-15
+
+### Fixed
+
+- Calibration picked a lower quality tier than the device could run: Medium or Low on a phone that
+  holds 60 fps at the full flock on High. It read every frame back before drawing the next, so the
+  CPU and GPU work the render loop overlaps ran one after the other, and it timed its first frames
+  before a phone's GPU had clocked up from idle. It now times frames as the loop runs them, reading
+  back only at the end of each eight-frame window, after a short warm-up, and keeps the fastest
+  window. Every device calibrates once more.
+
+### Changed
+
+- After calibration the flock starts growing as soon as it appears, while the 250 starting birds
+  are still fading in, instead of holding at 250 for ten seconds.
+- The frame-rate governor starts at the flock size calibration verified, or at the cap it found,
+  instead of at a tenth of the device's maximum. With the change above, a phone reaches its full
+  flock about ten seconds sooner.
+- Calibration takes about a second on a phone, up from a fraction of one.
+- `?debug`'s DEVICE row and the console's calibration line show each timing window.
+
+## [0.54.0] - 2026-10-15
+
+### Changed
+
+- Fewer neighbour checks per bird on High (60 → 40) and Ultra (80 → 50), about a fifth less physics
+  work per frame on those tiers. Clumping and spacing measured the same, and how closely birds
+  match their neighbours' headings only slightly lower. Low (20) and Medium (40) are unchanged: at
+  30 checks Medium's birds matched their neighbours' headings measurably less well.
+
+## [0.53.0] - 2026-10-15
+
+### Fixed
+
+- The flock collapsing into a tight ball at high bird counts on Low. Every tier spent 8 of its
+  neighbour checks on random birds from across the flock, which pulled each bird toward the middle
+  while it saw no one close enough to keep its distance from. Every check now reads the bird's own
+  neighbourhood in the sorted flock. At 20,000 birds on Low, the share of birds overlapping another
+  fell from about a third to 3–4%; Medium, High and Ultra clump the same or a little less.
+
+## [0.51.1] - 2026-10-15
+
+### Changed
+
+- The bird slider stops at 250 birds (it used to go down to one), and the frame-rate governor
+  sheds birds down to 250 instead of 1,000. Calibration's cap never goes below 250 either.
+- While the governor holds a cap, the bird slider still reaches at least 5,000 birds.
+
+### Fixed
+
+- The bird slider's far right stopping just short of the maximum (65,505 birds on a phone instead
+  of 65,536).
+- `?debug`'s PRECISION row reads its test texture the way the simulation reads the flock
+  (`texture2D`), so its low-precision half is a fair comparison.
+
+## [0.51.0] - 2026-10-14
+
+### Added
+
+- Calibration. On its first visit Starlings times a few frames of the device, offscreen at the
+  flock the screen asks for, behind a small calibration bar over the sunset photo. If the device
+  can't fly that flock smoothly, the quality tier steps down, live, to the highest one that can;
+  only when even Low can't does the flock get smaller. The result is remembered, a tier chosen in
+  the menu always wins, and `?probe=0` skips it.
+- Live quality switching: the menu and the TV remote change tier without a reload, crossfading to
+  the new look while the flock flies on.
+- `?debug`: a Copy button (every row, with the address, browser and screen, for bug reports) and
+  BUILD, GPU, PRECISION and FLOCK rows.
+- `tools/flock-metrics/coldstart.mjs` and `probe.mjs`, to measure the cold start and to check
+  calibration's decisions against modelled device costs.
+
+### Changed
+
+- Every flock goes live as an organised cluster of 250 birds that fades in, then grows to its full
+  count, instead of building up from a single bird. The one-second empty-sky pause is gone.
+- The privacy note says the timed flock sizes are stored too.
+
+### Fixed
+
+- On Adreno GPUs (Snapdragon phones), birds vanishing, popping in, blinking and bursting from one
+  spot at high counts: textures were read at half precision, which rounded birds' IDs onto each
+  other. Every shader now reads textures at full precision.
+- The spatial sort duplicating some birds and losing others on GPUs that compile its two key reads
+  differently.
+- Crowds of birds beating their wings in lockstep, and parked birds thawing as clumps, on GPUs that
+  evaluate `sin()` of large arguments at reduced precision.
+- The FPS and bird readout disappearing on a phone after a tap on the quality menu.
+
+[0.60.0]: https://github.com/elammertsma/Starlings-Art/pull/69
+[0.59.0]: https://github.com/elammertsma/Starlings-Art/pull/64
+[0.58.0]: https://github.com/elammertsma/Starlings-Art/pull/62
+[0.57.2]: https://github.com/elammertsma/Starlings-Art/pull/60
+[0.57.1]: https://github.com/elammertsma/Starlings-Art/pull/59
+[0.57.0]: https://github.com/elammertsma/Starlings-Art/pull/58
+[0.56.0]: https://github.com/elammertsma/Starlings-Art/pull/44
+[0.55.0]: https://github.com/elammertsma/Starlings-Art/pull/55
+[0.54.0]: https://github.com/elammertsma/Starlings-Art/pull/54
+[0.53.0]: https://github.com/elammertsma/Starlings-Art/pull/53
+[0.51.1]: https://github.com/elammertsma/Starlings-Art/pull/51
+[0.51.0]: https://github.com/elammertsma/Starlings-Art/pull/49
