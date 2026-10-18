@@ -416,15 +416,21 @@
             cursor: pointer;
             accent-color: rgba(255, 216, 184, 0.8);
         }
-        /* The web wallpaper's credit (see the load handler): where the info icon would be, and
-           as quiet as the readouts. */
+        /* The web wallpaper's credit (see the load handler): in the info icon's corner, and as
+           quiet as the readouts. Its letters sit as far from the bottom of the page as from the
+           right: the box is trimmed to them - from the capitals' top to the baseline, not the
+           line's leading and descent - so the 16px is to the letters. It was the icon's 40px
+           tall, the text centred in it, which put the letters 31px up. The padding is outside
+           the letters, a larger target to tap. Where text-box is not supported, line-height 1
+           leaves the baseline a pixel or two higher. */
         #wallpaper-credit {
             display: none;
             position: absolute;
-            right: 16px;
-            bottom: 16px;
-            height: 40px;
-            align-items: center;
+            right: 8px;
+            bottom: 8px;
+            padding: 8px;
+            line-height: 1;
+            text-box: trim-both cap alphabetic;
             z-index: 20;
             pointer-events: auto;
             color: rgba(255, 216, 184, 1.0);
@@ -4705,7 +4711,7 @@
                 // On the web the wallpaper credits itself where the info icon would be - not in
                 // the Android app's live wallpaper, the app's own page at a file:// address.
                 const credit = document.getElementById('wallpaper-credit');
-                if (credit && /^https?:$/.test(location.protocol)) credit.style.display = 'flex';
+                if (credit && /^https?:$/.test(location.protocol)) credit.style.display = 'block';
             } else {
                 document.addEventListener('click', showUI);
                 document.addEventListener('touchstart', showUI, { passive: true });
