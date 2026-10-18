@@ -13,8 +13,8 @@ import com.facebook.react.bridge.ReactMethod
  * Bridge between the WebView UI and the Android live-wallpaper system.
  *
  * Exposes [isSupported] (synchronous constant, read by App.tsx to gate the button) and
- * [openChooser], which persists the chosen bird count and launches the system chooser
- * pre-selected on [StarlingsWallpaperService].
+ * [openChooser], which persists the chosen bird count, quality, speed and scene and launches
+ * the system chooser pre-selected on [StarlingsWallpaperService].
  */
 class LiveWallpaperModule(private val reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
@@ -25,14 +25,15 @@ class LiveWallpaperModule(private val reactContext: ReactApplicationContext) :
         mapOf("isSupported" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q))
 
     @ReactMethod
-    fun openChooser(birdCount: Int, quality: String, speed: Double) {
-        // Persist the count + quality mode + speed the wallpaper engine should open with.
+    fun openChooser(birdCount: Int, quality: String, speed: Double, scene: String) {
+        // Persist the count + quality mode + speed + scene the wallpaper engine should open with.
         reactContext
             .getSharedPreferences(StarlingsWallpaperService.PREFS, Context.MODE_PRIVATE)
             .edit()
             .putInt(StarlingsWallpaperService.KEY_BIRDS, birdCount)
             .putString(StarlingsWallpaperService.KEY_QUALITY, quality)
             .putFloat(StarlingsWallpaperService.KEY_SPEED, speed.toFloat())
+            .putString(StarlingsWallpaperService.KEY_SCENE, scene)
             .apply()
 
         val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {

@@ -16,7 +16,7 @@ these components are governed solely by their respective licenses.
 The original license headers are retained within each vendored file. Refer to
 each upstream project for the full license text.
 
-Lucide is no longer bundled as a library: the thirteen icons this project uses
+Lucide is no longer bundled as a library: the icons this project uses
 are inlined into the HTML as SVG, taken verbatim from `lucide@0.344.0`. The
 path data remains Lucide's work under the ISC license reproduced below.
 

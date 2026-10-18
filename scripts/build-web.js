@@ -13,7 +13,7 @@
  *
  * Pipeline — `npm run build:web`:
  *   1. prebuild:web (npm hook) runs build:css + version + sync-public, regenerating
- *      public/ with the version-stamped HTML, Kinderdijk.webp, images/ and vendor/.
+ *      public/ with the version-stamped HTML, the scene photos, images/ and vendor/.
  *   2. this script assembles dist/ from public/ + a few root files (favicon, icon,
  *      robots.txt, sitemap.xml).
  * Then deploy with `firebase deploy --only hosting`.
@@ -45,7 +45,7 @@ if (!fs.existsSync(PUBLIC)) {
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
 
-// Copy every generated web asset from public/ (Kinderdijk.webp, vendor/, images/) into dist/,
+// Copy every generated web asset from public/ (the scene photos, vendor/, images/) into dist/,
 // EXCEPT the HTML — that becomes index.html below, so the simulation is the root document.
 for (const entry of fs.readdirSync(PUBLIC, { withFileTypes: true })) {
   if (entry.name === 'starlings_gpu.html') continue;

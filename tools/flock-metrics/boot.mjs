@@ -109,7 +109,7 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
 
   const SITE = path.join(__dirname, 'site');
   fs.mkdirSync(SITE, { recursive: true });
-  for (const [link, target] of [['vendor', 'assets/vendor'], ['images', 'assets/images'], ['Kinderdijk.webp', 'Kinderdijk.webp'], ['favicon.ico', 'favicon.ico']]) {
+  for (const [link, target] of [['vendor', 'assets/vendor'], ['images', 'assets/images'], ['Kinderdijk.webp', 'Kinderdijk.webp'], ['waddenzee.webp', 'waddenzee.webp'], ['favicon.ico', 'favicon.ico']]) {
     const lp = path.join(SITE, link);
     if (!fs.existsSync(lp)) fs.symlinkSync(path.join(REPO, target), lp);
   }
