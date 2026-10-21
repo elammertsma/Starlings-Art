@@ -9,6 +9,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-10-21
+
+### Changed
+
+- Waddenzee is the default scene, and the first in the settings' list, above Kinderdijk. A load opens on
+  it unless the address names a scene or the device has picked one, so a device that picked Kinderdijk
+  keeps it. Its thumbnail is the first paint, and without JavaScript the page shows its photo.
+- An Android live wallpaper set before scenes existed stays on Kinderdijk, the scene it was set with,
+  rather than following the new default.
+
 ## [0.61.0] - 2026-10-18
 
 ### Changed
@@ -299,6 +309,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.62.0]: https://github.com/elammertsma/Starlings-Art/pull/74
 [0.61.0]: https://github.com/elammertsma/Starlings-Art/pull/71
 [0.60.0]: https://github.com/elammertsma/Starlings-Art/pull/69
 [0.59.0]: https://github.com/elammertsma/Starlings-Art/pull/64
