@@ -211,7 +211,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
-| `?scene=kinderdijk\|waddenzee` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
+| `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
@@ -220,7 +220,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 ### Scenes
 
 The backdrop photo and everything tuned to it is a scene: an entry in `SCENES` in `starlings_gpu.html`
-(Kinderdijk, the default, and Waddenzee). Each holds the water plane the reflections are drawn on, the
+(Waddenzee, the default, and Kinderdijk). Each holds the water plane the reflections are drawn on, the
 reflection's blur and the mask that keeps it to the bright water, the sky mask that hides the flock
 behind dark shapes above the horizon (or none — Waddenzee has nothing standing there), and the birds'
 sun, ambient, glow and fog. The birds fly the same in every scene: nothing in a scene reaches the flight
@@ -228,8 +228,8 @@ shaders, and the horizon, camera and flight box are shared, so every photo must 
 0.8125 of the way down.
 
 A load opens on the scene the first script in `<head>` chooses: `?scene=` first, then the device's stored
-choice (`localStorage` `starlings_scene`), then Kinderdijk. The settings' top row lists the scenes (not in
-the wallpaper, nor on TV, whose remote cannot reach it); picking one switches it on the running page, the
+choice (`localStorage` `starlings_scene`), then `DEFAULT_SCENE`, Waddenzee. The settings' top row lists the
+scenes in `SCENES` order (not in the wallpaper, nor on TV, whose remote cannot reach it); picking one switches it on the running page, the
 flock flying on: the new photo downloads and decodes while the old scene stays up, then the old frame
 crossfades out over the new scene (the quality switch's crossfade). The scene's light and masks reach the
 shaders as uniforms, so the only thing built for a switch is the water reflection, and only when the two
@@ -237,7 +237,8 @@ scenes' blurs differ (it is the water shader's loop bounds). A scene without a s
 composite's mask off with a uniform rather than another program. The choice is stored, `?scene=` in the
 address follows it, and the reset button leaves it alone. The wallpaper goes by its address alone, as it shares the app's storage: "Set as
 Live Wallpaper" passes the scene on screen to the Android wallpaper (`scene` in its preferences, `&scene=`
-in its address), and a wallpaper set before scenes existed stays on Kinderdijk. `starlingsDebug.setScene('waddenzee')`
+in its address), and a wallpaper set before scenes existed, which has no `scene`, stays on the Kinderdijk it was
+set with (`SCENE_BEFORE_SCENES` in `StarlingsWallpaperService.kt`). `starlingsDebug.setScene('kinderdijk')`
 does what the list does. Adding a scene means
 its `SCENES` entry, its photo in the `<head>` script's `SCENE_PHOTOS`, a 64 × 36 placeholder in the
 `#backdrop` CSS, and shipping the photo: `MASTER_FILES` in `scripts/sync-public.js` and
