@@ -89,7 +89,7 @@
     <!-- ========================================================================= -->
 
     <!-- The scene, chosen before anything downloads (see SCENES): the one the address names
-         (?scene=), else the one this device chose, else Kinderdijk. A live wallpaper goes by its
+         (?scene=), else the one this device chose, else Waddenzee. A live wallpaper goes by its
          address alone: it shares the app's storage, and a scene picked in the app must not change
          a wallpaper set before it. The script then starts the scene's photo, at high priority so
          the scene shows before the flock loads. crossorigin matches #backdrop-photo and the copy
@@ -100,7 +100,7 @@
          (see #loading). -->
     <script>
         (function () {
-            var SCENE_PHOTOS = { kinderdijk: 'Kinderdijk.webp', waddenzee: 'waddenzee.webp' };
+            var SCENE_PHOTOS = { waddenzee: 'waddenzee.webp', kinderdijk: 'Kinderdijk.webp' };
             var known = function (id) { return Object.prototype.hasOwnProperty.call(SCENE_PHOTOS, id); };
             var params = new URLSearchParams(location.search);
             var wallpaper = params.has('wallpaper');
@@ -109,7 +109,7 @@
                 id = null;
                 source = 'user';
                 if (!wallpaper) try { id = localStorage.getItem('starlings_scene'); } catch (e) { /* none stored */ }
-                if (!known(id)) { id = 'kinderdijk'; source = 'default'; }
+                if (!known(id)) { id = 'waddenzee'; source = 'default'; }
             }
             var root = document.documentElement;
             if (wallpaper) root.classList.add('wallpaper');
@@ -153,7 +153,7 @@
         /* The backdrop, under the WebGL canvas, which is transparent (renderer alpha:true) until
            its first frame draws the same photo as scene.background. In the first paint, before
            anything has downloaded, it is a 64 x 36 thumbnail of the photo inlined here, blurred by
-           the SVG it sits in (552 bytes; blurring at the size it is drawn, where a pre-blurred
+           the SVG it sits in (about 500 bytes; blurring at the size it is drawn, where a pre-blurred
            image scaled up 20-fold shows its pixel grid). The photo itself, #backdrop-photo, fades
            in over it once it has decoded. cover + center are updateBackgroundCover()'s math, so
            the handoff to WebGL is seamless and the birds simply fade in on top. */
@@ -162,11 +162,12 @@
             inset: 0;
             z-index: 0;
             overflow: hidden;
-            background: #000 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 36' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='1'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='1 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cimage width='64' height='36' preserveAspectRatio='none' filter='url(%23b)' href='data:image/webp;base64,UklGRiACAABXRUJQVlA4IBQCAAAQDACdASpAACQAPrVGnksnIyKhrVZtsOAWiWwAnTL2hPlK/NwIu7vP/gm8jeLzT96Zjif0CQKYuojZTaoBIkNUWUtdgtTKxyC+6Kz4sLoqoF28KUErcfCzO2pLpDBn+n+8JQGS5yFb6WAA/vrskZK5tQDXZd3fjc81zpJ0WGHgcqByAC8pOSGDI1+rAsy7TssL+Lj63hU1DZ5sKTjhUpN092rSz8ITmuBALA9ljRLixyxbWje3fX0o0LQpIvx3gXC/u2k1MqhLYRQpIYoEllLIFlA1gkSPhgJOEJgxuq4GQ4fH7BYTmrs5xP5DM6adhRu31api0NGOj4nPWFabX+Ysh4FUO2is+Dc7hJ8YWuiz4XMTUgsJth6nnsqC8jL+jO0IuT+l1M71o10VETNQDS8GPjujtpdJlKmeSHTCQ8kpf4JM+IDhAmlOpuJe/7SAMNqZ9atlciEqS5Gv2ySHPFqDN/3vn8AxiR0CuuXTKkJ9UJ/1FI+cxZ8HJaL7/7ElqH1uDhLsbnnCQkNzSA4yTsNe3QBWLvThiJ+U8io0UXDr56iZMNnN+PQFYtXe/zGVs6kKiRFXr6mEOWmhZ5L1raEyhT5WZ3KdYD0k7Y6zz7t9jvebvKPTm6CTzTZbe1zrcJc+5FMtVYRDsevZcnHGujULM3ICRtWuVdDAlTZhNTo5bApsHdUnLuGe43Gep3EyqvxinuAA'/%3E%3C/svg%3E") center / cover no-repeat;
+            background: #000 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 36' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='1'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='1 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cimage width='64' height='36' preserveAspectRatio='none' filter='url(%23b)' href='data:image/webp;base64,UklGRqoBAABXRUJQVlA4IJ4BAABQCwCdASpAACQAPo06mEglI6KhNVYN+KARiUAWYACpW6ZlqJ//i33r9DVz/7NiiJYn9Sl7tGw+/x5nVrQPlvH7aA7pdUnYiHyMIBJoZ3ZrNHe2P9Q7ctm65YsRVTRQhb2U5jgA/va/a778Vy6UZRUsRlO2/4AzOQCifWGR22dBtJrNKDz4qW81drfmj1xIXXmphk+z6msyrCNNkRDsKk6QhBiRkgrHBIxUCQkbSSEdvWG6ufVbW6H7pT2qUpALwWbAKAPQdZ2Ji2A1dT7RfpOTojrsa96ahWBtEVFUZvP+b0SK7AuY335TU4iWPfbdmHTdu9iuAEcFiXBLnmOzfF9jXCcJBEDQKGikfWXjRP/RRmjy88zx79AklEAW2POrRiapJ7J83en6T3KzhUKhmBf/zLIZeKt+UU6xChrkala+v/qKLoF5qD8kqiyR77d84rOuz6MHep4D3dnl02r/7Nps98i+qxn+j6xcpT8cO6PpJ8GKJdz9HlQ4H52GLg3gg9Nhbj53ySEyoNGYmEjd1OuqfLUe9hJHZQod1Q5gAAA='/%3E%3C/svg%3E") center / cover no-repeat;
         }
-        /* Each other scene's own thumbnail, by the scene the <head> script chose (see SCENES). */
-        html[data-scene="waddenzee"] #backdrop {
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 36' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='1'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='1 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cimage width='64' height='36' preserveAspectRatio='none' filter='url(%23b)' href='data:image/webp;base64,UklGRqoBAABXRUJQVlA4IJ4BAABQCwCdASpAACQAPo06mEglI6KhNVYN+KARiUAWYACpW6ZlqJ//i33r9DVz/7NiiJYn9Sl7tGw+/x5nVrQPlvH7aA7pdUnYiHyMIBJoZ3ZrNHe2P9Q7ctm65YsRVTRQhb2U5jgA/va/a778Vy6UZRUsRlO2/4AzOQCifWGR22dBtJrNKDz4qW81drfmj1xIXXmphk+z6msyrCNNkRDsKk6QhBiRkgrHBIxUCQkbSSEdvWG6ufVbW6H7pT2qUpALwWbAKAPQdZ2Ji2A1dT7RfpOTojrsa96ahWBtEVFUZvP+b0SK7AuY335TU4iWPfbdmHTdu9iuAEcFiXBLnmOzfF9jXCcJBEDQKGikfWXjRP/RRmjy88zx79AklEAW2POrRiapJ7J83en6T3KzhUKhmBf/zLIZeKt+UU6xChrkala+v/qKLoF5qD8kqiyR77d84rOuz6MHep4D3dnl02r/7Nps98i+qxn+j6xcpT8cO6PpJ8GKJdz9HlQ4H52GLg3gg9Nhbj53ySEyoNGYmEjd1OuqfLUe9hJHZQod1Q5gAAA='/%3E%3C/svg%3E");
+        /* The rule above holds the default scene's thumbnail (DEFAULT_SCENE, Waddenzee), which also
+           shows without JavaScript; each other scene's own, by the scene the <head> script chose. */
+        html[data-scene="kinderdijk"] #backdrop {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 36' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='b' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur stdDeviation='1'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='1 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cimage width='64' height='36' preserveAspectRatio='none' filter='url(%23b)' href='data:image/webp;base64,UklGRiACAABXRUJQVlA4IBQCAAAQDACdASpAACQAPrVGnksnIyKhrVZtsOAWiWwAnTL2hPlK/NwIu7vP/gm8jeLzT96Zjif0CQKYuojZTaoBIkNUWUtdgtTKxyC+6Kz4sLoqoF28KUErcfCzO2pLpDBn+n+8JQGS5yFb6WAA/vrskZK5tQDXZd3fjc81zpJ0WGHgcqByAC8pOSGDI1+rAsy7TssL+Lj63hU1DZ5sKTjhUpN092rSz8ITmuBALA9ljRLixyxbWje3fX0o0LQpIvx3gXC/u2k1MqhLYRQpIYoEllLIFlA1gkSPhgJOEJgxuq4GQ4fH7BYTmrs5xP5DM6adhRu31api0NGOj4nPWFabX+Ysh4FUO2is+Dc7hJ8YWuiz4XMTUgsJth6nnsqC8jL+jO0IuT+l1M71o10VETNQDS8GPjujtpdJlKmeSHTCQ8kpf4JM+IDhAmlOpuJe/7SAMNqZ9atlciEqS5Gv2ySHPFqDN/3vn8AxiR0CuuXTKkJ9UJ/1FI+cxZ8HJaL7/7ElqH1uDhLsbnnCQkNzSA4yTsNe3QBWLvThiJ+U8io0UXDr56iZMNnN+PQFYtXe/zGVs6kKiRFXr6mEOWmhZ5L1raEyhT5WZ3KdYD0k7Y6zz7t9jvebvKPTm6CTzTZbe1zrcJc+5FMtVYRDsevZcnHGujULM3ICRtWuVdDAlTZhNTo5bApsHdUnLuGe43Gep3EyqvxinuAA'/%3E%3C/svg%3E");
         }
         #backdrop-photo {
             display: block;
@@ -727,9 +728,10 @@
             pointer-events: auto; /* swallow taps so the panel can't deselect through itself */
         }
     </style>
-    <!-- Without JavaScript: Kinderdijk's photo as it loads, and no loading bar. The script names
-         #backdrop-photo's photo, so without it the backdrop shows the photo itself. -->
-    <noscript><style>#backdrop { background-image: url("Kinderdijk.webp"); } #backdrop-photo { display: none; } #loading { display: none; }</style></noscript>
+    <!-- Without JavaScript: the default scene's photo (Waddenzee's) as it loads, and no loading
+         bar. The script names #backdrop-photo's photo, so without it the backdrop shows the photo
+         itself. -->
+    <noscript><style>#backdrop { background-image: url("waddenzee.webp"); } #backdrop-photo { display: none; } #loading { display: none; }</style></noscript>
 </head>
 <body>
 
@@ -757,7 +759,7 @@
         (function () {
             var photo = document.getElementById('backdrop-photo');
             var show = function () { if (photo.naturalWidth > 0) photo.classList.add('ready'); };
-            photo.src = (window.__STARLINGS_SCENE__ || {}).photo || 'Kinderdijk.webp';
+            photo.src = (window.__STARLINGS_SCENE__ || {}).photo || 'waddenzee.webp';
             if (photo.decode) photo.decode().then(show, show);
             else if (photo.complete) show();
             else photo.addEventListener('load', show);
@@ -1415,7 +1417,8 @@
         // shares stays out of this table - the horizon (every photo must put it ~0.8125 of the way
         // down, as both do; see updateBoundaries), the camera and the flight box, which are all
         // aligned to it, SUN_BRIGHTNESS (also compiled into the flight shader) and SUN_POSITION.
-        // The <head> script chooses the scene a load opens on; picking another switches it on the
+        // The settings list the scenes in this table's order. The <head> script chooses the scene a
+        // load opens on (DEFAULT_SCENE when nothing names one); picking another switches it on the
         // running page (see switchScene). Only the blur is compiled into a shader - the rest reach
         // the shaders as uniforms (see sceneUniforms) - so a switch rebuilds the water reflection
         // at most.
@@ -1441,15 +1444,6 @@
         //   light      : the birds' light, as 0-1 rgb: sun (times SUN_BRIGHTNESS), ambient (times
         //                2), glow (the bloom looking into the sun); fog, its colour and density.
         const SCENES = {
-            kinderdijk: {
-                label: 'Kinderdijk',
-                photo: 'Kinderdijk.webp',
-                water: { width: 2500, length: 400, x: 0, y: -26, z: 0, rotation: 0, tilt: 11, opacity: 1.0 },
-                reflection: { blurH: 2, blurV: 24, yellow: [0.0, 0.8], lum: [0.0, 0.8] },
-                skyMask: { lo: 0.12, hi: 0.2, cool: 1.5 },
-                light: { sun: [0.922, 0.478, 0.357], ambient: [0.29, 0.16, 0.29], glow: [1.0, 0.639, 0.302],
-                         fog: 0xeb7a5b, fogDensity: 0.0012 },
-            },
             // The Wadden Sea at low tide: still water and wet flats to the horizon. Nothing stands
             // above its horizon, so it has no sky mask. Its water, blur and its reflection mask's
             // brightness edges are tuned on this photo (in ?debug); a 3 x 24 blur is 1.5 times
@@ -1468,8 +1462,20 @@
                 light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1.0, 0.61, 0.25],
                          fog: 0xe87248, fogDensity: 0.0012 },
             },
+            kinderdijk: {
+                label: 'Kinderdijk',
+                photo: 'Kinderdijk.webp',
+                water: { width: 2500, length: 400, x: 0, y: -26, z: 0, rotation: 0, tilt: 11, opacity: 1.0 },
+                reflection: { blurH: 2, blurV: 24, yellow: [0.0, 0.8], lum: [0.0, 0.8] },
+                skyMask: { lo: 0.12, hi: 0.2, cool: 1.5 },
+                light: { sun: [0.922, 0.478, 0.357], ambient: [0.29, 0.16, 0.29], glow: [1.0, 0.639, 0.302],
+                         fog: 0xeb7a5b, fogDensity: 0.0012 },
+            },
         };
-        const DEFAULT_SCENE = 'kinderdijk';
+        // The scene a load opens on when nothing names one. Also the default in the <head>
+        // script, whose thumbnail #backdrop's own CSS rule holds, and the photo in <noscript> and
+        // in #backdrop-photo's fallback.
+        const DEFAULT_SCENE = 'waddenzee';
         const SCENE_STORAGE_KEY = 'starlings_scene'; // also read by the <head> script
         // The head script has already chosen (its result in window.__STARLINGS_SCENE__), so the
         // photo it started and the scene drawn are always the same one; this only guards against

@@ -347,17 +347,18 @@ class StarlingsWallpaperService : WallpaperService() {
          * Asset URL for the current bird-count + quality + speed + scene prefs, and the power state
          * it is built for - which it records in [loadedPowerSave], so a later change can be spotted.
          * The scene goes in only as a plain name; the page ignores one it does not know. No scene
-         * pref - a wallpaper set before scenes existed - opens on the page's default, Kinderdijk.
+         * pref - a wallpaper set before scenes existed - stays on the Kinderdijk it was set with
+         * ([SCENE_BEFORE_SCENES]), not the page's default.
          */
         private fun buildUrl(): String {
             val birds = prefs.getInt(KEY_BIRDS, 0)
             val quality = prefs.getString(KEY_QUALITY, null)
             val speed = prefs.getFloat(KEY_SPEED, 0f)
-            val scene = prefs.getString(KEY_SCENE, null)
+            val scene = prefs.getString(KEY_SCENE, null) ?: SCENE_BEFORE_SCENES
             val birdsParam = if (birds > 0) "&birds=$birds" else ""
             val qualityParam = if (!quality.isNullOrEmpty()) "&quality=$quality" else ""
             val speedParam = if (speed > 0f) "&speed=$speed" else ""
-            val sceneParam = if (scene != null && SCENE_NAME.matches(scene)) "&scene=$scene" else ""
+            val sceneParam = if (SCENE_NAME.matches(scene)) "&scene=$scene" else ""
             loadedPowerSave = powerSaveActive()
             val powerSaveParam = if (loadedPowerSave) "&powersave=1" else ""
             return "file:///android_asset/starlings_gpu.html" +
@@ -398,8 +399,10 @@ class StarlingsWallpaperService : WallpaperService() {
         // page is left to its own TIME_SCALE_DEFAULT rather than being pinned to 1.0x.
         const val KEY_SPEED = "speed_mult"
         // The scene it shows (see SCENES in the page): a name such as "waddenzee". Absent on a
-        // wallpaper set before scenes existed, which keeps the page's default.
+        // wallpaper set before scenes existed, which showed Kinderdijk and keeps it, whatever the
+        // page's default.
         const val KEY_SCENE = "scene"
+        private const val SCENE_BEFORE_SCENES = "kinderdijk"
         private val SCENE_NAME = Regex("[a-z0-9_-]+")
 
         /** Every engine alive in this process. See [StarlingsEngine.evictSurplusPipelines]. */
