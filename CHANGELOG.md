@@ -9,6 +9,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-11-23
+
+### Changed
+
+- The info modal's Android block is one line: an invitation to join the testers through the Starlings Art
+  Google Group and download the app from there, in place of the "Available to test" promo and the
+  `android@starlingsart.com` email. The phone icon stays.
+- Base wingbeat rate is 70% of its old value (`FLAP_RATE_HZ` is `4.0 * 0.7`), with the multiplier left
+  explicit so the unscaled rate stays readable.
+
 ## [0.62.0] - 2026-10-21
 
 ### Changed
