@@ -941,16 +941,10 @@
                     </div>
                     <div class="flex-1">
                         <p id="info-modal-app-promo">
-                            <strong>Available to test:</strong> the <strong>Starlings Android app</strong>, where you can make 
-                            this your <strong>live wallpaper</strong>!
+                            Join the Android app testers through the <a href="https://groups.google.com/g/starlingsart" class="underline" target="_blank" rel="noopener noreferrer">Starlings
+                            Art Google Group</a> to download the app and help get it published.
                         </p>
                     </div>
-                </div>
-                <div class="flex">
-                    <p id="info-modal-app-signup">
-                        Email <a href="mailto:android@starlingsart.com?subject=I want to test!" class="underline" target="_blank" rel="noopener noreferrer">
-                        android@starlingsart.com</a> to try it out and help get it published.
-                    </p>
                 </div>
             </div>
         </div>
@@ -3218,7 +3212,7 @@
         // 3.0Hz reproduces the previous hard-coded rate almost exactly: it maps to a phase speed of
         // 30.2-45.2 across the per-bird spread, where the old magic numbers gave 30-45. So this
         // change makes the rate expressible without altering the shipped look.
-        const FLAP_RATE_HZ       = 4.0;  // 3.0 / Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
+        const FLAP_RATE_HZ       = 4.0 * 0.7;  // 4.0 base, held at 70% / Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
 
         // -- The beat vs. flight state (see docs/WING_MORPHING.md, "The beat") --
         // One biological fact organises all of these: wingbeat FREQUENCY is nearly constant
