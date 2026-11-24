@@ -67,13 +67,13 @@ Banking lives in the sub-5 residue; flags are multiples of 5. The field is now:
 
 ```
 k = effort(bit 0, legacy/unused) + 2*forceLow(bit 1)
-  + 4*round((longSm*0.5 + 0.5) * 31)      // signed longitudinal command, 32 levels over [-1, 1]
+  + 4*round((longSm*0.5 + 0.5) * 31)      // signed flare/push field, 32 levels over [-1, 1]
 packed = banking + sign(banking) * 5 * k
 ```
 
-`longSm` is +1 at full deliberate braking (drives the flare) and −1 at full deliberate thrust
-(keeps a shallow speed-gaining descent powered); it is eased in the velocity shader with an LSB-floored
-exponential so it can neither chatter nor stall on the quantisation.
+`longSm` is +1 at full flare (the wings must hold the bird back) and −1 at full push (the wings must
+drive it forward); see "The beat" for how it is built. It is eased in the velocity shader with an
+LSB-floored exponential so it can neither chatter nor stall on the quantisation.
 
 Worst case `|w| ≈ 637`. The compute textures are **32-bit float** (`GPUComputationRenderer` line
 106), so the banking residue still resolves to ~8e-5 rad. **This packing would not survive a
@@ -173,16 +173,29 @@ rendered frame rather than once per physics step, so the beat stays smooth betwe
 | Slow, level | MORE flapping, not less — high duty cycle | `FLAP_UCURVE`: demand rises below mid-band | percent-time-flapping is U-shaped in speed, maximum at the slow end (Tobalske 1995) |
 | Mid-band cruise | The duty-cycle minimum — bursts and glide pauses | the U's valley (both demand arms low) | minimum-power speed ≈ 10–12 m/s |
 | Fast, level | High demand again, wing spread | `cruiseDemand` (right arm of the U) | migrating starlings bound or flap continuously |
-| Shallow descent | Beat fades over −2…−8°, *unless the bird commands thrust* | `FLAP_DIVE_START/FULL_SIN`, `FLAP_DIVE_GLIDE`; `thrust` cancels this relief | whole-body glide slope 5–17°; real flock dives average −6° |
-| Steep descent | For every bird, thrust or not, the beat fades between −15° and −30° and stops there; only a braking bird flaps past that, deeper the harder it brakes | `FLAP_DIVE_FADE_SIN`, `FLAP_DIVE_STOP_SIN` (`steepRelief`), overridden by `brake` | Falcons reduce span as they accelerate in a dive (Tucker et al. 1998). Pigeons flap at −53°, but in slow descents to a perch in which they hold their speed down (Berg & Biewener 2008), which is the braking case; zebra finches also flap in a short −60° descent in a flight cage (Tobalske et al. 2005). **No source gives an angle at which a bird stops flapping; 15° and 30° are chosen figures.** The one measured angle found, 45° in a hummingbird display dive (Clark 2009), is not used: hummingbird flight is not comparable. |
-| Flare / braking | Bigger, rounder, slower-*looking* strokes; overrides every relief | `FLAP_FLARE_DEMAND` (amplitude), `FLAP_FLARE_SOFT` (snap) | landing pigeons beat 192° vs 176° at slightly higher frequency; only sweep *velocity* drops |
+| Climb | The beat cannot pause and gets deeper with the climb angle, full by 20°; commanded thrust adds to it, braking takes the climb's share away | `push` (`FLAP_CLIMB_FULL_SIN`, `FLAP_EFFORT_FULL`) | mechanics: gravity along the flight path. Pigeons carry climbing and accelerating with higher amplitude (Usherwood et al. 2011) |
+| Shallow descent | Beat fades over −2…−8°, *unless the wings must still push after gravity's share* | `FLAP_DIVE_START/FULL_SIN`, `FLAP_DIVE_GLIDE`; `push` cancels this relief | whole-body glide slope 5–17°; real flock dives average −6° |
+| Steep descent | For every bird, thrust or not, the beat fades between −15° and −30° and stops there; only a flaring bird flaps past that | `FLAP_DIVE_FADE_SIN`, `FLAP_DIVE_STOP_SIN` (`steepRelief`), overridden by `flare` | Falcons reduce span as they accelerate in a dive (Tucker et al. 1998). Pigeons flap at −53°, but in slow descents to a perch in which they hold their speed down (Berg & Biewener 2008), which is the braking case; zebra finches also flap in a short −60° descent in a flight cage (Tobalske et al. 2005). **No source gives an angle at which a bird stops flapping; 15° and 30° are chosen figures.** The one measured angle found, 45° in a hummingbird display dive (Clark 2009), is not used: hummingbird flight is not comparable. |
+| Flare / braking | Bigger, rounder, slower-*looking* strokes; overrides every relief, fully by half flare. A dive adds to the flare of a bird that is slow or braking, a climb takes from it | `flare`; `FLAP_FLARE_DEMAND` (amplitude), `FLAP_FLARE_SOFT` (snap) | landing pigeons beat 192° vs 176° at slightly higher frequency; only sweep *velocity* drops. Pigeons flap down slow, steep descents and hold their speed (Berg & Biewener 2008). **A flare in a fast dive has no source**, so a fast bird that is not braking takes the dive pose instead |
 | Banked turn | Keeps flapping, harder when level (`FLAP_BANK_LOAD`) | load factor 1/cos φ | murmuration turns are flapping turns; 92% of swallow turns powered |
 | Hard turn, minority | ~8% of birds glide through their harder banks | `FLAP_GLIDE_TURN_*` lottery, rotating every ~6 s | 7.9% of barn-swallow turn segments are pure glides |
 
-The longitudinal signal behind the flare and the dive gate is **signed and eased**: +1 is full
-deliberate braking, −1 full deliberate thrust, computed from behaviour-only steering (neighbours,
-targets, predator — captured before turbulence and boundary forces in `accBehav`) and smoothed in
-the velocity shader. **Never gate any of this on the binary `effort` flag or the raw per-step
+The longitudinal signal behind the flare and the beat is **signed and eased**: +1 is full flare,
+−1 full push. The velocity shader builds it from two parts and then smooths it:
+
+- **The commanded speed change**, from behaviour-only steering (neighbours, targets, predator —
+  captured before turbulence and boundary forces in `accBehav`).
+- **Gravity's share along the flight path.** The speed model has no gravity, so this is where it
+  enters; it is mechanics, not a measured kinematic result. A climb of `FLAP_CLIMB_FULL_SIN` (20°)
+  alone, or commanded thrust of `FLAP_EFFORT_FULL` alone, is a full `push`; a dive takes from the
+  push, and a braking bird does not get the climb's share (gravity does its slowing). A dive of
+  `FLAP_DIVE_STOP_SIN` (30°) alone is a full `flare` for a bird that resists gravity: one that is
+  slow (below `FLAP_SLOW_START`, fading out by `MORPH_FOLD_START`) and not commanding thrust, or
+  in proportion to its commanded braking. A climb takes from the flare.
+
+It is built before the ease so the pose follows a change of pitch as smoothly as a change of
+command: computed un-eased in the pose shader, the flare changed by more than 0.25 within 0.1 s in
+8% of bird-samples, against 5 to 6% eased. **Never gate any of this on the binary `effort` flag or the raw per-step
 speed delta** — that delta is mostly the symmetry-breaking noise; measured, gating the dive
 relief on it strobed the wings of a third of the flock every frame. The flag stays in the
 `velocity.w` layout but drives nothing.
@@ -196,7 +209,8 @@ Two calibration facts, both measured on the live sim, that every threshold here 
   shipped a miscalibrated fold. `FLAP_SLOW_*` and `MORPH_FOLD_*` sit on the live percentiles.
 - **`MORPH_BRAKE_REF` = 3.0**: at 0.5, mean brake sat at ~0.5 — half the flock permanently
   part-flared — because behavioural steering points backwards along the heading far more often
-  than intuition suggests (2.0 still averaged 0.19; 3.0 lands near 0.12).
+  than intuition suggests (2.0 still averaged 0.19; 3.0 lands near 0.12). With gravity's share
+  in the signal the mean flare measures 0.05 to 0.06 at 4,000 birds.
 
 The glide-turn lottery is phase-offset per bird and enveloped (ease-in/out over ~0.7 s), because
 a shared epoch re-rolled the whole flock on one frame — measured, ~160 of 2,000 wings popped

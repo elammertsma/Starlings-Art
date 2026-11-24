@@ -108,6 +108,7 @@ const RECORDER = `
                 }
                 if (sampled % 4 === 0) {
                   cur.banks.push(bank); cur.spds.push(sp);
+                  // sLong is the flare/push field: commanded speed change plus gravity's share.
                   cur.brs.push(Math.max(sLong, 0)); cur.thrs.push(Math.max(-sLong, 0));
                   cur.sns.push(Math.min(1, Math.max(0, (sp - MIN_SPEED) / Math.max(MAX_SPEED - MIN_SPEED, 1e-4))));
                   if (typeof speedToMph === 'function') cur.mphs.push(speedToMph(sp));
