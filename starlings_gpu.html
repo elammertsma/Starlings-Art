@@ -1915,7 +1915,7 @@
         const FPS_CAP_START = MAX_BIRDS / 10; // 6.0
         const STARTING_BIRDS_RADIUS = FPS_CAP_START / 500; // 70. How large the sphere of birds is at the start of the old start (see startupSpawnRadius).
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
-        const PRETTY_NUMBER = 22000; // 22000 / The target number of birds that looks good at large resolutions.
+        const PRETTY_NUMBER = 16000; // 22000 / The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
         // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
@@ -3220,7 +3220,7 @@
         // (12-13 Hz in a real starling, +-20% across every context measured), and effort is
         // carried by AMPLITUDE and DUTY CYCLE instead. That also matches the shader constraint -
         // frequency is the sin() phase basis and cannot change without jumping the wings.
-        // Each rule is toggleable by zeroing its constant(s), except FLAP_DIVE_STOP_SIN.
+        // Each rule is toggleable by zeroing its constant(s), except FLAP_DIVE_FADE/STOP_SIN.
         //
         // Slow flight costs MORE, not less: percent-time-flapping is U-shaped in speed with its
         // minimum at mid-band (the minimum-power speed) and its maximum at the slow end
@@ -3251,11 +3251,11 @@
         // which keeps a SHALLOW descent powered. Old values: 0.15 / 0.7.
         const FLAP_DIVE_START_SIN = 0.035; // sin(2 deg)
         const FLAP_DIVE_FULL_SIN  = 0.14;  // sin(8 deg)
-        // Thrust does not keep a steep dive powered: for every bird the beat gets shallower in
-        // proportion to the dive from FLAP_DIVE_START_SIN and stops here. Only braking (the
-        // flare) flaps past it. 30 deg is a chosen figure, not a measured one: the one
-        // measurement found is a hummingbird that stops flapping at 45 deg (Clark 2009).
-        // No off value: 1.0 is the weakest setting. Keep it above FLAP_DIVE_START_SIN.
+        // Thrust does not keep a steep dive powered: for every bird the beat fades from
+        // FLAP_DIVE_FADE_SIN and stops at FLAP_DIVE_STOP_SIN. Only braking (the flare) flaps
+        // past it. Both angles are chosen figures, not measured ones (docs/WING_MORPHING.md,
+        // "The beat"). No off value: STOP at 1.0 is the weakest setting. Keep STOP above FADE.
+        const FLAP_DIVE_FADE_SIN  = 0.259; // sin(15 deg)
         const FLAP_DIVE_STOP_SIN  = 0.5;   // sin(30 deg)
         // A flare is a POWERED manoeuvre: landing birds beat BIGGER and slightly faster than
         // cruise (pigeon: 192 vs 176 deg amplitude, 7.8 vs 6.6 Hz); what is slow is the sweep
@@ -8100,6 +8100,7 @@ ${updateNearestCode}
             #define FLAP_SLOW_FULL ${FLAP_SLOW_FULL.toFixed(3)}
             #define FLAP_DIVE_START_SIN ${FLAP_DIVE_START_SIN.toFixed(3)}
             #define FLAP_DIVE_FULL_SIN ${FLAP_DIVE_FULL_SIN.toFixed(3)}
+            #define FLAP_DIVE_FADE_SIN ${FLAP_DIVE_FADE_SIN.toFixed(3)}
             #define FLAP_DIVE_STOP_SIN ${FLAP_DIVE_STOP_SIN.toFixed(3)}
             #define FLAP_FLARE_DEMAND ${FLAP_FLARE_DEMAND.toFixed(2)}
             #define FLAP_FLARE_SOFT ${FLAP_FLARE_SOFT.toFixed(2)}
@@ -8359,10 +8360,10 @@ ${ID_HASH_GLSL}
                 float gtEnv = smoothstep(0.0, 0.12, gtWin) * (1.0 - smoothstep(0.88, 1.0, gtWin));
                 float glideTurn = (gtHash < FLAP_GLIDE_TURN_FRACTION ? 1.0 : 0.0) * gtEnv
                                 * smoothstep(FLAP_GLIDE_TURN_BANK, FLAP_GLIDE_TURN_BANK + 0.25, abs(banking));
-                // A steep dive is flown with the wings held still, thrust or not: the beat gets
-                // shallower in proportion to the dive and stops at FLAP_DIVE_STOP_SIN. Only the
-                // flare below overrides it (docs/WING_MORPHING.md, "The beat").
-                float steepRelief = clamp((-climbSin - FLAP_DIVE_START_SIN) / (FLAP_DIVE_STOP_SIN - FLAP_DIVE_START_SIN), 0.0, 1.0);
+                // A steep dive is flown with the wings held still, thrust or not: the beat fades
+                // between FLAP_DIVE_FADE_SIN and FLAP_DIVE_STOP_SIN. Only the flare below
+                // overrides it (docs/WING_MORPHING.md, "The beat").
+                float steepRelief = clamp((-climbSin - FLAP_DIVE_FADE_SIN) / (FLAP_DIVE_STOP_SIN - FLAP_DIVE_FADE_SIN), 0.0, 1.0);
                 float relief = clamp(max(max(isGliding, diveRelief), max(glideTurn, steepRelief)), 0.0, 1.0);
                 // A flare overrides every relief: braking is done WITH the wings.
                 relief *= (1.0 - brake);
