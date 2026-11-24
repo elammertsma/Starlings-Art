@@ -2652,7 +2652,7 @@
         // how cohesion reels a straggler back in, keeps the full budget, so flock tightness and
         // the tuned look are preserved. Measured against the current build this removes ~99% of
         // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
-        const LIFT_LIMITED_TURNS = 0.1; // 0.1 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
+        const LIFT_LIMITED_TURNS = 1.0; // 1.0 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
 
         // -- Don't command a turn you don't need (see steerToward in the velocity shader) --
         // Every "match this desired velocity" behaviour here builds (desiredDir x maxSpeed - vel)

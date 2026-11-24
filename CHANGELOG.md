@@ -17,10 +17,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   braking it. `softSteer` in the velocity shader of `starlings_gpu.html` now passes `steerToward` a
   speed with no backward part, and the backward part that the unequal `BOUNDARY_SOFT_WEIGHT_X/Y/Z`
   put back is removed, so the whole `MAX_FORCE` budget goes to the turn. Before, the force on a bird
-  heading outward was mostly braking (97% at 150 degrees off the inward direction). Measured at
-  4,000 birds, a bird reversing at the bowl keeps about 74% of its airspeed at its slowest point
-  (was 53 to 63%). The peak turn rate is unchanged, and the exponential force outside the box still
-  brakes.
+  heading outward was mostly braking (97% at 150 degrees off the inward direction). The exponential
+  force outside the box still brakes.
+- `LIFT_LIMITED_TURNS` is 1.0 (was 0.1). The turning force now scales with airspeed squared, so a
+  bird that has slowed down can no longer turn tighter than a fast one.
+- Measured at 4,000 birds with both changes, for a bird reversing at the bowl: the peak turn rate is
+  about 223 degrees per second on screen (was 294 to 322), and the bird keeps 68 to 74% of its
+  airspeed at its slowest point (was 53 to 63%). 0.5 to 0.8% of bird-samples are outside the flight
+  box (was 0.01 to 0.03%), up to 46 units deep (was 30), and none are beyond the near wall.
 
 ## [0.63.0] - 2026-11-23
 
