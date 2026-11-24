@@ -24,7 +24,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - Measured at 4,000 birds with both changes, for a bird reversing at the bowl: the peak turn rate is
   about 223 degrees per second on screen (was 294 to 322), and the bird keeps 68 to 74% of its
   airspeed at its slowest point (was 53 to 63%). 0.5 to 0.8% of bird-samples are outside the flight
-  box (was 0.01 to 0.03%), up to 46 units deep (was 30), and none are beyond the near wall.
+  box (was 0.01 to 0.03%), up to 46 units deep (was 30). In the run that recorded the wall, all of
+  them were below the bottom or above the top of the box.
 
 ## [0.63.0] - 2026-11-23
 
