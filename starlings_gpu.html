@@ -7605,7 +7605,14 @@ ${updateNearestCode}
                         restoreWorld.y = restoreLocal.y * cosT_inv - restoreLocal.z * sinT_inv;
                         restoreWorld.z = restoreLocal.y * sinT_inv + restoreLocal.z * cosT_inv;
 
-                        vec3 softSteer = steerToward(normalize(restoreWorld), vel, visHeading, MAX_FORCE);
+                        // Turn first, then change speed. steerToward returns "wanted velocity minus
+                        // current velocity", which for a bird heading outward is almost all braking
+                        // (97% at 150 deg off), and braking skips the roll lag while the turn waits
+                        // for it. Passing a speed no higher than the inward direction asks for removes
+                        // that backward part, so the whole MAX_FORCE budget goes to the turn.
+                        vec3 inwardDir = normalize(restoreWorld);
+                        float speedNoBrake = min(length(vel), uMaxSpeed * dot(inwardDir, visHeading));
+                        vec3 softSteer = steerToward(inwardDir, visHeading * speedNoBrake, visHeading, MAX_FORCE);
                         // Per-axis weight is applied component-wise in world space, so e.g. a lower
                         // .y lets birds dip vertically without affecting horizontal (.x) / depth (.z).
                         acc += softSteer * uBoundarySoftWeight * softStrength;

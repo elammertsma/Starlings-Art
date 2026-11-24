@@ -9,6 +9,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.63.1] - 2026-11-24
+
+### Changed
+
+- A bird that flies toward the edge of the flight box turns around before it changes speed. The soft
+  containment bowl (`softSteer` in the velocity shader of `starlings_gpu.html`) now passes
+  `steerToward` a speed with no backward part, so the whole `MAX_FORCE` budget goes to the turn.
+  Before, the force on a bird heading outward was mostly braking (97% at 150 degrees off the inward
+  direction), and the bird turned only after it had slowed. The exponential force outside the box
+  still brakes.
+
 ## [0.63.0] - 2026-11-23
 
 ### Changed
