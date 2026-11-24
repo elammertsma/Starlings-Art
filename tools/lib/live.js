@@ -93,7 +93,7 @@ const RECORDER = `
               // velocity.w packing: banking in the sub-5 residue, flags above it.
               const w = velBuf[i * 4 + 3], a = Math.abs(w), k = Math.floor(a / 5);
               const bank = Math.abs((a - k * 5) * Math.sign(w));
-              const sLong = Math.floor(k / 4) / 31 * 2 - 1;   // signed longitudinal command
+              const sLong = Math.floor(k / 4) / 31 * 2 - 1;   // signed flare/push field: commanded speed change plus gravity's share
               const yaw = Math.atan2(vx, vz);
               const prev = seen.get(id);
               if (prev && now - prev.t < 120) {
@@ -108,7 +108,6 @@ const RECORDER = `
                 }
                 if (sampled % 4 === 0) {
                   cur.banks.push(bank); cur.spds.push(sp);
-                  // sLong is the flare/push field: commanded speed change plus gravity's share.
                   cur.brs.push(Math.max(sLong, 0)); cur.thrs.push(Math.max(-sLong, 0));
                   cur.sns.push(Math.min(1, Math.max(0, (sp - MIN_SPEED) / Math.max(MAX_SPEED - MIN_SPEED, 1e-4))));
                   if (typeof speedToMph === 'function') cur.mphs.push(speedToMph(sp));

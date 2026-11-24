@@ -92,7 +92,7 @@ textures back per frame. Reports, per 5-second bucket:
 |---|---|
 | `flip%` | share of samples where a bird **reversed** its turn direction — smooth flight is a few percent; the jittery build measured 29% |
 | `bank°`, `p90°` | mean and 90th-percentile bank angle |
-| `brake`, `p95` | the deliberate-deceleration signal that drives the flare pose |
+| `brake`, `p95` | the flare signal that drives the flare pose: commanded braking plus gravity's share |
 | `sn p10/p50/p90` | where the flock sits within its own speed band (clamped at 1, so it cannot see a burst) |
 | `burst%` | share of birds above the **cruise** cap — the `BURST_CEILING` being spent |
 | `mph mean/p99/max` | measured airspeed in real units, via the sim's own `metresPerUnit()` |

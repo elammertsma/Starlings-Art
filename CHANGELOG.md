@@ -31,22 +31,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   a flare now cancels the relief fully by half flare. No source gives an angle at which a bird
   stops flapping; 15 and 30 degrees are chosen figures.
 - Measured at 4,000 birds, one run for each group of birds, grouped by what the bird commands at
-  that instant (the pose follows with a 0.2 second ease, so the groups overlap):
-  - Commanding thrust: beat depth 0.92 in a climb steeper than 20 degrees, 0.87 to 0.93 level,
-    0.70 in an 8 to 15 degree dive, 0.44 to 0.45 at 15 to 30 degrees, and past 30 degrees 0.08 for
-    fast birds and 0.25 for slower ones.
-  - Commanding nothing, slower than 0.85 of the speed band: flare 0.07, 0.12, 0.23 and 0.42 in
-    dives of 2 to 8, 8 to 15, 15 to 30 and more than 30 degrees. Fast birds: flare 0.20 and beat
-    depth 0.24 past 30 degrees.
-  - Braking hard: flare 0.23 level and 0.69 past 30 degrees for slower birds (0.09 and 0.51 for
-    fast birds), and 0.02 or less in a climb steeper than 20 degrees. Beat depth past 30 degrees is
-    0.76 for slower birds (0.75 level) and 0.60 for fast birds (0.90 level).
-  - In climbs, slower birds beat at 0.75 when braking hard, 0.81 to 0.90 when commanding nothing
-    and 0.89 to 0.92 when commanding thrust.
-- Across two runs before and two after: mean flare 0.050 to 0.058 (was 0.049 to 0.054), 2.4 to
-  2.8% of bird-samples at least half flared (was 0.8 to 1.4%), 3.8 to 5.5% at least half folded
-  (was 4.4 to 6.3%), and the flare changes by more than 0.25 within 0.1 seconds in 5.0 to 5.6% of
-  bird-samples (was 3.9 to 5.2%).
+  that instant (the pose follows with a 0.2 second ease, so the groups overlap). "Slower" and
+  "fast" are below and above 0.85 of the speed band:
+  - Commanding thrust: beat depth 0.90 to 0.91 in a climb steeper than 20 degrees, 0.87 to 0.92
+    level, 0.68 to 0.73 in an 8 to 15 degree dive, 0.42 to 0.45 at 15 to 30 degrees, and past 30
+    degrees 0.07 for fast birds and 0.17 for slower ones.
+  - Commanding nothing, slower: flare 0.07, 0.11, 0.19 and 0.33 in dives of 2 to 8, 8 to 15, 15 to
+    30 and more than 30 degrees, with a beat depth of 0.39 past 30 degrees. Fast: flare 0.12 and
+    beat depth 0.12 past 30 degrees.
+  - Braking hard, slower: flare 0.18 level, 0.61 past 30 degrees and 0.02 in a climb steeper than
+    20 degrees; beat depth 0.76 level, 0.60 at 15 to 30 degrees and 0.70 past 30 degrees. Fast:
+    flare 0.11 level and 0.37 past 30 degrees; beat depth 0.91 level and 0.49 past 30 degrees, so
+    for fast birds the beat still gets shallower as the dive steepens.
+  - In a climb steeper than 20 degrees, slower birds beat at 0.73 when braking hard, 0.87 when
+    commanding nothing and 0.90 when commanding thrust.
+- Across two runs before and two after: mean flare 0.047 to 0.055 (was 0.049 to 0.054), 1.9 to
+  2.3% of bird-samples at least half flared (was 0.8 to 1.4%), 4.8 to 7.1% at least half folded
+  (was 4.4 to 6.3%). The flare changes by more than 0.25 within 0.1 seconds in 4.6 to 5.6% of
+  bird-samples (was 3.9 to 5.2%), and the beat depth in 18.3 to 19.7% (was 16.2%).
 - `EFFORT_FLAP_GAIN` is 1.0 (was 0.8).
 - `PRETTY_NUMBER`, the bird count that Pretty Mode aims for at large resolutions, is 16000 (was
   22000).

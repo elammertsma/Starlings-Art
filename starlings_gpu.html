@@ -3194,7 +3194,7 @@
 
         // Flap harder while actively accelerating (visual effort cue). Render-only.
         const FLAP_EFFORT_THRESHOLD = 0.0005; // 0.0005 / min per-step speed gain that counts as accelerating (1e9 disables)
-        const EFFORT_FLAP_GAIN      = 1.0;    // 0.5 / how strongly acceleration forces a full flap (0.0 = neutral)
+        const EFFORT_FLAP_GAIN      = 1.0;    // 0.5 / scales the push beat of climbing and accelerating birds (0.0 = off)
         // What the wings must add along the flight path is the commanded speed change plus
         // gravity's share (push and flare in the velocity shader; docs/WING_MORPHING.md, "The beat").
         // Commanded thrust of FLAP_EFFORT_FULL alone, or a climb of FLAP_CLIMB_FULL_SIN alone,
@@ -6839,11 +6839,11 @@ ${DONOR_UV_GLSL}
                 float currentBanking = mod(abs(rawBanking), 5.0) * sign(rawBanking);
                 // Flag field above the banking residue (see the packing at the end of main).
                 // Bit 0 = effort, bit 1 = low-force glide, bits 2+ = a 32-level SIGNED longitudinal
-                // command (+1 = full braking, -1 = full thrust) that this shader eases and re-packs
+                // field (+1 = full flare, -1 = full push) that this shader eases and re-packs
                 // each step - velocity.w is the only per-bird state that persists, so this field's
-                // temporal smoothing has to live here. Both poses that need a longitudinal signal
-                // read it: the flare from the braking side, the dive-relief gate from the thrust
-                // side. Neither may come from the raw per-step speed delta - that delta is mostly
+                // temporal smoothing has to live here. The pose shader reads the flare from its
+                // positive side and the beat's push from its negative side. Neither may come from
+                // the raw per-step speed delta - that delta is mostly
                 // the symmetry-breaking noise (measured: gating on it strobed the wings of a third
                 // of the flock every frame).
                 float prevLong = floor(floor(abs(rawBanking) / 5.0) * 0.25) / 31.0 * 2.0 - 1.0;
@@ -8048,7 +8048,7 @@ ${updateNearestCode}
                 // Add a tiny bit of random noise to velocity to break symmetry (moved here to avoid banking jitter)
                 vel += (vec3(rand(uv + tWrapped), rand(uv + tWrapped + 1.0), rand(uv + tWrapped + 2.0)) - 0.5) * 0.01;
 
-                // How hard this bird is braking, for the flare pose. Normalised against the same
+                // How hard this bird commands braking or thrust. Normalised against the same
                 // deceleration cap the speed model uses, then eased over MORPH_BLEND_TIME so the
                 // wings sweep forward and back smoothly instead of snapping on a noisy per-step
                 // speed difference. This is the only pose weight needing state; fold, flex and the
@@ -8073,7 +8073,7 @@ ${updateNearestCode}
                 float gSpeedNorm = clamp((gSpeed - uMinSpeed) / max(uMaxSpeed - uMinSpeed, 0.0001), 0.0, 1.0);
                 float gravClimb = max(gClimbSin, 0.0) / FLAP_CLIMB_FULL_SIN;
                 float gravDive  = max(-gClimbSin, 0.0) / FLAP_DIVE_STOP_SIN;
-                float braking = smoothstep(0.0, 0.4, brakeCmd);
+                float braking = smoothstep(0.0, 0.2, brakeCmd);
                 // push: the wings must drive the bird forward. A climb adds to it unless the bird
                 // is braking (gravity then does the slowing); a dive takes from it.
                 float push = clamp(thrustCmd / FLAP_EFFORT_FULL + gravClimb * (1.0 - braking) - gravDive, 0.0, 1.0);
@@ -8083,8 +8083,8 @@ ${updateNearestCode}
                 // descents - Berg & Biewener 2008). A fast bird that is not braking does not
                 // resist: it takes the dive pose instead (wFold in the pose shader).
                 float resist = max((1.0 - smoothstep(FLAP_SLOW_START, MORPH_FOLD_START, gSpeedNorm))
-                                   * (1.0 - smoothstep(0.0, 0.1, thrustCmd)), brakeCmd);
-                float flare = clamp(brakeCmd - gravClimb + gravDive * resist, 0.0, 1.0);
+                                   * (1.0 - smoothstep(0.0, 0.05, thrustCmd)), brakeCmd);
+                float flare = clamp(brakeCmd - gravClimb + min(gravDive, 1.0) * resist, 0.0, 1.0);
                 // Signed target: positive = flare, negative = push.
                 float longNow = flare - push;
                 // Ease toward it, but never by less than one quantisation level. The field is

@@ -53,13 +53,13 @@ the turn asymmetry, with no combinatorial blending.
 |---|---|---|
 | `wFold` | airspeed, normalised into the flock's min/max band, and shown only in an unpowered descent (guardrail 4) | no |
 | `wFlex` | the warped stroke phase — peaked just past mid-upstroke (see guardrail 1b) | no |
-| `wFlare` | `brake`, decoded from `velocity.w` | **yes**, eased over `MORPH_BLEND_TIME` |
+| `wFlare` | `flare`, decoded from `velocity.w`: commanded braking plus gravity's share ("The beat") | **yes**, eased over `MORPH_BLEND_TIME` |
 | `asym` | `banking`, signed | no (already eased at `BANK_ROLL_TIME`) |
 
 Three of the four ride quantities that are already continuous, so they blend for free. Only the
-flare comes from a discrete event (hard deceleration), so the velocity shader normalises it against
-the same deceleration cap the speed model uses, eases it over `MORPH_BLEND_TIME` (0.2 s), and packs
-it back into `velocity.w` — the only per-bird state that persists between steps.
+flare can change abruptly (a hard deceleration command), so the velocity shader normalises the
+command against the same deceleration cap the speed model uses, adds gravity's share, eases the
+result over `MORPH_BLEND_TIME` (0.2 s), and packs it back into `velocity.w` — the only per-bird state that persists between steps.
 
 ### The `velocity.w` packing
 
@@ -77,7 +77,7 @@ LSB-floored exponential so it can neither chatter nor stall on the quantisation.
 
 Worst case `|w| ≈ 637`. The compute textures are **32-bit float** (`GPUComputationRenderer` line
 106), so the banking residue still resolves to ~8e-5 rad. **This packing would not survive a
-half-float target** — if that ever changes, the brake field is the first thing to break.
+half-float target** — if that ever changes, the flare/push field is the first thing to break.
 
 ## The poses, and the measurements behind them
 
@@ -244,8 +244,8 @@ angle, so a wing deep in the downstroke genuinely projects narrower from above �
 the murmuration's apparent density in time with the beat, as in life. The body and tail keep
 the legacy shallow ride through the mask; the stroke's bias must not tilt them.
 
-Maneuver demand reaches full amplitude quickly: climbing is full-effort by ~20° (`climbDemand`),
-and deliberate acceleration saturates the effort term by thrust ≈ 0.2. Shallow cruise flutters
+Maneuver demand follows `push`: a 20° climb alone, or commanded thrust of 0.5 alone, is a
+full-depth beat, and the two add. Shallow cruise flutters
 between bursts remain — that is measured starling behaviour (intermittent flight), not a bug.
 
 ## The flap-hinge
