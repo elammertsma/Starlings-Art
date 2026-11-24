@@ -3194,7 +3194,7 @@
 
         // Flap harder while actively accelerating (visual effort cue). Render-only.
         const FLAP_EFFORT_THRESHOLD = 0.0005; // 0.0005 / min per-step speed gain that counts as accelerating (1e9 disables)
-        const EFFORT_FLAP_GAIN      = 0.8;    // 0.5 / how strongly acceleration forces a full flap (0.0 = neutral)
+        const EFFORT_FLAP_GAIN      = 1.0;    // 0.5 / how strongly acceleration forces a full flap (0.0 = neutral)
 
         // These knobs drive the repaired
         // model; each reverts to that always-on beat at the "neutral" value noted.
@@ -3247,10 +3247,15 @@
         const FLAP_FAST_FULL    = 1.00; // ...and is full at the cap
         // Unpowered descent starts far shallower than the old 9-40 deg ramp: a starling's
         // whole-body glide slope is ~5-17 deg and real flock dives average -6 deg, so the beat
-        // fades over roughly -2 to -8 deg of descent - unless the bird is actively gaining speed
-        // (the effort flag), which keeps it powered at any angle. Old values: 0.15 / 0.7.
+        // fades over roughly -2 to -8 deg of descent - unless the bird is commanding thrust,
+        // which keeps a SHALLOW descent powered. Old values: 0.15 / 0.7.
         const FLAP_DIVE_START_SIN = 0.035; // sin(2 deg)
         const FLAP_DIVE_FULL_SIN  = 0.14;  // sin(8 deg)
+        // Thrust does not keep a steep dive powered: for every bird the beat gets shallower in
+        // proportion to the dive from FLAP_DIVE_START_SIN and stops here. Only braking (the
+        // flare) flaps past it. 30 deg is a chosen figure, not a measured one: the one
+        // measurement found is a hummingbird that stops flapping at 45 deg (Clark 2009).
+        const FLAP_DIVE_STOP_SIN  = 0.5;   // sin(30 deg)
         // A flare is a POWERED manoeuvre: landing birds beat BIGGER and slightly faster than
         // cruise (pigeon: 192 vs 176 deg amplitude, 7.8 vs 6.6 Hz); what is slow is the sweep
         // velocity. So braking drives demand up (amplitude), softens the phase snap (a rounder,
@@ -8094,6 +8099,7 @@ ${updateNearestCode}
             #define FLAP_SLOW_FULL ${FLAP_SLOW_FULL.toFixed(3)}
             #define FLAP_DIVE_START_SIN ${FLAP_DIVE_START_SIN.toFixed(3)}
             #define FLAP_DIVE_FULL_SIN ${FLAP_DIVE_FULL_SIN.toFixed(3)}
+            #define FLAP_DIVE_STOP_SIN ${FLAP_DIVE_STOP_SIN.toFixed(3)}
             #define FLAP_FLARE_DEMAND ${FLAP_FLARE_DEMAND.toFixed(2)}
             #define FLAP_FLARE_SOFT ${FLAP_FLARE_SOFT.toFixed(2)}
             #define FLAP_GLIDE_TURN_FRACTION ${FLAP_GLIDE_TURN_FRACTION.toFixed(3)}
@@ -8333,8 +8339,8 @@ ${ID_HASH_GLSL}
                 // isGliding (the existing flag) also requires the bird to be barely steering, and
                 // since the flocking forces sit at the force cap ~96% of the time that almost never
                 // fires on its own - it now deepens a dive-driven glide rather than gating it.
-                // Same shallow thresholds as isGliding, and a bird COMMANDING acceleration stays
-                // powered at any descent angle - it is diving to gain speed. The gate is the
+                // Same shallow thresholds as isGliding, and a bird COMMANDING acceleration is
+                // exempt from this term (steepRelief below still eases its beat). The gate is the
                 // smooth thrust signal; it must never be the binary effort flag (see above).
                 float diveRelief = smoothstep(FLAP_DIVE_START_SIN, FLAP_DIVE_FULL_SIN, -climbSin)
                                  * uDiveGlide * (1.0 - smoothstep(0.03, 0.4, thrust));
@@ -8354,7 +8360,11 @@ ${ID_HASH_GLSL}
                 float gtEnv = smoothstep(0.0, 0.12, gtWin) * (1.0 - smoothstep(0.88, 1.0, gtWin));
                 float glideTurn = (gtHash < FLAP_GLIDE_TURN_FRACTION ? 1.0 : 0.0) * gtEnv
                                 * smoothstep(FLAP_GLIDE_TURN_BANK, FLAP_GLIDE_TURN_BANK + 0.25, abs(banking));
-                float relief = clamp(max(max(isGliding, diveRelief), glideTurn), 0.0, 1.0);
+                // A steep dive is flown with the wings held still, thrust or not: the beat gets
+                // shallower in proportion to the dive and stops at FLAP_DIVE_STOP_SIN. Only the
+                // flare below overrides it (docs/WING_MORPHING.md, "The beat").
+                float steepRelief = clamp((-climbSin - FLAP_DIVE_START_SIN) / (FLAP_DIVE_STOP_SIN - FLAP_DIVE_START_SIN), 0.0, 1.0);
+                float relief = clamp(max(max(isGliding, diveRelief), max(glideTurn, steepRelief)), 0.0, 1.0);
                 // A flare overrides every relief: braking is done WITH the wings.
                 relief *= (1.0 - brake);
 

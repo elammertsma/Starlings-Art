@@ -173,7 +173,8 @@ rendered frame rather than once per physics step, so the beat stays smooth betwe
 | Slow, level | MORE flapping, not less — high duty cycle | `FLAP_UCURVE`: demand rises below mid-band | percent-time-flapping is U-shaped in speed, maximum at the slow end (Tobalske 1995) |
 | Mid-band cruise | The duty-cycle minimum — bursts and glide pauses | the U's valley (both demand arms low) | minimum-power speed ≈ 10–12 m/s |
 | Fast, level | High demand again, wing spread | `cruiseDemand` (right arm of the U) | migrating starlings bound or flap continuously |
-| Descent | Beat fades over −2…−8°, *unless accelerating* | `FLAP_DIVE_START/FULL_SIN`, effort flag keeps it powered | whole-body glide slope 5–17°; real flock dives average −6°; pigeons still flap at −60° |
+| Shallow descent | Beat fades over −2…−8°, *unless the bird commands thrust* | `FLAP_DIVE_START/FULL_SIN`, `FLAP_DIVE_GLIDE`; `thrust` cancels this relief | whole-body glide slope 5–17°; real flock dives average −6° |
+| Steep descent | For every bird, thrust or not, the beat gets shallower in proportion to the dive and stops at −30°; only a braking bird flaps past that, deeper the harder it brakes | `FLAP_DIVE_STOP_SIN` (`steepRelief`), overridden by `brake` | Anna's hummingbird flaps in the first stage of its dive, then stops and tucks its wings at 45° (Clark 2009); falcons reduce span as they accelerate (Tucker et al. 1998). Pigeons and zebra finches flap at −53° to −60°, but in slow descents to a perch in which they hold their speed down (Berg & Biewener 2008; Tobalske et al. 2005), which is the braking case. **No source gives an angle at which a bird stops flapping; 30° is a chosen figure.** |
 | Flare / braking | Bigger, rounder, slower-*looking* strokes; overrides every relief | `FLAP_FLARE_DEMAND` (amplitude), `FLAP_FLARE_SOFT` (snap) | landing pigeons beat 192° vs 176° at slightly higher frequency; only sweep *velocity* drops |
 | Banked turn | Keeps flapping, harder when level (`FLAP_BANK_LOAD`) | load factor 1/cos φ | murmuration turns are flapping turns; 92% of swallow turns powered |
 | Hard turn, minority | ~8% of birds glide through their harder banks | `FLAP_GLIDE_TURN_*` lottery, rotating every ~6 s | 7.9% of barn-swallow turn segments are pure glides |
@@ -276,6 +277,10 @@ birds (the pose pass is per-bird, not per-vertex).
 - KleinHeerenbrink et al. 2016, *JEB* — [jackdaw glide envelope, span 0.90→0.75 b](https://journals.biologists.com/jeb/article/219/10/1572/14647/)
 - Lentink et al. 2007, *Nature* — [swift sweep 5°→50°](https://www.nature.com/articles/nature05733)
 - Park, Rosén & Hedenström 2001, *JEB* — [barn swallow: downstroke span 0.81–0.91 b at 14 m/s](https://doi.org/10.1242/jeb.204.15.2741)
+- Clark 2009, *Proc R Soc B* — [Anna's hummingbird dive: flaps, then tucks its wings at 45°](https://doi.org/10.1098/rspb.2009.0508)
+- Berg & Biewener 2008, *JEB* — [pigeons flap through slow descents at −53°](https://doi.org/10.1242/jeb.010413)
+- Tobalske, Puccinelli & Sheridan 2005, *JEB* — [zebra finches flap in a −60° descent](https://doi.org/10.1242/jeb.01734)
+- Tucker, Cade & Tucker 1998, *JEB* — [gyrfalcon dives: span reduced while accelerating](https://doi.org/10.1242/jeb.201.13.2061)
 - Tobalske 1995, *JEB* — [starling glides, partial-bounds and bounds at 8–18 m/s](https://journals.biologists.com/jeb/article/198/6/1259/6940/)
 - Wolf et al. 2010, *JEB* — [passerine span ratios 0.3–0.45](https://journals.biologists.com/jeb/article/213/12/2142/9935/)
 - Warrick, Bundle & Dial 2002, *Integr Comp Biol* — [head stabilisation during banked turns](https://academic.oup.com/icb/article/42/1/141/559951)
