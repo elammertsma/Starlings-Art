@@ -9,6 +9,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.63.1] - 2026-11-24
+
+### Changed
+
+- The soft containment bowl turns a bird that is flying toward the edge of the flight box without
+  braking it. `softSteer` in the velocity shader of `starlings_gpu.html` now passes `steerToward` a
+  speed with no backward part, and the backward part that the unequal `BOUNDARY_SOFT_WEIGHT_X/Y/Z`
+  put back is removed, so the whole `MAX_FORCE` budget goes to the turn. Before, the force on a bird
+  heading outward was mostly braking (97% at 150 degrees off the inward direction). The exponential
+  force outside the box still brakes.
+- Measured at 4,000 birds, a bird reversing at the bowl keeps 73 to 75% of its airspeed at its
+  slowest point (was 53 to 63%). The peak turn rate is unchanged at about 295 degrees per second on
+  screen. 0.10 to 0.15% of bird-samples are outside the flight box (was 0.01 to 0.03%), up to 54
+  units deep (was 30).
+- The folded, swept-back wing pose shows only in an unpowered descent. `wFold` in the pose shader
+  of `starlings_gpu.html` is multiplied by `unpoweredDescent`: zero in level or climbing flight, and
+  scaled by `1 - isFlapping` in a descent. Before, every fast bird folded its wings while beating
+  at full depth. Measured, bird-samples at least half folded fell from 44% to 3% at 4,000 birds and
+  from 60% to 4% at 12,000 birds, and every folded bird is descending. The sources are in guardrail
+  4 of `docs/WING_MORPHING.md`. `tools/lib/pose-model.js` mirrors the rule.
+
+- The wingbeat, the burst-and-pause cycle and the glide-turn lottery follow the speed slider. The
+  wings read a new `birdClock` in `starlings_gpu.html` that runs at the simulation clock's rate and
+  advances once per rendered frame. Before, they read the real clock and ignored the slider.
+- `FLAP_RATE_HZ` is `4.0 * 1.0` (was `4.0 * 0.7`). With the new clock the nominal beat is
+  `FLAP_RATE_HZ` × `TIME_SCALE`: 6.8 beats per second at the default speed (was 5.6), 3.4 with the
+  slider at 0.5 and 10.2 at 1.5.
+
+### Added
+
+- Ten papers on turning and wing posture in `ref/REFERENCES.md`, each marked with how much of it
+  was read.
+
 ## [0.63.0] - 2026-11-23
 
 ### Changed
@@ -319,6 +352,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.63.1]: https://github.com/elammertsma/Starlings-Art/pull/78
 [0.62.0]: https://github.com/elammertsma/Starlings-Art/pull/74
 [0.61.0]: https://github.com/elammertsma/Starlings-Art/pull/71
 [0.60.0]: https://github.com/elammertsma/Starlings-Art/pull/69

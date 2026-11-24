@@ -51,8 +51,8 @@ the turn asymmetry, with no combinatorial blending.
 
 | Weight | Driven by | Needs state? |
 |---|---|---|
-| `wFold` | airspeed, normalised into the flock's min/max band | no |
-| `wFlex` | the warped stroke phase — peaked just past mid-upstroke (see guardrail 4) | no |
+| `wFold` | airspeed, normalised into the flock's min/max band, and shown only in an unpowered descent (guardrail 4) | no |
+| `wFlex` | the warped stroke phase — peaked just past mid-upstroke (see guardrail 1b) | no |
 | `wFlare` | `brake`, decoded from `velocity.w` | **yes**, eased over `MORPH_BLEND_TIME` |
 | `asym` | `banking`, signed | no (already eased at `BANK_ROLL_TIME`) |
 
@@ -112,7 +112,7 @@ not cosmetic here — `BIRD_WINGSPAN_HALF` and every flocking radius are measure
 bird must never draw wider than it collides. Swinging the hand *forward* about a wrist that sits
 ahead of the tip can push a vertex a hair past 4.0, so the shader clamps to `MORPH_SPAN_MAX`.
 
-## Three things the literature corrected
+## Four things the literature corrected
 
 Guardrail notes. These were all modelled the other way round at first; do not re-introduce them.
 
@@ -140,8 +140,21 @@ Guardrail notes. These were all modelled the other way round at first; do not re
    through a 90° turn. What reads as "the body stays level" in photographs is cervical
    stabilisation of the head. Do not flatten the body roll to chase that look.
 
-Also worth keeping straight: the fold tracks **airspeed**, not dive steepness (a gliding jackdaw's
-span showed no significant dependence on glide angle, p = 0.53).
+4. **The fold is a non-flapping posture.** It was first applied to every fast bird, flapping or
+   not, which put the deep V on birds in level, powered flight: measured live at 4,000 birds, 44%
+   of bird-samples were at least half folded, only 12% of those were descending steeper than
+   8°, and they were asked for a full-depth beat. With the gate 3% are at least half folded
+   and every folded bird is descending. A flapping wing keeps a spread downstroke at every speed:
+   mid-downstroke span is 0.81–0.91 b at 14 m/s in a barn swallow (Park et al. 2001) and does
+   not change with speed in a thrush nightingale (Rosén et al. 2004). Speed folds the wing on
+   the *upstroke*, which `wFlex` already carries, and every source behind the fold's depth is a
+   gliding bird. So `wFold` is multiplied by `unpoweredDescent`: zero in level or climbing
+   flight (a level glide is flown fully spread), and scaled by `1 − isFlapping` in a descent,
+   so the deeper the fold, the shallower the beat.
+
+Also worth keeping straight: the fold's *depth* tracks **airspeed**, not dive steepness (a gliding
+jackdaw's span showed no significant dependence on glide angle, p = 0.53). The descent only
+decides whether the fold shows at all.
 
 ## The beat
 
@@ -151,11 +164,15 @@ toggleable by zeroing its constant). The organising fact, biological and technic
 measured context — and the shader cannot change frequency without a phase jump anyway. Amplitude
 and duty cycle carry all the modulation.
 
+The beat phase, the burst-and-pause cycle and the glide-turn lottery all read `birdClock`, which
+runs at the simulation clock's rate and so follows the speed slider. It advances once per
+rendered frame rather than once per physics step, so the beat stays smooth between steps.
+
 | State | The beat | Driver | Source |
 |---|---|---|---|
 | Slow, level | MORE flapping, not less — high duty cycle | `FLAP_UCURVE`: demand rises below mid-band | percent-time-flapping is U-shaped in speed, maximum at the slow end (Tobalske 1995) |
 | Mid-band cruise | The duty-cycle minimum — bursts and glide pauses | the U's valley (both demand arms low) | minimum-power speed ≈ 10–12 m/s |
-| Fast, level | High demand again, folded pose | `cruiseDemand` (right arm of the U) | migrating starlings bound or flap continuously |
+| Fast, level | High demand again, wing spread | `cruiseDemand` (right arm of the U) | migrating starlings bound or flap continuously |
 | Descent | Beat fades over −2…−8°, *unless accelerating* | `FLAP_DIVE_START/FULL_SIN`, effort flag keeps it powered | whole-body glide slope 5–17°; real flock dives average −6°; pigeons still flap at −60° |
 | Flare / braking | Bigger, rounder, slower-*looking* strokes; overrides every relief | `FLAP_FLARE_DEMAND` (amplitude), `FLAP_FLARE_SOFT` (snap) | landing pigeons beat 192° vs 176° at slightly higher frequency; only sweep *velocity* drops |
 | Banked turn | Keeps flapping, harder when level (`FLAP_BANK_LOAD`) | load factor 1/cos φ | murmuration turns are flapping turns; 92% of swallow turns powered |
@@ -258,6 +275,7 @@ birds (the pose pass is per-bird, not per-vertex).
 - Berg & Biewener 2010, *JEB* — [pigeon landing: protraction, stroke-plane rotation](https://journals.biologists.com/jeb/article/213/10/1651/9685/)
 - KleinHeerenbrink et al. 2016, *JEB* — [jackdaw glide envelope, span 0.90→0.75 b](https://journals.biologists.com/jeb/article/219/10/1572/14647/)
 - Lentink et al. 2007, *Nature* — [swift sweep 5°→50°](https://www.nature.com/articles/nature05733)
+- Park, Rosén & Hedenström 2001, *JEB* — [barn swallow: downstroke span 0.81–0.91 b at 14 m/s](https://doi.org/10.1242/jeb.204.15.2741)
 - Tobalske 1995, *JEB* — [starling glides, partial-bounds and bounds at 8–18 m/s](https://journals.biologists.com/jeb/article/198/6/1259/6940/)
 - Wolf et al. 2010, *JEB* — [passerine span ratios 0.3–0.45](https://journals.biologists.com/jeb/article/213/12/2142/9935/)
 - Warrick, Bundle & Dial 2002, *Integr Comp Biol* — [head stabilisation during banked turns](https://academic.oup.com/icb/article/42/1/141/559951)
