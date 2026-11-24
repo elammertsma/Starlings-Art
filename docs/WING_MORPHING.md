@@ -52,7 +52,7 @@ the turn asymmetry, with no combinatorial blending.
 | Weight | Driven by | Needs state? |
 |---|---|---|
 | `wFold` | airspeed, normalised into the flock's min/max band, and shown only in an unpowered descent (guardrail 4) | no |
-| `wFlex` | the warped stroke phase — peaked just past mid-upstroke (see guardrail 4) | no |
+| `wFlex` | the warped stroke phase — peaked just past mid-upstroke (see guardrail 1b) | no |
 | `wFlare` | `brake`, decoded from `velocity.w` | **yes**, eased over `MORPH_BLEND_TIME` |
 | `asym` | `banking`, signed | no (already eased at `BANK_ROLL_TIME`) |
 
@@ -112,7 +112,7 @@ not cosmetic here — `BIRD_WINGSPAN_HALF` and every flocking radius are measure
 bird must never draw wider than it collides. Swinging the hand *forward* about a wrist that sits
 ahead of the tip can push a vertex a hair past 4.0, so the shader clamps to `MORPH_SPAN_MAX`.
 
-## Three things the literature corrected
+## Four things the literature corrected
 
 Guardrail notes. These were all modelled the other way round at first; do not re-introduce them.
 
