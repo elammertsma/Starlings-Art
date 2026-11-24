@@ -30,6 +30,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   from 60% to 4% at 12,000 birds, and every folded bird is descending. The sources are in guardrail
   4 of `docs/WING_MORPHING.md`. `tools/lib/pose-model.js` mirrors the rule.
 
+- The wingbeat, the burst-and-pause cycle and the glide-turn lottery follow the speed slider. The
+  wings read a new `birdClock` in `starlings_gpu.html` that runs at the simulation clock's rate and
+  advances once per rendered frame. Before, they read the real clock and ignored the slider.
+- `FLAP_RATE_HZ` is `4.0 * 1.0` (was `4.0 * 0.7`). With the new clock the nominal beat is
+  `FLAP_RATE_HZ` × `TIME_SCALE`: 6.8 beats per second at the default speed (was 5.6), 3.4 with the
+  slider at 0.5 and 10.2 at 1.5.
+
 ### Added
 
 - Ten papers on turning and wing posture in `ref/REFERENCES.md`, each marked with how much of it

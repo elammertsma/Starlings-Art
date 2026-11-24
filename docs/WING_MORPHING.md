@@ -164,6 +164,10 @@ toggleable by zeroing its constant). The organising fact, biological and technic
 measured context — and the shader cannot change frequency without a phase jump anyway. Amplitude
 and duty cycle carry all the modulation.
 
+The beat phase, the burst-and-pause cycle and the glide-turn lottery all read `birdClock`, which
+runs at the simulation clock's rate and so follows the speed slider. It advances once per
+rendered frame rather than once per physics step, so the beat stays smooth between steps.
+
 | State | The beat | Driver | Source |
 |---|---|---|---|
 | Slow, level | MORE flapping, not less — high duty cycle | `FLAP_UCURVE`: demand rises below mid-band | percent-time-flapping is U-shaped in speed, maximum at the slow end (Tobalske 1995) |

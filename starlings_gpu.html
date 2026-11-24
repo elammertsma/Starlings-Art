@@ -1650,10 +1650,11 @@
         // channel to wall-clock. Both are 1.0-neutral, so at TIME_SCALE = 1 every value below
         // is exactly 1.0 and nothing is touched whatever these are set to.
         //
-        // FLAP is pinned because the file's own literature note says so: wingbeat frequency is
-        // nearly constant (12-13 Hz, +-20%) across every context measured, so it is close to
-        // INDEPENDENT of airspeed and has no business tracking the clock. It also aliases -
-        // FLAP_RATE_HZ 3.0 scaled to 2.9x is 8.7 Hz, which at a 60 Hz display is 6.9 frames per
+        // FLAP follows the clock at 1.0: the wings read birdClock, so the beat comes out at
+        // FLAP_RATE_HZ * TIME_SCALE in wall-clock and moves with the speed slider. Two reasons
+        // to pin it (0.0) instead, kept as guidance: wingbeat frequency is nearly constant
+        // (12-13 Hz, +-20%) across every context measured, so in life it is close to
+        // INDEPENDENT of airspeed; and it aliases - 8.7 Hz at a 60 Hz display is 6.9 frames per
         // beat, near Nyquist. Blurred, strobing wings are the visual signature of an insect,
         // which is most of why a high TIME_SCALE reads as a swarm rather than a flock.
         //
@@ -3205,14 +3206,14 @@
         const FLAP_DIVE_GLIDE       = 0.5; // 0.75 / how much a steep descent eases the beat off (0.0 = neutral)
         const FLAP_SNAP             = 0.35; // snappier downstroke under load; 0.0 = pure sine (neutral)
         const FLAP_SIZE_FREQUENCY   = 1.0;  // smaller birds beat faster (0.0 = one rate for all, neutral)
-        // Wingbeat rate in real Hz. Real starlings run ~10-14Hz, but at 60fps that is ~5 frames per
+        // Wingbeat rate in Hz per SIMULATED second (x TIME_SCALE in wall-clock). Real starlings run ~10-14Hz, but at 60fps that is ~5 frames per
         // cycle and strobes, so the shipped value is deliberately slower; push it up only if motion
         // blur can carry the sub-frame motion. The rate is held CONSTANT per bird - it is the phase
         // basis for sin(), so anything varying it over time would jump the wings mid-stroke.
         // 3.0Hz reproduces the previous hard-coded rate almost exactly: it maps to a phase speed of
         // 30.2-45.2 across the per-bird spread, where the old magic numbers gave 30-45. So this
         // change makes the rate expressible without altering the shipped look.
-        const FLAP_RATE_HZ       = 4.0 * 0.7;  // 4.0 base, held at 70% / Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
+        const FLAP_RATE_HZ       = 4.0 * 1.0;  // 4.0 base, multiplier 1.0 / Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
 
         // -- The beat vs. flight state (see docs/WING_MORPHING.md, "The beat") --
         // One biological fact organises all of these: wingbeat FREQUENCY is nearly constant
@@ -11018,6 +11019,11 @@ ${DEBUG_DISTRACT ? `
         }
 
         let simulationTime = performance.now() * 0.0005;
+        // The clock the wings read: the beat phase, the burst-and-pause cycle and the glide-turn
+        // lottery. It runs at the sim clock's rate (0.5 per simulated second), so all three follow
+        // the speed slider, but it advances once per RENDERED frame: simulationTime only moves on
+        // physics steps, and a beat stepped at that rate would judder between frames.
+        let birdClock = 0, birdClockLastMs = 0;
 
         let smoothActiveBoids = 0; // Start at 0 to allow initial birds to fade in
         window.lastActiveBoids = FPS_CAP_START;
@@ -12836,7 +12842,10 @@ ${DEBUG_DISTRACT ? `
                 // One pose pass feeds all four bird draws (sun depth, sun density, water
                 // reflection, main scene). It has to run after the sort - which permutes
                 // texels - so the pose lands on the same texel the mesh will read it from.
-                const birdTime = performance.now() * 0.001;
+                // Capped per frame so a tab that was hidden resumes mid-beat instead of skipping ahead.
+                birdClock += Math.min(now - birdClockLastMs, 100) * 0.0005 * TIME_SCALE;
+                birdClockLastMs = now;
+                const birdTime = birdClock;
                 runBirdPosePass(posRT.texture, velRT.texture, birdTime);
 
                 // Update all materials (the two inspection materials are null until the
