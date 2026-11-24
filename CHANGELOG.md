@@ -30,6 +30,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - `EFFORT_FLAP_GAIN` is 1.0 (was 0.8), so a bird commanding thrust beats at full depth in level and
   climbing flight. Measured, the beat depth of birds commanding strong thrust is 0.94 (was 0.88 to
   0.90).
+- `PRETTY_NUMBER`, the bird count that Pretty Mode aims for at large resolutions, is 16000 (was
+  22000).
 
 ### Added
 
