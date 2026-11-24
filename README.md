@@ -165,7 +165,7 @@ then clamped; there they are directly comparable as shares: The others are const
 
 | Force | Constant | Behaviour |
 |---|---|---|
-| Boundary | `BOUNDARY_SOFT_WEIGHT_X/Y/Z` 4 / 6 / 6, `BOUNDARY_WEIGHT` 0.03 | The containment bowl. Inside the box it ramps from zero at the free-zone edge (`BOUNDARY_SOFT_START_X/Y/Z`) to full weight at the wall. It only turns a bird inward and never brakes it, so a bird flying outward turns around at speed. Outside the box an exponential force (`BOUNDARY_WEIGHT`, `BOUNDARY_STRICTNESS`) is added, and that one does brake. |
+| Boundary | `BOUNDARY_SOFT_WEIGHT_X/Y/Z` 4 / 6 / 6, `BOUNDARY_WEIGHT` 0.03 | The containment bowl. Inside the box it ramps from zero at the free-zone edge (`BOUNDARY_SOFT_START_X/Y/Z`) to full weight at the wall. Its force has no backward part: it turns a bird inward without braking it, and any slowing during the turn comes from the neighbour forces. Outside the box an exponential force (`BOUNDARY_WEIGHT`, `BOUNDARY_STRICTNESS`) is added, and that one does brake. |
 | Turbulence | `BASE_TURBULENCE_WEIGHT` 0.02 | Imposed wind noise, scaled down as bird count rises. |
 | Targets | `TARGET_WEIGHT` 0.2 | Two orbiting attractors that flip between attracting and repelling on independent timers. Each flip travels outward from the target at `TARGET_WAVE_SPEED_MULT` x max speed, so near birds turn before far ones. |
 | Predator | `PREDATOR_WEIGHT` 15.0 | Scatter response. Deliberately large enough to swamp everything else while active. |

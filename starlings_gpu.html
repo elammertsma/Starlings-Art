@@ -7615,7 +7615,9 @@ ${updateNearestCode}
                         vec3 softSteer = steerToward(inwardDir, visHeading * speedNoBrake, visHeading, MAX_FORCE);
                         // Per-axis weight is applied component-wise in world space, so e.g. a lower
                         // .y lets birds dip vertically without affecting horizontal (.x) / depth (.z).
-                        acc += softSteer * uBoundarySoftWeight * softStrength;
+                        vec3 softAcc = softSteer * uBoundarySoftWeight * softStrength;
+                        // Unequal axis weights skew the sideways steer and put a backward part back.
+                        acc += softAcc - visHeading * min(dot(softAcc, visHeading), 0.0);
                     }
                 }
 
