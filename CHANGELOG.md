@@ -9,6 +9,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.63.3] - 2026-11-24
+
+### Changed
+
+- Flocking constants in `starlings_gpu.html` tuned for less turbulence and more alignment (commit
+  `198ce88`, live since the promotion in pull request 82):
+  - `ALIGNMENT_WINGSPANS`, the distance out to which a bird matches its neighbours' heading, is
+    16.0 (was 10.0).
+  - `TURBULENCE_Y_WEIGHT`, the vertical turbulence, is 0.003 (was 0.004).
+  - `COUNT_TUNING_SPACING_AT_MAX`, the multiplier on the spacing radius at `MAX_BIRDS`, is 1.20
+    (was 1.00), and `COUNT_TUNING_COHESION_AT_MAX`, the multiplier on cohesion at `MAX_BIRDS`, is
+    0.40 (was 0.50).
+  - `PRETTY_NUMBER`, the bird count that Pretty Mode aims for at large resolutions, is 12000 (was
+    16000).
+
 ## [0.63.2] - 2026-11-24
 
 ### Changed
@@ -401,6 +416,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.63.3]: https://github.com/elammertsma/Starlings-Art/pull/83
 [0.63.2]: https://github.com/elammertsma/Starlings-Art/pull/80
 [0.63.1]: https://github.com/elammertsma/Starlings-Art/pull/78
 [0.62.0]: https://github.com/elammertsma/Starlings-Art/pull/74
