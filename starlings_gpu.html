@@ -1915,7 +1915,7 @@
         const FPS_CAP_START = MAX_BIRDS / 10; // 6.0
         const STARTING_BIRDS_RADIUS = FPS_CAP_START / 500; // 70. How large the sphere of birds is at the start of the old start (see startupSpawnRadius).
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
-        const PRETTY_NUMBER = 16000; // 22000 / The target number of birds that looks good at large resolutions.
+        const PRETTY_NUMBER = 12000; // 22000 / The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
         // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
@@ -2422,7 +2422,7 @@
         // weight was mix(gate, soft, uTopological) and uTopological is 1.0, so the gate was thrown
         // away. For reference, the last value it held (1000) is about 5.3 wingspans at
         // PRETTY_NUMBER birds, if you want to reproduce what it would have done.
-        const ALIGNMENT_WINGSPANS = 10.0; // 8.0 / Test 4.0-16.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 16.0; // 10.0 / Test 4.0-16.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -2827,7 +2827,7 @@
         // top. Also watch for banding as you raise it: separation range is pressure, and a
         // pressurised dense flock is what stratifies into horizontal sheets.
         const COUNT_TUNING_SPACING_AT_ONE = 0.01; // 0.05 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
-        const COUNT_TUNING_SPACING_AT_MAX = 1.00; // 1.00 / Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
+        const COUNT_TUNING_SPACING_AT_MAX = 1.20; // 1.00 / Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
         // COHESION - biases the pull-together share of the blend. With UNIFIED_NEIGHBOR_BLEND = 1.0
         // the three weights are RATIOS, not magnitudes, so this trades cohesion against separation
         // and alignment rather than adding force. Real authority at the low end, where neighbours
@@ -2835,7 +2835,7 @@
         // cohesion is switched off by construction - it only starts to matter up there once
         // COUNT_TUNING_SPACING_AT_MAX has widened the envelope enough to let neighbours back in.
         const COUNT_TUNING_COHESION_AT_ONE = 1.00; // 1.00 / Test 1.0-2.5.
-        const COUNT_TUNING_COHESION_AT_MAX = 0.50; // 0.50 / Test 0.5-1.0.
+        const COUNT_TUNING_COHESION_AT_MAX = 0.40; // 0.50 / Test 0.5-1.0.
         // TURBULENCE - wander, which reads directly as looseness. This multiplies the existing
         // count ramp (BASE + 0.05 * (1 - numBirdFactor)), and that ramp already pushes the WRONG
         // way for this goal: it hands a small flock ~47% more turbulence than a large one, so a
@@ -3122,11 +3122,11 @@
         //
         // The two fields are only evaluated separately when their SPEED or FREQUENCY differ -
         // see TURB_TWO_FIELDS - so leaving them matched costs nothing.
-        const TURBULENCE_XZ_WEIGHT = 0.02; // 0.01. Horizontal turbulence, before the bird-count scaling.
-        const TURBULENCE_XZ_SPEED = 0.1;   // 0.2. How fast the horizontal undulation travels.
-        const TURBULENCE_XZ_FREQUENCY = 0.003; // 0.005. Spatial scale: lower = broader, slower swells.
-        const TURBULENCE_Y_WEIGHT = 0.004;  // 0.002. Vertical turbulence - the rise and fall.
-        const TURBULENCE_Y_SPEED = 0.05;    // 0.1.
+        const TURBULENCE_XZ_WEIGHT = 0.02; // 0.02. Horizontal turbulence, before the bird-count scaling.
+        const TURBULENCE_XZ_SPEED = 0.1;   // 0.1. How fast the horizontal undulation travels.
+        const TURBULENCE_XZ_FREQUENCY = 0.003; // 0.003. Spatial scale: lower = broader, slower swells.
+        const TURBULENCE_Y_WEIGHT = 0.003;  // 0.004. Vertical turbulence - the rise and fall.
+        const TURBULENCE_Y_SPEED = 0.05;    // 0.05.
         const TURBULENCE_Y_FREQUENCY = 0.002; // 0.002.
         // How much of each group is applied at the FLOOR and at the CEILING of the box, as a
         // multiplier on its weight, interpolated linearly with height. The shipped shader used
@@ -3134,8 +3134,8 @@
         // near the ceiling; these reproduce that and let the two axes diverge.
         const TURBULENCE_XZ_AT_BOTTOM = 1.0; // 1.0
         const TURBULENCE_XZ_AT_TOP = 1.5;    // 1.5
-        const TURBULENCE_Y_AT_BOTTOM = 0.0;  // 1.0
-        const TURBULENCE_Y_AT_TOP = 1.0;     // 1.5
+        const TURBULENCE_Y_AT_BOTTOM = 0.0;  // 0.0
+        const TURBULENCE_Y_AT_TOP = 1.0;     // 1.0
         // Live values, rescaled by flock size in updateDynamicParameters() exactly as the single
         // TURBULENCE_WEIGHT was. 0.12 - 0.18 is a nice balance of undulations; more is chaos.
         let TURBULENCE_XZ_WEIGHT_LIVE = 0.0;
