@@ -22,7 +22,7 @@ const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b
  * theta  - raw stroke phase in radians. -PI/2 is the bottom reversal, 0 mid-upstroke,
  *          +PI/2 the top reversal, +PI mid-downstroke.
  * state  - the flight state that would drive the pose pass:
- *          { demand, flapAmp, brake, speedNorm, banking }
+ *          { demand, flapAmp, brake, speedNorm, banking, unpoweredDescent }
  */
 function poseAt(theta, state = {}) {
   const C = constants(['FLAP_SNAP', 'FLAP_FLARE_SOFT', 'FLAP_FLEX_LAG', 'FLAP_FLEX_SHARP',
@@ -51,7 +51,8 @@ function poseAt(theta, state = {}) {
   hinge += C.FLAP_HINGE_UP * Math.sin(Math.min(1, Math.max(0, ds / C.FLAP_HINGE_WINDOW)) * Math.PI);
   hinge *= flapAmp;
 
-  const wFold = smoothstep(C.MORPH_FOLD_START, C.MORPH_FOLD_FULL, speedNorm);
+  // The fold shows only in an unpowered descent (1 = descending with the beat stopped).
+  const wFold = smoothstep(C.MORPH_FOLD_START, C.MORPH_FOLD_FULL, speedNorm) * (state.unpoweredDescent ?? 1.0);
   const asym = Math.max(-1, Math.min(1, banking / C.MORPH_BANK_REF));
 
   return { theta, thetaW, wave, beat, flapAmp, wFlex, wFold, wFlare: brake, asym, hinge };

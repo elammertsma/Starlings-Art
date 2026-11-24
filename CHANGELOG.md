@@ -19,13 +19,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   put back is removed, so the whole `MAX_FORCE` budget goes to the turn. Before, the force on a bird
   heading outward was mostly braking (97% at 150 degrees off the inward direction). The exponential
   force outside the box still brakes.
-- `LIFT_LIMITED_TURNS` is 1.0 (was 0.1). The turning force now scales with airspeed squared, so a
-  bird that has slowed down can no longer turn tighter than a fast one.
-- Measured at 4,000 birds with both changes, for a bird reversing at the bowl: the peak turn rate is
-  about 223 degrees per second on screen (was 294 to 322), and the bird keeps 68 to 74% of its
-  airspeed at its slowest point (was 53 to 63%). 0.5 to 0.8% of bird-samples are outside the flight
-  box (was 0.01 to 0.03%), up to 46 units deep (was 30). In the run that recorded the wall, all of
-  them were below the bottom or above the top of the box.
+- Measured at 4,000 birds, a bird reversing at the bowl keeps 73 to 75% of its airspeed at its
+  slowest point (was 53 to 63%). The peak turn rate is unchanged at about 295 degrees per second on
+  screen. 0.10 to 0.15% of bird-samples are outside the flight box (was 0.01 to 0.03%), up to 54
+  units deep (was 30).
+- The folded, swept-back wing pose shows only in an unpowered descent. `wFold` in the pose shader
+  of `starlings_gpu.html` is multiplied by `unpoweredDescent`: zero in level or climbing flight, and
+  scaled by `1 - isFlapping` in a descent. Before, every fast bird folded its wings while beating
+  at full depth. Measured, bird-samples at least half folded fell from 44% to 3% at 4,000 birds and
+  from 60% to 4% at 12,000 birds, and every folded bird is descending. The sources are in guardrail
+  4 of `docs/WING_MORPHING.md`. `tools/lib/pose-model.js` mirrors the rule.
+
+### Added
+
+- Ten papers on turning and wing posture in `ref/REFERENCES.md`, each marked with how much of it
+  was read.
 
 ## [0.63.0] - 2026-11-23
 

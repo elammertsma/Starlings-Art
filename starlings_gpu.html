@@ -2652,7 +2652,7 @@
         // how cohesion reels a straggler back in, keeps the full budget, so flock tightness and
         // the tuned look are preserved. Measured against the current build this removes ~99% of
         // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
-        const LIFT_LIMITED_TURNS = 1.0; // 1.0 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
+        const LIFT_LIMITED_TURNS = 0.1; // 0.1 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
 
         // -- Don't command a turn you don't need (see steerToward in the velocity shader) --
         // Every "match this desired velocity" behaviour here builds (desiredDir x maxSpeed - vel)
@@ -8393,7 +8393,11 @@ ${ID_HASH_GLSL}
                 // stay in step through the sharpened downstroke.
                 float theta = wavePhase + uFlapSnap * demand * (1.0 - FLAP_FLARE_SOFT * brake) * sin(wavePhase);
                 float wave = sin(theta);
-                    float wFold  = smoothstep(MORPH_FOLD_START, MORPH_FOLD_FULL, speedNorm);
+                    // The fold is a NON-FLAPPING posture. Its depth tracks airspeed, but it shows
+                    // only in an unpowered descent: a flapping wing keeps a spread downstroke at
+                    // every speed, and a level glide is flown fully spread (docs/WING_MORPHING.md).
+                    float unpoweredDescent = smoothstep(FLAP_DIVE_START_SIN, FLAP_DIVE_FULL_SIN, -climbSin) * (1.0 - isFlapping);
+                    float wFold  = smoothstep(MORPH_FOLD_START, MORPH_FOLD_FULL, speedNorm) * unpoweredDescent;
                     // Flexion follows STROKE PHASE (see FLAP_FLEX_*): peaked just past
                     // mid-upstroke, ~26% still present at the top reversal, gone through the
                     // whole downstroke. It must NOT follow the wave's height - folded-when-
