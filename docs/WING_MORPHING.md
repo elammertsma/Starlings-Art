@@ -72,7 +72,7 @@ packed = banking + sign(banking) * 5 * k
 ```
 
 `longSm` is +1 at full deliberate braking (drives the flare) and −1 at full deliberate thrust
-(keeps a speed-gaining dive powered); it is eased in the velocity shader with an LSB-floored
+(keeps a shallow speed-gaining descent powered); it is eased in the velocity shader with an LSB-floored
 exponential so it can neither chatter nor stall on the quantisation.
 
 Worst case `|w| ≈ 637`. The compute textures are **32-bit float** (`GPUComputationRenderer` line
@@ -143,7 +143,7 @@ Guardrail notes. These were all modelled the other way round at first; do not re
 4. **The fold is a non-flapping posture.** It was first applied to every fast bird, flapping or
    not, which put the deep V on birds in level, powered flight: measured live at 4,000 birds, 44%
    of bird-samples were at least half folded, only 12% of those were descending steeper than
-   8°, and they were asked for a full-depth beat. With the gate 3% are at least half folded
+   8°, and they were asked for a full-depth beat. With the gate and the steep-dive rule (`FLAP_DIVE_STOP_SIN`) 8% are at least half folded
    and every folded bird is descending. A flapping wing keeps a spread downstroke at every speed:
    mid-downstroke span is 0.81–0.91 b at 14 m/s in a barn swallow (Park et al. 2001) and does
    not change with speed in a thrush nightingale (Rosén et al. 2004). Speed folds the wing on
@@ -159,7 +159,7 @@ decides whether the fold shows at all.
 ## The beat
 
 How the flap responds to flight state (`FLAP_*` constants in the config block; each rule is
-toggleable by zeroing its constant). The organising fact, biological and technical at once:
+toggleable by zeroing its constant, except `FLAP_DIVE_STOP_SIN`, whose weakest setting is 1.0). The organising fact, biological and technical at once:
 **wingbeat frequency is nearly constant** — 12–13 Hz in a real starling, ±20% across every
 measured context — and the shader cannot change frequency without a phase jump anyway. Amplitude
 and duty cycle carry all the modulation.
@@ -174,7 +174,7 @@ rendered frame rather than once per physics step, so the beat stays smooth betwe
 | Mid-band cruise | The duty-cycle minimum — bursts and glide pauses | the U's valley (both demand arms low) | minimum-power speed ≈ 10–12 m/s |
 | Fast, level | High demand again, wing spread | `cruiseDemand` (right arm of the U) | migrating starlings bound or flap continuously |
 | Shallow descent | Beat fades over −2…−8°, *unless the bird commands thrust* | `FLAP_DIVE_START/FULL_SIN`, `FLAP_DIVE_GLIDE`; `thrust` cancels this relief | whole-body glide slope 5–17°; real flock dives average −6° |
-| Steep descent | For every bird, thrust or not, the beat gets shallower in proportion to the dive and stops at −30°; only a braking bird flaps past that, deeper the harder it brakes | `FLAP_DIVE_STOP_SIN` (`steepRelief`), overridden by `brake` | Anna's hummingbird flaps in the first stage of its dive, then stops and tucks its wings at 45° (Clark 2009); falcons reduce span as they accelerate (Tucker et al. 1998). Pigeons and zebra finches flap at −53° to −60°, but in slow descents to a perch in which they hold their speed down (Berg & Biewener 2008; Tobalske et al. 2005), which is the braking case. **No source gives an angle at which a bird stops flapping; 30° is a chosen figure.** |
+| Steep descent | For every bird, thrust or not, the beat gets shallower in proportion to the dive and stops at −30°; only a braking bird flaps past that, deeper the harder it brakes | `FLAP_DIVE_STOP_SIN` (`steepRelief`), overridden by `brake` | Anna's hummingbird flaps in the first stage of its dive, then stops and tucks its wings at 45° (Clark 2009); falcons reduce span as they accelerate (Tucker et al. 1998). Pigeons flap at −53°, but in slow descents to a perch in which they hold their speed down (Berg & Biewener 2008), which is the braking case; zebra finches also flap in a short −60° descent in a flight cage (Tobalske et al. 2005). **No source gives an angle at which a bird stops flapping; 30° is a chosen figure.** |
 | Flare / braking | Bigger, rounder, slower-*looking* strokes; overrides every relief | `FLAP_FLARE_DEMAND` (amplitude), `FLAP_FLARE_SOFT` (snap) | landing pigeons beat 192° vs 176° at slightly higher frequency; only sweep *velocity* drops |
 | Banked turn | Keeps flapping, harder when level (`FLAP_BANK_LOAD`) | load factor 1/cos φ | murmuration turns are flapping turns; 92% of swallow turns powered |
 | Hard turn, minority | ~8% of birds glide through their harder banks | `FLAP_GLIDE_TURN_*` lottery, rotating every ~6 s | 7.9% of barn-swallow turn segments are pure glides |
