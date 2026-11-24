@@ -9,6 +9,55 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.63.2] - 2026-11-24
+
+### Changed
+
+- The wingbeat and the flare now count gravity along the flight path. The velocity shader of
+  `starlings_gpu.html` adds gravity's share to the commanded speed change before it eases the
+  signed field that the pose shader reads, so that field is now `flare` (the wings must hold the
+  bird back) or `push` (the wings must drive it forward). A climb adds to the push and a dive
+  takes from it. A dive adds to the flare of a bird that is slow and not commanding thrust, or in
+  proportion to its braking; a climb takes from the flare. A fast bird that is not braking takes
+  the folded dive pose instead of flaring. This is mechanics, not a measured result
+  (`docs/WING_MORPHING.md`, "The beat"). New constants: `FLAP_EFFORT_FULL` (0.5) and
+  `FLAP_CLIMB_FULL_SIN` (0.34, the 20 degree climb that the removed `climbDemand` used).
+- A bird whose wings must push always flaps (`powered` overrides the pauses of the burst cycle),
+  and its beat gets deeper with the push instead of going to full depth at once.
+- A steep dive is flown with the wings held still. The new relief term `steepRelief` in the pose
+  shader fades the beat of every bird between `FLAP_DIVE_FADE_SIN` (new, 0.259, which is 15
+  degrees) and `FLAP_DIVE_STOP_SIN` (new, 0.5, which is 30 degrees). Before, a bird that
+  commanded thrust kept flapping at any dive angle. Only a flaring bird flaps past 30 degrees, and
+  a flare now cancels the relief fully by half flare. No source gives an angle at which a bird
+  stops flapping; 15 and 30 degrees are chosen figures.
+- Measured at 4,000 birds, one run for each group of birds, grouped by what the bird commands at
+  that instant (the pose follows with a 0.2 second ease, so the groups overlap). "Slower" and
+  "fast" are below and above 0.85 of the speed band:
+  - Commanding thrust: beat depth 0.90 to 0.91 in a climb steeper than 20 degrees, 0.87 to 0.92
+    level, 0.68 to 0.73 in an 8 to 15 degree dive, 0.42 to 0.45 at 15 to 30 degrees, and past 30
+    degrees 0.07 for fast birds and 0.17 for slower ones.
+  - Commanding nothing, slower: flare 0.07, 0.11, 0.19 and 0.33 in dives of 2 to 8, 8 to 15, 15 to
+    30 and more than 30 degrees, with a beat depth of 0.39 past 30 degrees. Fast: flare 0.12 and
+    beat depth 0.12 past 30 degrees.
+  - Braking hard, slower: flare 0.18 level, 0.61 past 30 degrees and 0.02 in a climb steeper than
+    20 degrees; beat depth 0.76 level, 0.60 at 15 to 30 degrees and 0.70 past 30 degrees. Fast:
+    flare 0.11 level and 0.37 past 30 degrees; beat depth 0.91 level and 0.49 past 30 degrees, so
+    for fast birds the beat still gets shallower as the dive steepens.
+  - In a climb steeper than 20 degrees, slower birds beat at 0.73 when braking hard, 0.87 when
+    commanding nothing and 0.90 when commanding thrust.
+- Across two runs before and two after: mean flare 0.047 to 0.055 (was 0.049 to 0.054), 1.9 to
+  2.3% of bird-samples at least half flared (was 0.8 to 1.4%), 4.8 to 7.1% at least half folded
+  (was 4.4 to 6.3%). The flare changes by more than 0.25 within 0.1 seconds in 4.6 to 5.6% of
+  bird-samples (was 3.9 to 5.2%), and the beat depth in 18.3 to 19.7% (was 16.2%).
+- `EFFORT_FLAP_GAIN` is 1.0 (was 0.8).
+- `PRETTY_NUMBER`, the bird count that Pretty Mode aims for at large resolutions, is 16000 (was
+  22000).
+
+### Added
+
+- Ten papers found while checking how birds flap in descents in `ref/REFERENCES.md`, and what was read
+  of Berg & Biewener 2008 and Tobalske & Dial 1996 is recorded in their entries.
+
 ## [0.63.1] - 2026-11-24
 
 ### Changed
@@ -352,6 +401,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.63.2]: https://github.com/elammertsma/Starlings-Art/pull/80
 [0.63.1]: https://github.com/elammertsma/Starlings-Art/pull/78
 [0.62.0]: https://github.com/elammertsma/Starlings-Art/pull/74
 [0.61.0]: https://github.com/elammertsma/Starlings-Art/pull/71

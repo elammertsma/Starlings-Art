@@ -12,7 +12,7 @@
  *   flipShare   share of samples where a bird REVERSED its turn - smooth flight is a few
  *               percent, the jittery build measured 29%
  *   bank        mean and p90 |bank| angle
- *   brake       mean and p95 of the deliberate-deceleration signal (drives the flare pose)
+ *   brake       mean and p95 of the flare signal: commanded braking plus gravity's share
  *   speedNorm   p10/p50/p90 of where the flock sits in its own speed band (clamped at 1)
  *   burst%      share of birds above the CRUISE cap - the burst ceiling being spent
  *   mph         measured airspeed, mean / p99 / max, via the sim's own metresPerUnit()
