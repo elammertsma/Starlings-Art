@@ -159,7 +159,7 @@ decides whether the fold shows at all.
 ## The beat
 
 How the flap responds to flight state (`FLAP_*` constants in the config block; each rule is
-toggleable by zeroing its constant, except `FLAP_DIVE_STOP_SIN`, whose weakest setting is 1.0). The organising fact, biological and technical at once:
+toggleable by zeroing its constant, except `FLAP_DIVE_FADE_SIN` and `FLAP_DIVE_STOP_SIN`: the weakest setting is `FLAP_DIVE_STOP_SIN` = 1.0). The organising fact, biological and technical at once:
 **wingbeat frequency is nearly constant** — 12–13 Hz in a real starling, ±20% across every
 measured context — and the shader cannot change frequency without a phase jump anyway. Amplitude
 and duty cycle carry all the modulation.
@@ -174,7 +174,7 @@ rendered frame rather than once per physics step, so the beat stays smooth betwe
 | Mid-band cruise | The duty-cycle minimum — bursts and glide pauses | the U's valley (both demand arms low) | minimum-power speed ≈ 10–12 m/s |
 | Fast, level | High demand again, wing spread | `cruiseDemand` (right arm of the U) | migrating starlings bound or flap continuously |
 | Shallow descent | Beat fades over −2…−8°, *unless the bird commands thrust* | `FLAP_DIVE_START/FULL_SIN`, `FLAP_DIVE_GLIDE`; `thrust` cancels this relief | whole-body glide slope 5–17°; real flock dives average −6° |
-| Steep descent | For every bird, thrust or not, the beat gets shallower in proportion to the dive and stops at −30°; only a braking bird flaps past that, deeper the harder it brakes | `FLAP_DIVE_STOP_SIN` (`steepRelief`), overridden by `brake` | Anna's hummingbird flaps in the first stage of its dive, then stops and tucks its wings at 45° (Clark 2009); falcons reduce span as they accelerate (Tucker et al. 1998). Pigeons flap at −53°, but in slow descents to a perch in which they hold their speed down (Berg & Biewener 2008), which is the braking case; zebra finches also flap in a short −60° descent in a flight cage (Tobalske et al. 2005). **No source gives an angle at which a bird stops flapping; 30° is a chosen figure.** |
+| Steep descent | For every bird, thrust or not, the beat fades between −15° and −30° and stops there; only a braking bird flaps past that, deeper the harder it brakes | `FLAP_DIVE_FADE_SIN`, `FLAP_DIVE_STOP_SIN` (`steepRelief`), overridden by `brake` | Falcons reduce span as they accelerate in a dive (Tucker et al. 1998). Pigeons flap at −53°, but in slow descents to a perch in which they hold their speed down (Berg & Biewener 2008), which is the braking case; zebra finches also flap in a short −60° descent in a flight cage (Tobalske et al. 2005). **No source gives an angle at which a bird stops flapping; 15° and 30° are chosen figures.** The one measured angle found, 45° in a hummingbird display dive (Clark 2009), is not used: hummingbird flight is not comparable. |
 | Flare / braking | Bigger, rounder, slower-*looking* strokes; overrides every relief | `FLAP_FLARE_DEMAND` (amplitude), `FLAP_FLARE_SOFT` (snap) | landing pigeons beat 192° vs 176° at slightly higher frequency; only sweep *velocity* drops |
 | Banked turn | Keeps flapping, harder when level (`FLAP_BANK_LOAD`) | load factor 1/cos φ | murmuration turns are flapping turns; 92% of swallow turns powered |
 | Hard turn, minority | ~8% of birds glide through their harder banks | `FLAP_GLIDE_TURN_*` lottery, rotating every ~6 s | 7.9% of barn-swallow turn segments are pure glides |
@@ -277,7 +277,6 @@ birds (the pose pass is per-bird, not per-vertex).
 - KleinHeerenbrink et al. 2016, *JEB* — [jackdaw glide envelope, span 0.90→0.75 b](https://journals.biologists.com/jeb/article/219/10/1572/14647/)
 - Lentink et al. 2007, *Nature* — [swift sweep 5°→50°](https://www.nature.com/articles/nature05733)
 - Park, Rosén & Hedenström 2001, *JEB* — [barn swallow: downstroke span 0.81–0.91 b at 14 m/s](https://doi.org/10.1242/jeb.204.15.2741)
-- Clark 2009, *Proc R Soc B* — [Anna's hummingbird dive: flaps, then tucks its wings at 45°](https://doi.org/10.1098/rspb.2009.0508)
 - Berg & Biewener 2008, *JEB* — [pigeons flap through slow descents at −53°](https://doi.org/10.1242/jeb.010413)
 - Tobalske, Puccinelli & Sheridan 2005, *JEB* — [zebra finches flap in a −60° descent](https://doi.org/10.1242/jeb.01734)
 - Tucker, Cade & Tucker 1998, *JEB* — [gyrfalcon dives: span reduced while accelerating](https://doi.org/10.1242/jeb.201.13.2061)

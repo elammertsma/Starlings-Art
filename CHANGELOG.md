@@ -14,16 +14,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 ### Changed
 
 - A steep dive is flown with the wings held still. The pose shader of `starlings_gpu.html` has a new
-  relief term, `steepRelief`: for every bird the wingbeat gets shallower in proportion to the dive
-  and stops at `FLAP_DIVE_STOP_SIN` (new, 0.5, which is 30 degrees). Before, a bird that commanded
-  thrust kept flapping at any dive angle, and a bird that did not kept about half of its beat. A
-  braking bird still flaps at any angle, deeper the harder it brakes. No source gives an angle at
-  which a bird stops flapping; 30 degrees is a chosen figure (`docs/WING_MORPHING.md`, "The beat").
+  relief term, `steepRelief`: for every bird the wingbeat fades between `FLAP_DIVE_FADE_SIN` (new,
+  0.259, which is 15 degrees) and `FLAP_DIVE_STOP_SIN` (new, 0.5, which is 30 degrees) and stops
+  there. Before, a bird that commanded thrust kept flapping at any dive angle, and a bird that did
+  not kept about half of its beat. A braking bird still flaps at any angle, deeper the harder it
+  brakes. No source gives an angle at which a bird stops flapping; 15 and 30 degrees are chosen
+  figures (`docs/WING_MORPHING.md`, "The beat").
 - Measured at 4,000 birds, one run before and one after. In dives steeper than 30 degrees, birds
   that are not braking have a beat depth of 0.00 to 0.01 (was 0.52 to 0.84 for birds commanding
   thrust and 0.23 for the others). Braking birds in those dives beat at 0.12 when braking lightly
-  and 0.47 to 0.52 when braking hard (was 0.32 to 0.33 and 0.59 to 0.61). Between 15 and 30 degrees,
-  birds commanding thrust beat at 0.23 to 0.28 (was 0.52 to 0.81).
+  and 0.50 to 0.52 when braking hard (was 0.32 to 0.33 and 0.59 to 0.61). Between 15 and 30 degrees,
+  birds commanding thrust beat at 0.37 to 0.52 (was 0.52 to 0.81).
 - More birds show the folded wing pose, because a bird that stops flapping in a fast descent folds
   its wings: 7.7% of bird-samples are at least half folded (was 4.4%).
 - `EFFORT_FLAP_GAIN` is 1.0 (was 0.8), so a bird commanding thrust beats at full depth in level and
