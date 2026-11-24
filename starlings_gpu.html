@@ -1650,10 +1650,11 @@
         // channel to wall-clock. Both are 1.0-neutral, so at TIME_SCALE = 1 every value below
         // is exactly 1.0 and nothing is touched whatever these are set to.
         //
-        // FLAP is pinned because the file's own literature note says so: wingbeat frequency is
-        // nearly constant (12-13 Hz, +-20%) across every context measured, so it is close to
-        // INDEPENDENT of airspeed and has no business tracking the clock. It also aliases -
-        // FLAP_RATE_HZ 3.0 scaled to 2.9x is 8.7 Hz, which at a 60 Hz display is 6.9 frames per
+        // FLAP follows the clock at 1.0: the wings read birdClock, so the beat comes out at
+        // FLAP_RATE_HZ * TIME_SCALE in wall-clock and moves with the speed slider. Two reasons
+        // to pin it (0.0) instead, kept as guidance: wingbeat frequency is nearly constant
+        // (12-13 Hz, +-20%) across every context measured, so in life it is close to
+        // INDEPENDENT of airspeed; and it aliases - 8.7 Hz at a 60 Hz display is 6.9 frames per
         // beat, near Nyquist. Blurred, strobing wings are the visual signature of an insect,
         // which is most of why a high TIME_SCALE reads as a swarm rather than a flock.
         //
@@ -3205,14 +3206,14 @@
         const FLAP_DIVE_GLIDE       = 0.5; // 0.75 / how much a steep descent eases the beat off (0.0 = neutral)
         const FLAP_SNAP             = 0.35; // snappier downstroke under load; 0.0 = pure sine (neutral)
         const FLAP_SIZE_FREQUENCY   = 1.0;  // smaller birds beat faster (0.0 = one rate for all, neutral)
-        // Wingbeat rate in real Hz. Real starlings run ~10-14Hz, but at 60fps that is ~5 frames per
+        // Wingbeat rate in Hz per SIMULATED second (x TIME_SCALE in wall-clock). Real starlings run ~10-14Hz, but at 60fps that is ~5 frames per
         // cycle and strobes, so the shipped value is deliberately slower; push it up only if motion
         // blur can carry the sub-frame motion. The rate is held CONSTANT per bird - it is the phase
         // basis for sin(), so anything varying it over time would jump the wings mid-stroke.
         // 3.0Hz reproduces the previous hard-coded rate almost exactly: it maps to a phase speed of
         // 30.2-45.2 across the per-bird spread, where the old magic numbers gave 30-45. So this
         // change makes the rate expressible without altering the shipped look.
-        const FLAP_RATE_HZ       = 4.0 * 0.7;  // 4.0 base, held at 70% / Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
+        const FLAP_RATE_HZ       = 4.0 * 1.0;  // 4.0 base, multiplier 1.0 / Test 2.0-5.0 freely; 6.0+ needs motion blur to read as wings rather than flicker.
 
         // -- The beat vs. flight state (see docs/WING_MORPHING.md, "The beat") --
         // One biological fact organises all of these: wingbeat FREQUENCY is nearly constant
@@ -3425,15 +3426,12 @@
         // minimum-sink (Tucker 1970, Pennycuick 1968); and a starling closes its wings (bounds)
         // only toward 18 m/s, gliding open-winged at every speed below (Tobalske 1995). A
         // murmuration cruises near minimum-power speed - open wings.
-        // Calibration: measured on this build (1,200 birds) speedNorm swings with the flock's
-        // manoeuvres - p50 anywhere from 0.3 to 0.8 across runs, p90 0.85-1.00, 4-10% at the
-        // cap - so the top of the band is always populated. Under the old 0.55 start (set when
-        // p50 was 0.47) 21% of the flock sat past a quarter-fold at any instant and 10% in the
-        // deep tuck, which read as a flock of diving birds. At 0.70 that is 13% and 6% - the
-        // speed-capped tail, which is the bounding end Tobalske describes. The 0.30 of band the fold now spans is also what
-        // slows its onset: speed is rate-limited (SPEED_ACCEL_PER_SEC 0.6 band/s), so a bird
-        // needs ~0.5 s of flat-out acceleration to reach the full tuck and ~0.2 s to open again,
-        // and a brief speed spike only gets it part way. No per-bird state needed for that.
+        // Calibration: these thresholds set the fold's DEPTH only. Whether it shows at all is
+        // decided in the pose shader (unpoweredDescent: descending with the beat eased off -
+        // docs/WING_MORPHING.md, guardrail 4). Applied to every fast bird, the fold sat on about
+        // half the flock in level, powered flight, because the median bird flies near 0.9 of
+        // its band. Measured with the gate (4,000 and 12,000 birds): 14% of the flock shows any
+        // fold, 3-4% at least half, ~1% the deep tuck, and all of them are descending.
         const MORPH_FOLD_START  = 0.85;  // 0.70 / normalised speed where folding starts (was 0.55). Test 0.6-0.85.
         const MORPH_FOLD_FULL   = 1.00;  // 1.00 / ...full dive tuck at the speed cap (was 0.92).
                                          // folds visibly and the median bird stays spread. Tuned
@@ -7605,10 +7603,19 @@ ${updateNearestCode}
                         restoreWorld.y = restoreLocal.y * cosT_inv - restoreLocal.z * sinT_inv;
                         restoreWorld.z = restoreLocal.y * sinT_inv + restoreLocal.z * cosT_inv;
 
-                        vec3 softSteer = steerToward(normalize(restoreWorld), vel, visHeading, MAX_FORCE);
+                        // Turn first, then change speed. steerToward returns "wanted velocity minus
+                        // current velocity", which for a bird heading outward is almost all braking
+                        // (97% at 150 deg off), and braking skips the roll lag while the turn waits
+                        // for it. Passing a speed no higher than the inward direction asks for removes
+                        // that backward part, so the whole MAX_FORCE budget goes to the turn.
+                        vec3 inwardDir = normalize(restoreWorld);
+                        float speedNoBrake = min(length(vel), uMaxSpeed * dot(inwardDir, visHeading));
+                        vec3 softSteer = steerToward(inwardDir, visHeading * speedNoBrake, visHeading, MAX_FORCE);
                         // Per-axis weight is applied component-wise in world space, so e.g. a lower
                         // .y lets birds dip vertically without affecting horizontal (.x) / depth (.z).
-                        acc += softSteer * uBoundarySoftWeight * softStrength;
+                        vec3 softAcc = softSteer * uBoundarySoftWeight * softStrength;
+                        // Unequal axis weights skew the sideways steer and put a backward part back.
+                        acc += softAcc - visHeading * min(dot(softAcc, visHeading), 0.0);
                     }
                 }
 
@@ -8384,7 +8391,11 @@ ${ID_HASH_GLSL}
                 // stay in step through the sharpened downstroke.
                 float theta = wavePhase + uFlapSnap * demand * (1.0 - FLAP_FLARE_SOFT * brake) * sin(wavePhase);
                 float wave = sin(theta);
-                    float wFold  = smoothstep(MORPH_FOLD_START, MORPH_FOLD_FULL, speedNorm);
+                    // The fold is a NON-FLAPPING posture. Its depth tracks airspeed, but it shows
+                    // only in an unpowered descent: a flapping wing keeps a spread downstroke at
+                    // every speed, and a level glide is flown fully spread (docs/WING_MORPHING.md).
+                    float unpoweredDescent = smoothstep(FLAP_DIVE_START_SIN, FLAP_DIVE_FULL_SIN, -climbSin) * (1.0 - isFlapping);
+                    float wFold  = smoothstep(MORPH_FOLD_START, MORPH_FOLD_FULL, speedNorm) * unpoweredDescent;
                     // Flexion follows STROKE PHASE (see FLAP_FLEX_*): peaked just past
                     // mid-upstroke, ~26% still present at the top reversal, gone through the
                     // whole downstroke. It must NOT follow the wave's height - folded-when-
@@ -11008,6 +11019,11 @@ ${DEBUG_DISTRACT ? `
         }
 
         let simulationTime = performance.now() * 0.0005;
+        // The clock the wings read: the beat phase, the burst-and-pause cycle and the glide-turn
+        // lottery. It runs at the sim clock's rate (0.5 per simulated second), so all three follow
+        // the speed slider, but it advances once per RENDERED frame: simulationTime only moves on
+        // physics steps, and a beat stepped at that rate would judder between frames.
+        let birdClock = 0, birdClockLastMs = 0;
 
         let smoothActiveBoids = 0; // Start at 0 to allow initial birds to fade in
         window.lastActiveBoids = FPS_CAP_START;
@@ -12826,7 +12842,10 @@ ${DEBUG_DISTRACT ? `
                 // One pose pass feeds all four bird draws (sun depth, sun density, water
                 // reflection, main scene). It has to run after the sort - which permutes
                 // texels - so the pose lands on the same texel the mesh will read it from.
-                const birdTime = performance.now() * 0.001;
+                // Capped per frame so a tab that was hidden resumes mid-beat instead of skipping ahead.
+                birdClock += Math.min(now - birdClockLastMs, 100) * 0.0005 * TIME_SCALE;
+                birdClockLastMs = now;
+                const birdTime = birdClock;
                 runBirdPosePass(posRT.texture, velRT.texture, birdTime);
 
                 // Update all materials (the two inspection materials are null until the

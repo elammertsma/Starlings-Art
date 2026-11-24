@@ -473,8 +473,9 @@ swarm, and two of them are now fixed:
 
 - **The wingbeat aliased.** 3 Hz scaled to 2.9× is 8.7 Hz, which at a 60 Hz display is 6.9
   frames per beat — near Nyquist. Blurred, strobing wings are the visual signature of an
-  insect. `TIME_SCALE_FLAP` now pins the beat to wall-clock, which is also what the biology
-  says: wingbeat frequency is near enough independent of airspeed.
+  insect. `TIME_SCALE_FLAP` at 0.0 pins the beat to wall-clock, which is also what the biology
+  says: wingbeat frequency is near enough independent of airspeed. It is currently 1.0, so the
+  beat follows the clock and the speed slider (`FLAP_RATE_HZ` × `TIME_SCALE` in wall-clock).
 - **Attitude snapped.** Roll-in went 350 ms → 121 ms; a starling takes ~250 ms at any speed.
   `TIME_SCALE_ROLL` pins that too. Measured, this also drops the lateral-acceleration proxy
   15.8% — real, but small against the problem below.
