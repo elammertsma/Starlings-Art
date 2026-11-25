@@ -1440,7 +1440,7 @@
         const SCENES = {
             // The Wadden Sea at low tide: still water and wet flats to the horizon. Nothing stands
             // above its horizon, so it has no sky mask. Its water, blur and its reflection mask's
-            // brightness edges are tuned on this photo (in ?debug); a 3 x 24 blur is 1.5 times
+            // brightness edges are tuned on this photo (in ?debug); a 2 x 30 blur is 1.25 times
             // Kinderdijk's samples, and so of its water shader's cost. Its other values were
             // measured on the rocky shore it replaced (open sea over boulders), against
             // Kinderdijk's numbers: a redder sun with less blue, a cooler ambient, the fog the
@@ -1450,8 +1450,8 @@
                 photo: 'waddenzee.webp',
                 // Lower and steeper than Kinderdijk's plane, set to meet this photo's horizon;
                 // Kinderdijk's 400 ends where its canal does.
-                water: { width: 2500, length: 530, x: 0, y: -70, z: 0, rotation: 0, tilt: 20, opacity: 1.0 },
-                reflection: { blurH: 3, blurV: 24, yellow: [0.15, 0.55], lum: [0.34, 1.0] },
+                water: { width: 2510, length: 930, x: 0, y: -120, z: 500, rotation: 0, tilt: 16, opacity: 0.7 },
+                reflection: { blurH: 2, blurV: 30, yellow: [0.15, 0.55], lum: [0.34, 1.0] },
                 skyMask: null,
                 light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1.0, 0.61, 0.25],
                          fog: 0xe87248, fogDensity: 0.0012 },

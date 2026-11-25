@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.63.4] - 2026-11-24
+
+### Changed
+
+- Waddenzee scene in `starlings_gpu.html` (`SCENES.waddenzee`), tuned in `?debug` on 0.63.3 build
+  443: water plane is 2510 wide and 930 long, at y -120 and z 500, tilted 16 degrees (was 2500 x
+  530, y -70, z 0, tilt 20), with opacity 0.7 (was 1.0). Reflection blur is 2 x 30 samples (was
+  3 x 24).
+
 ## [0.63.3] - 2026-11-24
 
 ### Changed
