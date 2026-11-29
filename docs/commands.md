@@ -297,7 +297,7 @@ then 20% of the flock per second. The 250 fade in bird by
 bird, scattered through the flock, over the five seconds after the bar has gone (`START_REVEAL_SECONDS`),
 timed by the frames drawn so a slow first frame cannot skip any of it; the birds the growth adds fade in
 at its edge, so nothing waits for the reveal. While it grows it is tuned as the flock it is growing into
-(`START_TUNED_AS_TARGET`) — bird size, neighbour radii and speed are those of its final count — because
+(`startTuneTarget`) — bird size, neighbour radii and speed are those of its final count — because
 a 250-bird flock tuned for its own size, far below the screen's pretty count, loses its local
 alignment within seconds.
 

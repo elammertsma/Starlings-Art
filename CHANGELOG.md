@@ -9,6 +9,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-11-29
+
+A cleanup: code that was switched off or never ran is gone from `starlings_gpu.html`. Nothing a
+visitor sees changes. Every removed path was multiplied by zero or unreachable; the flock measured
+the same before and after under one seed (`tools/flock-metrics/run.mjs`).
+
+### Removed
+
+- Wind gusts (`ENABLE_WIND`, off) and their debug overlay (`DEBUG_WIND`).
+- 2D birds (`uIs2D`), which nothing could switch on.
+- The summed neighbour model that the blend replaced (`UNIFIED_NEIGHBOR_BLEND`), with the knobs only
+  it read: `SEPARATION_ANISOTROPY`, `SEPARATION_NORMALIZE`, `SEPARATION_REFERENCE_NEIGHBORS`,
+  `ALIGNMENT_DEV`, `STRAGGLER_DIST_SQ`, `STRAGGLER_FORCE`, and the `NEIGHBOR_TOPOLOGICAL` switch (the
+  relative falloff stays, always on). `SEPARATION_WEIGHT` and `COHESION_WEIGHT_BASE` stay: the blend
+  reads them as ratios.
+- The multi-scale neighbour window (`WINDOW_MULTISCALE`) and the random probe count
+  (`NEIGHBOR_RANDOM_PROBES`), both measured worse than the contiguous window.
+- The cold start grown from one bird (`START_AS_FLOCK = false`, `START_TUNED_AS_TARGET = false`), with
+  the whole-flock fade it used (`uGlobalFade`) and `coldstart.mjs --old`, which measured it.
+- Per-bird mass (`BIRD_MASS_SPREAD`), the targets' flip cross-fade (`TARGET_FLIP_FADE`) and depth
+  wander (`TARGET_ORBIT_Z_WANDER`), and the `TURB_BOX_RELATIVE_X` switch (box-relative stays).
+- Variables nothing read: `BOUNDARY_Y`, `_scratchVec3_2`, `dynamicBirdSize`.
+- `backup.html`, an old copy of the page that nothing used, and the `expo-status-bar` dependency,
+  which nothing imported.
+
+What was measured about the removed experiments is kept in `TODO.md`, under "Considered and
+rejected".
+
+### Fixed
+
+- `tools/flock-metrics` runs again. Two of its patches no longer matched the page: the wallpaper's
+  frame-rate cap, since 0.59.0 changed that code, and the frame-rate governor's trim.
+
 ## [0.63.5] - 2026-11-29
 
 ### Changed
@@ -434,6 +467,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.64.0]: https://github.com/elammertsma/Starlings-Art/pull/88
 [0.63.3]: https://github.com/elammertsma/Starlings-Art/pull/83
 [0.63.2]: https://github.com/elammertsma/Starlings-Art/pull/80
 [0.63.1]: https://github.com/elammertsma/Starlings-Art/pull/78
