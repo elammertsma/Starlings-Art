@@ -101,7 +101,6 @@ system: differences under ~25% are noise.
 ```bash
 node coldstart.mjs --birds 0 --checks 20                 # what a visitor gets: 250 fading in, growing to the screen's flock
 node coldstart.mjs --birds 0 --start 500 --checks 20     # ...going live with 500 instead
-node coldstart.mjs --birds 0 --old --checks 20           # the start the cold start replaced: grown from one bird
 node coldstart.mjs --birds 250 --checks 20               # 250 held there, against the screen's pretty count
 node coldstart.mjs --birds 0 --w 360 --h 800 --dpr 2 --mobile --checks 20
 node coldstart.mjs --birds 1500 --pivot count --checks 20     # the pivot at the count itself
@@ -110,8 +109,7 @@ node coldstart.mjs --birds 0 --probe                     # the same start, after
 
 Holds the virtual clock (`__stopAt` in `boot.mjs`) so every sample lands on its exact sim time after
 the go-live, and reports polarisation, local alignment, nearest-neighbour distance, strays and
-sub-flocks at each, while the flock fades in and grows. `--old` is the yardstick: the flock grown from
-one bird.
+sub-flocks at each, while the flock fades in and grows.
 
 **Measure against the screen's pivot** (`--pivot screen`, the default). The count tuning is pinned
 at PRETTY_BIRDS, and a small flock behaves very differently against a large pivot than against its
@@ -135,7 +133,7 @@ The same on a phone (360x800 @2, mobile user agent; pretty count 4,093):
 | **250, tuned as its target** (shipped) | **0.82-0.97** | 0.69-0.93 while it grows, 0.92-0.98 at 4,093 |
 
 So 250 birds are a flock from the first second - but only tuned as the flock they are growing into
-(`START_TUNED_AS_TARGET`). Tuned for their own size against a pivot fifteen times larger they get
+(`startTuneTarget`). Tuned for their own size against a pivot fifteen times larger they get
 the count tuning's low-slider treatment, bigger birds with a fraction of the reach, and lose each
 other within seconds. Dips that land at the same moment in every run (around +12 s) are the shared
 attractor and wind schedule, not the start.

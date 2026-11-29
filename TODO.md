@@ -348,6 +348,23 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     cohesion does. Expect them to wander off-screen; it is a diagnostic, not a candidate default.
 
 ### 4. Considered and rejected / deferred
+[x] Removed in 0.64.0, after measuring. The code is in the git history (0.63.4 and earlier) if any
+    of these is retried:
+    * Anisotropic separation (SEPARATION_ANISOTROPY, summed model only). Squashing the separation
+      metric along the heading, and redirecting the escape sideways, both failed to produce the
+      disc of neighbours real starlings hold: fore/aft to lateral offset ratio 0.654 / 0.607 /
+      0.681 at 1.0 / 1.6 / 2.2 against an isotropic 0.637, while spacing grew (lateral 5.85 ->
+      8.24). A fore/aft gap has to be held by speed, which the speed band suppresses.
+    * Multi-scale neighbour window (WINDOW_MULTISCALE). Strided far samples measured worse than
+      the contiguous window under an ideal sort: 82% of close pairs blind against 66%.
+    * Random neighbour probes (NEIGHBOR_RANDOM_PROBES, was 8). They filled a short window with
+      birds from across the flock; Low collapsed into a ball (33% of birds within a quarter
+      wingspan at 20,000 birds, against 3-4% without).
+    * The summed neighbour model (UNIFIED_NEIGHBOR_BLEND = 0.0) with its straggler pull,
+      alignment deviation and raw or normalised separation sum. The blend replaced it.
+    * Per-bird mass (BIRD_MASS_SPREAD), wind gusts (ENABLE_WIND), the targets' flip cross-fade
+      (TARGET_FLIP_FADE) and depth wander (TARGET_ORBIT_Z_WANDER), 2D birds (uIs2D), and the
+      cold start grown from one bird (START_AS_FLOCK = false).
 [ ] Weakening the containment bowl for realism. Measured: the bowl contributes ~14.5 degrees of
     mean pitch, so invisible walls are currently a *primary* driver of vertical motion rather than
     just a container - a real realism cost. But it is the thing keeping the flock on screen, and

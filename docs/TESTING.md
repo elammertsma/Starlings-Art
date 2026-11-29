@@ -141,8 +141,7 @@ sub-flocks and strays, with screenshots. Variants are constants-only patches in
 
 `flock-metrics/coldstart.mjs` watches a cold start itself: it holds the virtual clock so samples land
 at exact times after the go-live, and reports how organised the flock is at each as it fades in and
-grows, for any starting count, flock and device - including the old start (`--old`, the flock grown
-from one bird) as the yardstick for chaos. **Measure with `--pivot screen`** unless you mean
+grows, for any starting count, flock and device. **Measure with `--pivot screen`** unless you mean
 otherwise: what a visitor gets is a flock tuned against the screen's pretty count, and a small flock
 behaves very differently against that than against its own count. `flock-metrics/probe.mjs` checks
 the page's device probe (`DEVICE_PROBE`): the probe times real frames, which SwiftShader cannot stand

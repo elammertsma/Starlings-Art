@@ -76,8 +76,8 @@ const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (
 export const FREEZE_GOVERNOR = [
   // (The cap's starting value was named STARTING_BIRDS before the 250-bird start took the name.)
   [/let activeBoids = WALLPAPER_MODE \? MAX_BIRDS : (STARTING_BIRDS|FPS_CAP_START);/, 'let activeBoids = MAX_BIRDS;'],
-  // (Its floor was a literal 1,000 before MIN_BIRDS.)
-  [/if \(fps < MIN_FPS && activeBoids > (1000|MIN_BIRDS)\) \{/, 'if (false) {'],
+  // (Its floor was a literal 1,000 before MIN_BIRDS; the tier-warm-up guard came with 0.63.)
+  [/if \(fps < MIN_FPS && activeBoids > (1000|MIN_BIRDS)( && tierWarmBusyAt < lastTime)?\) \{/, 'if (false) {'],
 ];
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };

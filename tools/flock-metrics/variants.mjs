@@ -18,10 +18,10 @@ export const HARNESS_PATCHES = [
   [/(low:\s+\{.*?)renderScale: [\d.]+,(\s*)bgBlur: [\d.]+,/, "$1renderScale: 0.5,$2bgBlur: 0.3,"],
   [/(low:\s+\{.*?)maxChecks: \d+,(\s*)numNeighbors: 7,/, "$1maxChecks: 30,$2numNeighbors: 7,"],
   [/(low:\s+\{.*?)sortPasses: \d+,/, "$1sortPasses: 8,"],
-  ["const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;",
-   "const RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0; /*harness*/"],
-  ["if (RENDER_MIN_INTERVAL > 0 && (now - lastRenderTime) < RENDER_MIN_INTERVAL - 1) {",
-   "if (sortWorkPending && window.__harnessSortEarly) { runSortPasses(); sortWorkPending = false; }\n                if (window.__harnessSortEarly) updateDynamicParameters();\n                if ((window.__renderIntervalMs || RENDER_MIN_INTERVAL) > 0 && (now - lastRenderTime) < (window.__renderIntervalMs || RENDER_MIN_INTERVAL) - 1) {"],
+  // The wallpaper's frame-rate cap is where the harness hooks in: the sort runs before the
+  // readback, and a render is skipped until __renderIntervalMs of virtual time has passed.
+  ["if (RENDER_MIN_INTERVAL > 0) {",
+   "if (sortWorkPending && window.__harnessSortEarly) { runSortPasses(); sortWorkPending = false; }\n                if (window.__harnessSortEarly) updateDynamicParameters();\n                if (window.__renderIntervalMs > 0 && (frameTs - lastRenderTime) < window.__renderIntervalMs - 1) return;\n                if (RENDER_MIN_INTERVAL > 0) {"],
 ];
 
 // A constant knob: K('NAME', 'new value'). Matched by NAME, not by its current value, so
