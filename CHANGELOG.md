@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.63.5] - 2026-11-29
+
+### Changed
+
+- Speed slider in `starlings_gpu.html` now goes down to 0.1x (was 0.5x); the top stays at 1.5x.
+  `?speed=` accepts the same range.
+- The reaction-history texture (`DISTRACT_HISTORY`) may grow to 256 rows (was 64), so the turn
+  front still spreads at the right pace at the slowest speed.
+
 ## [0.63.4] - 2026-11-24
 
 ### Changed
