@@ -1614,7 +1614,7 @@
             return Math.min(4.0, Math.max(0.25, raw));
         })();
         // The speed slider's range, as a multiple of TIME_SCALE_BASE. 1.0 is the base.
-        const SPEED_SLIDER_MIN = 0.5;
+        const SPEED_SLIDER_MIN = 0.1;
         const SPEED_SLIDER_MAX = 1.5;
         // ?speed=N presets the slider, and is what the Android wallpaper engine appends so a
         // wallpaper opens at the speed it was set with (see LiveWallpaperModule.kt).
@@ -2978,8 +2978,10 @@
         const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in the count-shaped wingspan: the typical
                                              // nearest-neighbour spacing (measured 1.4-1.6). Test 1.0-2.5.
         // Rows of initiator history the state texture keeps: the far edge of the follow radius
-        // plus two steps of slack, bounded so a wild setting cannot ask for a huge texture.
-        const DISTRACT_HISTORY = Math.max(2, Math.min(64,
+        // plus two steps of slack, bounded so a wild setting cannot ask for a huge texture. The
+        // slider's 0.1x floor needs ~180 rows at the default timescale; the texture is only
+        // DISTRACT_MAX * 2 pixels wide, so 256 rows stays tiny.
+        const DISTRACT_HISTORY = Math.max(2, Math.min(256,
             Math.ceil(DISTRACT_FOLLOW_WINGSPANS / REACTION_HOP_WINGSPANS * REACTION_TIME_MS / SIM_STEP_MS_MIN) + 2));
 
         // -- Attention to manoeuvring neighbours -- //
