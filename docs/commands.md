@@ -214,6 +214,8 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?fps=N` | Test switch: draw at most N frames a second, in whole refreshes of the screen, as the wallpaper does. `?fps=60` on a 120 Hz screen shows every frame for two refreshes. Read the result in `?debug`'s PACING row. |
+| `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
+| `?pace=0` | Switch off the page's own frame pacing (drawing every second refresh on a 120 or 144 Hz screen where the flock cannot be drawn evenly at the screen's rate), to compare. |
 | `?even=1` | Test switch: the same physics work in every frame. 60 steps a second (a step of 1.7 where the cap is 1.5) on the frame's own clock, so one step in every frame at 60 fps, where the default 68 a second puts two in one frame of seven or eight. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
