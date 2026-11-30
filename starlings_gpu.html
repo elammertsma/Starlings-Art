@@ -1536,6 +1536,8 @@
             // unreachable by construction and pinned the flock at minimum; the cap makes the
             // band proportional there instead, which is what MIN_FPS_PCT always intended.
             MIN_FPS = Math.min(Math.max(measuredPeak * MIN_FPS_PCT, 50), MAX_FPS - gap);
+            // ?strict=1: a narrower band, so the flock rests where few frames are late.
+            if (STRICT_GOVERNOR) MIN_FPS = MAX_FPS - Math.min(STRICT_BAND_GAP, MAX_FPS * 0.1);
         }
         // Render frame-rate cap for the wallpaper — per quality mode (see wallpaperFps above). A 120Hz
         // panel otherwise runs the full ~8-pass render stack 120x/s behind the home screen.
@@ -5958,6 +5960,7 @@
         let lastTime = performance.now();
         let frames = 0;
         let lastFpsFrameTime = performance.now(); // end of the previous rendered frame
+        let lastFpsStamp = -1;                    // its own stamp (see STRICT_GOVERNOR)
 
         // --- Frame-time sampling ---------------------------------------------------------------
         // The bird-count controller used to divide a frame COUNT by the window length, i.e. the
@@ -5971,6 +5974,23 @@
         // tracks real, sustained load - if the flock is genuinely too big, every frame is slow and
         // trimming changes nothing.
         const FPS_TRIM_FRACTION = 0.2;   // discard the slowest 20% of frames in each window
+        // ?strict=1, a test switch: a governor that counts the frames as they were drawn.
+        // Measured on a Galaxy S23+ (120 Hz) on High, by the frames' own stamps (see
+        // pacingSummary): at 18,000 birds the page drew 52 frames a second, one frame in seven
+        // taking twice as long as the rest, and the readout said 60 to 65; at 21,500, 45 a
+        // second with a third of the frames doubled, and the readout said 51 to 59, which is
+        // inside the band, so the governor kept the flock there. Two things make it read high.
+        // The trim leaves out a fifth of the frames, so up to a fifth can be late, every window,
+        // and never be seen: it was meant for one hitch. And the time is taken between
+        // CALLBACKS, which a busy device bunches - a late one is followed by an early one - so
+        // the fast half of each pair survives the trim.
+        // With the switch: the time between two frames is the gap between their stamps, which
+        // the browser counts in whole refreshes; the trim leaves out one frame in twenty (at
+        // least one: the hitch); and the flock is thinned from 3 fps under the rate that adds
+        // birds, not 7. The flock a device rests at is smaller, and drawn evenly.
+        const STRICT_GOVERNOR = STARLINGS_PARAMS.has('strict') && STARLINGS_PARAMS.get('strict') !== '0';
+        const STRICT_TRIM_FRACTION = 0.05;
+        const STRICT_BAND_GAP = 3;
         const FPS_SAMPLE_MS = 500;       // controller sample window
         const FPS_MAX_SAMPLES = 512;     // ring capacity; a 500ms window at 240Hz is ~120 frames
         const frameTimeSamples = new Float32Array(FPS_MAX_SAMPLES);
@@ -6002,7 +6022,8 @@
             const n = frameSampleCount;
             _fpsSortScratch.set(frameTimeSamples.subarray(0, n));
             const sorted = _fpsSortScratch.subarray(0, n).sort();
-            const keep = Math.max(1, Math.floor(n * (1 - FPS_TRIM_FRACTION)));
+            const keep = STRICT_GOVERNOR ? Math.max(1, n - Math.max(1, Math.floor(n * STRICT_TRIM_FRACTION)))
+                                         : Math.max(1, Math.floor(n * (1 - FPS_TRIM_FRACTION)));
             let total = 0;
             for (let i = 0; i < keep; i++) total += sorted[i];
             const mean = total / keep;
@@ -10627,7 +10648,6 @@ ${DEBUG_DISTRACT ? `
             isPaused = false;
             lastFrameTime = performance.now();
             physicsAccumulator = 0; // Reset accumulator to prevent large jumps
-            paceUnlock();           // the device may not be where it was left
             
             // Reset FPS measurement on resume to avoid stale data or resume-lag impact
             lastTime = performance.now();
@@ -10712,83 +10732,6 @@ ${DEBUG_DISTRACT ? `
             lastScreenFrameTs = ts;
         }
 
-        // --- Drawing in step with the screen -----------------------------------------------------
-        // A screen shows a frame for a whole number of its refreshes. On a 120 Hz screen a flock
-        // too large to draw 120 times a second was drawn as fast as it would go, and that is not
-        // evenly: measured on a Galaxy S23+ (Adreno 740) on High at 18,000 birds, 64% of frames
-        // were shown for two refreshes and 36% for three, by turns - a lurch - while the FPS
-        // readout, a trimmed mean, said 65. Drawn every second refresh instead, the same flock
-        // came out even: 96% of frames on the beat, and more of them, 57 a second where it had
-        // been 51. The physics steps on between the frames drawn, so a frame no longer waits for
-        // two steps and its own passes together.
-        // So where the screen is faster than the page's own target (FPS_TARGET_CAP, which the
-        // frame-rate governor sizes the flock for) and the flock is not being drawn at the
-        // screen's rate, the page draws at the target, in whole refreshes: every second one at
-        // 120 and 144 Hz, every third at 165, every fourth at 240. Not on a 90 Hz screen, where
-        // every second refresh is 45 fps, under the governor's floor. It goes back to every
-        // refresh for a flock a good deal smaller than the one it gave up on, and after a tier
-        // switch, a resize or a resume. The wallpaper has its own cap; ?pace=0 switches this off.
-        const PACE_AUTO = !WALLPAPER_MODE && STARLINGS_PARAMS.get('pace') !== '0';
-        const PACE_WINDOW_TICKS = 90;   // frames looked at before deciding
-        const PACE_SLOW_SHARE = 0.2;    // of them that missed a refresh, to give up on every refresh
-        const PACE_MIN_FPS = 50;        // the slowest it will draw at
-        const PACE_UNLOCK_SHRINK = 0.7; // of the flock it gave up on, to try every refresh again
-        // The screen's refresh as the page's own callbacks show it: the least gap between two of
-        // them in the last minute or two - or the least step BETWEEN two gaps, because a page
-        // that is not keeping up may never show the refresh itself: frames 16.7 and 25 ms apart
-        // are two and three refreshes of 8.3, and say so by their difference. Only where both
-        // gaps are whole multiples of it, so a browser whose stamps wobble invents no screen.
-        // (screenFrameMs, above, rises toward the gap between FRAMES when none comes at the
-        // screen's rate - on that phone it read 119, 60 and 55 Hz in three runs - which is right
-        // for the wallpaper's cap, whose callbacks keep coming every refresh, and wrong for
-        // deciding whether the page is keeping up.)
-        const PACE_QUANTUM_FORGET_MS = 60000;
-        let screenQuantumMs = 1000 / 60;
-        let quantumMin = Infinity, quantumFrom = -1, lastTickTs = -1, lastTickGap = 0;
-        let paceLock = 1;               // draw every paceLock-th refresh
-        let paceLockBirds = 0, paceTicks = 0, paceSlow = 0;
-        function paceRefreshesFor(quantumMs) {
-            const n = wallpaperRefreshes(FPS_TARGET_CAP, 1000 / quantumMs);
-            return n >= 2 && 1000 / (n * quantumMs) >= PACE_MIN_FPS ? n : 1;
-        }
-        function paceUnlock() {
-            paceLock = 1;
-            paceTicks = paceSlow = 0;
-        }
-        // Once per callback of the frame loop, with the frame's own stamp.
-        function notePaceTick(ts, watching) {
-            const gap = lastTickTs >= 0 ? ts - lastTickTs : 0;
-            lastTickTs = ts;
-            if (!(gap >= 4 && gap < 250)) { paceTicks = paceSlow = lastTickGap = 0; return; }   // the first, or a pause
-            if (quantumFrom < 0) quantumFrom = ts;
-            let quantum = gap;
-            const step = Math.abs(gap - lastTickGap);
-            const whole = (v) => Math.abs(v / step - Math.round(v / step)) < 0.06;
-            if (lastTickGap > 0 && step >= 4 && step < gap && whole(gap) && whole(lastTickGap)) quantum = step;
-            lastTickGap = gap;
-            if (quantum < quantumMin) quantumMin = quantum;
-            if (quantum < screenQuantumMs) screenQuantumMs = quantum;
-            if (ts - quantumFrom >= PACE_QUANTUM_FORGET_MS) {
-                screenQuantumMs = quantumMin;
-                quantumMin = Infinity;
-                quantumFrom = ts;
-            }
-            if (!PACE_AUTO || !watching) return;
-            if (paceLock > 1) {
-                if (velocityUniforms['activeBoids'].value < paceLockBirds * PACE_UNLOCK_SHRINK) paceUnlock();
-                else paceLock = paceRefreshesFor(screenQuantumMs);   // the screen may have changed its rate
-                return;
-            }
-            paceTicks++;
-            if (gap > 1.5 * screenQuantumMs) paceSlow++;
-            if (paceTicks < PACE_WINDOW_TICKS) return;
-            if (paceSlow > paceTicks * PACE_SLOW_SHARE) {
-                paceLock = paceRefreshesFor(screenQuantumMs);
-                paceLockBirds = velocityUniforms['activeBoids'].value;
-            }
-            paceTicks = paceSlow = 0;
-        }
-
         // --- Frame pacing, measured (starlingsDebug.pacing, the PACING row of ?debug) -------------
         // How evenly the frames come, which the FPS readout cannot say. That is a trimmed mean of
         // the time between callbacks: it leaves out the slowest fifth of its frames, and the
@@ -10843,22 +10786,25 @@ ${DEBUG_DISTRACT ? `
                      longestMs: r1(sorted[n - 1]),
                      steps: steps.map(c => pct(c, n)), longerBySteps: longWith.map((c, k) => pct(c, steps[k])),
                      readoutFps: displayedFps, birds: Math.round(smoothActiveBoids),
-                     screenHz: r1(1000 / screenQuantumMs), drawEvery: paceLock, drawCap: WALLPAPER_RENDER_FPS,
+                     governor: { removesUnder: Math.round(MIN_FPS), addsFrom: Math.round(MAX_FPS),
+                                 cap: Math.round(activeBoids), strict: STRICT_GOVERNOR },
+                     drawCap: WALLPAPER_RENDER_FPS,
                      evenSteps: EVEN_STEPS, stepHz: r1(1000 / PHYSICS_STEP), at: new Date().toISOString() };
         }
         // The last whole window as the PACING row: "10 s to 15:24:51: 50.7 frames/s (readout 65)
         // | a frame usually 16.7 ms, 36% longer, 0% shorter, longest 41.7 | steps 0/1/2/3+:
-        // 0/66/34/0% | screen 120 Hz, drawn every refresh".
+        // 0/66/34/0% | 18000 birds, governor removes under 53, adds from 60, cap 26214".
         function pacingRowText() {
             const p = pacingLast;
             if (!p) return pacingFrom >= 0 ? `measuring, ${PACING_WINDOW_MS / 1000} s at a time` : '--';
             const list = (a) => a.map(v => v === null ? '-' : v).join('/');
-            const drawn = p.drawEvery > 1 ? `drawn every ${p.drawEvery} refreshes` : 'drawn every refresh';
             return `${p.seconds} s to ${p.at.slice(11, 19)}: ${p.framesPerSecond} frames/s (readout ${p.readoutFps})` +
                 ` | a frame usually ${p.usualMs} ms, ${p.longerPct}% longer, ${p.shorterPct}% shorter, longest ${p.longestMs}` +
                 ` | steps 0/1/2/3+: ${list(p.steps)}%` +
-                ` | screen ${p.screenHz} Hz, ${drawn}` + (p.drawCap ? `, ${p.drawCap} at most` : '') +
-                `, ${p.stepHz} steps/s` + (p.evenSteps ? ', even' : '') + `, ${p.birds} birds`;
+                ` | ${p.birds} birds, governor${p.governor.strict ? ' (strict)' : ''} removes under ${p.governor.removesUnder},` +
+                ` adds from ${p.governor.addsFrom}, cap ${p.governor.cap}` +
+                (p.drawCap ? `, drawn at ${p.drawCap} at most` : '') +
+                `, ${p.stepHz} steps/s` + (p.evenSteps ? ', even' : '');
         }
 
         let simulationTime = performance.now() * 0.0005;
@@ -10938,8 +10884,8 @@ ${DEBUG_DISTRACT ? `
             get deviceProbe()     { return deviceProbeResult; },
             // How evenly the frames come, over the last whole ten seconds: frames a second, the
             // usual time between two and the share longer or shorter, the physics steps they
-            // carried (see pacingSummary; null until a window is whole). The PACING row of
-            // ?debug. drawEvery is the page's own pacing (see notePaceTick).
+            // carried, and what the governor is holding (see pacingSummary; null until a window
+            // is whole). The PACING row of ?debug.
             get pacing()          { return pacingLast; },
             // Where a frame's time goes on this device, pass by pass: a promise of the table
             // (see profileFrames). From a console: console.table((await starlingsDebug.profile()).passes)
@@ -12218,8 +12164,6 @@ ${DEBUG_DISTRACT ? `
                 // call (a resume) has none, nor does a browser whose stamps are on another clock.
                 const frameTs = typeof ts === 'number' && Math.abs(ts - now) < 100 ? ts : now;
                 if (frameTs !== now) noteScreenFrame(frameTs);
-                notePaceTick(frameTs, !startup && !isMeasuringFPS && !qualitySwitch &&
-                                      smoothActiveBoids > 0 && now >= birdFadeInAfter);
                 let frameDelta = now - lastFrameTime;
                 if (frameDelta > 100) frameDelta = 100; // Cap at 100ms to prevent spiral of death
                 lastFrameTime = now;
@@ -12567,8 +12511,6 @@ ${DEBUG_DISTRACT ? `
                     const n = wallpaperRefreshes(WALLPAPER_RENDER_FPS, 1000 / screenFrameMs);
                     if (frameTs - lastRenderTime < (n - 0.5) * screenFrameMs) return;
                 }
-                // The page's own pacing (see notePaceTick): the same, at the page's target.
-                if (paceLock > 1 && frameTs - lastRenderTime < (paceLock - 0.5) * screenQuantumMs) return;
                 lastRenderTime = frameTs;
                 notePacing(frameTs);
                 // A photo that came after the start gave up waiting for it (PHOTO_WAIT_MS). Until
@@ -12610,7 +12552,12 @@ ${DEBUG_DISTRACT ? `
                 frames++;
                 const currentFpsTime = performance.now();
                 // Per-frame cost, before the window check - see the frame-time sampling block.
-                recordFrameTime(currentFpsTime - lastFpsFrameTime);
+                // ?strict=1 times a frame by its stamp (see STRICT_GOVERNOR); a gap of a second
+                // is a pause, timed the old way.
+                const stampGap = frameTs - lastFpsStamp;
+                lastFpsStamp = frameTs;
+                recordFrameTime(STRICT_GOVERNOR && stampGap > 0 && stampGap < 1000 ? stampGap
+                                                                                  : currentFpsTime - lastFpsFrameTime);
                 lastFpsFrameTime = currentFpsTime;
                 // Every frame, so the bird count animates with the flock instead of stepping
                 // once per controller window (see refreshFpsCounter).
@@ -12627,7 +12574,12 @@ ${DEBUG_DISTRACT ? `
                             
                             if (currentFpsTime - measurementStartTime >= 3000) {
                                 isMeasuringFPS = false;
-                                setFpsTargets(MEASURED_FPS);
+                                // The peak is meant to be the screen's rate, read while the sky
+                                // is nearly empty. An instant start (?instant=1) reads it with the
+                                // whole flock flying, and a peak of 45 would make 43 the target:
+                                // there it is taken to be the target's own, at the least.
+                                setFpsTargets(INSTANT_FLOCK ? Math.max(MEASURED_FPS, FPS_TARGET_CAP / MAX_FPS_PCT)
+                                                            : MEASURED_FPS);
                             }
                         } else if (!WALLPAPER_MODE) {
                             // Skip FPS-driven bird add/remove in wallpaper mode: the deliberate render
@@ -13033,7 +12985,6 @@ ${DEBUG_DISTRACT ? `
             QUALITY = tier;
             Q = QUALITY_MODES[tier];
             refreshTierSettings();
-            paceUnlock();           // another tier may be drawn at the screen's own rate
 
             // The physics: maxChecks is compiled into the velocity shader.
             if (gpuInitialized) velocityVariable.material = velocityMaterialFor(Q);
