@@ -151,6 +151,14 @@ turn), and the cap it sets when even Low cannot fly the pretty flock. Both are i
 found. The harness loads pages with `?probe=0` unless a tool asks for the probe, so the other tools
 keep their deterministic spawn.
 
+`flock-metrics/passes.mjs` answers **where a frame's time goes on a device with no GPU**. It is the
+one tool that runs the page in real time, with the tiers as shipped, and it prints
+`starlingsDebug.profile()`: every pass of the frame in milliseconds, each made to finish by reading a
+pixel of its target back. The same call works on any device from a DevTools console
+(`console.table((await starlingsDebug.profile()).passes)`), which is how to profile a phone or an
+Android TV. Read a GPU's numbers as shares, not as a sum: the readbacks make the page and the GPU
+take turns where the loop overlaps them.
+
 `flock-metrics/distraction.mjs` answers the one question about a distracted bird that reading the
 code cannot: **does an initiator fly where it was told?** The bank split resolves a steering
 command in the bird's own frame — the sideways part becomes a roll, lagged by

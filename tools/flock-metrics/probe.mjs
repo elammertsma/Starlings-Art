@@ -12,6 +12,8 @@
 // Scenario costs are illustrative device CLASSES, not measurements of particular hardware. Their
 // per-tier ratios are deliberately not the page's DEVICE_PROBE_TIER_COST, so the steps after the
 // first show what happens when the page's estimate of a lighter tier is off.
+// The page sends a software renderer straight to Low (softwareRenderer), and this harness IS one,
+// so that test is patched too: true for the scenario that describes one, false for the rest.
 import { bootPage, parseArgs } from './boot.mjs';
 
 const args = parseArgs(process.argv.slice(2));
@@ -31,7 +33,7 @@ const SCENARIOS = [
   { name: 'old-laptop',    ...LAPTOP_768,   cost: model(8.0, 2.5) },
   { name: 'chromebook',    ...LAPTOP_768,   cost: model(10.0, 5.0) },
   { name: 'budget-phone',  ...PHONE,        cost: model(12.0, 6.0) },
-  { name: 'software-gl',   ...LAPTOP_768,   cost: model(150.0, 50.0) },
+  { name: 'software-gl',   ...LAPTOP_768,   cost: model(150.0, 50.0), software: true },
 ].filter(s => !args.only || String(args.only).split(',').includes(s.name));
 
 const results = [];
@@ -41,7 +43,8 @@ for (const sc of SCENARIOS) {
   const patches = [['function deviceProbeFrame(pt, target, budgetMs) {', 'function deviceProbeFrame(pt, target, budgetMs) { return true;'],
     ['function deviceProbePointResult(pt) {',
      `function deviceProbePointResult(pt) { { const M = ${JSON.stringify(sc.cost)}[QUALITY]; ` +
-     'const ms = M.fixed + M.perBird * pt.n; return { n: pt.n, ms, frames: 0, windows: [ms] }; }']];
+     'const ms = M.fixed + M.perBird * pt.n; return { n: pt.n, ms, frames: 0, windows: [ms] }; }'],
+    ['function softwareRenderer() {', `function softwareRenderer() { return ${!!sc.software};`]];
   const { page, close } = await bootPage({ variantName: 'baseline', pageName: `probe_${sc.name}`, birds: 0, quality: null,
     width: sc.w, height: sc.h, dpr: sc.dpr, mobile: sc.mobile, renderEvery: +(args.renderEvery || 30),
     extraPatches: patches, waitRamp: false, probe: true, log: () => {} });

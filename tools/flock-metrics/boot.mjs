@@ -92,17 +92,21 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 // off by default (?probe=0), because under the virtual clock it would time every frame at 0 ms
 // and only re-seed the flock, which moves the deterministic spawn off the one a run is
 // compared against.
+// realClock = true leaves the page its own clock and frames, and harness = false leaves the
+// tiers as shipped (no HARNESS_PATCHES): what a frame COSTS is the one thing the virtual clock
+// and the harness's Low tier cannot show (passes.mjs). params is extra query string ('tv=1').
 export async function bootPage({ variantName = 'baseline', birds = 1200, quality = 'low',
                                  width = 640, height = 400, renderEvery = 15, seed = 1,
                                  dpr = 1, mobile = false, freezeGovernor = false, pageName = null,
                                  extraPatches = [], waitRamp = true, stopAtMs = undefined,
-                                 probe = false, log = console.log }) {
+                                 probe = false, realClock = false, harness = true, params = '',
+                                 log = console.log }) {
   const variant = VARIANTS[variantName];
   if (!variant) throw new Error(`unknown variant ${variantName}; known: ${Object.keys(VARIANTS).join(', ')}`);
 
   const HTML_SRC = process.env.STARLINGS_HTML || path.join(REPO, 'starlings_gpu.html');
   let html = fs.readFileSync(HTML_SRC, 'utf8');
-  html = applyPatches(html, HARNESS_PATCHES, 'harness');
+  if (harness) html = applyPatches(html, HARNESS_PATCHES, 'harness');
   html = applyPatches(html, variant.patches || [], variantName);
   html = applyPatches(html, extraPatches, 'extra');
   if (freezeGovernor) html = applyPatches(html, FREEZE_GOVERNOR, 'freezeGovernor');
@@ -142,7 +146,13 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
   page.on('pageerror', e => console.error('[pageerror]', e.message));
   page.on('console', m => { const t = m.text(); if (/error|warn|birdAudit|shader/i.test(t) && !/favicon/.test(t)) log('[console]', t.slice(0, 300)); });
 
-  await page.addInitScript(({ renderEvery, seed, stopAtMs }) => {
+  await page.addInitScript(({ renderEvery, seed, stopAtMs, realClock }) => {
+    // The page's own clock and frames (see realClock): __vclock reads it, so the waits below
+    // count real seconds, and Math.random stays the page's.
+    if (realClock) {
+      window.__vclock = { get now() { return performance.now(); }, step: 1000 / 60 };
+      return;
+    }
     // Virtual clock: every rAF is exactly one 60 Hz physics step, whatever the real frame cost.
     const STEP = 1000 / 60;
     let vnow = 0;
@@ -163,11 +173,11 @@ export async function bootPage({ variantName = 'baseline', birds = 1200, quality
     // Deterministic Math.random for the spawn (the shaders have their own hashes).
     let s = seed >>> 0 || 1;
     Math.random = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return (s % 100000) / 100000; };
-  }, { renderEvery, seed, stopAtMs });
+  }, { renderEvery, seed, stopAtMs, realClock });
 
   const t0 = Date.now();
   // quality = null leaves the tier to the page (its default, or the device probe's pick).
-  const query = [quality ? `quality=${quality}` : '', birds ? `birds=${birds}` : '', probe ? '' : 'probe=0'].filter(Boolean).join('&');
+  const query = [quality ? `quality=${quality}` : '', birds ? `birds=${birds}` : '', probe ? '' : 'probe=0', params].filter(Boolean).join('&');
   await page.goto(`http://127.0.0.1:${port}/${pageFile}${query ? '?' + query : ''}`, { waitUntil: 'load', timeout: 240000 });
 
   const simNow = () => page.evaluate(() => window.__vclock.now / 1000);
