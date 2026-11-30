@@ -811,6 +811,7 @@
                 <div>BUILD: <span id="val-build">--</span></div>
                 <div>SCENE: <span id="val-scene">--</span></div>
                 <div>DEVICE: <span id="val-device">--</span></div>
+                <div>PACING: <span id="val-pacing">--</span></div>
                 <div>GPU: <span id="val-gpu">--</span></div>
                 <div>PRECISION: <span id="val-precision">--</span></div>
                 <div>FLOCK: <span id="val-flock">--</span></div>
@@ -1401,7 +1402,7 @@
             BIRD_SHADOWS = Q.birdShadows;
             SWARM_SHADOWS = VOLUMETRIC_SHADOWS && Q.swarmShadows;
             SORT_PASSES_PER_FRAME = Q.sortPasses;
-            WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? wallpaperFpsFor(QUALITY) : 0;
+            WALLPAPER_RENDER_FPS = renderCapFor(QUALITY);
             RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
         }
         // The preset applies on every platform (web, mobile, wallpaper). The quality buttons are
@@ -1570,7 +1571,21 @@
         function wallpaperDrawFps(tier, screenFps) {
             return screenFps / wallpaperRefreshes(wallpaperFpsFor(tier), screenFps);
         }
-        let WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? wallpaperFpsFor(QUALITY) : 0;
+        // ?fps=N caps the page's drawing the same way, wallpaper or not: in whole refreshes of the
+        // screen, the physics stepping on between them. A test switch, for a screen faster than
+        // the flock can be drawn at: between 60 and 120 fps on a 120 Hz screen some frames are
+        // shown for one refresh and some for two, which ?fps=60 makes two for every frame. The
+        // PACING row of ?debug shows which a device is doing (see pacingStats).
+        const URL_FPS_CAP = (() => {
+            const raw = parseFloat(STARLINGS_PARAMS.get('fps'));
+            return Number.isFinite(raw) && raw >= 5 ? Math.min(raw, 240) : 0;
+        })();
+        function renderCapFor(tier) {
+            const wallpaper = WALLPAPER_MODE ? wallpaperFpsFor(tier) : 0;
+            if (URL_FPS_CAP <= 0) return wallpaper;
+            return wallpaper > 0 ? Math.min(wallpaper, URL_FPS_CAP) : URL_FPS_CAP;
+        }
+        let WALLPAPER_RENDER_FPS = renderCapFor(QUALITY);
         let RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
         // The wallpaper's physics steps at PHYSICS_STEP like everyone's, its cap throttling only
         // the draw. (It once stepped at its own frame rate, with a coarser uDelta, to save the
@@ -1609,7 +1624,18 @@
         // Try it live with ?timescale=2 before committing to a number - this changes how the
         // whole murmuration reads, and that is a judgement for the eye, not the spreadsheet.
         const TIME_SCALE_DEFAULT = 1.7;   // 1.8 / 1.0 = shipped behaviour. Nothing changes until this does.
-        const TIME_SCALE_MAX_UDELTA = 1.5; // how coarse the integration may get before extra steps pay
+        // ?even=1 is a test switch: the same physics work in every frame. At the default clock
+        // the cap above makes 68 steps a second, which no screen draws at: at 60 fps most frames
+        // carry one step and one in seven or eight carries two, and at 120 fps they carry one or
+        // none by turns, unevenly. A frame with the extra step costs a whole flight and position
+        // pass more, and when the flock is as large as the device can draw, that frame is late.
+        // (The flock is drawn where it is at each frame's time whatever its steps - see uAhead -
+        // so this is the frame's cost, not its place.) With the switch the cap is 1.7, the default
+        // clock itself, so the steps are 60 a second, and a frame's time is counted in whole
+        // refreshes of the screen (see animate): one step in every frame at 60 fps, one in every
+        // second frame at 120. The price is a step 13% coarser than the cap allowed.
+        const EVEN_STEPS = STARLINGS_PARAMS.has('even');
+        const TIME_SCALE_MAX_UDELTA = EVEN_STEPS ? 1.7 : 1.5; // how coarse the integration may get before extra steps pay
         // TIME_SCALE_BASE is what "1.0x" on the speed slider means - the URL value or the
         // default above. The slider multiplies it, so the live TIME_SCALE is base x slider.
         const TIME_SCALE_BASE = (() => {
@@ -10671,6 +10697,73 @@ ${DEBUG_DISTRACT ? `
             lastScreenFrameTs = ts;
         }
 
+        // --- Frame pacing (starlingsDebug.pacing, the PACING row of ?debug) -----------------------
+        // How evenly the frames come, which the FPS readout cannot say: it is a trimmed mean that
+        // leaves out the slowest fifth of its frames (see sampledFps), so it reads 60 with one
+        // frame in six shown late. For each of the last PACING_FRAMES frames drawn, this keeps
+        // how many refreshes of the screen passed before the next was started - one, two, three -
+        // and how many physics steps the frame carried. A screen shows a frame for a whole number
+        // of refreshes, so frames that take turns at two different numbers are the lurch, however
+        // high the average; and if the frames that took longer are the ones with a step more, it
+        // is the steps that make them late. The gap is between the frames' own stamps, which a
+        // browser holds back when the GPU has not finished the frame before: late by a frame or
+        // so, which is why the frame after is counted as well.
+        const PACING_FRAMES = 600;
+        const pacingGaps = new Float32Array(PACING_FRAMES);
+        const pacingSteps = new Uint8Array(PACING_FRAMES);
+        let pacingCount = 0, pacingHead = 0, pacingLastTs = -1, pacingLastSteps = 0, pacingStepsSinceDraw = 0;
+        function notePacing(ts) {
+            const gap = pacingLastTs >= 0 ? (ts - pacingLastTs) / screenFrameMs : 0;
+            // A gap of a quarter of a second is a pause or a hitch of its own, not the frames' pace.
+            if (gap > 0.5 && gap * screenFrameMs < 250) {
+                pacingGaps[pacingHead] = gap;
+                pacingSteps[pacingHead] = pacingLastSteps;
+                pacingHead = (pacingHead + 1) % PACING_FRAMES;
+                if (pacingCount < PACING_FRAMES) pacingCount++;
+            }
+            pacingLastTs = ts;
+            pacingLastSteps = Math.min(255, pacingStepsSinceDraw);
+            pacingStepsSinceDraw = 0;
+        }
+        // The record, counted. refreshes: the share of frames shown for one, two, three, and four
+        // or more refreshes. steps: the share carrying none, one, two, and three or more. A frame
+        // is late if it took more refreshes than most do (usual); lateBySteps is the share late
+        // among the frames with that many steps, and lateAfterSteps among the frames that
+        // FOLLOWED one with that many (null where there were none).
+        function pacingStats() {
+            const n = pacingCount, pct = (a, b) => b > 0 ? Math.round(100 * a / b) : null;
+            const refreshes = [0, 0, 0, 0], steps = [0, 0, 0, 0];
+            const start = (pacingHead - n + PACING_FRAMES) % PACING_FRAMES;
+            const gapAt = (i) => Math.max(1, Math.round(pacingGaps[(start + i) % PACING_FRAMES]));
+            const stepsAt = (i) => Math.min(3, pacingSteps[(start + i) % PACING_FRAMES]);
+            for (let i = 0; i < n; i++) { refreshes[Math.min(4, gapAt(i)) - 1]++; steps[stepsAt(i)]++; }
+            const usual = refreshes.indexOf(Math.max(...refreshes)) + 1;
+            const late = [0, 0, 0, 0], lateAfter = [0, 0, 0, 0], after = [0, 0, 0, 0];
+            let lateAll = 0;
+            for (let i = 0; i < n; i++) {
+                if (gapAt(i) > usual) { late[stepsAt(i)]++; lateAll++; }
+                if (i + 1 < n) { after[stepsAt(i)]++; if (gapAt(i + 1) > usual) lateAfter[stepsAt(i)]++; }
+            }
+            return { frames: n, screenHz: Math.round(10000 / screenFrameMs) / 10, usual,
+                     drawCap: WALLPAPER_RENDER_FPS, evenSteps: EVEN_STEPS, stepHz: Math.round(10000 / PHYSICS_STEP) / 10,
+                     late: pct(lateAll, n),
+                     refreshes: refreshes.map(c => pct(c, n)), steps: steps.map(c => pct(c, n)),
+                     lateBySteps: late.map((c, k) => pct(c, steps[k])),
+                     lateAfterSteps: lateAfter.map((c, k) => pct(c, after[k])) };
+        }
+        // The same, as the PACING row: "120 Hz, 68 steps/s | shown 1/2/3/4+ refreshes: 2/81/14/3%
+        // | steps 0/1/2/3+: 0/87/13/0% | late 17%: after 0/1/2/3+ steps -/4/92/-%".
+        function pacingRowText() {
+            const p = pacingStats();
+            if (p.frames < 30) return '--';
+            const list = (a) => a.map(v => v === null ? '-' : v).join('/');
+            return `${p.screenHz} Hz, ${p.stepHz} steps/s` + (p.drawCap ? `, drawn at ${p.drawCap} at most` : '') +
+                (p.evenSteps ? ', even steps' : '') +
+                ` | shown 1/2/3/4+ refreshes: ${list(p.refreshes)}%` +
+                ` | steps 0/1/2/3+: ${list(p.steps)}%` +
+                ` | late ${p.late}%: with 0/1/2/3+ steps ${list(p.lateBySteps)}%, the frame after ${list(p.lateAfterSteps)}%`;
+        }
+
         let simulationTime = performance.now() * 0.0005;
         // The clock the wings read: the beat phase, the burst-and-pause cycle and the glide-turn
         // lottery. It runs at the sim clock's rate (0.5 per simulated second), so all three follow
@@ -10746,6 +10839,9 @@ ${DEBUG_DISTRACT ? `
             // frame-cost fit. tier is where it ended, tierPick what it stored, cap the flock cap,
             // and software is true where a software renderer sent it straight to Low.
             get deviceProbe()     { return deviceProbeResult; },
+            // How evenly the frames come: the refreshes each was shown for, the physics steps
+            // each carried, and which were late (see pacingStats). The PACING row of ?debug.
+            get pacing()          { return pacingStats(); },
             // Where a frame's time goes on this device, pass by pass: a promise of the table
             // (see profileFrames). From a console: console.table((await starlingsDebug.profile()).passes)
             profile: function (frames) { return profileFrames(frames); },
@@ -11949,6 +12045,8 @@ ${DEBUG_DISTRACT ? `
             if (gpuEl && gpuEl.textContent === '--') {
                 gpuEl.textContent = gpuRendererName() || '?';
             }
+            const pacingEl = document.getElementById('val-pacing');
+            if (pacingEl) pacingEl.textContent = pacingRowText();
             const buildEl = document.getElementById('val-build');
             if (buildEl && buildEl.textContent === '--') buildEl.textContent = buildRowText();
             const sceneEl = document.getElementById('val-scene');
@@ -12024,6 +12122,12 @@ ${DEBUG_DISTRACT ? `
                 let frameDelta = now - lastFrameTime;
                 if (frameDelta > 100) frameDelta = 100; // Cap at 100ms to prevent spiral of death
                 lastFrameTime = now;
+                // ?even=1: the frame's time in whole refreshes. The callback's own clock wobbles
+                // by a millisecond or so either way, and steps counted off it against a step as
+                // long as a frame come out none, then two.
+                if (EVEN_STEPS && frameTs !== now) {
+                    frameDelta = Math.max(1, Math.round(frameDelta / screenFrameMs)) * screenFrameMs;
+                }
 
                 // The start (see STARTUP_STEPS): a step a frame - the device probe among them -
                 // and nothing else, behind the loading bar, until the flock goes live.
@@ -12044,8 +12148,17 @@ ${DEBUG_DISTRACT ? `
                 physicsAccumulator += frameDelta;
 
                 let didCompute = false;
-                while (physicsAccumulator >= PHYSICS_STEP) {
+                // ?even=1: where a step is a whole number of refreshes (60, 120 and 240 Hz at the
+                // default clock), half a millisecond short is the step, and what is left over is
+                // whole refreshes too - or the two clocks, a few millionths apart, drift a step.
+                const evenRefreshes = EVEN_STEPS ? PHYSICS_STEP / screenFrameMs : 0;
+                const evenLocked = EVEN_STEPS && Math.abs(evenRefreshes - Math.round(evenRefreshes)) < 0.02;
+                const stepSlack = evenLocked ? 0.5 : 0;
+                while (physicsAccumulator >= PHYSICS_STEP - stepSlack) {
                     physicsAccumulator -= PHYSICS_STEP;
+                    if (evenLocked) {
+                        physicsAccumulator = Math.max(0, Math.round(physicsAccumulator / screenFrameMs)) * screenFrameMs;
+                    }
                     simulationTime += (SIM_STEP_MS / 1000.0) * 0.5; // Scale to match the previous 0.0005 multiplier
                     const time = simulationTime;
 
@@ -12328,6 +12441,7 @@ ${DEBUG_DISTRACT ? `
                             updatePruneBound();
                             gpuCompute.compute();
                             didCompute = true;
+                            pacingStepsSinceDraw++;
                         }
                     }
                 }
@@ -12353,6 +12467,7 @@ ${DEBUG_DISTRACT ? `
                     if (frameTs - lastRenderTime < (n - 0.5) * screenFrameMs) return;
                 }
                 lastRenderTime = frameTs;
+                notePacing(frameTs);
                 // A photo that came after the start gave up waiting for it (PHOTO_WAIT_MS). Until
                 // then the canvas is transparent where it would be, and the page's own copy shows
                 // through: the composite keeps the background's alpha, which is zero.
