@@ -595,7 +595,7 @@
             text-align: right;
         }
         /* The panel lets taps through to the flock; the copy button takes its own. */
-        #debug-copy, #tune-head button {
+        #debug-copy, #debug-profile, #tune-head button {
             pointer-events: auto;
             font: inherit;
             font-weight: normal;
@@ -606,7 +606,7 @@
             padding: 0 8px;
             cursor: pointer;
         }
-        #debug-copy:active, #tune-head button:active {
+        #debug-copy:active, #debug-profile:active, #tune-head button:active {
             background: rgba(255, 216, 184, 0.15);
         }
         /* Quality: a row of the four tiers in the bottom-left settings, above the speed slider,
@@ -784,6 +784,7 @@
             </div>
             <div id="debug-panel" class="mt-2">
                 <div id="debug-head" class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters
+                    <button id="debug-profile" type="button" title="Time every pass of a frame on this device: about three seconds, and the PROFILE row says what it found">Profile</button>
                     <button id="debug-copy" type="button" title="Copy every row, to paste into a bug report">Copy</button></div>
                 <!-- What a report needs first, and what the wallpaper shows nowhere else: the
                      build, the address, the browser, the screen, the FPS / Birds readout. Kept
@@ -812,6 +813,7 @@
                 <div>SCENE: <span id="val-scene">--</span></div>
                 <div>DEVICE: <span id="val-device">--</span></div>
                 <div>PACING: <span id="val-pacing">--</span></div>
+                <div>PROFILE: <span id="val-profile">--</span></div>
                 <div>GPU: <span id="val-gpu">--</span></div>
                 <div>PRECISION: <span id="val-precision">--</span></div>
                 <div>FLOCK: <span id="val-flock">--</span></div>
@@ -5287,6 +5289,31 @@
                 });
             }
 
+            // Times every pass of a frame on this device (see profileFrames) and writes what it
+            // found in the PROFILE row, where Copy picks it up: the frame as the loop paced it,
+            // then each pass in milliseconds a frame, with how often it ran where that is not
+            // once. The passes are each read back, so on a GPU they add up to more than the frame:
+            // read them against each other.
+            const debugProfile = document.getElementById('debug-profile');
+            if (debugProfile) {
+                debugProfile.addEventListener('click', async () => {
+                    const row = document.getElementById('val-profile');
+                    debugProfile.textContent = 'Profiling';
+                    let text = 'not flying, or already profiling';
+                    try {
+                        const p = await profileFrames(60);
+                        if (p) {
+                            text = `${p.birds} birds, ${p.tier}${FRAME_064 ? ', frame as 0.64.0' : ''}: paced ${p.paceMs} ms a frame;` +
+                                ` read back, ${p.frameMs} ms, passes ${p.passesMs} ms: ` +
+                                p.passes.filter(r => r.ms > 0).map(r =>
+                                    `${r.pass} ${r.ms}` + (r.calls !== 1 ? ` (${r.calls}x)` : '')).join(', ');
+                        }
+                    } catch (e) { text = 'failed: ' + ((e && e.message) || e); }
+                    if (row) row.textContent = text;
+                    debugProfile.textContent = 'Profile';
+                });
+            }
+
             // --- Copy a wallpaper link (web only) ---
             // The button above the balance: this view's address as a wallpaper's (see
             // wallpaperLink), for a desktop wallpaper app or another site's background. The tick
@@ -8879,6 +8906,11 @@ ${DEBUG_DISTRACT ? `
         // Why it matters: the two passes were 18 fetches a pixel over the whole bird buffer,
         // and on a device with no GPU the largest part of a frame that was not flight - 100 ms
         // of 514 at 1080p on Low under software GL; this pass is 23 ms.
+        // ?v64=1, a test switch: the frame as 0.64.0 drew it, in this build, to set the two side
+        // by side on one device with one readout - the bird blur in two passes whatever its
+        // radius, the distraction state drawn as an instance per bird (see distractEnsureState),
+        // and a small flock over 0.64.0's spare instances (see instanceStep).
+        const FRAME_064 = STARLINGS_PARAMS.has('v64') && STARLINGS_PARAMS.get('v64') !== '0';
         const BLUR_ONE_PASS_MAX_RADIUS = 0.25;
         const BLUR_ONE_PASS_REACH = 2.0 * (1 * 0.1945946 + 2 * 0.1216216 + 3 * 0.054054 + 4 * 0.016216);
         const blurOnePassFS = `
@@ -11452,14 +11484,29 @@ ${DEBUG_DISTRACT ? `
             // time: measured on SwiftShader, ~11 us each, so the 3,000 instances of a 250-bird
             // flock made this pass 35 ms a physics step, and with the seven steps a slow frame
             // carries, 244 ms of a 514 ms frame. As plain points the same pass is 1.1 ms.
-            const geo = new THREE.BufferGeometry();
-            const texels = new Uint16Array(MAX_BIRDS * 6);
-            for (let i = 0; i < MAX_BIRDS; i++) {
-                texels[i * 6] = texels[i * 6 + 3] = i % WIDTH;
-                texels[i * 6 + 1] = texels[i * 6 + 4] = Math.floor(i / WIDTH);
-                texels[i * 6 + 5] = 1;
+            let geo;
+            if (FRAME_064) {
+                // As 0.64.0 drew it (see FRAME_064): an instance of two vertices per bird.
+                geo = new THREE.InstancedBufferGeometry();
+                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+                geo.setAttribute('which', new THREE.BufferAttribute(new Float32Array([0, 1]), 1));
+                const refs = new Float32Array(MAX_BIRDS * 2);
+                for (let i = 0; i < MAX_BIRDS; i++) {
+                    refs[i * 2] = ((i % WIDTH) + 0.5) / WIDTH;
+                    refs[i * 2 + 1] = (Math.floor(i / WIDTH) + 0.5) / WIDTH;
+                }
+                geo.setAttribute('reference', new THREE.InstancedBufferAttribute(refs, 2));
+                geo.instanceCount = MAX_BIRDS;
+            } else {
+                geo = new THREE.BufferGeometry();
+                const texels = new Uint16Array(MAX_BIRDS * 6);
+                for (let i = 0; i < MAX_BIRDS; i++) {
+                    texels[i * 6] = texels[i * 6 + 3] = i % WIDTH;
+                    texels[i * 6 + 1] = texels[i * 6 + 4] = Math.floor(i / WIDTH);
+                    texels[i * 6 + 5] = 1;
+                }
+                geo.setAttribute('position', new THREE.BufferAttribute(texels, 3));
             }
-            geo.setAttribute('position', new THREE.BufferAttribute(texels, 3));
 
             distractLocMaterial = new THREE.ShaderMaterial({
                 uniforms: {
@@ -11472,6 +11519,7 @@ ${DEBUG_DISTRACT ? `
                     #define DISTRACT_MAX ${DISTRACT_MAX}
                     #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
                     #define DISTRACT_HISTORY ${DISTRACT_HISTORY.toFixed(1)}
+                    ${FRAME_064 ? 'attribute vec2 reference;\n                    attribute float which;' : ''}
                     uniform sampler2D texturePosition;
                     uniform sampler2D textureVelocity;
                     uniform vec4 uDistract[DISTRACT_MAX];
@@ -11479,8 +11527,8 @@ ${DEBUG_DISTRACT ? `
                     varying vec4 vOut;
                     void main() {
                         // position is not a place here: the bird's texel, and which pixel to write.
-                        vec2 reference = (position.xy + 0.5) / ${WIDTH.toFixed(1)};
-                        float which = position.z;
+                        ${FRAME_064 ? '' : `vec2 reference = (position.xy + 0.5) / ${WIDTH.toFixed(1)};
+                        float which = position.z;`}
                         gl_PointSize = 1.0;
                         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // parked off-target unless wanted
                         vOut = vec4(0.0);
@@ -11535,7 +11583,8 @@ ${DEBUG_DISTRACT ? `
             distractEnsureState();
             distractLocMaterial.uniforms.texturePosition.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
             distractLocMaterial.uniforms.textureVelocity.value = gpuCompute.getCurrentRenderTarget(velocityVariable).texture;
-            distractLocPoints.geometry.setDrawRange(0, birdMesh.geometry.instanceCount * 2);
+            if (FRAME_064) distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
+            else distractLocPoints.geometry.setDrawRange(0, birdMesh.geometry.instanceCount * 2);
             // Next row, round robin. Only that row is cleared and written; the others are the
             // history the followers read back through.
             distractStateRow = (distractStateRow + 1) % DISTRACT_HISTORY;
@@ -11977,12 +12026,20 @@ ${DEBUG_DISTRACT ? `
             if (!gpuInitialized || profileRunning || startup) return Promise.resolve(null);
             profileRunning = true;
             const gl = renderer.getContext();
-            const px8 = new Uint8Array(4), px16 = new Uint16Array(4), px32 = new Float32Array(4);
+            const px8 = new Uint8Array(4), px32 = new Float32Array(4);
+            // The pixel is read through GL itself: three's readRenderTargetPixels refuses a target
+            // that is not RGBA, which the water's reflection is not, and that pass then went
+            // untimed with an error in the console for every frame (0.65.0, Medium and up).
             const finish = (target) => {
                 if (!target) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px8); return; }
+                const framebuffer = renderer.properties.get(target).__webglFramebuffer;
+                if (!framebuffer) return;
+                const was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
                 const type = target.texture.type;
-                renderer.readRenderTargetPixels(target, 0, 0, 1, 1,
-                    type === THREE.FloatType ? px32 : type === THREE.HalfFloatType ? px16 : px8);
+                if (type === THREE.FloatType || type === THREE.HalfFloatType) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px32);
+                else gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px8);
+                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was);
             };
             const drawnInto = (target) => !target ? 'composite to the canvas'
                 : target === birdRenderTarget ? 'birds'
@@ -12754,7 +12811,7 @@ ${DEBUG_DISTRACT ? `
                 // (SwiftShader: ~11 us each - that flock's bird pass was 54 ms, and is 31), and
                 // the count is also what the GPGPU passes cover (see liveTexelBound): 10 rows
                 // of texels at the floor where it was 14.
-                const instanceStep = drawableBoids < 2000 ? 250 : 1000;
+                const instanceStep = drawableBoids < 2000 && !FRAME_064 ? 250 : 1000;
                 const targetInstanceCount = Math.ceil(drawableBoids / instanceStep) * instanceStep + 2 * instanceStep;
                 birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
 
@@ -12856,7 +12913,7 @@ ${DEBUG_DISTRACT ? `
             // loaded with, and would now have timed the form that picked.
             blurMaterial.uniforms.uBlurRadius.value =
                 BIRD_BLUR * RENDER_SCALE * (window.innerHeight / 1080) * EFFECTIVE_DPR;
-            if (blurMaterial.uniforms.uBlurRadius.value <= BLUR_ONE_PASS_MAX_RADIUS) {
+            if (!FRAME_064 && blurMaterial.uniforms.uBlurRadius.value <= BLUR_ONE_PASS_MAX_RADIUS) {
                 // 2-3. The blur, across and down in one pass (see blurOnePassFS)
                 fullScreenQuad.material = blurOnePassMaterial;
                 blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;
