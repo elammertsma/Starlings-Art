@@ -1318,6 +1318,10 @@
         // own: what fits in two thirds of the device is not what the page should fly. Versioned:
         // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
+        // 8: a frame costs less than the one 7 timed - the bird blur is one pass where it was
+        // two, and a small flock is drawn and simulated over fewer instances (see blurOnePassFS
+        // and instanceStep) - so a tier or a cap that 7 stored may be lower than the device
+        // needs. And a software renderer starts at Low (see runDeviceProbe).
         // 7: the wallpaper times each tier at the rate it now draws at, in whole refreshes of the
         // screen (see wallpaperDrawFps) - High at 72 fps on a 144 Hz screen, where 6 timed it at
         // 60 and the wallpaper drew it at 48.
@@ -1331,7 +1335,7 @@
         // phone before it had clocked up, and picked a tier below what a reload after clearing its
         // data did. 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each
         // one back before the next and picked tiers below what a phone could fly.
-        const DEVICE_PROBE_VERSION = 7;
+        const DEVICE_PROBE_VERSION = 8;
 
         // What the probe stored on an earlier run, or null.
         function readDeviceProbeRecord() {
@@ -4776,7 +4780,7 @@
         let positionUniforms, velocityUniforms;
         let birdMesh;
         let birdRenderTarget, blurRenderTarget1, blurRenderTarget2;
-        let blurMaterial, compositeMaterial;
+        let blurMaterial, blurOnePassMaterial, compositeMaterial;
         let fullScreenQuad, quadScene, quadCamera;
         // Wallpaper mode disables the FPS-driven bird adjustment (the render cap would otherwise read
         // as low FPS and strip the flock), so start activeBoids at the ceiling and let userBirdCount
@@ -8802,6 +8806,39 @@ ${DEBUG_DISTRACT ? `
             }
         `;
 
+        // The same blur in one pass and four fetches, for as long as it is small. The taps above
+        // sit uBlurRadius texels apart, and uBlurRadius is BIRD_BLUR x the bird buffer's height
+        // over 1080 (see renderFrame): 0.12 on Low at 1080p, and 0.25 or less for any buffer up
+        // to 1,800 pixels tall. Up to 0.25 the furthest tap (4 x uBlurRadius) is still within a
+        // texel of the centre, so every tap is a bilinear mix of the centre texel and the one
+        // next to it, and the nine of them add up to a three-texel kernel [a, 1 - 2a, a] with
+        // a = uBlurRadius x (1 x 0.1945946 + 2 x 0.1216216 + 3 x 0.054054 + 4 x 0.016216). Run
+        // across and then down, that is a 3 x 3 kernel - which four bilinear fetches at the
+        // diagonals, 2a texels out each way, reproduce exactly: centre (1 - 2a)^2, edges
+        // a(1 - 2a), corners a^2. Checked numerically against the two passes: equal to one part
+        // in a million up to a radius of 0.25, and 1% off by 0.3, where a tap first reaches the
+        // second texel - so past BLUR_ONE_PASS_MAX_RADIUS the two passes run as before. And on
+        // the page, same flock, same frame: under 1% of pixels differ, by 2/255 at most (the two
+        // passes round to 8 bits twice, this one once).
+        // Why it matters: the two passes were 18 fetches a pixel over the whole bird buffer,
+        // and on a device with no GPU the largest part of a frame that was not flight - 100 ms
+        // of 514 at 1080p on Low under software GL; this pass is 23 ms.
+        const BLUR_ONE_PASS_MAX_RADIUS = 0.25;
+        const BLUR_ONE_PASS_REACH = 2.0 * (1 * 0.1945946 + 2 * 0.1216216 + 3 * 0.054054 + 4 * 0.016216);
+        const blurOnePassFS = `
+            varying vec2 vUv;
+            uniform sampler2D tDiffuse;
+            uniform vec2 uResolution;
+            uniform float uBlurRadius;
+
+            void main() {
+                vec2 d = (${BLUR_ONE_PASS_REACH.toFixed(7)} * uBlurRadius) / uResolution;
+                gl_FragColor = 0.25 * (texture2D(tDiffuse, vUv + d) + texture2D(tDiffuse, vUv - d)
+                                     + texture2D(tDiffuse, vUv + vec2(d.x, -d.y))
+                                     + texture2D(tDiffuse, vUv + vec2(-d.x, d.y)));
+            }
+        `;
+
         const compositeFS = `
             varying vec2 vUv;
             uniform sampler2D tBirds;
@@ -10038,7 +10075,12 @@ ${DEBUG_DISTRACT ? `
             // Tilt the camera up
             camera.rotation.x = -CAMERA_ANGLE * Math.PI / 180;
 
-            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+            // The canvas is multisampled only where the bird inspection can run: its white marker
+            // is the one thing drawn onto the canvas as geometry. Everything else reaches it as a
+            // full-screen quad, whose pixels more samples cannot change - but they are still
+            // written and resolved, every frame (the composite at 1920x1080 under software GL:
+            // 49 ms with them, 33 ms without). A TV and the wallpaper have no inspection.
+            renderer = new THREE.WebGLRenderer({ antialias: INSPECT_ENABLED, alpha: true, preserveDrawingBuffer: true });
             renderer.setPixelRatio(EFFECTIVE_DPR);
             renderer.setSize(width, height);
             container.appendChild(renderer.domElement);
@@ -10322,6 +10364,19 @@ ${DEBUG_DISTRACT ? `
                 vertexShader: blurVS,
                 fragmentShader: blurFS,
                 depthTest: false,  // Fullscreen blur quad covers everything; depth is meaningless here.
+                depthWrite: false
+            });
+            // The one-pass form (see blurOnePassFS). It shares blurMaterial's uniform OBJECTS, so
+            // the radius and the resolution are written once, wherever they were written before.
+            blurOnePassMaterial = new THREE.ShaderMaterial({
+                uniforms: {
+                    tDiffuse: blurMaterial.uniforms.tDiffuse,
+                    uResolution: blurMaterial.uniforms.uResolution,
+                    uBlurRadius: blurMaterial.uniforms.uBlurRadius
+                },
+                vertexShader: blurVS,
+                fragmentShader: blurOnePassFS,
+                depthTest: false,
                 depthWrite: false
             });
 
@@ -10688,8 +10743,12 @@ ${DEBUG_DISTRACT ? `
             // What the device probe timed and decided, null until it has run (see DEVICE_PROBE).
             // steps: one per tier it timed, in order - { tier, want, fits, points: [{ n, ms,
             // frames }] }, and where the pretty flock did not fit, fixedMs + perBirdUs * n, its
-            // frame-cost fit. tier is where it ended, tierPick what it stored, cap the flock cap.
+            // frame-cost fit. tier is where it ended, tierPick what it stored, cap the flock cap,
+            // and software is true where a software renderer sent it straight to Low.
             get deviceProbe()     { return deviceProbeResult; },
+            // Where a frame's time goes on this device, pass by pass: a promise of the table
+            // (see profileFrames). From a console: console.table((await starlingsDebug.profile()).passes)
+            profile: function (frames) { return profileFrames(frames); },
             // The loading bar and the start behind it: the step running (null once the flock is
             // live), and when the flock's reveal starts.
             get loading()         { return { up: loadingUp, progress: loadingProgress, prebuild: { ...prebuildStats },
@@ -11246,17 +11305,20 @@ ${DEBUG_DISTRACT ? `
             if (distractLocTarget || !renderer) return;
             markFrameAsOutlier();   // a shader compile is not a flock problem
 
-            const geo = new THREE.InstancedBufferGeometry();
-            // Two vertices per bird: which=0 writes its position, which=1 its velocity.
-            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-            geo.setAttribute('which', new THREE.BufferAttribute(new Float32Array([0, 1]), 1));
-            const refs = new Float32Array(MAX_BIRDS * 2);
+            // Two vertices per bird, in one plain draw: a bird's texel in x and y, and in z which
+            // of its two pixels the vertex writes - 0 its position, 1 its velocity. They were
+            // two-vertex instances, one per bird, and a software renderer draws an instance at a
+            // time: measured on SwiftShader, ~11 us each, so the 3,000 instances of a 250-bird
+            // flock made this pass 35 ms a physics step, and with the seven steps a slow frame
+            // carries, 244 ms of a 514 ms frame. As plain points the same pass is 1.1 ms.
+            const geo = new THREE.BufferGeometry();
+            const texels = new Uint16Array(MAX_BIRDS * 6);
             for (let i = 0; i < MAX_BIRDS; i++) {
-                refs[i * 2] = ((i % WIDTH) + 0.5) / WIDTH;
-                refs[i * 2 + 1] = (Math.floor(i / WIDTH) + 0.5) / WIDTH;
+                texels[i * 6] = texels[i * 6 + 3] = i % WIDTH;
+                texels[i * 6 + 1] = texels[i * 6 + 4] = Math.floor(i / WIDTH);
+                texels[i * 6 + 5] = 1;
             }
-            geo.setAttribute('reference', new THREE.InstancedBufferAttribute(refs, 2));
-            geo.instanceCount = MAX_BIRDS;
+            geo.setAttribute('position', new THREE.BufferAttribute(texels, 3));
 
             distractLocMaterial = new THREE.ShaderMaterial({
                 uniforms: {
@@ -11269,14 +11331,15 @@ ${DEBUG_DISTRACT ? `
                     #define DISTRACT_MAX ${DISTRACT_MAX}
                     #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
                     #define DISTRACT_HISTORY ${DISTRACT_HISTORY.toFixed(1)}
-                    attribute vec2 reference;
-                    attribute float which;
                     uniform sampler2D texturePosition;
                     uniform sampler2D textureVelocity;
                     uniform vec4 uDistract[DISTRACT_MAX];
                     uniform float uRow;
                     varying vec4 vOut;
                     void main() {
+                        // position is not a place here: the bird's texel, and which pixel to write.
+                        vec2 reference = (position.xy + 0.5) / ${WIDTH.toFixed(1)};
+                        float which = position.z;
                         gl_PointSize = 1.0;
                         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // parked off-target unless wanted
                         vOut = vec4(0.0);
@@ -11331,7 +11394,7 @@ ${DEBUG_DISTRACT ? `
             distractEnsureState();
             distractLocMaterial.uniforms.texturePosition.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
             distractLocMaterial.uniforms.textureVelocity.value = gpuCompute.getCurrentRenderTarget(velocityVariable).texture;
-            distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
+            distractLocPoints.geometry.setDrawRange(0, birdMesh.geometry.instanceCount * 2);
             // Next row, round robin. Only that row is cleared and written; the others are the
             // history the followers read back through.
             distractStateRow = (distractStateRow + 1) % DISTRACT_HISTORY;
@@ -11752,15 +11815,139 @@ ${DEBUG_DISTRACT ? `
             const fps = document.getElementById('fps-counter');
             set('val-about-fps', fps ? fps.textContent.replace(/\s+/g, ' ').trim() : '--');
         }
+        // --- Where a frame's time goes, on this device (starlingsDebug.profile) ----------------
+        // Times every pass of `frames` frames of the running page, each by the clock around it:
+        // the GPGPU passes by what they run (flight, position, sort, pose), the drawn ones by the
+        // buffer they draw into. A GPU works behind the page, so a pass is made to finish before
+        // the clock is read, by reading one pixel of its target back - the device probe's way of
+        // waiting (see deviceProbeSync).
+        // What that does to the numbers: the page and the GPU take turns where the loop overlaps
+        // them, with a round trip to the GPU a pass, so on a GPU the passes add up to more than a
+        // frame costs in the loop. Read them as shares, against paceMs - the frame as the loop
+        // paced it, timed first, with nothing read back. Under software GL, where the time is
+        // the CPU's either way, they add up to about the frame. calls is how often a pass ran in
+        // a frame: a slow frame carries several physics steps (see PHYSICS_STEP), and the flight,
+        // position and distraction passes run once for each.
+        // Its frames are kept from the frame-rate governor (markFrameAsOutlier), so a profile
+        // costs no birds. Resolves to null if the flock is not flying or one is already running.
+        let profileRunning = false;
+        function profileFrames(frames) {
+            const count = Math.max(2, Math.min(600, Math.round(frames) || 30));
+            if (!gpuInitialized || profileRunning || startup) return Promise.resolve(null);
+            profileRunning = true;
+            const gl = renderer.getContext();
+            const px8 = new Uint8Array(4), px16 = new Uint16Array(4), px32 = new Float32Array(4);
+            const finish = (target) => {
+                if (!target) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px8); return; }
+                const type = target.texture.type;
+                renderer.readRenderTargetPixels(target, 0, 0, 1, 1,
+                    type === THREE.FloatType ? px32 : type === THREE.HalfFloatType ? px16 : px8);
+            };
+            const drawnInto = (target) => !target ? 'composite to the canvas'
+                : target === birdRenderTarget ? 'birds'
+                : (target === blurRenderTarget1 || target === blurRenderTarget2) ? 'bird blur'
+                : target === mainSceneRenderTarget ? 'background and water'
+                : (target === sunDepthRenderTarget || target === sunDensityRenderTarget) ? 'swarm shadows'
+                : target === distractLocTarget ? 'distraction state'
+                : (waterReflector && target === waterReflector.getRenderTarget()) ? 'water reflection'
+                : (target === inspectPickTarget || target === inspectPanelTarget) ? 'inspection'
+                : 'other';
+            const ranBy = (mat) => mat === velocityVariable.material ? 'flight (velocity)'
+                : mat === positionVariable.material ? 'position'
+                : mat === sortMaterial ? 'sort'
+                : mat === poseMaterial ? 'pose'
+                : 'other GPGPU';
+            const median = (a) => { const v = a.slice().sort((x, y) => x - y); return v.length ? v[v.length >> 1] : 0; };
+            const round = (v) => Math.round(v * 100) / 100;
+
+            return new Promise((resolve) => {
+                const pace = [], timed = [];
+                let last = 0, frame = null, inGpgpu = 0;
+                const open = [];    // a pass drawn inside another (the water's reflection): its time is its own
+                const add = (name, ms) => {
+                    if (!frame) return;
+                    const p = frame.passes[name] || (frame.passes[name] = { ms: 0, calls: 0 });
+                    p.ms += ms;
+                    p.calls++;
+                };
+                const render = renderer.render, doRenderTarget = gpuCompute.doRenderTarget;
+                const wrap = () => {
+                    gpuCompute.doRenderTarget = function (mat, output) {
+                        const t = performance.now();
+                        inGpgpu++;
+                        try { doRenderTarget.call(gpuCompute, mat, output); } finally { inGpgpu--; }
+                        finish(output);
+                        add(ranBy(mat), performance.now() - t);
+                    };
+                    renderer.render = function (sc, cam) {
+                        if (inGpgpu) return render.call(renderer, sc, cam);
+                        const target = renderer.getRenderTarget();
+                        const t = performance.now();
+                        open.push(0);
+                        render.call(renderer, sc, cam);
+                        finish(target);
+                        const ms = performance.now() - t, inner = open.pop();
+                        if (open.length) open[open.length - 1] += ms;
+                        add(drawnInto(target), ms - inner);
+                    };
+                };
+                const done = () => {
+                    renderer.render = render;
+                    gpuCompute.doRenderTarget = doRenderTarget;
+                    profileRunning = false;
+                    const names = [...new Set(timed.flatMap(f => Object.keys(f.passes)))];
+                    const passes = names.map(name => ({
+                        pass: name,
+                        ms: round(median(timed.map(f => f.passes[name] ? f.passes[name].ms : 0))),
+                        calls: median(timed.map(f => f.passes[name] ? f.passes[name].calls : 0))
+                    })).sort((a, b) => b.ms - a.ms);
+                    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+                    resolve({ frames: timed.length, paceMs: round(median(pace)),
+                              frameMs: round(median(timed.map(f => f.ms))),
+                              passesMs: round(passes.reduce((sum, p) => sum + p.ms, 0)), passes,
+                              tier: QUALITY, birds: Math.round(smoothActiveBoids),
+                              simulated: velocityUniforms['activeBoids'].value,
+                              instances: birdMesh.geometry.instanceCount,
+                              canvas: [size.x, size.y], renderer: gpuRendererName() });
+                };
+                const tick = () => {
+                    const now = performance.now();
+                    if (!gpuInitialized || isPaused) { done(); return; }   // a lost context, a hidden page
+                    if (pace.length < count) {
+                        if (last) pace.push(now - last);
+                        if (pace.length === count) wrap();
+                    } else {
+                        if (frame) { frame.ms = now - last; timed.push(frame); }
+                        if (timed.length >= count) { done(); return; }
+                        frame = { ms: 0, passes: {} };
+                        markFrameAsOutlier();
+                    }
+                    last = now;
+                    requestAnimationFrame(tick);
+                };
+                requestAnimationFrame(tick);
+            });
+        }
+
+        // What draws WebGL here, as the driver names it ('' if it will not say).
+        function gpuRendererName() {
+            try {
+                const gl = renderer.getContext();
+                const ext = gl.getExtension('WEBGL_debug_renderer_info');
+                return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+            } catch (e) { return ''; }
+        }
+        // True where the CPU is drawing it: a computer with no GPU, or one whose GPU the browser
+        // will not use. Chrome's SwiftShader, Windows' WARP ("Microsoft Basic Render Driver") and
+        // Mesa's llvmpipe and softpipe all name themselves.
+        function softwareRenderer() {
+            return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpuRendererName());
+        }
         function refreshFlockHealth(now) {
             lastFlockHealth = now;
             const gpuEl = document.getElementById('val-gpu');
             if (gpuEl && gpuEl.textContent === '--') {
-                try {
-                    const gl = renderer.getContext();
-                    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-                    gpuEl.textContent = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
-                } catch (e) { gpuEl.textContent = '?'; }
+                gpuEl.textContent = gpuRendererName() || '?';
             }
             const buildEl = document.getElementById('val-build');
             if (buildEl && buildEl.textContent === '--') buildEl.textContent = buildRowText();
@@ -11985,13 +12172,6 @@ ${DEBUG_DISTRACT ? `
                             birdMesh.material.uniforms.uMaxBoids.value = smoothActiveBoids + 1.0;
                             birdMesh.material.uniforms.uActiveBoids.value = smoothActiveBoids;
                             birdMesh.material.uniforms.uBirdBlur.value = BIRD_BLUR;
-                        }
-
-                        if (blurMaterial) {
-                            // Scale blur radius based on resolution and devicePixelRatio
-                            // Reference resolution is 1080p height at dpr=1
-                            const blurScale =  (window.innerHeight / 1080) * EFFECTIVE_DPR; // matches EFFECTIVE_DPR used to size the blur target
-                            blurMaterial.uniforms.uBlurRadius.value = BIRD_BLUR * RENDER_SCALE * blurScale;
                         }
 
                         // Update GPGPU Uniforms with the actual simulation count
@@ -12396,7 +12576,16 @@ ${DEBUG_DISTRACT ? `
                 const drawableBoids = Math.max(sortedBound,
                                                velocityUniforms['activeBoids'].value,
                                                material.uniforms.uMaxBoids.value);
-                const targetInstanceCount = Math.ceil(drawableBoids / 1000) * 1000 + 2000;
+                // The step the count moves in, with two steps of slack over the bound: 1,000 for
+                // a flock of 2,000 and up, 250 under that. It was 1,000 at every size, which drew
+                // a 250-bird flock - the governor's floor, so what the slowest devices fly - as
+                // 3,000 instances, eight to a bird simulated. An instance that draws nothing is
+                // nearly free on a GPU, but a software renderer draws them one at a time
+                // (SwiftShader: ~11 us each - that flock's bird pass was 54 ms, and is 31), and
+                // the count is also what the GPGPU passes cover (see liveTexelBound): 10 rows
+                // of texels at the floor where it was 14.
+                const instanceStep = drawableBoids < 2000 ? 250 : 1000;
+                const targetInstanceCount = Math.ceil(drawableBoids / instanceStep) * instanceStep + 2 * instanceStep;
                 birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
 
                 // Bird inspection: absorb last frame's tracking readback, resolve any
@@ -12489,18 +12678,34 @@ ${DEBUG_DISTRACT ? `
             renderer.render(scene, camera);
             scene.background = oldBackground;
 
-            // 2. Apply Horizontal Blur
-            fullScreenQuad.material = blurMaterial;
-            blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;
-            blurMaterial.uniforms.uDirection.value.set(1, 0);
-            renderer.setRenderTarget(blurRenderTarget1);
-            renderer.render(quadScene, quadCamera);
+            // The blur's tap spacing, in texels of the bird buffer: BIRD_BLUR for a buffer 1080
+            // pixels tall, scaled with its height (the render scale, the window, and the DPR in
+            // use, which is what sizes it). Set here, for the frame about to be drawn, because it
+            // also picks the blur's form below. The physics step used to set it, and the device
+            // probe's frames run their steps without that: they drew with the radius the page
+            // loaded with, and would now have timed the form that picked.
+            blurMaterial.uniforms.uBlurRadius.value =
+                BIRD_BLUR * RENDER_SCALE * (window.innerHeight / 1080) * EFFECTIVE_DPR;
+            if (blurMaterial.uniforms.uBlurRadius.value <= BLUR_ONE_PASS_MAX_RADIUS) {
+                // 2-3. The blur, across and down in one pass (see blurOnePassFS)
+                fullScreenQuad.material = blurOnePassMaterial;
+                blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;
+                renderer.setRenderTarget(blurRenderTarget2);
+                renderer.render(quadScene, quadCamera);
+            } else {
+                // 2. Apply Horizontal Blur
+                fullScreenQuad.material = blurMaterial;
+                blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;
+                blurMaterial.uniforms.uDirection.value.set(1, 0);
+                renderer.setRenderTarget(blurRenderTarget1);
+                renderer.render(quadScene, quadCamera);
 
-            // 3. Apply Vertical Blur
-            blurMaterial.uniforms.tDiffuse.value = blurRenderTarget1.texture;
-            blurMaterial.uniforms.uDirection.value.set(0, 1);
-            renderer.setRenderTarget(blurRenderTarget2);
-            renderer.render(quadScene, quadCamera);
+                // 3. Apply Vertical Blur
+                blurMaterial.uniforms.tDiffuse.value = blurRenderTarget1.texture;
+                blurMaterial.uniforms.uDirection.value.set(0, 1);
+                renderer.setRenderTarget(blurRenderTarget2);
+                renderer.render(quadScene, quadCamera);
+            }
 
             // 4. Render main scene (background + water) to a texture
             renderer.setRenderTarget(mainSceneRenderTarget);
@@ -13128,6 +13333,18 @@ ${DEBUG_DISTRACT ? `
                     screen: WALLPAPER_MODE && !probeScreenFps ? [] : null, stepTo: null, stepJob: null,
                     instanceCountBefore: birdMesh.geometry.instanceCount,
                     r: { from: QUALITY, source: QUALITY_SOURCE, budgetMs: 0, steps: [] } };
+                // A software renderer goes straight to Low, by the step below, with nothing
+                // timed on the way. A CPU does not fly the pretty flock on a heavier tier, and
+                // finding that out a tier at a time is the slowest thing the probe can do: timed
+                // under SwiftShader at 1920x1080, Ultra took 6.6 s a frame, High 3.9 s and
+                // Medium 0.5 s, 24 frames each - 4 min 44 s behind the loading bar before the
+                // first bird, where this is 12 s. Low is still timed, for the flock's cap.
+                if (plan.tier && softwareRenderer()) {
+                    st.r.software = true;
+                    st.stepTo = 'low';
+                    try { st.stepJob = startShaderPrecompile(QUALITY_MODES.low); }
+                    catch (e) { st.stepJob = null; }
+                }
             }
             // The wallpaper's first frames draw nothing: they time the screen (see probeFpsFor),
             // each by the frame's own time - the document timeline's, in a frame callback the
@@ -13255,6 +13472,7 @@ ${DEBUG_DISTRACT ? `
                         ` (windows ${s.points[0].windows.map(w => w.toFixed(1)).join(', ')})` +
                         (s.fits || s.fixedMs === undefined ? '' : ` (${s.fixedMs.toFixed(1)} ms + ${s.perBirdUs.toFixed(2)} us/bird)`)).join(' > ') +
                     (r.error ? ` - failed: ${r.error}` : '') +
+                    (r.software ? ' - software renderer, so straight to Low' : '') +
                     (r.fits ? ` - ${Q.label} flies the pretty flock` : '') +
                     (r.cap !== undefined ? ` - flock capped at ${n(r.cap)}` : ''));
                 const el = document.getElementById('val-device');
@@ -13320,6 +13538,7 @@ ${DEBUG_DISTRACT ? `
                 case 'trail':    return [[scene, birdTrailMesh, birdTrailMaterial]];
                 case 'water':    return [[scene, waterReflector, waterReflector && waterReflector.material]];
                 case 'screen':   return [[quadScene, fullScreenQuad, blurMaterial, quadCamera],
+                                         [quadScene, fullScreenQuad, blurOnePassMaterial, quadCamera],
                                          [quadScene, fullScreenQuad, birdCompositeMaterial, quadCamera]];
                 case 'distract':
                     if ((DISTRACT_FOLLOW_WEIGHT <= 0.0 && !DEBUG_DISTRACT) || !gpuInitialized || !birdMesh) return [];

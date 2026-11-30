@@ -5,6 +5,42 @@
 [ ] Reduce the slider max to 50k birds and add a flame icon button to the right of the balanced button that toggles the max to 262,144 (enabling stress testing a device). Above the FPS, the text "Stress test!" shoulld appear while a value above 50k is selected. The balanced button still resets to the pretty-birds value but also resets the max to 50k.
 [x] Make another backdrop with presets for the changed variables and elements. DONE as scenes: Waddenzee beside Kinderdijk, each an entry in `SCENES` (water, reflection blur and mask, sky mask, light), picked in the settings and passed to the wallpaper, with a `?debug` panel to tune them. The horizon, camera and flight box stay shared, so a new photo must match the horizon.
 
+## Slow devices (no GPU, Android TV): measured, not done
+All under software GL (SwiftShader, 4 cores) at 1920x1080 on Low, on top of 0.65.0, where a frame is
+163 ms at 250 birds and 269 ms at 2,000 (`tools/flock-metrics/passes.mjs`). Each changes something a
+visitor sees, or needs a device to judge, which is why none of them shipped with 0.65.0.
+
+[ ] Low and Medium are multisampled. `aaSamples: 1` does not switch MSAA off: a multisampled target
+    gets the smallest sample count the GPU supports, which under SwiftShader is 4 (asked 1, got 4,
+    on every tier). A plain render target for a one-sample tier takes the bird pass from 32 to 18 ms
+    at 250 birds and from 110 to 84 ms at 2,000, and saves the resolve, a second pass over the whole
+    buffer. It changes the picture (bird edges lose their anti-aliasing: 1% of pixels differ, by up
+    to 113/255), so it needs an eye, on a device.
+[ ] Physics steps per frame. A frame slower than a step (14.7 ms) carries several, up to seven
+    (`frameDelta` is capped at 100 ms), and the flight, position and distraction passes run once for
+    each: the slower the device, the more each frame costs. Capped at three, flight and position go
+    from 41 to 20 ms at 250 birds and from 62 to 30 ms at 2,000. The cost: under 23 fps the flock
+    flies slower than the clock (it already does under 10 fps). `birdClock` would need the same cap,
+    or the wings beat faster than the birds fly.
+[ ] A tier under Low that draws fewer pixels. With the canvas at half the CSS size, a frame goes from
+    163 to 74 ms at 250 birds (13.5 fps) and from 269 to 183 ms at 2,000. The photo softens with it;
+    the alternative is a canvas that draws only the birds over the page's own copy of the photo.
+[ ] The device probe on a slow device. Frames are queued eight to a window before one is read back,
+    so `DEVICE_PROBE_WINDOW_MAX_MS` does not shorten a window (headless, every count took 24 frames
+    whatever they cost): Low alone takes 12 s under software GL. Reading the first frame of a count
+    back at once would bound it.
+[ ] Bird instancing under software GL costs about 11 microseconds an instance, drawn or not: at
+    2,000 birds, 5,000 instances come to about 55 ms of a 110 ms bird pass. A tighter count above 2,000 birds
+    (`instanceStep`), or a merged mesh in place of instances on a software renderer.
+[ ] The inspection's pick and track pass still draws one instance per bird (`inspectEnsureAssets`),
+    as the distraction pass did until 0.65.0.
+[ ] `preserveDrawingBuffer: true` on the canvas. Nothing in the page reads the canvas back, and it
+    can cost a copy of the canvas a frame where the browser could swap. Not measured: the cost is in
+    presenting the frame, which `starlingsDebug.profile()` cannot see.
+[ ] An Android TV's GPU is not a software renderer (it shades spare instances for nearly nothing, and
+    may run a tile at a time). Profile one before tuning for it: `starlingsDebug.profile()` from
+    `chrome://inspect`.
+
 ## Realism roadmap
 
 [ ] Sharper flock edges - researched and measured, see docs/FLOCK_EDGES.md. Short version: the

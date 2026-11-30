@@ -43,9 +43,10 @@ and the same `--seed` gives the same spawn and the same attractor schedule in ev
 | `bounce.mjs` | Does the flock WANDER or shuttle wall to wall - on this device? Reversals along x, time spent flying along x. |
 | `coldstart.mjs` | Does a cold start fly as a flock from its first second, and while it grows - and from what count? Shape at fixed times after the go-live. |
 | `probe.mjs` | What does the page's device probe decide for a given kind of device? The tiers it steps through, and any cap, from a cost model. |
+| `passes.mjs` | Where does a frame's TIME go, on a device with no GPU? Every pass of the frame, in milliseconds, in real time. |
 
 All of them share `boot.mjs` (patch the page, serve it, headless Chromium on SwiftShader, virtual
-clock, wait for the ramp). `PLAYWRIGHT_CHROMIUM`, or any `chromium-*` under
+clock, wait for the ramp; `passes.mjs` alone runs the page on its own clock, with the tiers as shipped). `PLAYWRIGHT_CHROMIUM`, or any `chromium-*` under
 `PLAYWRIGHT_BROWSERS_PATH`, is used in preference to downloading a browser.
 
 ```bash
@@ -154,12 +155,62 @@ and their lighter tiers deliberately do not cost what the page's DEVICE_PROBE_TI
 
 | scenario | screen | tiers it timed (each step a live switch) | the pretty flock on the final tier |
 |---|---|---|---|
-| fast-desktop | 1920x1080 | Ultra | 9,209 birds in 2.9 ms |
-| mid-laptop | 1920x1080 | Ultra | 9,209 birds in 15.1 ms |
-| old-laptop | 1366x768 | Ultra | 4,659 birds in 19.6 ms |
-| chromebook | 1366x768 | Ultra -> Medium | 4,193 birds in 18.1 ms |
-| budget-phone | 360x800 @2 | High -> Low | 4,093 birds in 16.5 ms |
-| software-gl | 1366x768 | Ultra -> Low | 3,727 birds in 151 ms: the flock is capped at 250 (`MIN_BIRDS`) |
+| fast-desktop | 1920x1080 | Ultra | 5,023 birds in 2.5 ms |
+| mid-laptop | 1920x1080 | Ultra | 5,023 birds in 10.0 ms |
+| old-laptop | 1366x768 | Ultra | 2,541 birds in 14.4 ms |
+| chromebook | 1366x768 | Ultra -> High | 2,541 birds in 17.7 ms |
+| budget-phone | 360x800 @2 | High -> Medium | 2,512 birds in 15.6 ms |
+| software-gl | 1366x768 | Low | 2,033 birds in 113 ms: the flock is capped at 250 (`MIN_BIRDS`) |
+
+A software renderer does not step down: the page sends it straight to Low (`softwareRenderer()`), so
+Low is the only tier it times. This harness is itself a software renderer, so the tool patches that
+test per scenario - true for `software-gl`, false for the rest.
+
+### `passes.mjs` - where does a frame's time go?
+
+```bash
+node passes.mjs                                            # 1920x1080, Low, 250 birds
+node passes.mjs --birds 2000 --quality medium
+node passes.mjs --w 960 --h 540 --dpr 2 --mobile --tv      # an Android TV's WebView
+```
+
+The one tool here that runs the page in real time: its own clock, its own frames, and the tiers as
+shipped (`realClock` and `harness: false` in `boot.mjs`). It holds the flock at a count and prints
+`starlingsDebug.profile()`, the page's own table of what each pass of a frame costs. Headless
+Chromium on SwiftShader is a computer with no GPU, so these are that device's numbers, give or take
+the CPU. Built for "it is very slow on a computer with no GPU, and on an Android TV".
+
+How to read it:
+
+- **pace** is a frame as the loop flew it, with nothing read back. The passes are timed afterwards,
+  each made to finish by reading a pixel of its target back, so they add up to a little more than
+  the pace, more so where a frame has many small passes.
+- **calls** is how often a pass ran in a frame. A frame slower than a physics step (14.7 ms at the
+  default speed) carries several steps, up to seven at 10 fps and under, and the flight, position
+  and distraction passes run once for each. On a slow device that multiplier is part of the cost.
+- The distraction pass runs only while a bird is distracted, so a run can catch it or miss it.
+
+What it measured (4 cores, 1920x1080, Low, 250 birds, a distraction live), and what 0.65.0 changed:
+
+| | 0.64.0 | 0.65.0 |
+|---|---|---|
+| a frame | 514 ms (1.9 fps) | 163 ms (6.1 fps) |
+| distraction state, 7 steps | 244 ms | 7 ms |
+| bird blur | 100 ms | 23 ms |
+| birds | 54 ms | 31 ms |
+| composite to the canvas | 49 ms | 49 ms (33 ms with `?tv=1`) |
+| flight, 7 steps | 33 ms | 30 ms |
+
+A software renderer is not a slow GPU. It draws instanced geometry one instance at a time (about
+11 microseconds each), and every tier's bird buffer is 4x multisampled on it, Low's and Medium's
+too: they ask for 1 sample, and a multisampled target gets the smallest count the renderer supports,
+which here is 4. A GPU shades spare instances for almost nothing and may run a tile at a time, so
+its shares differ. To see them, run the same profile on the device itself, with DevTools attached
+(`chrome://inspect` for an Android WebView):
+
+```js
+console.table((await starlingsDebug.profile()).passes)
+```
 
 ### `distraction.mjs` — does the initiator go where it was sent?
 

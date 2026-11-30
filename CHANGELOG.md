@@ -9,6 +9,52 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-11-30
+
+A frame costs less on a device with no GPU, and nothing a visitor sees changes: under one seed the
+flock flies the same to the bit, and the picture differs by at most 2/255 on under 1% of pixels.
+Every number below is from software GL (SwiftShader, 4 cores), which is what a browser draws with
+when a computer has no GPU it can use.
+
+### Changed
+
+- The bird blur in `starlings_gpu.html` is one pass of four texture fetches (`blurOnePassFS`) where
+  it was two passes of nine, wherever the two give the same result: a bird buffer up to 1,800 pixels
+  tall, so every tier on a 1080p screen. There the nine taps sit within a texel of the centre and add
+  up to a 3 x 3 kernel, which four bilinear fetches reproduce. A larger buffer runs the two passes as
+  before. At 1920x1080 on Low: 100 ms of blur a frame, now 23 ms.
+- The pass that tells followers where a distracted bird is draws plain points (`distractEnsureState`).
+  It drew one instance per bird, and a software renderer draws instances one at a time: 35 ms a
+  physics step at 250 birds, now 1.1 ms. A slow frame carries seven physics steps, so this pass alone
+  was 244 ms of a 514 ms frame.
+- A flock under 2,000 birds is drawn and simulated over fewer spare instances (`instanceStep`): 1,000
+  at 250 birds, where it was 3,000. The bird pass at that count: 54 ms, now 31 ms.
+- The canvas is multisampled only where the bird inspection can run, so not on a TV and not in the
+  wallpaper. Everything but the inspection marker reaches the canvas as a full-screen quad, which
+  more samples cannot improve. The composite at 1920x1080: 49 ms, 33 ms without them.
+- On its first visit, a software renderer (SwiftShader, WARP, llvmpipe) starts on Low instead of
+  timing Ultra, High and Medium first (`softwareRenderer`, in `runDeviceProbe`). At 1920x1080 the
+  probe took 4 min 44 s behind the loading bar; it takes 12 seconds.
+- Every device times itself again on its next visit (`DEVICE_PROBE_VERSION` is 8): a tier or a flock
+  cap stored before this version was sized against the costlier frame.
+- Together, at 1920x1080 on Low: 250 birds fly at 6.1 fps (was 1.9) and 2,000 birds at 3.7 fps (was
+  1.3). On a canvas the size of an Android TV's (960x540), 250 birds fly at 13.9 fps (was 3.0).
+
+### Added
+
+- `starlingsDebug.profile()`: what each pass of a frame costs on the device it runs on, as a table.
+  From a DevTools console: `console.table((await starlingsDebug.profile()).passes)`.
+- `tools/flock-metrics/passes.mjs` prints that table for a page running in real time on a software
+  renderer. `boot.mjs` takes `realClock` and `harness: false` for it.
+
+### Fixed
+
+- The device probe's frames draw the bird blur at the radius of the tier being timed. The radius was
+  set by the physics step, which the probe's frames do not run, so they drew with the one the page
+  loaded with.
+- `tools/flock-metrics/probe.mjs` models a software renderer as one: it goes straight to Low. The
+  scenario table in the tool's README is refreshed for the current flock sizes.
+
 ## [0.64.0] - 2026-11-29
 
 A cleanup: code that was switched off or never ran is gone from `starlings_gpu.html`. Nothing a
@@ -467,6 +513,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.65.0]: https://github.com/elammertsma/Starlings-Art/pull/90
 [0.64.0]: https://github.com/elammertsma/Starlings-Art/pull/88
 [0.63.3]: https://github.com/elammertsma/Starlings-Art/pull/83
 [0.63.2]: https://github.com/elammertsma/Starlings-Art/pull/80
