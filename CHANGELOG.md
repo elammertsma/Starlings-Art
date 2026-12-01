@@ -9,6 +9,36 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.65.2] - 2026-12-01
+
+Under `?debug`, what a scene is tuned against can be drawn over the photo from a checkbox, and neither
+debug panel runs off the bottom of the screen. Nothing a visitor sees changes.
+
+### Added
+
+- The scene tuning panel in `starlings_gpu.html` opens on a **Wireframes** section, shut until it is
+  clicked, with a checkbox each for the water plane, the flight box, the sun, the flock's two targets
+  and the turbulence field (`WIREFRAMES`, `updateWireframes`). Each is drawn from the values in force,
+  so the water grid follows the Water sliders as they move and the flight box follows the window.
+  They are drawn under the birds and kept out of the water's reflection. From the console:
+  `starlingsDebug.wireframes` and `starlingsDebug.setWireframe('water', true)`.
+- The flight box wireframe draws the box the flight shader holds the flock in. Checked against the
+  flock itself in three runs: 99.8% of the birds were inside it in one and all of them in the others.
+
+### Changed
+
+- The water, sun, target and turbulence wireframes were constants to edit and reload for
+  (`DEBUG_WATER`, `DEBUG_SUN`, `DEBUG_TARGETS`, `DEBUG_TURBULENCE_BALL`). The constants now only choose
+  which checkboxes start ticked. The water wireframe is drawn from the scene's values where it was the
+  reflector's outline, so it is a grid, and it shows on Low, which has no water.
+
+### Fixed
+
+- Both `?debug` panels stop short of the bottom of the window and scroll inside it
+  (`fitDebugPanels`). The readout panel had no height limit and could not be scrolled, so on a phone
+  its last rows were off the screen; the tuning panel's limit was measured against a viewport height
+  that ignores a phone browser's toolbar.
+
 ## [0.65.0] - 2026-11-30
 
 A frame costs less on a device with no GPU, and nothing a visitor sees changes: under one seed the
@@ -513,6 +543,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.65.2]: https://github.com/elammertsma/Starlings-Art/pull/PRNUM
 [0.65.0]: https://github.com/elammertsma/Starlings-Art/pull/90
 [0.64.0]: https://github.com/elammertsma/Starlings-Art/pull/88
 [0.63.3]: https://github.com/elammertsma/Starlings-Art/pull/83

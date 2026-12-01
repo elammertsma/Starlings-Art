@@ -523,6 +523,14 @@
             font-family: monospace;
             font-size: 12px;
             min-width: 180px;
+            /* Inside the screen, and scrolling there: fitDebugPanels() sets the height from
+               where the panel starts; these are for before it has run. */
+            max-width: calc(100vw - 30px);
+            max-height: calc(100vh - 90px);
+            max-height: calc(100dvh - 90px);
+            overflow-y: auto;
+            overflow-wrap: anywhere;
+            overscroll-behavior: contain;
             pointer-events: none;
             line-height: 1.6;
         }
@@ -557,7 +565,9 @@
             width: 300px;
             max-width: calc(100vw - 30px);
             max-height: calc(100vh - 90px);
+            max-height: calc(100dvh - 90px);
             overflow-y: auto;
+            overscroll-behavior: contain;
             line-height: 1.6;
         }
         #tune-head {
@@ -574,6 +584,24 @@
             margin-top: 8px;
             border-bottom: 1px solid rgba(255, 255, 255, 0.2);
             font-weight: bold;
+        }
+        /* The wireframes: a section that opens, a checkbox a row (see WIREFRAMES). */
+        .tune-wires {
+            margin-top: 8px;
+        }
+        .tune-wires summary {
+            cursor: pointer;
+            font-weight: bold;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .tune-wires label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+        }
+        .tune-wires input {
+            accent-color: rgba(255, 216, 184, 0.8);
         }
         .tune-swatch {
             width: 10px;
@@ -1193,12 +1221,15 @@
 
     <script>
         // --- Configuration & Variables ---
+        // DEBUG_TURBULENCE_BALL, DEBUG_TARGETS, DEBUG_WATER and DEBUG_SUN are which of the tuning
+        // panel's wireframes start ticked (see WIREFRAMES): each was a constant to edit and
+        // reload for, and is a checkbox under ?debug now.
         const DEBUG_TURBULENCE_BALL = false;
         const DEBUG_TARGETS = false;
         const DEBUG_DISTRACT = false;  // log every distraction as it starts and ends and highlight distracted birds
         const DEBUG_BOUNDARIES = false;
-        const DEBUG_WATER = false; // Set to true to see the water wireframe
-        const DEBUG_SUN = false; // Set to true to see approximate sun location
+        const DEBUG_WATER = false; // the water plane's wireframe
+        const DEBUG_SUN = false; // the sun's approximate place
         
         const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
@@ -3630,7 +3661,6 @@
         // screen space, so it converts back through this.
         const REFLECTION_EDGE_MARGIN = REFLECTION_OVERSCAN / (2 * (1 + REFLECTION_OVERSCAN));
         let waterReflector;
-        let waterWireframe;
         let currentVarYoffset = 0;
 
         // -- Sun -- //
@@ -3822,7 +3852,6 @@
 
             if (waterReflector) {
                 waterReflector.position.y = WATER_Y;
-                if (waterWireframe) waterWireframe.position.y = WATER_Y;
             }
 
             updateDynamicParameters();
@@ -5212,7 +5241,12 @@
                     isDebugVisible = isHidden;
                     if (isHidden) updateDynamicParameters();
                     if (isHidden && tunePanel) tunePanel.style.display = 'none'; // one panel at a time
+                    fitDebugPanels();
                 });
+                // While it scrolls (see fitDebugPanels), its drags are its own.
+                keepPointerIn(debugPanel);
+                window.addEventListener('resize', fitDebugPanels);
+                if (window.visualViewport) window.visualViewport.addEventListener('resize', fitDebugPanels);
             }
 
             // --- Scene tuning (?debug) ---
@@ -5229,6 +5263,7 @@
                         debugPanel.style.display = 'none';
                         isDebugVisible = false;
                     }
+                    fitDebugPanels();
                 });
             }
 
@@ -5445,8 +5480,6 @@
         let turbAngularVel = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(TURB_ROT_SPEED_MIN);
         let turbTargetAngularVel = turbAngularVel.clone();
         let turbRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2));
-        let turbDebugBall;
-        let debugTargetA, debugTargetB;
         // DEBUG_DISTRACT: one downward triangle per slot, hovering over the bird it marks.
         // The birds' positions live in a GPU texture and the spatial sort moves them between
         // texels every frame, so the marker cannot simply track a texel; distractLocate() below
@@ -5456,7 +5489,6 @@
         let distractLocScene = null, distractLocPoints = null, distractLocMaterial = null;
         const distractLocBuf = new Float32Array(DISTRACT_MAX * 2 * 4);   // pixel 2i position, 2i+1 velocity
         let distractStateRow = 0;   // which history row the state pass wrote last (see REACTION_TIME_MS)
-        let debugSun;
 
         // Where each target currently sits on its orbit, in radians. This is the targets' only
         // state: the ellipse itself is derived from the live box extents every step, so the orbits
@@ -9544,7 +9576,9 @@ ${DEBUG_DISTRACT ? `
                         renderer.setRenderTarget(reflectionTarget);
                         renderer.state.buffers.depth.setMask(true); // So the depth buffer can clear
                         if (renderer.autoClear === false) renderer.clear();
+                        if (wireframeGroup) wireframeGroup.visible = false;    // the tuning panel's wireframes: not birds
                         renderer.render(scene, reflectionCamera);
+                        if (wireframeGroup) wireframeGroup.visible = true;
                         waterReflector.visible = true;
                         renderer.setRenderTarget(oldRenderTarget);
                         renderer.xr.enabled = oldXrEnabled;
@@ -9566,14 +9600,6 @@ ${DEBUG_DISTRACT ? `
                     waterReflector.layers.set(0); // Ensure reflector mesh is on layer 0
                     scene.add(waterReflector);
 
-                    if (DEBUG_WATER) {
-                        const wireframeGeo = new THREE.EdgesGeometry(geometryWater);
-                        const wireframeMat = new THREE.LineBasicMaterial({ color: 0x00ffff });
-                        waterWireframe = new THREE.LineSegments(wireframeGeo, wireframeMat);
-                        waterWireframe.position.copy(waterReflector.position);
-                        waterWireframe.rotation.copy(waterReflector.rotation);
-                        scene.add(waterWireframe);
-                    }
                 } else {
                     console.warn("THREE.Reflector not found. Reflection disabled.");
                 }
@@ -9592,19 +9618,13 @@ ${DEBUG_DISTRACT ? `
             waterReflector.geometry.dispose();
             waterReflector.material.dispose();
             waterReflector = null;
-            if (waterWireframe) {
-                scene.remove(waterWireframe);
-                waterWireframe.geometry.dispose();
-                waterWireframe.material.dispose();
-                waterWireframe = null;
-            }
         }
 
         // --- Scene tuning and switching ---
         // What a scene switch, the tuning panel (?debug) and starlingsDebug.tuneScene() change is
         // SCENE; these put each part of it on screen, without a reload.
 
-        // The water plane's size: a new plane under the same reflector (and its wireframe).
+        // The water plane's size: a new plane under the same reflector.
         function updateWaterGeometry() {
             WATER_WIDTH = SCENE.water.width;
             WATER_LENGTH = SCENE.water.length;
@@ -9612,10 +9632,6 @@ ${DEBUG_DISTRACT ? `
             waterReflector.geometry.dispose();
             const plane = new THREE.PlaneGeometry(WATER_WIDTH, WATER_LENGTH);
             waterReflector.geometry = plane;
-            if (waterWireframe) {
-                waterWireframe.geometry.dispose();
-                waterWireframe.geometry = new THREE.EdgesGeometry(plane);
-            }
         }
 
         // The water plane's place and slant, and its reflections' strength. Its height rides the
@@ -9632,10 +9648,6 @@ ${DEBUG_DISTRACT ? `
             waterReflector.rotation.x = -Math.PI / 2 + (WATER_TILT * Math.PI / 180);
             waterReflector.rotation.z = WATER_ROTATION * Math.PI / 180;
             waterReflector.material.uniforms.opacity.value = WATER_REFLECTION;
-            if (waterWireframe) {
-                waterWireframe.position.copy(waterReflector.position);
-                waterWireframe.rotation.copy(waterReflector.rotation);
-            }
         }
 
         // The reflection's blur is compiled into the water shader's loops, so a new one is a new
@@ -9832,6 +9844,146 @@ ${DEBUG_DISTRACT ? `
             ].join('\n');
         }
 
+        // --- Wireframes (the tuning panel's first section, ?debug) ---------------------------
+        // What a scene is tuned against, drawn as lines over the photo, each on a checkbox:
+        //   water      - the plane the reflections are drawn on, as a grid: its size, place and
+        //                slant are the Water sliders, and it follows them as they move. Drawn
+        //                from the scene's values, so it is there on Low too, which has no water.
+        //   box        - the box the flock is held in, as the flight shader has it: BOUNDARY_X
+        //                either side, BOUNDARY_HEIGHT tall from BOUNDARY_Y_OFFSET, from
+        //                BOUNDARY_Z_MIN to BOUNDARY_Z_MAX, tilted about its far edge.
+        //   sun        - where the light comes from (SUN_POSITION), brought inside the far plane.
+        //   targets    - the two points the flock is drawn to and driven from, red and blue.
+        //   turbulence - the turbulence field's turning, as a ball with its axes.
+        // They are on layer 0 with the photo and the water, so they are drawn in the background
+        // pass, under the birds, and kept out of the water's reflection (see initWaterReflector).
+        // Nothing is built until a box is ticked. Four of them were constants to edit and reload
+        // for (DEBUG_WATER and the rest), which now only say what starts ticked.
+        const WIREFRAMES = [
+            ['water', 'Water plane', DEBUG_WATER],
+            ['box', 'Flight box', false],
+            ['sun', 'Sun', DEBUG_SUN],
+            ['targets', 'Flock targets', DEBUG_TARGETS],
+            ['turbulence', 'Turbulence', DEBUG_TURBULENCE_BALL],
+        ];
+        const wireframeOn = Object.fromEntries(WIREFRAMES.map(([key, , on]) => [key, on]));
+        const wireframeObjects = {};
+        let wireframeGroup = null;      // in the scene from the first one ticked
+        let wireframesOpen = false;     // the panel's section, kept across a refill
+
+        function setWireframe(key, on) {
+            if (!(key in wireframeOn)) return false;
+            wireframeOn[key] = !!on;
+            return true;
+        }
+
+        function buildWireframe(key) {
+            // Over whatever is behind them: a line that lies in the water would otherwise fight
+            // it for every pixel.
+            const lines = (color, opacity = 1) =>
+                new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthTest: false });
+            const ball = (radius, color, opacity) => new THREE.LineSegments(
+                new THREE.WireframeGeometry(new THREE.SphereGeometry(radius, 12, 8)), lines(color, opacity));
+            // A straight line from a to b as `pieces` short ones. The water and the box both
+            // reach past the camera, and the software renderer drew nothing at all of a line
+            // with an end behind it; in pieces, only the piece that crosses can go missing.
+            const ruled = (points, a, b, pieces) => {
+                for (let k = 0; k < pieces; k++) {
+                    for (const t of [k / pieces, (k + 1) / pieces]) {
+                        points.push(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+                    }
+                }
+            };
+            const segments = (points, color, opacity) => {
+                const geometry = new THREE.BufferGeometry();
+                geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+                return new THREE.LineSegments(geometry, lines(color, opacity));
+            };
+            if (key === 'water') {
+                // A unit square of lines, across and along; updateWireframes sizes and places it.
+                // Closely ruled: the plane runs from the horizon to behind the camera, and with
+                // lines a hundred units apart only its far edge was ever in view.
+                const points = [], rules = 64;
+                for (let i = 0; i <= rules; i++) {
+                    const at = i / rules - 0.5;
+                    ruled(points, [at, -0.5, 0], [at, 0.5, 0], rules);
+                    ruled(points, [-0.5, at, 0], [0.5, at, 0], rules);
+                }
+                return segments(points, 0x00ffff, 0.8);
+            }
+            if (key === 'box') {
+                // A unit box in a group: the group is the far edge the box tilts about.
+                const points = [], h = 0.5;
+                for (const s of [-h, h]) {
+                    for (const t of [-h, h]) {
+                        ruled(points, [-h, s, t], [h, s, t], 16);
+                        ruled(points, [s, -h, t], [s, h, t], 16);
+                        ruled(points, [s, t, -h], [s, t, h], 16);
+                    }
+                }
+                const hinge = new THREE.Group();
+                hinge.add(segments(points, 0x00ff00, 0.7));
+                return hinge;
+            }
+            if (key === 'sun') return ball(50, 0xffff00, 0.9);
+            if (key === 'targets') {
+                const pair = new THREE.Group();
+                pair.add(ball(8, 0xff0000, 1), ball(8, 0x0000ff, 1));
+                return pair;
+            }
+            const field = new THREE.LineSegments(
+                new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(150, 2)), lines(0x00ff00, 0.15));
+            field.add(new THREE.AxesHelper(180));
+            return field;
+        }
+
+        // Once per rendered frame: builds what was just ticked, hides what was unticked, and puts
+        // the ones showing where their subjects are now - they move with the sliders, the window
+        // and the flight itself. Nothing ticked and nothing built is the usual case, and free.
+        function updateWireframes() {
+            if (!scene) return;
+            for (const [key] of WIREFRAMES) {
+                const on = wireframeOn[key];
+                let wire = wireframeObjects[key];
+                if (on && !wire) {
+                    if (!wireframeGroup) {
+                        wireframeGroup = new THREE.Group();
+                        scene.add(wireframeGroup);
+                    }
+                    wire = wireframeObjects[key] = buildWireframe(key);
+                    wire.traverse(o => { o.frustumCulled = false; o.renderOrder = 10; });
+                    wireframeGroup.add(wire);
+                }
+                if (!wire) continue;
+                wire.visible = on;
+                if (!on) continue;
+                if (key === 'water') {
+                    // As applyWaterPlacement places the reflector, from the same values.
+                    wire.position.set(WATER_X, WATER_Y, WATER_Z);
+                    wire.rotation.set(-Math.PI / 2 + WATER_TILT * Math.PI / 180, 0, WATER_ROTATION * Math.PI / 180);
+                    wire.scale.set(WATER_WIDTH, WATER_LENGTH, 1);
+                } else if (key === 'box') {
+                    // As the flight shader has it (boxLocalPos): x from -BOUNDARY_X to BOUNDARY_X,
+                    // y from the offset up by the height, z from the hinge at BOUNDARY_Z_MIN to
+                    // BOUNDARY_Z_MAX, turned about x through the middle of the far edge.
+                    const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
+                    wire.position.set(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2, BOUNDARY_Z_MIN);
+                    wire.rotation.x = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+                    wire.children[0].scale.set(BOUNDARY_X * 2, BOUNDARY_HEIGHT, depth);
+                    wire.children[0].position.set(0, 0, depth / 2);
+                } else if (key === 'sun') {
+                    wire.position.copy(SUN_POSITION).normalize().multiplyScalar(900);
+                } else if (key === 'targets') {
+                    if (velocityUniforms) {
+                        wire.children[0].position.copy(velocityUniforms['targetA'].value);
+                        wire.children[1].position.copy(velocityUniforms['targetB'].value);
+                    }
+                } else {
+                    wire.quaternion.copy(turbRotation);
+                }
+            }
+        }
+
         // The panel's rows: [section, label, path into SCENE, min, max, step]. light.fog.0-2 are
         // the fog colour's red, green and blue (it is stored as a hex number).
         const TUNE_ROWS = [
@@ -9886,13 +10038,37 @@ ${DEBUG_DISTRACT ? `
             return { [group]: { [key]: list } };
         }
 
-        // The panel: a slider per TUNE_ROWS row the scene has (no sky mask rows for a scene
-        // without one), a swatch per colour, Reset and Copy scene. Filled again for another scene.
-        function buildTunePanel(panel) {
-            // The flock must not take the panel's drags and taps as its own.
+        // Neither ?debug panel runs off the bottom of the screen: each is as tall as the room
+        // under its own top edge and scrolls inside that. The room is the screen as it is now -
+        // a phone's address bar comes and goes, and 100vh is the screen without it, which is
+        // how the tuning panel's last rows ended up under the bottom edge.
+        // The readouts' panel lets taps through to the flock (pointer-events: none), and a panel
+        // that takes no pointer cannot be scrolled either: it takes them only while it has more
+        // rows than room.
+        function fitDebugPanels() {
+            const room = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+            for (const id of ['debug-panel', 'tune-panel']) {
+                const panel = document.getElementById(id);
+                if (!panel || window.getComputedStyle(panel).display === 'none') continue;
+                const top = panel.getBoundingClientRect().top;
+                panel.style.maxHeight = Math.max(80, Math.floor(room - top - 12)) + 'px';
+                if (id === 'debug-panel') {
+                    panel.style.pointerEvents = panel.scrollHeight > panel.clientHeight + 1 ? 'auto' : '';
+                }
+            }
+        }
+
+        // The panel: the wireframes' checkboxes, a slider per TUNE_ROWS row the scene has (no sky
+        // mask rows for a scene without one), a swatch per colour, Reset and Copy scene. Filled
+        // again for another scene.
+        // The flock must not take a panel's drags and taps as its own.
+        function keepPointerIn(panel) {
             for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'touchstart', 'touchmove', 'click', 'wheel']) {
                 panel.addEventListener(type, (event) => event.stopPropagation());
             }
+        }
+        function buildTunePanel(panel) {
+            keepPointerIn(panel);
             fillTunePanel(panel);
         }
 
@@ -9903,6 +10079,18 @@ ${DEBUG_DISTRACT ? `
             head.innerHTML = `<span>${SCENE.label}</span><span><button type="button" data-act="reset" title="Back to the values in SCENES">Reset</button> ` +
                              `<button type="button" data-act="copy" title="Copy these values as a SCENES entry">Copy scene</button></span>`;
             panel.appendChild(head);
+            // The wireframes (see WIREFRAMES): a section of checkboxes, shut until it is wanted.
+            const wires = document.createElement('details');
+            wires.className = 'tune-wires';
+            wires.open = wireframesOpen;
+            wires.innerHTML = '<summary>Wireframes</summary>' + WIREFRAMES.map(([key, label]) =>
+                `<label><input type="checkbox" data-wire="${key}"${wireframeOn[key] ? ' checked' : ''}>${label}</label>`).join('');
+            wires.addEventListener('toggle', () => { wireframesOpen = wires.open; fitDebugPanels(); });
+            wires.addEventListener('change', (event) => {
+                const key = event.target.dataset && event.target.dataset.wire;
+                if (key) setWireframe(key, event.target.checked);
+            });
+            panel.appendChild(wires);
             let section = null;
             for (const [name, label, path, min, max, step] of TUNE_ROWS) {
                 if (path.startsWith('skyMask.') && !SCENE.skyMask) continue;
@@ -10127,7 +10315,6 @@ ${DEBUG_DISTRACT ? `
                 // Re-initialize water reflector as it has its own render targets
                 if (waterReflector) {
                     scene.remove(waterReflector);
-                    if (waterWireframe) scene.remove(waterWireframe);
                     initWaterReflector();
                 }
                 resetSimulationState(); // This re-initializes the compute renderer
@@ -10413,38 +10600,6 @@ ${DEBUG_DISTRACT ? `
             // remain; only the dynamic bird reflections go. All uses are null-guarded.
             if (Q.waterReflection) initWaterReflector();
 
-            if (DEBUG_TURBULENCE_BALL) {
-                const ballGeo = new THREE.IcosahedronGeometry(150, 2);
-                const ballMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, wireframe: true, transparent: true, opacity: 0.15 });
-                turbDebugBall = new THREE.Mesh(ballGeo, ballMat);
-                
-                const axesHelper = new THREE.AxesHelper(180);
-                turbDebugBall.add(axesHelper);
-                
-                scene.add(turbDebugBall);
-            }
-
-            if (DEBUG_TARGETS) {
-                const geoA = new THREE.SphereGeometry(5, 8, 8);
-                const matA = new THREE.MeshBasicMaterial({ color: 0xff0000 });
-                debugTargetA = new THREE.Mesh(geoA, matA);
-                scene.add(debugTargetA);
-
-                const geoB = new THREE.SphereGeometry(5, 8, 8);
-                const matB = new THREE.MeshBasicMaterial({ color: 0x0000ff });
-                debugTargetB = new THREE.Mesh(geoB, matB);
-                scene.add(debugTargetB);
-            }
-
-            if (DEBUG_SUN) {
-                const sunGeo = new THREE.SphereGeometry(50, 16, 16);
-                const sunMat = new THREE.MeshBasicMaterial({ color: 0xffff00 });
-                debugSun = new THREE.Mesh(sunGeo, sunMat);
-                // Position it within the far plane but in the same direction
-                debugSun.position.copy(SUN_POSITION).normalize().multiplyScalar(900);
-                scene.add(debugSun);
-            }
-
             window.addEventListener('resize', onWindowResize);
             
             const domEl = renderer.domElement;
@@ -10700,6 +10855,10 @@ ${DEBUG_DISTRACT ? `
             // The tuning panel from a script: a partial SCENES entry, put on screen as it would
             // be from the panel. Only under ?debug; false otherwise.
             tuneScene: function (patch) { return tuneScene(patch); },
+            // The tuning panel's wireframes (see WIREFRAMES): which are on, and a way to set one
+            // from a script - 'water', 'box', 'sun', 'targets' or 'turbulence'.
+            get wireframes()      { return { ...wireframeOn }; },
+            setWireframe: function (key, on) { return setWireframe(key, on); },
             // The scene list's choice, switched in place (see switchScene). False when nothing
             // happens - an unknown scene, the one in force, the wallpaper or TV, a start running.
             setScene: function (id) { return switchScene(id); },
@@ -11951,6 +12110,7 @@ ${DEBUG_DISTRACT ? `
             }
             const buildEl = document.getElementById('val-build');
             if (buildEl && buildEl.textContent === '--') buildEl.textContent = buildRowText();
+            fitDebugPanels();   // the rows' lengths change, and with them whether it scrolls
             const sceneEl = document.getElementById('val-scene');
             if (sceneEl && sceneEl.textContent === '--') sceneEl.textContent = `${SCENE_ID} (${SCENE_SOURCE})`;
             const precisionEl = document.getElementById('val-precision');
@@ -12305,17 +12465,8 @@ ${DEBUG_DISTRACT ? `
                         turbRotation.multiply(_scratchQuat);
                         turbRotation.normalize();
 
-                        if (DEBUG_TURBULENCE_BALL && turbDebugBall) {
-                            turbDebugBall.quaternion.copy(turbRotation);
-                        }
-
                         _scratchMat4.makeRotationFromQuaternion(turbRotation);
                         velocityUniforms["turbRotationMatrix"].value.setFromMatrix4(_scratchMat4);
-
-                        if (DEBUG_TARGETS && debugTargetA && debugTargetB) {
-                            debugTargetA.position.copy(velocityUniforms["targetA"].value);
-                            debugTargetB.position.copy(velocityUniforms["targetB"].value);
-                        }
 
                         // Compute Physics - over the live rows only, see updatePruneBound()
                         // Nothing flies before a cold start. The lookahead above would simulate 128
@@ -12707,7 +12858,9 @@ ${DEBUG_DISTRACT ? `
                 renderer.render(quadScene, quadCamera);
             }
 
-            // 4. Render main scene (background + water) to a texture
+            // 4. Render main scene (background + water) to a texture - and, under ?debug, the
+            // tuning panel's wireframes, which live on the same layer.
+            updateWireframes();
             renderer.setRenderTarget(mainSceneRenderTarget);
             renderer.setClearColor(0x000000, 1);
             renderer.autoClear = true; 
