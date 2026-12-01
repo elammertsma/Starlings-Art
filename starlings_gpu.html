@@ -1479,24 +1479,26 @@
             // measured on the rocky shore it replaced (open sea over boulders), against
             // Kinderdijk's numbers: a redder sun with less blue, a cooler ambient, the fog the
             // sun's colour.
+            // 0.65.2 build 458, probe v8: waddenzee, tuned in ?debug
             waddenzee: {
                 label: 'Waddenzee',
                 photo: 'waddenzee.webp',
                 // Lower and steeper than Kinderdijk's plane, set to meet this photo's horizon;
                 // Kinderdijk's 400 ends where its canal does.
-                water: { width: 2510, length: 930, x: 0, y: -120, z: 500, rotation: 0, tilt: 16, opacity: 0.7 },
-                reflection: { blurH: 2, blurV: 30, yellow: [0.15, 0.55], lum: [0.34, 1.0] },
+                water: { width: 2510, length: 855, x: 0, y: -300, z: 0, rotation: 0, tilt: 43.3, opacity: 0.7 },
+                reflection: { blurH: 2, blurV: 30, yellow: [0.15, 0.55], lum: [0.34, 1] },
                 skyMask: null,
-                light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1.0, 0.61, 0.25],
+                light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1, 0.61, 0.25],
                          fog: 0xe87248, fogDensity: 0.0012 },
             },
+            // 0.65.2 build 458, probe v8: kinderdijk, tuned in ?debug
             kinderdijk: {
                 label: 'Kinderdijk',
                 photo: 'Kinderdijk.webp',
-                water: { width: 2500, length: 400, x: 0, y: -26, z: 0, rotation: 0, tilt: 11, opacity: 1.0 },
-                reflection: { blurH: 2, blurV: 24, yellow: [0.0, 0.8], lum: [0.0, 0.8] },
+                water: { width: 2500, length: 400, x: 0, y: -47, z: 0, rotation: 0, tilt: 19.6, opacity: 0.86 },
+                reflection: { blurH: 2, blurV: 24, yellow: [0, 0.49], lum: [0, 0.505] },
                 skyMask: { lo: 0.12, hi: 0.2, cool: 1.5 },
-                light: { sun: [0.922, 0.478, 0.357], ambient: [0.29, 0.16, 0.29], glow: [1.0, 0.639, 0.302],
+                light: { sun: [0.922, 0.478, 0.357], ambient: [0.29, 0.16, 0.29], glow: [1, 0.639, 0.302],
                          fog: 0xeb7a5b, fogDensity: 0.0012 },
             },
         };

@@ -27,6 +27,10 @@ debug panel runs off the bottom of the screen. Nothing a visitor sees changes.
 
 ### Changed
 
+- Both scenes are retuned in `?debug` (`SCENES`). Waddenzee's water plane sits lower and steeper and
+  starts nearer (y -300 from -120, tilt 43.3 degrees from 16, z 0 from 500, length 855 from 930).
+  Kinderdijk's sits lower and steeper too (y -47 from -26, tilt 19.6 degrees from 11, opacity 0.86
+  from 1), and its reflection's yellow and brightness edges end sooner (0.49 and 0.505, from 0.8).
 - The tuning panel's Water sliders reach further: y from -300 to 100 (was -120 to 40), z from -1000
   to 1000 (was -500 to 500) and tilt from 0 to 80 (was -10 to 40).
 - The water, sun, target and turbulence wireframes were constants to edit and reload for
