@@ -213,9 +213,26 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
+| `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
 | `?wallpaper`, `?powersave` | The page as a wallpaper: set by the Android wallpaper engine, or by a site that has the starlings as its background (unleashing.tech's iframe uses `?wallpaper=1`). On the web it shows `© Eric Lammertsma` bottom right, linking to starlingsart.com. The settings' copy button (above the balance) copies one with the view's quality, flock and speed. See "The wallpaper" below. `?powersave` is the engine's alone. |
+
+### Measuring on a device
+
+Two parts of the `?debug` panel say how a device is doing, and Copy picks both up, so a phone can
+report without a console:
+
+- **PACING** sums up the last whole ten seconds by the frames' own stamps: the frames a second as
+  drawn, the usual time between two, the share of frames that took a quarter longer or shorter, the
+  longest, the physics steps a frame carried, and what the frame-rate governor is holding. The FPS
+  readout is a trimmed mean and can read 60 while one frame in seven takes twice as long.
+- **Profile** (the button beside Copy) times every pass of the frame for a few seconds and writes
+  the PROFILE row. The flock stutters while it runs. On a GPU every pass it reads back costs far
+  more than the pass itself (ten times the frame on a Galaxy S23+), so use it to set one build or
+  one setting beside another, not to read off what a frame costs.
+
+`?instant=1` skips the twenty seconds a large flock takes to grow.
 
 ### Scenes
 
