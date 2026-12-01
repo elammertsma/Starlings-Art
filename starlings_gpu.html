@@ -784,7 +784,7 @@
             </div>
             <div id="debug-panel" class="mt-2">
                 <div id="debug-head" class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters
-                    <button id="debug-profile" type="button" title="Time every pass of a frame on this device: about three seconds, and the PROFILE row says what it found">Profile</button>
+                    <button id="debug-profile" type="button" title="Time every pass of a frame on this device. The flock stutters while it runs, a few seconds; the PROFILE row says what it found">Profile</button>
                     <button id="debug-copy" type="button" title="Copy every row, to paste into a bug report">Copy</button></div>
                 <!-- What a report needs first, and what the wallpaper shows nowhere else: the
                      build, the address, the browser, the screen, the FPS / Birds readout. Kept
@@ -1404,7 +1404,7 @@
             BIRD_SHADOWS = Q.birdShadows;
             SWARM_SHADOWS = VOLUMETRIC_SHADOWS && Q.swarmShadows;
             SORT_PASSES_PER_FRAME = Q.sortPasses;
-            WALLPAPER_RENDER_FPS = renderCapFor(QUALITY);
+            WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? wallpaperFpsFor(QUALITY) : 0;
             RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
         }
         // The preset applies on every platform (web, mobile, wallpaper). The quality buttons are
@@ -1538,8 +1538,6 @@
             // unreachable by construction and pinned the flock at minimum; the cap makes the
             // band proportional there instead, which is what MIN_FPS_PCT always intended.
             MIN_FPS = Math.min(Math.max(measuredPeak * MIN_FPS_PCT, 50), MAX_FPS - gap);
-            // ?strict=1: a narrower band, so the flock rests where few frames are late.
-            if (STRICT_GOVERNOR) MIN_FPS = MAX_FPS - Math.min(STRICT_BAND_GAP, MAX_FPS * 0.1);
         }
         // Render frame-rate cap for the wallpaper — per quality mode (see wallpaperFps above). A 120Hz
         // panel otherwise runs the full ~8-pass render stack 120x/s behind the home screen.
@@ -1575,21 +1573,7 @@
         function wallpaperDrawFps(tier, screenFps) {
             return screenFps / wallpaperRefreshes(wallpaperFpsFor(tier), screenFps);
         }
-        // ?fps=N caps the page's drawing the same way, wallpaper or not: in whole refreshes of the
-        // screen, the physics stepping on between them. A test switch, for a screen faster than
-        // the flock can be drawn at: between 60 and 120 fps on a 120 Hz screen some frames are
-        // shown for one refresh and some for two, which ?fps=60 makes two for every frame. The
-        // PACING row of ?debug shows which a device is doing (see pacingStats).
-        const URL_FPS_CAP = (() => {
-            const raw = parseFloat(STARLINGS_PARAMS.get('fps'));
-            return Number.isFinite(raw) && raw >= 5 ? Math.min(raw, 240) : 0;
-        })();
-        function renderCapFor(tier) {
-            const wallpaper = WALLPAPER_MODE ? wallpaperFpsFor(tier) : 0;
-            if (URL_FPS_CAP <= 0) return wallpaper;
-            return wallpaper > 0 ? Math.min(wallpaper, URL_FPS_CAP) : URL_FPS_CAP;
-        }
-        let WALLPAPER_RENDER_FPS = renderCapFor(QUALITY);
+        let WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? wallpaperFpsFor(QUALITY) : 0;
         let RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
         // The wallpaper's physics steps at PHYSICS_STEP like everyone's, its cap throttling only
         // the draw. (It once stepped at its own frame rate, with a coarser uDelta, to save the
@@ -1628,18 +1612,7 @@
         // Try it live with ?timescale=2 before committing to a number - this changes how the
         // whole murmuration reads, and that is a judgement for the eye, not the spreadsheet.
         const TIME_SCALE_DEFAULT = 1.7;   // 1.8 / 1.0 = shipped behaviour. Nothing changes until this does.
-        // ?even=1 is a test switch: the same physics work in every frame. At the default clock
-        // the cap above makes 68 steps a second, which no screen draws at: at 60 fps most frames
-        // carry one step and one in seven or eight carries two, and at 120 fps they carry one or
-        // none by turns, unevenly. A frame with the extra step costs a whole flight and position
-        // pass more, and when the flock is as large as the device can draw, that frame is late.
-        // (The flock is drawn where it is at each frame's time whatever its steps - see uAhead -
-        // so this is the frame's cost, not its place.) With the switch the cap is 1.7, the default
-        // clock itself, so the steps are 60 a second, and a frame's time is counted in whole
-        // refreshes of the screen (see animate): one step in every frame at 60 fps, one in every
-        // second frame at 120. The price is a step 13% coarser than the cap allowed.
-        const EVEN_STEPS = STARLINGS_PARAMS.has('even');
-        const TIME_SCALE_MAX_UDELTA = EVEN_STEPS ? 1.7 : 1.5; // how coarse the integration may get before extra steps pay
+        const TIME_SCALE_MAX_UDELTA = 1.5; // how coarse the integration may get before extra steps pay
         // TIME_SCALE_BASE is what "1.0x" on the speed slider means - the URL value or the
         // default above. The slider multiplies it, so the live TIME_SCALE is base x slider.
         const TIME_SCALE_BASE = (() => {
@@ -5292,8 +5265,7 @@
             // Times every pass of a frame on this device (see profileFrames) and writes what it
             // found in the PROFILE row, where Copy picks it up: the frame as the loop paced it,
             // then each pass in milliseconds a frame, with how often it ran where that is not
-            // once. The passes are each read back, so on a GPU they add up to more than the frame:
-            // read them against each other.
+            // once. No console needed, so a phone can say where its frame goes.
             const debugProfile = document.getElementById('debug-profile');
             if (debugProfile) {
                 debugProfile.addEventListener('click', async () => {
@@ -5301,9 +5273,9 @@
                     debugProfile.textContent = 'Profiling';
                     let text = 'not flying, or already profiling';
                     try {
-                        const p = await profileFrames(60);
+                        const p = await profileFrames(PROFILE_BUTTON_FRAMES);
                         if (p) {
-                            text = `${p.birds} birds, ${p.tier}${FRAME_064 ? ', frame as 0.64.0' : ''}: paced ${p.paceMs} ms a frame;` +
+                            text = `${p.birds} birds, ${p.tier}: paced ${p.paceMs} ms a frame;` +
                                 ` read back, ${p.frameMs} ms, passes ${p.passesMs} ms: ` +
                                 p.passes.filter(r => r.ms > 0).map(r =>
                                     `${r.pass} ${r.ms}` + (r.calls !== 1 ? ` (${r.calls}x)` : '')).join(', ');
@@ -5987,7 +5959,6 @@
         let lastTime = performance.now();
         let frames = 0;
         let lastFpsFrameTime = performance.now(); // end of the previous rendered frame
-        let lastFpsStamp = -1;                    // its own stamp (see STRICT_GOVERNOR)
 
         // --- Frame-time sampling ---------------------------------------------------------------
         // The bird-count controller used to divide a frame COUNT by the window length, i.e. the
@@ -6001,23 +5972,6 @@
         // tracks real, sustained load - if the flock is genuinely too big, every frame is slow and
         // trimming changes nothing.
         const FPS_TRIM_FRACTION = 0.2;   // discard the slowest 20% of frames in each window
-        // ?strict=1, a test switch: a governor that counts the frames as they were drawn.
-        // Measured on a Galaxy S23+ (120 Hz) on High, by the frames' own stamps (see
-        // pacingSummary): at 18,000 birds the page drew 52 frames a second, one frame in seven
-        // taking twice as long as the rest, and the readout said 60 to 65; at 21,500, 45 a
-        // second with a third of the frames doubled, and the readout said 51 to 59, which is
-        // inside the band, so the governor kept the flock there. Two things make it read high.
-        // The trim leaves out a fifth of the frames, so up to a fifth can be late, every window,
-        // and never be seen: it was meant for one hitch. And the time is taken between
-        // CALLBACKS, which a busy device bunches - a late one is followed by an early one - so
-        // the fast half of each pair survives the trim.
-        // With the switch: the time between two frames is the gap between their stamps, which
-        // the browser counts in whole refreshes; the trim leaves out one frame in twenty (at
-        // least one: the hitch); and the flock is thinned from 3 fps under the rate that adds
-        // birds, not 7. The flock a device rests at is smaller, and drawn evenly.
-        const STRICT_GOVERNOR = STARLINGS_PARAMS.has('strict') && STARLINGS_PARAMS.get('strict') !== '0';
-        const STRICT_TRIM_FRACTION = 0.05;
-        const STRICT_BAND_GAP = 3;
         const FPS_SAMPLE_MS = 500;       // controller sample window
         const FPS_MAX_SAMPLES = 512;     // ring capacity; a 500ms window at 240Hz is ~120 frames
         const frameTimeSamples = new Float32Array(FPS_MAX_SAMPLES);
@@ -6049,8 +6003,7 @@
             const n = frameSampleCount;
             _fpsSortScratch.set(frameTimeSamples.subarray(0, n));
             const sorted = _fpsSortScratch.subarray(0, n).sort();
-            const keep = STRICT_GOVERNOR ? Math.max(1, n - Math.max(1, Math.floor(n * STRICT_TRIM_FRACTION)))
-                                         : Math.max(1, Math.floor(n * (1 - FPS_TRIM_FRACTION)));
+            const keep = Math.max(1, Math.floor(n * (1 - FPS_TRIM_FRACTION)));
             let total = 0;
             for (let i = 0; i < keep; i++) total += sorted[i];
             const mean = total / keep;
@@ -8906,11 +8859,6 @@ ${DEBUG_DISTRACT ? `
         // Why it matters: the two passes were 18 fetches a pixel over the whole bird buffer,
         // and on a device with no GPU the largest part of a frame that was not flight - 100 ms
         // of 514 at 1080p on Low under software GL; this pass is 23 ms.
-        // ?v64=1, a test switch: the frame as 0.64.0 drew it, in this build, to set the two side
-        // by side on one device with one readout - the bird blur in two passes whatever its
-        // radius, the distraction state drawn as an instance per bird (see distractEnsureState),
-        // and a small flock over 0.64.0's spare instances (see instanceStep).
-        const FRAME_064 = STARLINGS_PARAMS.has('v64') && STARLINGS_PARAMS.get('v64') !== '0';
         const BLUR_ONE_PASS_MAX_RADIUS = 0.25;
         const BLUR_ONE_PASS_REACH = 2.0 * (1 * 0.1945946 + 2 * 0.1216216 + 3 * 0.054054 + 4 * 0.016216);
         const blurOnePassFS = `
@@ -10766,15 +10714,21 @@ ${DEBUG_DISTRACT ? `
 
         // --- Frame pacing, measured (starlingsDebug.pacing, the PACING row of ?debug) -------------
         // How evenly the frames come, which the FPS readout cannot say. That is a trimmed mean of
-        // the time between callbacks: it leaves out the slowest fifth of its frames, and the
-        // callbacks' own clock bunches them, so it read 65 and 68 on a phone that was drawing 51
-        // and 58 frames a second - 68 with the drawing capped at 60.
+        // the time between callbacks: it leaves out the slowest fifth of its frames, and a busy
+        // device bunches its callbacks, a late one followed by an early one, so the fast half of
+        // each pair survives the trim. Measured on a Galaxy S23+ (120 Hz, Adreno 740) on High,
+        // after half an hour of flying: at 18,000 birds the page drew 52 frames a second with
+        // one frame in seven taking twice as long as the rest, and the readout said 60 to 65; at
+        // 21,500, 45 a second with a third of the frames doubled, and the readout said 51 to 59 -
+        // inside the governor's band, so the flock stayed there.
         // This counts the frames drawn, by their own stamps, in windows of PACING_WINDOW_MS, and
         // shows the last whole window, so the row holds still for that long: the frames a second;
         // the usual time between two (the median) and the share that took a quarter longer or a
         // quarter less than it - frames shown for more or fewer refreshes than the rest, which is
-        // the lurch, however high the average; the longest; and the physics steps a frame
-        // carried (flight and position passes: none, one, two, three or more).
+        // what the eye takes for a lower frame rate; the longest; the physics steps a frame
+        // carried (flight and position passes: none, one, two, three or more); and what the
+        // governor is holding. A window that a profile ran in (see profileFrames) is thrown away:
+        // those frames are slow because they are being timed.
         const PACING_WINDOW_MS = 10000;
         const PACING_MAX_FRAMES = 2600;         // ten seconds at 240 Hz, and some
         const pacingGaps = new Float32Array(PACING_MAX_FRAMES);
@@ -10783,8 +10737,8 @@ ${DEBUG_DISTRACT ? `
         let pacingLast = null;                  // the last whole window, summed up
         function notePacing(ts) {
             const gap = pacingLastTs >= 0 ? ts - pacingLastTs : -1;
-            if (gap >= 1000 || gap < 0) {
-                pacingCount = 0;                // the first frame, or a pause: the window starts again
+            if (gap >= 1000 || gap < 0 || profileRunning) {
+                pacingCount = 0;                // the first frame, a pause, a profile: the window starts again
                 pacingFrom = ts;
             } else if (pacingCount < PACING_MAX_FRAMES) {
                 pacingGaps[pacingCount] = gap;
@@ -10804,39 +10758,33 @@ ${DEBUG_DISTRACT ? `
             const n = pacingCount, pct = (a, b) => b > 0 ? Math.round(100 * a / b) : null;
             const sorted = Array.from(pacingGaps.subarray(0, n)).sort((x, y) => x - y);
             const usual = sorted[n >> 1];
-            const steps = [0, 0, 0, 0], longWith = [0, 0, 0, 0];
+            const steps = [0, 0, 0, 0];
             let longer = 0, shorter = 0;
             for (let i = 0; i < n; i++) {
-                const k = pacingSteps[i];
-                steps[k]++;
-                if (pacingGaps[i] > usual * 1.25) { longer++; longWith[k]++; }
+                steps[pacingSteps[i]]++;
+                if (pacingGaps[i] > usual * 1.25) longer++;
                 else if (pacingGaps[i] < usual * 0.75) shorter++;
             }
             const r1 = (v) => Math.round(v * 10) / 10;
             return { seconds: r1(ms / 1000), frames: n, framesPerSecond: r1(n * 1000 / ms),
                      usualMs: r1(usual), longerPct: pct(longer, n), shorterPct: pct(shorter, n),
-                     longestMs: r1(sorted[n - 1]),
-                     steps: steps.map(c => pct(c, n)), longerBySteps: longWith.map((c, k) => pct(c, steps[k])),
+                     longestMs: r1(sorted[n - 1]), steps: steps.map(c => pct(c, n)),
                      readoutFps: displayedFps, birds: Math.round(smoothActiveBoids),
                      governor: { removesUnder: Math.round(MIN_FPS), addsFrom: Math.round(MAX_FPS),
-                                 cap: Math.round(activeBoids), strict: STRICT_GOVERNOR },
-                     drawCap: WALLPAPER_RENDER_FPS,
-                     evenSteps: EVEN_STEPS, stepHz: r1(1000 / PHYSICS_STEP), at: new Date().toISOString() };
+                                 cap: Math.round(activeBoids) },
+                     stepHz: r1(1000 / PHYSICS_STEP), at: new Date().toISOString() };
         }
-        // The last whole window as the PACING row: "10 s to 15:24:51: 50.7 frames/s (readout 65)
-        // | a frame usually 16.7 ms, 36% longer, 0% shorter, longest 41.7 | steps 0/1/2/3+:
-        // 0/66/34/0% | 18000 birds, governor removes under 53, adds from 60, cap 26214".
+        // The last whole window as the PACING row: "10 s to 15:54:08: 52.6 frames/s (readout 60)
+        // | a frame usually 16.7 ms, 14% longer, 0% shorter, longest 33.5 | steps 0/1/2/3+:
+        // 0/73/24/2% | 18000 birds, governor removes under 50, adds from 60, cap 19638".
         function pacingRowText() {
             const p = pacingLast;
             if (!p) return pacingFrom >= 0 ? `measuring, ${PACING_WINDOW_MS / 1000} s at a time` : '--';
-            const list = (a) => a.map(v => v === null ? '-' : v).join('/');
             return `${p.seconds} s to ${p.at.slice(11, 19)}: ${p.framesPerSecond} frames/s (readout ${p.readoutFps})` +
                 ` | a frame usually ${p.usualMs} ms, ${p.longerPct}% longer, ${p.shorterPct}% shorter, longest ${p.longestMs}` +
-                ` | steps 0/1/2/3+: ${list(p.steps)}%` +
-                ` | ${p.birds} birds, governor${p.governor.strict ? ' (strict)' : ''} removes under ${p.governor.removesUnder},` +
-                ` adds from ${p.governor.addsFrom}, cap ${p.governor.cap}` +
-                (p.drawCap ? `, drawn at ${p.drawCap} at most` : '') +
-                `, ${p.stepHz} steps/s` + (p.evenSteps ? ', even' : '');
+                ` | steps 0/1/2/3+: ${p.steps.join('/')}%, ${p.stepHz} a second` +
+                ` | ${p.birds} birds, governor removes under ${p.governor.removesUnder},` +
+                ` adds from ${p.governor.addsFrom}, cap ${p.governor.cap}`;
         }
 
         let simulationTime = performance.now() * 0.0005;
@@ -11484,29 +11432,14 @@ ${DEBUG_DISTRACT ? `
             // time: measured on SwiftShader, ~11 us each, so the 3,000 instances of a 250-bird
             // flock made this pass 35 ms a physics step, and with the seven steps a slow frame
             // carries, 244 ms of a 514 ms frame. As plain points the same pass is 1.1 ms.
-            let geo;
-            if (FRAME_064) {
-                // As 0.64.0 drew it (see FRAME_064): an instance of two vertices per bird.
-                geo = new THREE.InstancedBufferGeometry();
-                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-                geo.setAttribute('which', new THREE.BufferAttribute(new Float32Array([0, 1]), 1));
-                const refs = new Float32Array(MAX_BIRDS * 2);
-                for (let i = 0; i < MAX_BIRDS; i++) {
-                    refs[i * 2] = ((i % WIDTH) + 0.5) / WIDTH;
-                    refs[i * 2 + 1] = (Math.floor(i / WIDTH) + 0.5) / WIDTH;
-                }
-                geo.setAttribute('reference', new THREE.InstancedBufferAttribute(refs, 2));
-                geo.instanceCount = MAX_BIRDS;
-            } else {
-                geo = new THREE.BufferGeometry();
-                const texels = new Uint16Array(MAX_BIRDS * 6);
-                for (let i = 0; i < MAX_BIRDS; i++) {
-                    texels[i * 6] = texels[i * 6 + 3] = i % WIDTH;
-                    texels[i * 6 + 1] = texels[i * 6 + 4] = Math.floor(i / WIDTH);
-                    texels[i * 6 + 5] = 1;
-                }
-                geo.setAttribute('position', new THREE.BufferAttribute(texels, 3));
+            const geo = new THREE.BufferGeometry();
+            const texels = new Uint16Array(MAX_BIRDS * 6);
+            for (let i = 0; i < MAX_BIRDS; i++) {
+                texels[i * 6] = texels[i * 6 + 3] = i % WIDTH;
+                texels[i * 6 + 1] = texels[i * 6 + 4] = Math.floor(i / WIDTH);
+                texels[i * 6 + 5] = 1;
             }
+            geo.setAttribute('position', new THREE.BufferAttribute(texels, 3));
 
             distractLocMaterial = new THREE.ShaderMaterial({
                 uniforms: {
@@ -11519,7 +11452,6 @@ ${DEBUG_DISTRACT ? `
                     #define DISTRACT_MAX ${DISTRACT_MAX}
                     #define DISTRACT_STATE_W ${(DISTRACT_MAX * 2).toFixed(1)}
                     #define DISTRACT_HISTORY ${DISTRACT_HISTORY.toFixed(1)}
-                    ${FRAME_064 ? 'attribute vec2 reference;\n                    attribute float which;' : ''}
                     uniform sampler2D texturePosition;
                     uniform sampler2D textureVelocity;
                     uniform vec4 uDistract[DISTRACT_MAX];
@@ -11527,8 +11459,8 @@ ${DEBUG_DISTRACT ? `
                     varying vec4 vOut;
                     void main() {
                         // position is not a place here: the bird's texel, and which pixel to write.
-                        ${FRAME_064 ? '' : `vec2 reference = (position.xy + 0.5) / ${WIDTH.toFixed(1)};
-                        float which = position.z;`}
+                        vec2 reference = (position.xy + 0.5) / ${WIDTH.toFixed(1)};
+                        float which = position.z;
                         gl_PointSize = 1.0;
                         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // parked off-target unless wanted
                         vOut = vec4(0.0);
@@ -11583,8 +11515,7 @@ ${DEBUG_DISTRACT ? `
             distractEnsureState();
             distractLocMaterial.uniforms.texturePosition.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
             distractLocMaterial.uniforms.textureVelocity.value = gpuCompute.getCurrentRenderTarget(velocityVariable).texture;
-            if (FRAME_064) distractLocPoints.geometry.instanceCount = birdMesh.geometry.instanceCount;
-            else distractLocPoints.geometry.setDrawRange(0, birdMesh.geometry.instanceCount * 2);
+            distractLocPoints.geometry.setDrawRange(0, birdMesh.geometry.instanceCount * 2);
             // Next row, round robin. Only that row is cleared and written; the others are the
             // history the followers read back through.
             distractStateRow = (distractStateRow + 1) % DISTRACT_HISTORY;
@@ -12018,8 +11949,16 @@ ${DEBUG_DISTRACT ? `
         // the CPU's either way, they add up to about the frame. calls is how often a pass ran in
         // a frame: a slow frame carries several physics steps (see PHYSICS_STEP), and the flight,
         // position and distraction passes run once for each.
+        // How much more, on a phone: a Galaxy S23+ (Adreno 740) on High at 18,000 birds paced a
+        // frame at 16.8 ms and profiled it at 167 - ten times over, its lightest passes about
+        // 1.7 ms each once read back, 40 of them the sort's - and at that pace each frame carried
+        // seven physics steps where it flies with one. So on a GPU the table is for setting one build or one
+        // setting beside another, pass by pass, not for reading a frame off.
         // Its frames are kept from the frame-rate governor (markFrameAsOutlier), so a profile
         // costs no birds. Resolves to null if the flock is not flying or one is already running.
+        // The debug panel's Profile button times PROFILE_BUTTON_FRAMES of them: a second or so
+        // on a desktop, four on that phone.
+        const PROFILE_BUTTON_FRAMES = 24;
         let profileRunning = false;
         function profileFrames(frames) {
             const count = Math.max(2, Math.min(600, Math.round(frames) || 30));
@@ -12224,12 +12163,6 @@ ${DEBUG_DISTRACT ? `
                 let frameDelta = now - lastFrameTime;
                 if (frameDelta > 100) frameDelta = 100; // Cap at 100ms to prevent spiral of death
                 lastFrameTime = now;
-                // ?even=1: the frame's time in whole refreshes. The callback's own clock wobbles
-                // by a millisecond or so either way, and steps counted off it against a step as
-                // long as a frame come out none, then two.
-                if (EVEN_STEPS && frameTs !== now) {
-                    frameDelta = Math.max(1, Math.round(frameDelta / screenFrameMs)) * screenFrameMs;
-                }
 
                 // The start (see STARTUP_STEPS): a step a frame - the device probe among them -
                 // and nothing else, behind the loading bar, until the flock goes live.
@@ -12250,17 +12183,8 @@ ${DEBUG_DISTRACT ? `
                 physicsAccumulator += frameDelta;
 
                 let didCompute = false;
-                // ?even=1: where a step is a whole number of refreshes (60, 120 and 240 Hz at the
-                // default clock), half a millisecond short is the step, and what is left over is
-                // whole refreshes too - or the two clocks, a few millionths apart, drift a step.
-                const evenRefreshes = EVEN_STEPS ? PHYSICS_STEP / screenFrameMs : 0;
-                const evenLocked = EVEN_STEPS && Math.abs(evenRefreshes - Math.round(evenRefreshes)) < 0.02;
-                const stepSlack = evenLocked ? 0.5 : 0;
-                while (physicsAccumulator >= PHYSICS_STEP - stepSlack) {
+                while (physicsAccumulator >= PHYSICS_STEP) {
                     physicsAccumulator -= PHYSICS_STEP;
-                    if (evenLocked) {
-                        physicsAccumulator = Math.max(0, Math.round(physicsAccumulator / screenFrameMs)) * screenFrameMs;
-                    }
                     simulationTime += (SIM_STEP_MS / 1000.0) * 0.5; // Scale to match the previous 0.0005 multiplier
                     const time = simulationTime;
 
@@ -12609,12 +12533,7 @@ ${DEBUG_DISTRACT ? `
                 frames++;
                 const currentFpsTime = performance.now();
                 // Per-frame cost, before the window check - see the frame-time sampling block.
-                // ?strict=1 times a frame by its stamp (see STRICT_GOVERNOR); a gap of a second
-                // is a pause, timed the old way.
-                const stampGap = frameTs - lastFpsStamp;
-                lastFpsStamp = frameTs;
-                recordFrameTime(STRICT_GOVERNOR && stampGap > 0 && stampGap < 1000 ? stampGap
-                                                                                  : currentFpsTime - lastFpsFrameTime);
+                recordFrameTime(currentFpsTime - lastFpsFrameTime);
                 lastFpsFrameTime = currentFpsTime;
                 // Every frame, so the bird count animates with the flock instead of stepping
                 // once per controller window (see refreshFpsCounter).
@@ -12811,7 +12730,7 @@ ${DEBUG_DISTRACT ? `
                 // (SwiftShader: ~11 us each - that flock's bird pass was 54 ms, and is 31), and
                 // the count is also what the GPGPU passes cover (see liveTexelBound): 10 rows
                 // of texels at the floor where it was 14.
-                const instanceStep = drawableBoids < 2000 && !FRAME_064 ? 250 : 1000;
+                const instanceStep = drawableBoids < 2000 ? 250 : 1000;
                 const targetInstanceCount = Math.ceil(drawableBoids / instanceStep) * instanceStep + 2 * instanceStep;
                 birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
 
@@ -12913,7 +12832,7 @@ ${DEBUG_DISTRACT ? `
             // loaded with, and would now have timed the form that picked.
             blurMaterial.uniforms.uBlurRadius.value =
                 BIRD_BLUR * RENDER_SCALE * (window.innerHeight / 1080) * EFFECTIVE_DPR;
-            if (!FRAME_064 && blurMaterial.uniforms.uBlurRadius.value <= BLUR_ONE_PASS_MAX_RADIUS) {
+            if (blurMaterial.uniforms.uBlurRadius.value <= BLUR_ONE_PASS_MAX_RADIUS) {
                 // 2-3. The blur, across and down in one pass (see blurOnePassFS)
                 fullScreenQuad.material = blurOnePassMaterial;
                 blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;

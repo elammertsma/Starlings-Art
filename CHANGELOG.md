@@ -9,6 +9,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.65.1] - 2026-12-01
+
+Tools for measuring on a device, from a check of 0.65.0 on a phone. Nothing a visitor sees changes.
+
+The check: on a Galaxy S23+ (120 Hz, Adreno 740) 0.65.0 was reported as flying more birds but less
+smoothly. With the frame drawn as 0.64.0 drew it and as 0.65.0 does, side by side at 18,000 birds,
+the two looked the same and profiled the same, apart from the two passes 0.65.0 made cheaper. What
+was seen is a larger flock at the device's limit: after half an hour of flying, the phone drew 52
+frames a second at 18,000 birds and 45 at 21,500, with one frame in seven and one in three taking
+twice as long, while the FPS readout said 60 to 65 and 51 to 59. On a fresh start hours later it
+drew the 18,000 smoothly.
+
+### Added
+
+- A PACING row in `?debug` (`starlingsDebug.pacing`): the last whole ten seconds by the frames' own
+  stamps. Frames a second as drawn, the usual time between two, the share that took a quarter longer
+  or shorter, the longest, the physics steps a frame carried, and what the governor is holding.
+- A Profile button in the `?debug` panel: it times every pass of the frame on the device and writes
+  a PROFILE row, which Copy picks up, so a phone can report without a console.
+- `?instant=1`: a start goes live with the whole flock, for measuring.
+
+### Fixed
+
+- `starlingsDebug.profile()` times the water's reflection. On Medium and up that pass went untimed,
+  with an error in the console for every frame: its target is not RGBA, and three would not read it
+  back. The profiler reads its pixel through GL itself.
+
 ## [0.65.0] - 2026-11-30
 
 A frame costs less on a device with no GPU, and nothing a visitor sees changes: under one seed the
@@ -513,6 +540,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.65.1]: https://github.com/elammertsma/Starlings-Art/pull/92
 [0.65.0]: https://github.com/elammertsma/Starlings-Art/pull/90
 [0.64.0]: https://github.com/elammertsma/Starlings-Art/pull/88
 [0.63.3]: https://github.com/elammertsma/Starlings-Art/pull/83

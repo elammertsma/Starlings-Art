@@ -41,6 +41,25 @@ visitor sees, or needs a device to judge, which is why none of them shipped with
     may run a tile at a time). Profile one before tuning for it: `starlingsDebug.profile()` from
     `chrome://inspect`.
 
+### Tried on a phone and dropped (0.65.1)
+On a Galaxy S23+ (120 Hz, Adreno 740), High, 18,000 to 22,000 birds, read off `?debug`'s PACING row.
+None of these shipped; the switches that tested them are gone.
+
+[x] Drawing every second refresh where the flock cannot be drawn at the screen's rate. No difference
+    that could be measured: 51.5 against 52.6 frames a second at 18,000 birds, 45.2 against 45.5 at
+    21,500. A first run that seemed to show one was read off step counts, not frames.
+[x] A governor that counts the frames as drawn (timed by their stamps, trimmed by one frame in twenty,
+    thinned from 3 fps under the rate that adds birds). It rested at 15,100 birds with 8% of frames
+    long, where the shipped one rests at 20,000 with 29%, and looked no better: its band was narrower
+    than its reading is steady, so it added and removed birds by turns, and every change of count is
+    a full re-sort (12 in its run against 4). A second try needs a wider band and no re-growth.
+[ ] 60 physics steps a second on the frame's own clock (a step of 1.7, over the cap of 1.5), so that
+    every 60 fps frame carries one step where 68 a second puts two in one frame of seven or eight.
+    Tried once, before the readout could be trusted; not measured since.
+[ ] The sort is 40 passes a frame on High (20 passes, two textures), each a render pass of its own on
+    a tile-based GPU. The profiler cannot say what they cost there (every pass it reads back costs
+    about 1.7 ms on that phone). Halving `sortPasses` and reading the PACING row would.
+
 ## Realism roadmap
 
 [ ] Sharper flock edges - researched and measured, see docs/FLOCK_EDGES.md. Short version: the
