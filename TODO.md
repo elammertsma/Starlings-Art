@@ -41,7 +41,7 @@ visitor sees, or needs a device to judge, which is why none of them shipped with
     may run a tile at a time). Profile one before tuning for it: `starlingsDebug.profile()` from
     `chrome://inspect`.
 
-### Tried on a phone and dropped (0.65.1)
+### Tried on a phone and dropped (0.65.3)
 On a Galaxy S23+ (120 Hz, Adreno 740), High, 18,000 to 22,000 birds, read off `?debug`'s PACING row.
 None of these shipped; the switches that tested them are gone.
 
