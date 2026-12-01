@@ -27,8 +27,8 @@ debug panel runs off the bottom of the screen. Nothing a visitor sees changes.
 
 ### Changed
 
-- The tuning panel's Water sliders reach twice as far: y from -200 to 120 (was -120 to 40), z from
-  -1000 to 1000 (was -500 to 500) and tilt from 0 to 100 (was -10 to 40).
+- The tuning panel's Water sliders reach further: y from -300 to 100 (was -120 to 40), z from -1000
+  to 1000 (was -500 to 500) and tilt from 0 to 80 (was -10 to 40).
 - The water, sun, target and turbulence wireframes were constants to edit and reload for
   (`DEBUG_WATER`, `DEBUG_SUN`, `DEBUG_TARGETS`, `DEBUG_TURBULENCE_BALL`). The constants now only choose
   which checkboxes start ticked. The water wireframe is drawn from the scene's values where it was the
