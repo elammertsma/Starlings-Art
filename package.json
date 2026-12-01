@@ -15,7 +15,7 @@
     "prebuild:web": "npm run build:css && node scripts/version.js && node scripts/sync-public.js",
     "build:web": "node scripts/build-web.js",
     "build:css": "tailwindcss -c tailwind.config.js -i tailwind.input.css -o assets/vendor/tailwind.css --minify",
-    "prebuild:android": "npm run build:css && node scripts/version.js && expo prebuild -p android --no-install",
+    "prebuild:android": "npm run build:css && node scripts/version.js && expo prebuild -p android --clean --no-install",
     "build:android": "node scripts/gradle.js bundleRelease",
     "build:android:debug": "npm run prebuild:android && node -e \"require('fs').mkdirSync('android/app/src/main/assets', {recursive:true})\" && npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res && node scripts/gradle.js assembleDebug",
     "install:android": "adb install -r android/app/build/outputs/apk/debug/app-debug.apk",

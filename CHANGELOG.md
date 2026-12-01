@@ -9,6 +9,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.65.4] - 2026-12-01
+
+### Fixed
+
+- The Android app no longer ships about 5 MB of files left over from earlier builds: an older
+  3.8 MB copy of the Kinderdijk photo, a background photo the app no longer has, two scripts the
+  page no longer loads, and an old copy of the page. `npm run prebuild:android` now runs
+  `expo prebuild --clean`, so the generated `android/` folder is rebuilt from scratch every time.
+  Before, the `withLiveWallpaper` plugin and React Native's bundle step only added files there and
+  never removed any.
+
 ## [0.65.3] - 2026-12-01
 
 Tools for measuring on a device, from a check of 0.65.0 on a phone. Nothing a visitor sees changes.

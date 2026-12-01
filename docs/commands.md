@@ -68,17 +68,23 @@ merged manifest, which is what Play actually inspects.
 
 Play delivers an AAB **per device ABI**, so the number that matters is the per-device
 download in the Play Console — not the size of the `.aab` file, which contains all four
-architectures at once. For an `arm64-v8a` device the payload breaks down roughly as:
+architectures at once. For an `arm64-v8a` `xxhdpi` device the payload breaks down roughly as
+(zip-compressed download / installed, measured on 0.65.4):
 
-| Part | Size | Notes |
+| Part | Download / installed | Notes |
 |---|---|---|
-| React Native + Hermes native libs | ~10.9 MB | `libreactnative.so` alone is 6.4 MB; stored uncompressed |
-| `classes.dex` | ~3 MB | shrunk by R8 — see below |
-| `assets/` (HTML, `vendor/`, photo, icons) | ~0.9 MB | the whole simulation |
-| icons, splash, resources | ~0.5 MB | |
+| React Native + Hermes native libs | 4.2 / 13.4 MB | `libreactnative.so` alone is 6.4 MB installed; stored uncompressed |
+| `classes.dex` | 2.2 / 5.3 MB | shrunk by R8 — see below |
+| `assets/` (HTML, `vendor/`, photos, icons, JS bundle) | 2.1 / 3.8 MB | the whole simulation |
+| icons, splash, resources | 1.2 / 1.9 MB | |
 
-The simulation is the *small* part; the React Native runtime dominates. Two things keep
-it from getting worse:
+That is about 9.7 MB to download and 24 MB installed. The simulation is the *small* part; the
+React Native runtime dominates. Three things keep it from getting worse:
+
+- **`prebuild:android` runs `expo prebuild --clean`.** The `withLiveWallpaper` plugin and React
+  Native's bundle step only add files to `android/` and never remove them. Without `--clean`,
+  photos, scripts and an old copy of the page from earlier builds stayed in `android/` and
+  shipped in every release, about 5 MB of the download.
 
 - **R8** is on for release builds (`enableProguardInReleaseBuilds` in [`app.json`](../app.json)),
   with a keep rule for `com.starlings.app.**` because the live wallpaper's classes are
@@ -183,9 +189,10 @@ The [`withAndroidRelease`](../plugins/withAndroidRelease.js) config plugin re-wi
 the regenerated `android/` folder never needs manual edits. If the properties are absent (e.g. CI
 without secrets), the release build falls back to debug signing instead of failing.
 
-> Because all native config is now reapplied by config plugins, `android/` is fully disposable —
-> `npx expo prebuild -p android --clean` is safe to run anytime and re-derives signing, the
-> SDK/Kotlin versions, the permission set, and the vendored offline assets.
+> Because all native config is reapplied by config plugins, `android/` is fully disposable, and
+> `npm run prebuild:android` deletes and regenerates it with `--clean` on every run. That
+> re-derives signing, the SDK/Kotlin versions, the permission set, and the vendored offline assets.
+> With uncommitted changes in the repo, an interactive terminal first asks whether to continue.
 
 ## Testing and inspection
 
