@@ -252,6 +252,25 @@ puts the values on the clipboard as a `SCENES` entry to paste over the old one; 
 From the console: `starlingsDebug.sceneChoice` for the scene, why it was chosen (`url`, `user` or
 `default`) and its values, and `starlingsDebug.tuneScene({ water: { tilt: 9 } })` for what a slider does.
 
+**Wireframes.** The tuning panel's first section, shut until it is clicked, has a checkbox for each
+thing a scene is tuned against, drawn as lines over the photo from the values in force:
+
+| Checkbox | Draws |
+| --- | --- |
+| Water plane | The plane the reflections are drawn on, as a cyan grid. It follows the Water sliders as they move, and shows on Low too, which has no water. |
+| Flight box | The box the flock is held in, in green, as the flight shader has it. It resizes with the window. |
+| Sun | Where the light comes from, as a yellow ball. |
+| Flock targets | The two points the flock is drawn to, red and blue, as they travel. Their orbit runs outside the flight box, so each is in view for only part of a lap. |
+| Turbulence | The turbulence field's turning, as a faint ball with its axes. |
+
+They are drawn under the birds and kept out of the water's reflection. From the console:
+`starlingsDebug.wireframes` for which are on and `starlingsDebug.setWireframe('water', true)` for what a
+checkbox does. `DEBUG_WATER`, `DEBUG_SUN`, `DEBUG_TARGETS` and `DEBUG_TURBULENCE_BALL` in
+`starlings_gpu.html` choose which start ticked.
+
+Both `?debug` panels stop short of the bottom of the window and scroll inside it (`fitDebugPanels`), so
+every row can be reached on a phone or in a short window.
+
 ### The start, and the device probe
 
 **The start.** The first script in `<head>` chooses the scene (see "Scenes" below) and starts its photo
