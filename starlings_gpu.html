@@ -623,7 +623,7 @@
             text-align: right;
         }
         /* The panel lets taps through to the flock; the copy button takes its own. */
-        #debug-copy, #tune-head button {
+        #debug-copy, #debug-profile, #tune-head button {
             pointer-events: auto;
             font: inherit;
             font-weight: normal;
@@ -634,7 +634,7 @@
             padding: 0 8px;
             cursor: pointer;
         }
-        #debug-copy:active, #tune-head button:active {
+        #debug-copy:active, #debug-profile:active, #tune-head button:active {
             background: rgba(255, 216, 184, 0.15);
         }
         /* Quality: a row of the four tiers in the bottom-left settings, above the speed slider,
@@ -812,6 +812,7 @@
             </div>
             <div id="debug-panel" class="mt-2">
                 <div id="debug-head" class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters
+                    <button id="debug-profile" type="button" title="Time every pass of a frame on this device. The flock stutters while it runs, a few seconds; the PROFILE row says what it found">Profile</button>
                     <button id="debug-copy" type="button" title="Copy every row, to paste into a bug report">Copy</button></div>
                 <!-- What a report needs first, and what the wallpaper shows nowhere else: the
                      build, the address, the browser, the screen, the FPS / Birds readout. Kept
@@ -839,6 +840,8 @@
                 <div>BUILD: <span id="val-build">--</span></div>
                 <div>SCENE: <span id="val-scene">--</span></div>
                 <div>DEVICE: <span id="val-device">--</span></div>
+                <div>PACING: <span id="val-pacing">--</span></div>
+                <div>PROFILE: <span id="val-profile">--</span></div>
                 <div>GPU: <span id="val-gpu">--</span></div>
                 <div>PRECISION: <span id="val-precision">--</span></div>
                 <div>FLOCK: <span id="val-flock">--</span></div>
@@ -2041,6 +2044,15 @@
         // bird measured 0.10-0.24 (tools/flock-metrics/coldstart.mjs, 1366x768, Low, against the
         // screen's 3,727-bird pretty count).
         const STARTING_BIRDS = 250;
+        // ?instant=1, for measuring: the whole flock at once. A start goes live with every bird
+        // of its count flying and drawn, no reveal and nothing left to grow, so a run at 18,000
+        // birds is at 18,000 from its first frame where it took twenty seconds to get there. The
+        // frame-rate governor's cap starts at the count too (it still trims a flock the device
+        // cannot fly). The cluster is sized for the whole count (see startupSpawnRadius), but no
+        // larger than the flight box is tall, so a large flock starts more tightly packed than it
+        // flies and spreads out over its first seconds. Moving the bird slider still grows and
+        // shrinks the flock at its usual pace.
+        const INSTANT_FLOCK = STARLINGS_PARAMS.has('instant') && STARLINGS_PARAMS.get('instant') !== '0';
         // While it grows, a cold start is tuned as the flock it is growing into: the count-tuned
         // values (bird size, neighbour radii, speed, turbulence - see updateDynamicParameters) come
         // from its target, not from the birds it has so far, until it reaches that target and the
@@ -5284,6 +5296,30 @@
                     const copied = await copyText(text);
                     debugCopy.textContent = copied ? 'Copied' : 'Copy failed';
                     setTimeout(() => { debugCopy.textContent = 'Copy'; }, 1500);
+                });
+            }
+
+            // Times every pass of a frame on this device (see profileFrames) and writes what it
+            // found in the PROFILE row, where Copy picks it up: the frame as the loop paced it,
+            // then each pass in milliseconds a frame, with how often it ran where that is not
+            // once. No console needed, so a phone can say where its frame goes.
+            const debugProfile = document.getElementById('debug-profile');
+            if (debugProfile) {
+                debugProfile.addEventListener('click', async () => {
+                    const row = document.getElementById('val-profile');
+                    debugProfile.textContent = 'Profiling';
+                    let text = 'not flying, or already profiling';
+                    try {
+                        const p = await profileFrames(PROFILE_BUTTON_FRAMES);
+                        if (p) {
+                            text = `${p.birds} birds, ${p.tier}: paced ${p.paceMs} ms a frame;` +
+                                ` read back, ${p.frameMs} ms, passes ${p.passesMs} ms: ` +
+                                p.passes.filter(r => r.ms > 0).map(r =>
+                                    `${r.pass} ${r.ms}` + (r.calls !== 1 ? ` (${r.calls}x)` : '')).join(', ');
+                        }
+                    } catch (e) { text = 'failed: ' + ((e && e.message) || e); }
+                    if (row) row.textContent = text;
+                    debugProfile.textContent = 'Profile';
                 });
             }
 
@@ -10152,6 +10188,11 @@ ${DEBUG_DISTRACT ? `
         // Radius of the start-up cluster: START_SPACING apart, for the count the flock starts at -
         // the same min(STARTING_BIRDS, frame-rate cap, budget) the step loop jumps the edge to.
         function startupSpawnRadius() {
+            if (INSTANT_FLOCK) {
+                // The whole count (see INSTANT_FLOCK), in a sphere that fits the box's height.
+                const all = Math.max(1, Math.min(MAX_BIRDS, birdBudget()));
+                return Math.min(START_SPACING * Math.cbrt(3 * all / (4 * Math.PI)), BOUNDARY_HEIGHT * 0.45);
+            }
             const n = Math.max(1, Math.min(STARTING_BIRDS, activeBoids, birdBudget()));
             return START_SPACING * Math.cbrt(3 * n / (4 * Math.PI));
         }
@@ -10828,6 +10869,81 @@ ${DEBUG_DISTRACT ? `
             lastScreenFrameTs = ts;
         }
 
+        // --- Frame pacing, measured (starlingsDebug.pacing, the PACING row of ?debug) -------------
+        // How evenly the frames come, which the FPS readout cannot say. That is a trimmed mean of
+        // the time between callbacks: it leaves out the slowest fifth of its frames, and a busy
+        // device bunches its callbacks, a late one followed by an early one, so the fast half of
+        // each pair survives the trim. Measured on a Galaxy S23+ (120 Hz, Adreno 740) on High,
+        // after half an hour of flying: at 18,000 birds the page drew 52 frames a second with
+        // one frame in seven taking twice as long as the rest, and the readout said 60 to 65; at
+        // 21,500, 45 a second with a third of the frames doubled, and the readout said 51 to 59 -
+        // inside the governor's band, so the flock stayed there.
+        // This counts the frames drawn, by their own stamps, in windows of PACING_WINDOW_MS, and
+        // shows the last whole window, so the row holds still for that long: the frames a second;
+        // the usual time between two (the median) and the share that took a quarter longer or a
+        // quarter less than it - frames shown for more or fewer refreshes than the rest, which is
+        // what the eye takes for a lower frame rate; the longest; the physics steps a frame
+        // carried (flight and position passes: none, one, two, three or more); and what the
+        // governor is holding. A window that a profile ran in (see profileFrames) is thrown away:
+        // those frames are slow because they are being timed.
+        const PACING_WINDOW_MS = 10000;
+        const PACING_MAX_FRAMES = 2600;         // ten seconds at 240 Hz, and some
+        const pacingGaps = new Float32Array(PACING_MAX_FRAMES);
+        const pacingSteps = new Uint8Array(PACING_MAX_FRAMES);
+        let pacingCount = 0, pacingFrom = -1, pacingLastTs = -1, pacingLastSteps = 0, pacingStepsSinceDraw = 0;
+        let pacingLast = null;                  // the last whole window, summed up
+        function notePacing(ts) {
+            const gap = pacingLastTs >= 0 ? ts - pacingLastTs : -1;
+            if (gap >= 1000 || gap < 0 || profileRunning) {
+                pacingCount = 0;                // the first frame, a pause, a profile: the window starts again
+                pacingFrom = ts;
+            } else if (pacingCount < PACING_MAX_FRAMES) {
+                pacingGaps[pacingCount] = gap;
+                pacingSteps[pacingCount] = Math.min(3, pacingLastSteps);
+                pacingCount++;
+            }
+            pacingLastTs = ts;
+            pacingLastSteps = pacingStepsSinceDraw;
+            pacingStepsSinceDraw = 0;
+            if (ts - pacingFrom >= PACING_WINDOW_MS && pacingCount > 0) {
+                pacingLast = pacingSummary(ts - pacingFrom);
+                pacingCount = 0;
+                pacingFrom = ts;
+            }
+        }
+        function pacingSummary(ms) {
+            const n = pacingCount, pct = (a, b) => b > 0 ? Math.round(100 * a / b) : null;
+            const sorted = Array.from(pacingGaps.subarray(0, n)).sort((x, y) => x - y);
+            const usual = sorted[n >> 1];
+            const steps = [0, 0, 0, 0];
+            let longer = 0, shorter = 0;
+            for (let i = 0; i < n; i++) {
+                steps[pacingSteps[i]]++;
+                if (pacingGaps[i] > usual * 1.25) longer++;
+                else if (pacingGaps[i] < usual * 0.75) shorter++;
+            }
+            const r1 = (v) => Math.round(v * 10) / 10;
+            return { seconds: r1(ms / 1000), frames: n, framesPerSecond: r1(n * 1000 / ms),
+                     usualMs: r1(usual), longerPct: pct(longer, n), shorterPct: pct(shorter, n),
+                     longestMs: r1(sorted[n - 1]), steps: steps.map(c => pct(c, n)),
+                     readoutFps: displayedFps, birds: Math.round(smoothActiveBoids),
+                     governor: { removesUnder: Math.round(MIN_FPS), addsFrom: Math.round(MAX_FPS),
+                                 cap: Math.round(activeBoids) },
+                     stepHz: r1(1000 / PHYSICS_STEP), at: new Date().toISOString() };
+        }
+        // The last whole window as the PACING row: "10 s to 15:54:08: 52.6 frames/s (readout 60)
+        // | a frame usually 16.7 ms, 14% longer, 0% shorter, longest 33.5 | steps 0/1/2/3+:
+        // 0/73/24/2% | 18000 birds, governor removes under 50, adds from 60, cap 19638".
+        function pacingRowText() {
+            const p = pacingLast;
+            if (!p) return pacingFrom >= 0 ? `measuring, ${PACING_WINDOW_MS / 1000} s at a time` : '--';
+            return `${p.seconds} s to ${p.at.slice(11, 19)}: ${p.framesPerSecond} frames/s (readout ${p.readoutFps})` +
+                ` | a frame usually ${p.usualMs} ms, ${p.longerPct}% longer, ${p.shorterPct}% shorter, longest ${p.longestMs}` +
+                ` | steps 0/1/2/3+: ${p.steps.join('/')}%, ${p.stepHz} a second` +
+                ` | ${p.birds} birds, governor removes under ${p.governor.removesUnder},` +
+                ` adds from ${p.governor.addsFrom}, cap ${p.governor.cap}`;
+        }
+
         let simulationTime = performance.now() * 0.0005;
         // The clock the wings read: the beat phase, the burst-and-pause cycle and the glide-turn
         // lottery. It runs at the sim clock's rate (0.5 per simulated second), so all three follow
@@ -10907,6 +11023,11 @@ ${DEBUG_DISTRACT ? `
             // frame-cost fit. tier is where it ended, tierPick what it stored, cap the flock cap,
             // and software is true where a software renderer sent it straight to Low.
             get deviceProbe()     { return deviceProbeResult; },
+            // How evenly the frames come, over the last whole ten seconds: frames a second, the
+            // usual time between two and the share longer or shorter, the physics steps they
+            // carried, and what the governor is holding (see pacingSummary; null until a window
+            // is whole). The PACING row of ?debug.
+            get pacing()          { return pacingLast; },
             // Where a frame's time goes on this device, pass by pass: a promise of the table
             // (see profileFrames). From a console: console.table((await starlingsDebug.profile()).passes)
             profile: function (frames) { return profileFrames(frames); },
@@ -11989,20 +12110,36 @@ ${DEBUG_DISTRACT ? `
         // the CPU's either way, they add up to about the frame. calls is how often a pass ran in
         // a frame: a slow frame carries several physics steps (see PHYSICS_STEP), and the flight,
         // position and distraction passes run once for each.
+        // How much more, on a phone: a Galaxy S23+ (Adreno 740) on High at 18,000 birds paced a
+        // frame at 16.8 ms and profiled it at 167 - ten times over, its lightest passes about
+        // 1.7 ms each once read back, 40 of them the sort's - and at that pace each frame carried
+        // seven physics steps where it flies with one. So on a GPU the table is for setting one build or one
+        // setting beside another, pass by pass, not for reading a frame off.
         // Its frames are kept from the frame-rate governor (markFrameAsOutlier), so a profile
         // costs no birds. Resolves to null if the flock is not flying or one is already running.
+        // The debug panel's Profile button times PROFILE_BUTTON_FRAMES of them: a second or so
+        // on a desktop, four on that phone.
+        const PROFILE_BUTTON_FRAMES = 24;
         let profileRunning = false;
         function profileFrames(frames) {
             const count = Math.max(2, Math.min(600, Math.round(frames) || 30));
             if (!gpuInitialized || profileRunning || startup) return Promise.resolve(null);
             profileRunning = true;
             const gl = renderer.getContext();
-            const px8 = new Uint8Array(4), px16 = new Uint16Array(4), px32 = new Float32Array(4);
+            const px8 = new Uint8Array(4), px32 = new Float32Array(4);
+            // The pixel is read through GL itself: three's readRenderTargetPixels refuses a target
+            // that is not RGBA, which the water's reflection is not, and that pass then went
+            // untimed with an error in the console for every frame (0.65.0, Medium and up).
             const finish = (target) => {
                 if (!target) { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px8); return; }
+                const framebuffer = renderer.properties.get(target).__webglFramebuffer;
+                if (!framebuffer) return;
+                const was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
                 const type = target.texture.type;
-                renderer.readRenderTargetPixels(target, 0, 0, 1, 1,
-                    type === THREE.FloatType ? px32 : type === THREE.HalfFloatType ? px16 : px8);
+                if (type === THREE.FloatType || type === THREE.HalfFloatType) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px32);
+                else gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px8);
+                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was);
             };
             const drawnInto = (target) => !target ? 'composite to the canvas'
                 : target === birdRenderTarget ? 'birds'
@@ -12110,6 +12247,8 @@ ${DEBUG_DISTRACT ? `
             if (gpuEl && gpuEl.textContent === '--') {
                 gpuEl.textContent = gpuRendererName() || '?';
             }
+            const pacingEl = document.getElementById('val-pacing');
+            if (pacingEl) pacingEl.textContent = pacingRowText();
             const buildEl = document.getElementById('val-build');
             if (buildEl && buildEl.textContent === '--') buildEl.textContent = buildRowText();
             fitDebugPanels();   // the rows' lengths change, and with them whether it scrolls
@@ -12481,6 +12620,7 @@ ${DEBUG_DISTRACT ? `
                             updatePruneBound();
                             gpuCompute.compute();
                             didCompute = true;
+                            pacingStepsSinceDraw++;
                         }
                     }
                 }
@@ -12506,6 +12646,7 @@ ${DEBUG_DISTRACT ? `
                     if (frameTs - lastRenderTime < (n - 0.5) * screenFrameMs) return;
                 }
                 lastRenderTime = frameTs;
+                notePacing(frameTs);
                 // A photo that came after the start gave up waiting for it (PHOTO_WAIT_MS). Until
                 // then the canvas is transparent where it would be, and the page's own copy shows
                 // through: the composite keeps the background's alpha, which is zero.
@@ -12562,7 +12703,12 @@ ${DEBUG_DISTRACT ? `
                             
                             if (currentFpsTime - measurementStartTime >= 3000) {
                                 isMeasuringFPS = false;
-                                setFpsTargets(MEASURED_FPS);
+                                // The peak is meant to be the screen's rate, read while the sky
+                                // is nearly empty. An instant start (?instant=1) reads it with the
+                                // whole flock flying, and a peak of 45 would make 43 the target:
+                                // there it is taken to be the target's own, at the least.
+                                setFpsTargets(INSTANT_FLOCK ? Math.max(MEASURED_FPS, FPS_TARGET_CAP / MAX_FPS_PCT)
+                                                            : MEASURED_FPS);
                             }
                         } else if (!WALLPAPER_MODE) {
                             // Skip FPS-driven bird add/remove in wallpaper mode: the deliberate render
@@ -14018,13 +14164,18 @@ ${DEBUG_DISTRACT ? `
         // now, not on the next rendered frame, or the step that flies it would fly the zero-bird
         // values (twice the size, a hundredth of the spacing).
         function spawnStartingFlock(effectiveTarget) {
-            const startCount = Math.min(STARTING_BIRDS, effectiveTarget);
+            if (INSTANT_FLOCK) {
+                // The whole flock, drawn from its first frame (see INSTANT_FLOCK).
+                activeBoids = Math.max(activeBoids, Math.min(MAX_BIRDS, Math.round(birdBudget())));
+                effectiveTarget = Math.min(activeBoids, birdBudget());
+            }
+            const startCount = INSTANT_FLOCK ? effectiveTarget : Math.min(STARTING_BIRDS, effectiveTarget);
             smoothActiveBoids = startCount;
             smoothFadeWindow = 0;
-            startRevealCount = startCount;
+            startRevealCount = INSTANT_FLOCK ? 0 : startCount;
             const revealRate = startCount / (START_REVEAL_SECONDS - START_REVEAL_BIRD_FADE);
-            startRevealBand = revealRate * START_REVEAL_BIRD_FADE;
-            startRevealEdge = 0;
+            startRevealBand = INSTANT_FLOCK ? 1.0 : revealRate * START_REVEAL_BIRD_FADE;
+            startRevealEdge = INSTANT_FLOCK ? REVEAL_DONE : 0;
             startRevealClock = 0;
             startTuneTarget = effectiveTarget > startCount ? effectiveTarget : 0;
             sortSeedActive = -1;
