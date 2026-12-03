@@ -822,6 +822,7 @@
                 <div id="val-about-ua" class="debug-about">--</div>
                 <div id="val-about-screen" class="debug-about">--</div>
                 <div id="val-about-fps" class="debug-about">--</div>
+                <div id="val-about-gpuloss" class="debug-about">--</div>
                 <div>BIRD_SIZE: <span id="val-bird-size">--</span></div>
                 <div>SEP_DIST_SQ: <span id="val-sep-dist">--</span></div>
                 <div>COH_DIST_SQ: <span id="val-coh-dist">--</span></div>
@@ -1386,8 +1387,58 @@
             return QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(rec.tier), QUALITY_ORDER.indexOf(DEFAULT_QUALITY))];
         }
 
+        // --- A lost GPU context, remembered (see noteGpuLoss) ---
+        // A driver that gives up - out of memory, a shader it cannot build, a reset - takes the
+        // WebGL context with it: the canvas goes clear, and the page's own copy of the photo is
+        // all that is left, with no birds. The browser hands some contexts back (see the
+        // webglcontextrestored handler); one it blames on the page it does not, and an Android
+        // WebView blinks white as it rebuilds its own. So the page looks after itself: a context
+        // not back within GPU_LOSS_RESTORE_MS is a reload, and what was running when it went is
+        // kept here, so that the next start does less of it:
+        //   - lost while another tier's shader was compiling in the background (see
+        //     stepTierWarm): no more of those on this device (noWarm);
+        //   - lost again within GPU_LOSS_LOOP_MS of the last: a loop, and each turn of it takes a
+        //     tier off the top (maxTier), down to Low;
+        //   - GPU_LOSS_MAX in a row: the reloads stop, and the photo stays.
+        // The count starts again once a flock has flown GPU_LOSS_STABLE_MS; noWarm and maxTier
+        // stay until the reset button (see recalibrate). ?debug shows the record, and the
+        // console (logcat, on Android) has a line for every loss.
+        const GPU_LOSS_STORAGE_KEY = 'starlings_gpu_loss';
+        const GPU_LOSS_RESTORE_MS = 6000;   // the browser's own restore comes within a second or two, or not at all
+        const GPU_LOSS_LOOP_MS = 120000;
+        const GPU_LOSS_STABLE_MS = 60000;
+        const GPU_LOSS_MAX = 5;
+        // Where the browser has shut WebGL to the page after a loss (Chromium does, for about
+        // two minutes): the waits before each reload that asks again, in seconds.
+        const GPU_LOSS_RETRY_S = [5, 15, 30, 60, 60];
+        const GPU_LOSS_RETRY_KEY = 'starlings_gpu_retry';
+        let gpuLoss = (() => {
+            try {
+                const rec = JSON.parse(localStorage.getItem(GPU_LOSS_STORAGE_KEY) || 'null');
+                if (!rec || typeof rec !== 'object') return null;
+                if (!(Date.now() - rec.at < GPU_LOSS_LOOP_MS)) rec.n = 0;   // long ago: not a loop
+                if (rec.maxTier && !QUALITY_MODES[rec.maxTier]) delete rec.maxTier;
+                return rec;
+            } catch (e) { return null; } // localStorage may be unavailable, or hold something else
+        })();
+        function storeGpuLoss() {
+            try {
+                if (gpuLoss) localStorage.setItem(GPU_LOSS_STORAGE_KEY, JSON.stringify(gpuLoss));
+                else localStorage.removeItem(GPU_LOSS_STORAGE_KEY);
+            } catch (e) { /* not stored: this page still knows */ }
+        }
+        function gpuLossText() {
+            const g = gpuLoss;
+            if (!g) return 'gpu context: never lost';
+            return `gpu context lost ${g.total || 1}x, last ${new Date(g.at).toISOString()} during ${g.phase} ` +
+                   `(${g.tier}, ${g.birds} birds, ${g.liveS}s live); ${g.n} in a row` +
+                   (g.noWarm ? ', background compiles off' : '') + (g.maxTier ? `, tier capped at ${g.maxTier}` : '');
+        }
+        if (gpuLoss) console.log('[Starlings] ' + gpuLossText());
+
         // Active mode: ?quality= (passed by the wallpaper) > saved preference > the probe's pick >
-        // default, then one tier down if the wallpaper is in power-save mode. QUALITY_SOURCE says
+        // default, then one tier down if the wallpaper is in power-save mode - and never above
+        // the tier a loop of lost GPU contexts left standing (see gpuLoss), but for the URL's. QUALITY_SOURCE says
         // which of those won: 'url', 'user', 'auto' or 'default'. Both are live: the quality
         // buttons, the TV remote and the device probe switch the tier on the running page (see
         // switchQuality), and so is every value below that is read from Q.
@@ -1396,13 +1447,17 @@
             const chosen = (() => {
                 const fromUrl = STARLINGS_PARAMS.get('quality');
                 if (fromUrl && QUALITY_MODES[fromUrl]) { QUALITY_SOURCE = 'url'; return fromUrl; }
-                try {
-                    const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
-                    if (saved && QUALITY_MODES[saved]) { QUALITY_SOURCE = 'user'; return saved; }
-                } catch (e) { /* localStorage may be unavailable */ }
-                const auto = DEVICE_PROBE ? readAutoQuality() : null;
-                if (auto) { QUALITY_SOURCE = 'auto'; return auto; }
-                return DEFAULT_QUALITY;
+                const pick = (() => {
+                    try {
+                        const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
+                        if (saved && QUALITY_MODES[saved]) { QUALITY_SOURCE = 'user'; return saved; }
+                    } catch (e) { /* localStorage may be unavailable */ }
+                    const auto = DEVICE_PROBE ? readAutoQuality() : null;
+                    if (auto) { QUALITY_SOURCE = 'auto'; return auto; }
+                    return DEFAULT_QUALITY;
+                })();
+                const cap = gpuLoss && gpuLoss.maxTier;
+                return cap ? QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(pick), QUALITY_ORDER.indexOf(cap))] : pick;
             })();
             if (!POWER_SAVE) return chosen;
             // Floored at Low: Low is already the austere end and has nowhere sensible to go.
@@ -10334,6 +10389,7 @@ ${DEBUG_DISTRACT ? `
 
             renderer.domElement.addEventListener('webglcontextlost', (event) => {
                 event.preventDefault();
+                noteGpuLoss();      // first: it reads what was running
                 isPaused = true;
                 gpuInitialized = false;
                 // A start or a probe cut off mid-way is let go: what it holds belongs to the lost
@@ -10355,6 +10411,9 @@ ${DEBUG_DISTRACT ? `
 
             renderer.domElement.addEventListener('webglcontextrestored', () => {
                 console.log("WebGL Context Restored");
+                if (gpuLossTimer) { clearTimeout(gpuLossTimer); gpuLossTimer = null; }
+                // A loop of losses starts clean, on the tier it has come down to (see gpuLoss).
+                if (gpuLoss && gpuLoss.n >= 2) { reloadAfterGpuLoss(); return; }
                 // Re-initialize water reflector as it has its own render targets
                 if (waterReflector) {
                     scene.remove(waterReflector);
@@ -10700,6 +10759,70 @@ ${DEBUG_DISTRACT ? `
                 cancelAnimationFrame(animationFrameId);
                 animationFrameId = null;
             }
+        }
+
+        // What a lost context leaves for the next start (see gpuLoss), and the wait for the
+        // browser to hand it back. A context taken from a page nobody is looking at - Android
+        // reclaims a background app's - is no fault of anything the page was drawing, and counts
+        // for nothing.
+        let gpuLossTimer = null;
+        let gpuLiveAt = -1;         // when the flock last went live; -1 before
+        function noteGpuLoss() {
+            const now = performance.now();
+            const hidden = nativeVisible !== null ? !nativeVisible : document.hidden;
+            if (!isPaused && !hidden) {
+                const stepName = startup && startup.steps[startup.i] ? startup.steps[startup.i][0] : 'go-live';
+                const phase = deviceProbeState ? 'probe'
+                            : startup ? 'start:' + stepName
+                            : qualitySwitch ? 'switch:' + qualitySwitch.tier
+                            : (tierWarmJob || now - tierWarmBusyAt < 2000) ? 'warm'
+                            : 'live';
+                const prev = gpuLoss || {};
+                const n = (prev.n || 0) + 1;
+                gpuLoss = { at: Date.now(), n, total: (prev.total || 0) + 1, phase, tier: QUALITY,
+                            birds: Math.round(smoothActiveBoids),
+                            liveS: gpuLiveAt < 0 || startup ? 0 : Math.round((now - gpuLiveAt) / 1000) };
+                if (prev.noWarm || phase === 'warm') gpuLoss.noWarm = true;
+                let cap = prev.maxTier ? QUALITY_ORDER.indexOf(prev.maxTier) : QUALITY_ORDER.length - 1;
+                if (n >= 2) cap = Math.max(0, Math.min(cap, QUALITY_ORDER.indexOf(QUALITY)) - 1);
+                if (cap < QUALITY_ORDER.length - 1) gpuLoss.maxTier = QUALITY_ORDER[cap];
+                storeGpuLoss();
+                console.warn('[Starlings] ' + gpuLossText());
+            }
+            if (gpuLossTimer) clearTimeout(gpuLossTimer);
+            gpuLossTimer = setTimeout(awaitGpuRestore, GPU_LOSS_RESTORE_MS);
+        }
+
+        // The context has not come back by itself. Hidden, the browser may only be waiting for
+        // the page to be seen again; in sight, it is not coming.
+        function awaitGpuRestore() {
+            gpuLossTimer = null;
+            if (!renderer || !renderer.getContext().isContextLost()) return;
+            const hidden = nativeVisible !== null ? !nativeVisible : document.hidden;
+            if (hidden) { gpuLossTimer = setTimeout(awaitGpuRestore, 1000); return; }
+            reloadAfterGpuLoss();
+        }
+
+        function reloadAfterGpuLoss() {
+            if (gpuLoss && gpuLoss.n >= GPU_LOSS_MAX) {
+                console.warn('[Starlings] GPU context lost ' + gpuLoss.n + ' times in a row; not starting again.');
+                return;
+            }
+            location.reload();
+        }
+
+        // The page could not start. If a context was lost a moment ago the browser may have shut
+        // WebGL to the page for a while: asks again, by a reload, after each of GPU_LOSS_RETRY_S.
+        // True if one is on its way.
+        function retryAfterGpuLoss() {
+            if (!gpuLoss || Date.now() - gpuLoss.at > 5 * 60000) return false;
+            try {
+                const tries = parseInt(sessionStorage.getItem(GPU_LOSS_RETRY_KEY) || '0', 10) || 0;
+                if (tries >= GPU_LOSS_RETRY_S.length) return false;
+                sessionStorage.setItem(GPU_LOSS_RETRY_KEY, String(tries + 1));
+                setTimeout(() => location.reload(), GPU_LOSS_RETRY_S[tries] * 1000);
+                return true;
+            } catch (e) { return false; }   // no sessionStorage to count in: no loop of reloads
         }
 
         function resetSimulationState() {
@@ -12096,6 +12219,7 @@ ${DEBUG_DISTRACT ? `
                                     `window ${window.innerWidth}x${window.innerHeight}`);
             const fps = document.getElementById('fps-counter');
             set('val-about-fps', fps ? fps.textContent.replace(/\s+/g, ' ').trim() : '--');
+            set('val-about-gpuloss', gpuLossText());
         }
         // --- Where a frame's time goes, on this device (starlingsDebug.profile) ----------------
         // Times every pass of `frames` frames of the running page, each by the clock around it:
@@ -12340,7 +12464,14 @@ ${DEBUG_DISTRACT ? `
                     goLiveFadeMs = -1;
                 }
                 // The other tiers' flight shaders, built in the background (see stepTierWarm).
-                if (QUALITY_UI && gpuInitialized && !qualitySwitch && !isMeasuringFPS) stepTierWarm(now);
+                if (TIER_WARM && gpuInitialized && !qualitySwitch && !isMeasuringFPS &&
+                    !(gpuLoss && (gpuLoss.noWarm || gpuLoss.n > 0))) stepTierWarm(now);
+                // A flock that has flown this long ends a run of lost contexts (see gpuLoss).
+                if (gpuLoss && gpuLoss.n > 0 && now - gpuLiveAt > GPU_LOSS_STABLE_MS) {
+                    gpuLoss.n = 0;
+                    storeGpuLoss();
+                    try { sessionStorage.removeItem(GPU_LOSS_RETRY_KEY); } catch (e) { /* none kept */ }
+                }
 
                 physicsAccumulator += frameDelta;
 
@@ -13241,6 +13372,11 @@ ${DEBUG_DISTRACT ? `
         // birds for the frames drawn while it compiles. The passes only some tiers draw (the
         // water, the sun maps, the trail) still build at the first switch that needs them: they
         // compile through three, which waits for the driver.
+        // Not on a TV: its tiers are a remote's Up and Down away, seldom pressed, and a TV's
+        // driver is the one least to be trusted with a large shader compiled behind a frame it is
+        // drawing - a Google TV Streamer lost its context about when the first of these began.
+        // Nor on a device that has lost a context to one (see gpuLoss).
+        const TIER_WARM = QUALITY_UI && !IS_TV;
         const TIER_WARM_MAX_MS = 30000;     // a compile not done by then is given up on (a switch gives up at 10 s)
         let tierWarmJob = null;             // the compile in flight, or null
         let tierWarmPending = null;         // the tiers still to look at; null until the first look
@@ -14150,6 +14286,7 @@ ${DEBUG_DISTRACT ? `
                 const t = performance.now();
                 goLiveFadeMs = hideLoading();
                 birdFadeInAfter = t + goLiveFadeMs;     // until the next frame (see animate)
+                gpuLiveAt = t;
                 lastFrameTime = t;
                 physicsAccumulator = 0;
                 markFrameAsOutlier();
@@ -14204,6 +14341,8 @@ ${DEBUG_DISTRACT ? `
                 localStorage.removeItem(QUALITY_STORAGE_KEY);
                 localStorage.removeItem(QUALITY_AUTO_STORAGE_KEY);
             } catch (e) { /* nothing stored, nothing to forget */ }
+            gpuLoss = null;                 // and what a lost context left behind (see gpuLoss)
+            storeGpuLoss();
             QUALITY_SOURCE = 'default';
             if (qualitySwitch && qualitySwitch.precompile) endShaderPrecompile(qualitySwitch.precompile);
             qualitySwitch = null;
@@ -14582,6 +14721,7 @@ ${DEBUG_DISTRACT ? `
             } catch (e) {
                 console.error(e);
                 hideLoading();
+                if (!isWebGLAvailable() && retryAfterGpuLoss()) return;     // the photo, until it is back
                 showFpsCounterMessage(isWebGLAvailable() ? "Crash: " + e.message :
                     "WebGL is not supported or context was lost. Please refresh the page or restart your browser.");
             }
