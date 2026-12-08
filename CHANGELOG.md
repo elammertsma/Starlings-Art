@@ -28,7 +28,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   governor's floor follows the peak it measured, so a device that never drew faster than 20 fps
   kept adding birds until it fell to 14.
 - A device that lost its context while the flock was growing starts its next flocks capped at 75%
-  of the count it had reached, until the bird count is moved by hand.
+  of the count it had reached, and never under the 250 a flock starts with, until the bird count
+  is moved by hand.
 
 ### Changed
 

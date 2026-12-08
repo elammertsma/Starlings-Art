@@ -1404,7 +1404,8 @@
         //     tier off the top (maxTier), down to Low;
         //   - lost while the device probe was timing a tier: that tier is off the top at once;
         //   - lost while the flock was growing: the next flocks stop at GPU_LOSS_BIRDS of the
-        //     count it had reached (maxBirds), until the visitor asks for more;
+        //     count it had reached (maxBirds) - never under STARTING_BIRDS, below which the
+        //     birds no longer flock - until the visitor asks for more;
         //   - GPU_LOSS_MAX in a row: the reloads stop, and the photo stays.
         // The count starts again once a flock has flown GPU_LOSS_STABLE_MS; noWarm and maxTier
         // stay until the reset button (see recalibrate). ?debug shows the record, and the
@@ -1415,7 +1416,6 @@
         const GPU_LOSS_STABLE_MS = 60000;
         const GPU_LOSS_MAX = 5;
         const GPU_LOSS_BIRDS = 0.75;
-        const GPU_LOSS_BIRDS_FLOOR = 100;
         let gpuBirdCapLifted = false;       // the visitor has moved the bird count since
         // Where the browser has shut WebGL to the page after a loss (Chromium does, for about
         // two minutes): the waits before each reload that asks again, in seconds.
@@ -10823,7 +10823,7 @@ ${DEBUG_DISTRACT ? `
                 if (cap < QUALITY_ORDER.length - 1) gpuLoss.maxTier = QUALITY_ORDER[cap];
                 let birds = prev.maxBirds || Infinity;
                 if (phase === 'live' && window.isSpawningState && gpuLoss.birds > 0) {
-                    birds = Math.min(birds, Math.max(GPU_LOSS_BIRDS_FLOOR, Math.floor(gpuLoss.birds * GPU_LOSS_BIRDS)));
+                    birds = Math.min(birds, Math.max(STARTING_BIRDS, Math.floor(gpuLoss.birds * GPU_LOSS_BIRDS)));
                 }
                 if (birds < Infinity) gpuLoss.maxBirds = birds;
                 storeGpuLoss();
