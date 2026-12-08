@@ -23,8 +23,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   stop. The cap stays until the reset button; the count starts again once a flock has flown for a
   minute.
 
+- The flock stops growing as soon as the frame rate is under 30: one half-second window of the
+  governor's own reading (the trimmed mean) brings the cap down to the birds already flying. The
+  governor's floor follows the peak it measured, so a device that never drew faster than 20 fps
+  kept adding birds until it fell to 14.
+- A device that lost its context while the flock was growing starts its next flocks capped at 75%
+  of the count it had reached, until the bird count is moved by hand.
+
 ### Changed
 
+- The device probe climbs instead of stepping down. A first run opens on Low and times each tier
+  in turn, up to the platform's default; it stops at the first tier that only just fits (over 95%
+  of the frame budget), which it keeps, or that does not fit, which sends it back to the tier
+  below. Nothing heavier is tried after either. Before, a first run started on the platform's
+  default tier, the heaviest frame the page draws, and stepped down. A capable device now times up
+  to four tiers on its first run where it timed one, so that run's loading bar is longer. Every
+  device decides again (probe version 9).
+- A context lost while the probe is timing a tier takes that tier off the top at once.
 - The other tiers' flight shaders are no longer compiled in the background on a TV, nor on a
   device that lost its context during one of those compiles. They began 3 seconds after the flock
   went live, which is about when the Streamer lost its context. A first tier switch there compiles

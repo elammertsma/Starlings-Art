@@ -155,14 +155,14 @@ and their lighter tiers deliberately do not cost what the page's DEVICE_PROBE_TI
 
 | scenario | screen | tiers it timed (each step a live switch) | the pretty flock on the final tier |
 |---|---|---|---|
-| fast-desktop | 1920x1080 | Ultra | 5,023 birds in 2.5 ms |
-| mid-laptop | 1920x1080 | Ultra | 5,023 birds in 10.0 ms |
-| old-laptop | 1366x768 | Ultra | 2,541 birds in 14.4 ms |
-| chromebook | 1366x768 | Ultra -> High | 2,541 birds in 17.7 ms |
-| budget-phone | 360x800 @2 | High -> Medium | 2,512 birds in 15.6 ms |
+| fast-desktop | 1920x1080 | Low -> Medium -> High -> Ultra | 5,023 birds in 2.5 ms |
+| mid-laptop | 1920x1080 | Low -> Medium -> High -> Ultra | 5,023 birds in 10.0 ms |
+| old-laptop | 1366x768 | Low -> Medium -> High -> Ultra | 2,541 birds in 14.4 ms |
+| chromebook | 1366x768 | Low -> Medium -> High -> Ultra, back to High | 2,541 birds in 17.7 ms |
+| budget-phone | 360x800 @2 | Low -> Medium -> High, back to Medium | 2,512 birds in 15.6 ms |
 | software-gl | 1366x768 | Low | 2,033 birds in 113 ms: the flock is capped at 250 (`MIN_BIRDS`) |
 
-A software renderer does not step down: the page sends it straight to Low (`softwareRenderer()`), so
+A software renderer does not climb: the page keeps it on Low (`softwareRenderer()`), so
 Low is the only tier it times. This harness is itself a software renderer, so the tool patches that
 test per scenario - true for `software-gl`, false for the rest.
 
