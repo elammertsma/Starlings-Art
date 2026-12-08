@@ -22,6 +22,10 @@ export const HARNESS_PATCHES = [
   // readback, and a render is skipped until __renderIntervalMs of virtual time has passed.
   ["if (RENDER_MIN_INTERVAL > 0) {",
    "if (sortWorkPending && window.__harnessSortEarly) { runSortPasses(); sortWorkPending = false; }\n                if (window.__harnessSortEarly) updateDynamicParameters();\n                if (window.__renderIntervalMs > 0 && (frameTs - lastRenderTime) < window.__renderIntervalMs - 1) return;\n                if (RENDER_MIN_INTERVAL > 0) {"],
+  // The flock stops growing under 30 fps (GROW_MIN_FPS), and software GL draws slower than that
+  // by the wall clock, which is the clock the page reads its frame rate off: the harness's
+  // flocks would stop wherever they had got to.
+  [/const GROW_MIN_FPS\s*=\s*[^;]+;/, "const GROW_MIN_FPS = 0;"],
 ];
 
 // A constant knob: K('NAME', 'new value'). Matched by NAME, not by its current value, so

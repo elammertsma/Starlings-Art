@@ -9,6 +9,46 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.65.5] - 2026-12-03
+
+### Fixed
+
+- A lost GPU context no longer leaves the photo with no birds. On a Google TV Streamer the flock
+  flew for a few seconds, the screen blinked white and only the backdrop was left: the driver had
+  dropped the WebGL context and the browser did not hand it back. A context not restored within
+  6 seconds now reloads the page; if the browser refuses WebGL right after a loss, the page asks
+  again after 5, 15, 30, 60 and 60 seconds.
+- A device that keeps losing its context steps down instead of looping: each loss within two
+  minutes of the last takes a tier off the top, down to Low, and after five in a row the reloads
+  stop. The cap stays until the reset button; the count starts again once a flock has flown for a
+  minute.
+
+- The flock stops growing as soon as the frame rate is under 30: one half-second window of the
+  governor's own reading (the trimmed mean) brings the cap down to the birds already flying. The
+  governor's floor follows the peak it measured, so a device that never drew faster than 20 fps
+  kept adding birds until it fell to 14.
+- A device that lost its context while the flock was growing starts its next flocks capped at 75%
+  of the count it had reached, and never under the 250 a flock starts with, until the bird count
+  is moved by hand.
+
+### Changed
+
+- The device probe climbs instead of stepping down. A first run opens on Low and times each tier
+  in turn, up to the platform's default; it stops at the first tier that only just fits (over 95%
+  of the frame budget), which it keeps, or that does not fit, which sends it back to the tier
+  below. Nothing heavier is tried after either. Before, a first run started on the platform's
+  default tier, the heaviest frame the page draws, and stepped down. A capable device now times up
+  to four tiers on its first run where it timed one, so that run's loading bar is longer. Every
+  device decides again (probe version 9).
+- A context lost while the probe is timing a tier takes that tier off the top at once.
+- The other tiers' flight shaders are no longer compiled in the background on a TV, nor on a
+  device that lost its context during one of those compiles. They began 3 seconds after the flock
+  went live, which is about when the Streamer lost its context. A first tier switch there compiles
+  its shader at the switch.
+- Every lost context is logged to the console (logcat, on Android) with what was running: the
+  start-up step, the probe, a tier switch, a background compile or plain flight, with the tier,
+  the bird count and the seconds since the flock went live. `?debug` shows the last one.
+
 ## [0.65.4] - 2026-12-01
 
 ### Fixed
@@ -587,6 +627,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.65.5]: https://github.com/elammertsma/Starlings-Art/pull/97
 [0.65.3]: https://github.com/elammertsma/Starlings-Art/pull/92
 [0.65.2]: https://github.com/elammertsma/Starlings-Art/pull/93
 [0.65.0]: https://github.com/elammertsma/Starlings-Art/pull/90
