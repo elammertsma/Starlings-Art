@@ -57,9 +57,9 @@ plugin block (`compileSdkVersion` / `targetSdkVersion` / `buildToolsVersion`) �
 the only place to edit it. `expo prebuild` copies the values into
 `android/gradle.properties`, which is generated and must not be hand-edited.
 
-Currently **API 36**. Raising it needs the matching platform and build-tools installed in
-the Android SDK, and Gradle will warn that the React Native-pinned Android Gradle plugin
-(8.6.0) was only tested up to `compileSdk 35` — that warning is expected and harmless.
+Currently **target API 36, compile API 37** (Expo SDK 58 libraries require compiling
+against API 37). Raising either needs the matching platform and build-tools installed in
+the Android SDK.
 
 Run `npm run verify:android` after a release build to read the level back out of the
 merged manifest, which is what Play actually inspects.
@@ -68,17 +68,23 @@ merged manifest, which is what Play actually inspects.
 
 Play delivers an AAB **per device ABI**, so the number that matters is the per-device
 download in the Play Console — not the size of the `.aab` file, which contains all four
-architectures at once. For an `arm64-v8a` device the payload breaks down roughly as:
+architectures at once. For an `arm64-v8a` `xxhdpi` device the payload breaks down roughly as
+(zip-compressed download / installed, measured on 0.65.4):
 
-| Part | Size | Notes |
+| Part | Download / installed | Notes |
 |---|---|---|
-| React Native + Hermes native libs | ~10.9 MB | `libreactnative.so` alone is 6.4 MB; stored uncompressed |
-| `classes.dex` | ~3 MB | shrunk by R8 — see below |
-| `assets/` (HTML, `vendor/`, photo, icons) | ~0.9 MB | the whole simulation |
-| icons, splash, resources | ~0.5 MB | |
+| React Native + Hermes native libs | 4.2 / 13.4 MB | `libreactnative.so` alone is 6.4 MB installed; stored uncompressed |
+| `classes.dex` | 2.2 / 5.3 MB | shrunk by R8 — see below |
+| `assets/` (HTML, `vendor/`, photos, icons, JS bundle) | 2.1 / 3.8 MB | the whole simulation |
+| icons, splash, resources | 1.2 / 1.9 MB | |
 
-The simulation is the *small* part; the React Native runtime dominates. Two things keep
-it from getting worse:
+That is about 9.7 MB to download and 24 MB installed. The simulation is the *small* part; the
+React Native runtime dominates. Three things keep it from getting worse:
+
+- **`prebuild:android` runs `expo prebuild --clean`.** The `withLiveWallpaper` plugin and React
+  Native's bundle step only add files to `android/` and never remove them. Without `--clean`,
+  photos, scripts and an old copy of the page from earlier builds stayed in `android/` and
+  shipped in every release, about 5 MB of the download.
 
 - **R8** is on for release builds (`enableProguardInReleaseBuilds` in [`app.json`](../app.json)),
   with a keep rule for `com.starlings.app.**` because the live wallpaper's classes are
@@ -183,9 +189,10 @@ The [`withAndroidRelease`](../plugins/withAndroidRelease.js) config plugin re-wi
 the regenerated `android/` folder never needs manual edits. If the properties are absent (e.g. CI
 without secrets), the release build falls back to debug signing instead of failing.
 
-> Because all native config is now reapplied by config plugins, `android/` is fully disposable —
-> `npx expo prebuild -p android --clean` is safe to run anytime and re-derives signing, the
-> SDK/Kotlin versions, the permission set, and the vendored offline assets.
+> Because all native config is reapplied by config plugins, `android/` is fully disposable, and
+> `npm run prebuild:android` deletes and regenerates it with `--clean` on every run. That
+> re-derives signing, the SDK/Kotlin versions, the permission set, and the vendored offline assets.
+> With uncommitted changes in the repo, an interactive terminal first asks whether to continue.
 
 ## Testing and inspection
 
@@ -213,9 +220,26 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
+| `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
 | `?wallpaper`, `?powersave` | The page as a wallpaper: set by the Android wallpaper engine, or by a site that has the starlings as its background (unleashing.tech's iframe uses `?wallpaper=1`). On the web it shows `© Eric Lammertsma` bottom right, linking to starlingsart.com. The settings' copy button (above the balance) copies one with the view's quality, flock and speed. See "The wallpaper" below. `?powersave` is the engine's alone. |
+
+### Measuring on a device
+
+Two parts of the `?debug` panel say how a device is doing, and Copy picks both up, so a phone can
+report without a console:
+
+- **PACING** sums up the last whole ten seconds by the frames' own stamps: the frames a second as
+  drawn, the usual time between two, the share of frames that took a quarter longer or shorter, the
+  longest, the physics steps a frame carried, and what the frame-rate governor is holding. The FPS
+  readout is a trimmed mean and can read 60 while one frame in seven takes twice as long.
+- **Profile** (the button beside Copy) times every pass of the frame for a few seconds and writes
+  the PROFILE row. The flock stutters while it runs. On a GPU every pass it reads back costs far
+  more than the pass itself (ten times the frame on a Galaxy S23+), so use it to set one build or
+  one setting beside another, not to read off what a frame costs.
+
+`?instant=1` skips the twenty seconds a large flock takes to grow.
 
 ### Scenes
 
@@ -251,6 +275,25 @@ in force's values in `SCENES`. **Copy scene**
 puts the values on the clipboard as a `SCENES` entry to paste over the old one; **Reset** goes back to it.
 From the console: `starlingsDebug.sceneChoice` for the scene, why it was chosen (`url`, `user` or
 `default`) and its values, and `starlingsDebug.tuneScene({ water: { tilt: 9 } })` for what a slider does.
+
+**Wireframes.** The tuning panel's first section, shut until it is clicked, has a checkbox for each
+thing a scene is tuned against, drawn as lines over the photo from the values in force:
+
+| Checkbox | Draws |
+| --- | --- |
+| Water plane | The plane the reflections are drawn on, as a cyan grid. It follows the Water sliders as they move, and shows on Low too, which has no water. |
+| Flight box | The box the flock is held in, in green, as the flight shader has it. It resizes with the window. |
+| Sun | Where the light comes from, as a yellow ball. |
+| Flock targets | The two points the flock is drawn to, red and blue, as they travel. Their orbit runs outside the flight box, so each is in view for only part of a lap. |
+| Turbulence | The turbulence field's turning, as a faint ball with its axes. |
+
+They are drawn under the birds and kept out of the water's reflection. From the console:
+`starlingsDebug.wireframes` for which are on and `starlingsDebug.setWireframe('water', true)` for what a
+checkbox does. `DEBUG_WATER`, `DEBUG_SUN`, `DEBUG_TARGETS` and `DEBUG_TURBULENCE_BALL` in
+`starlings_gpu.html` choose which start ticked.
+
+Both `?debug` panels stop short of the bottom of the window and scroll inside it (`fitDebugPanels`), so
+every row can be reached on a phone or in a short window.
 
 ### The start, and the device probe
 

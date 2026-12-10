@@ -9,6 +9,197 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-10
+
+### Changed
+
+- Birds no longer fly through straight up or straight down. The pitch command fades out between
+  45 and 62 degrees for the part that steepens the flight path, and a bird that has to reverse
+  turns instead of looping (`PITCH_SOFT_DEG`, `PITCH_MAX_DEG`).
+- The upstroke folds and opens smoothly. The fold's window in stroke phase was `pow(cos, 0.6)`,
+  which starts and ends with an infinite slope, so the hand whipped back at the bottom of the
+  stroke and forward again at the top (`FLAP_FLEX_HOLD`, `FLAP_FLEX_HALF`).
+- Less of the upstroke fold is backward sweep and more is droop at the wrist: hand sweep 50 to 34
+  degrees, arm sweep 18 to 10, wrist droop 40 to 52, with the span ratio held at 0.41. Seen from
+  the side the wingtip's loop is 0.36 as wide as it is tall, down from 0.48 to 0.53; measured
+  birds are 0.32 to 0.56.
+- Whether a bird is flapping is now eased over 0.2 s, about two wingbeats, so a beat grows and
+  dies away. The flap decision moved into one GLSL function shared by the velocity and pose
+  shaders (`flapDrive`), and `velocity.w` carries the eased value in place of the calm field.
+
+### Fixed
+
+- Birds snapping to a new attitude in one frame, most visibly when chased. A bird crossing the
+  vertical was drawn rolled 180 degrees on the far side. Measured over every physics step, the
+  largest single-step rotation fell from 180 to 24 degrees, and steps faster than 600 degrees a
+  second from 0.39 to 0.03 per bird per second when chased.
+- Wings stopping dead or bursting into a full beat. Beat-depth swings of more than half within
+  0.1 s fell from 0.34 per bird per second to none.
+
+## [0.67.0] - 2026-12-10
+
+### Changed
+
+- Bank reversals are now torque-limited. A bird rolling from one side straight over to the other
+  takes about 1.4x as long as a roll-in from level and peaks at about 1.4x its roll rate, as a
+  fixed roll acceleration predicts. Before, a reversal snapped over at twice the roll rate of any
+  other bank (`BANK_REVERSAL_TORQUE`).
+
+### Fixed
+
+- Wings no longer snap between flapping and a full glide. The glide used a raw one-bit "barely
+  steering" flag that flipped several times a second; it is now a field eased over 0.2 s like the
+  flare.
+- The wing pose's ease no longer speeds up in slow motion. It moved at least one level per physics
+  step, so at 0.1x it ran about twice as fast as intended and followed step-to-step noise.
+  Measured at 0.1x, beat-depth swings of more than half within 0.1 s fell from 2.4 to 0.4 per
+  bird per second of flight, level with 1.0x (0.6 to 0.3).
+- The speed slider now slows every part of the flight evenly. The per-step turn limit and the
+  small velocity jitter were set per physics step, not per unit of sim time, so a slowed flock
+  could turn tighter than the same flock at full speed. No change at 1.0x.
+
+## [0.66.0] - 2026-12-10
+
+### Changed
+
+- Upgraded Expo from SDK 52 to SDK 58, with React Native 0.88.2, React 19.3 and
+  `react-native-webview` 14.0.1. Android now compiles against API 37 with Kotlin 2.2.0
+  (`app.json`); the target API level stays 36. The debug APK script bundles JavaScript with
+  `npx expo export:embed` in place of `npx react-native bundle`.
+- Adjusted the app code to the new APIs: `htmlSource.ios.ts` imports `expo-file-system/legacy`,
+  `App.tsx` drops the `StatusBar` props React Native removed, and `LiveWallpaperModule.kt` reads
+  the current activity from `reactContext`.
+
+### Fixed
+
+- `npm audit` now reports 0 vulnerabilities (61 before). Besides the upgrade, `overrides` in
+  `package.json` pin `postcss`, `@xmldom/xmldom`, `glob` and `minimatch` to patched versions.
+  `@react-native-community/cli` is removed from `devDependencies` because no script uses it.
+  None of these packages are part of the website.
+
+## [0.65.6] - 2026-12-10
+
+### Fixed
+
+- The local preview server (`scripts/serve-web.js`, used by `npm run web`) no longer serves files
+  outside `dist/`. An encoded `../` in the URL could read any file on the computer, and the server
+  answered other devices on the network. It now serves only files inside `dist/` and listens on
+  `localhost` only.
+
+## [0.65.5] - 2026-12-03
+
+### Fixed
+
+- A lost GPU context no longer leaves the photo with no birds. On a Google TV Streamer the flock
+  flew for a few seconds, the screen blinked white and only the backdrop was left: the driver had
+  dropped the WebGL context and the browser did not hand it back. A context not restored within
+  6 seconds now reloads the page; if the browser refuses WebGL right after a loss, the page asks
+  again after 5, 15, 30, 60 and 60 seconds.
+- A device that keeps losing its context steps down instead of looping: each loss within two
+  minutes of the last takes a tier off the top, down to Low, and after five in a row the reloads
+  stop. The cap stays until the reset button; the count starts again once a flock has flown for a
+  minute.
+
+- The flock stops growing as soon as the frame rate is under 30: one half-second window of the
+  governor's own reading (the trimmed mean) brings the cap down to the birds already flying. The
+  governor's floor follows the peak it measured, so a device that never drew faster than 20 fps
+  kept adding birds until it fell to 14.
+- A device that lost its context while the flock was growing starts its next flocks capped at 75%
+  of the count it had reached, and never under the 250 a flock starts with, until the bird count
+  is moved by hand.
+
+### Changed
+
+- The device probe climbs instead of stepping down. A first run opens on Low and times each tier
+  in turn, up to the platform's default; it stops at the first tier that only just fits (over 95%
+  of the frame budget), which it keeps, or that does not fit, which sends it back to the tier
+  below. Nothing heavier is tried after either. Before, a first run started on the platform's
+  default tier, the heaviest frame the page draws, and stepped down. A capable device now times up
+  to four tiers on its first run where it timed one, so that run's loading bar is longer. Every
+  device decides again (probe version 9).
+- A context lost while the probe is timing a tier takes that tier off the top at once.
+- The other tiers' flight shaders are no longer compiled in the background on a TV, nor on a
+  device that lost its context during one of those compiles. They began 3 seconds after the flock
+  went live, which is about when the Streamer lost its context. A first tier switch there compiles
+  its shader at the switch.
+- Every lost context is logged to the console (logcat, on Android) with what was running: the
+  start-up step, the probe, a tier switch, a background compile or plain flight, with the tier,
+  the bird count and the seconds since the flock went live. `?debug` shows the last one.
+
+## [0.65.4] - 2026-12-01
+
+### Fixed
+
+- The Android app no longer ships about 5 MB of files left over from earlier builds: an older
+  3.8 MB copy of the Kinderdijk photo, a background photo the app no longer has, two scripts the
+  page no longer loads, and an old copy of the page. `npm run prebuild:android` now runs
+  `expo prebuild --clean`, so the generated `android/` folder is rebuilt from scratch every time.
+  Before, the `withLiveWallpaper` plugin and React Native's bundle step only added files there and
+  never removed any.
+
+## [0.65.3] - 2026-12-01
+
+Tools for measuring on a device, from a check of 0.65.0 on a phone. Nothing a visitor sees changes.
+
+The check: on a Galaxy S23+ (120 Hz, Adreno 740) 0.65.0 was reported as flying more birds but less
+smoothly. With the frame drawn as 0.64.0 drew it and as 0.65.0 does, side by side at 18,000 birds,
+the two looked the same and profiled the same, apart from the two passes 0.65.0 made cheaper. What
+was seen is a larger flock at the device's limit: after half an hour of flying, the phone drew 52
+frames a second at 18,000 birds and 45 at 21,500, with one frame in seven and one in three taking
+twice as long, while the FPS readout said 60 to 65 and 51 to 59. On a fresh start hours later it
+drew the 18,000 smoothly.
+
+### Added
+
+- A PACING row in `?debug` (`starlingsDebug.pacing`): the last whole ten seconds by the frames' own
+  stamps. Frames a second as drawn, the usual time between two, the share that took a quarter longer
+  or shorter, the longest, the physics steps a frame carried, and what the governor is holding.
+- A Profile button in the `?debug` panel: it times every pass of the frame on the device and writes
+  a PROFILE row, which Copy picks up, so a phone can report without a console.
+- `?instant=1`: a start goes live with the whole flock, for measuring.
+
+### Fixed
+
+- `starlingsDebug.profile()` times the water's reflection. On Medium and up that pass went untimed,
+  with an error in the console for every frame: its target is not RGBA, and three would not read it
+  back. The profiler reads its pixel through GL itself.
+
+## [0.65.2] - 2026-12-01
+
+Under `?debug`, what a scene is tuned against can be drawn over the photo from a checkbox, and neither
+debug panel runs off the bottom of the screen. Nothing a visitor sees changes.
+
+### Added
+
+- The scene tuning panel in `starlings_gpu.html` opens on a **Wireframes** section, shut until it is
+  clicked, with a checkbox each for the water plane, the flight box, the sun, the flock's two targets
+  and the turbulence field (`WIREFRAMES`, `updateWireframes`). Each is drawn from the values in force,
+  so the water grid follows the Water sliders as they move and the flight box follows the window.
+  They are drawn under the birds and kept out of the water's reflection. From the console:
+  `starlingsDebug.wireframes` and `starlingsDebug.setWireframe('water', true)`.
+- The flight box wireframe draws the box the flight shader holds the flock in. Checked against the
+  flock itself in three runs: 99.8% of the birds were inside it in one and all of them in the others.
+
+### Changed
+
+- Both scenes are retuned in `?debug` (`SCENES`). Waddenzee's water plane sits lower and steeper and
+  starts nearer (y -300 from -120, tilt 43.3 degrees from 16, z 0 from 500, length 855 from 930).
+  Kinderdijk's sits lower and steeper too (y -47 from -26, tilt 19.6 degrees from 11, opacity 0.86
+  from 1), and its reflection's yellow and brightness edges end sooner (0.49 and 0.505, from 0.8).
+- The tuning panel's Water sliders reach further: y from -300 to 100 (was -120 to 40), z from -1000
+  to 1000 (was -500 to 500) and tilt from 0 to 80 (was -10 to 40).
+- The water, sun, target and turbulence wireframes were constants to edit and reload for
+  (`DEBUG_WATER`, `DEBUG_SUN`, `DEBUG_TARGETS`, `DEBUG_TURBULENCE_BALL`). The constants now only choose
+  which checkboxes start ticked. The water wireframe is drawn from the scene's values where it was the
+  reflector's outline, so it is a grid, and it shows on Low, which has no water.
+
+### Fixed
+
+- Both `?debug` panels stop short of the bottom of the window and scroll inside it
+  (`fitDebugPanels`). The readout panel had no height limit and could not be scrolled, so on a phone
+  its last rows were off the screen; the tuning panel's limit was measured against a viewport height
+  that ignores a phone browser's toolbar.
+
 ## [0.65.0] - 2026-11-30
 
 A frame costs less on a device with no GPU, and nothing a visitor sees changes: under one seed the
@@ -513,6 +704,13 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.68.0]: https://github.com/elammertsma/Starlings-Art/pull/102
+[0.67.0]: https://github.com/elammertsma/Starlings-Art/pull/100
+[0.66.0]: https://github.com/elammertsma/Starlings-Art/pull/99
+[0.65.6]: https://github.com/elammertsma/Starlings-Art/pull/98
+[0.65.5]: https://github.com/elammertsma/Starlings-Art/pull/97
+[0.65.3]: https://github.com/elammertsma/Starlings-Art/pull/92
+[0.65.2]: https://github.com/elammertsma/Starlings-Art/pull/93
 [0.65.0]: https://github.com/elammertsma/Starlings-Art/pull/90
 [0.64.0]: https://github.com/elammertsma/Starlings-Art/pull/88
 [0.63.3]: https://github.com/elammertsma/Starlings-Art/pull/83

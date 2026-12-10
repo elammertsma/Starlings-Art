@@ -33,7 +33,7 @@ from the body side (`armW`, zero at the root, full by mid-arm), because rotating
 about the mid-chord pivot slid the root off the flank — visibly detached in the dive fold.
 Pinning the root changed the safety envelope: the self-intersection sweep re-run with `armW`
 inverts from 45° of composed hand sweep, so **`MORPH_HAND_MAX` = 42** (was 50), and the span
-multipliers were re-solved at that cap (`MORPH_FLEX_SPAN` 0.61 → span ratio 0.41,
+multipliers were re-solved at that cap (`MORPH_FLEX_SPAN` 0.61 → span ratio 0.41; since re-solved to 0.48 for the 34°/10° upstroke sweep,
 `MORPH_FOLD_SPAN` 1.08 → 0.72). **Any change to the rig weights requires re-running both the
 sweep and the span solves** — every one of these numbers moved when `armW` landed.
 
@@ -66,17 +66,24 @@ result over `MORPH_BLEND_TIME` (0.2 s), and packs it back into `velocity.w` — 
 Banking lives in the sub-5 residue; flags are multiples of 5. The field is now:
 
 ```
-k = effort(bit 0, legacy/unused) + 2*forceLow(bit 1)
-  + 4*round((longSm*0.5 + 0.5) * 31)      // signed flare/push field, 32 levels over [-1, 1]
+k = round((longSm + 1) * 23)          // signed flare/push field, 47 levels over [-1, 1], zero exact
+  + 47 * round(isFlapping * 16)       // eased isFlapping, 17 levels over [0, 1]
 packed = banking + sign(banking) * 5 * k
 ```
 
 `longSm` is +1 at full flare (the wings must hold the bird back) and −1 at full push (the wings must
-drive it forward); see "The beat" for how it is built. It is eased in the velocity shader with an
-LSB-floored exponential so it can neither chatter nor stall on the quantisation.
+drive it forward); see "The beat" for how it is built. `isFlapping` (0 = wings held still, 1 =
+beating) is the output of `flapDrive()`, the GLSL function the velocity and pose shaders share
+(`FLAP_DRIVE_GLSL`): the burst-and-pause cycle, the demand terms and every relief in "The beat".
+Read raw it could cross half its range inside one beat, so the velocity shader eases it over
+`FLAP_EASE_TIME` (0.2 s, about two beats) and the pose shader reads the eased value; the pose
+shader still calls `flapDrive()` for `demand`. Both fields are eased by `easeLevels()`: the
+exponential's increment is rounded to whole levels at random in proportion to its fraction, so a
+field moves at the exponential's rate at any step length (and so at any speed-slider setting) and
+cannot stall on the quantisation.
 
-Worst case `|w| ≈ 637`. The compute textures are **32-bit float** (`GPUComputationRenderer` line
-106), so the banking residue still resolves to ~8e-5 rad. **This packing would not survive a
+Worst case `|w| ≈ 3990`. The compute textures are **32-bit float** (`GPUComputationRenderer` line
+106), so the banking residue still resolves to ~2.4e-4 rad. **This packing would not survive a
 half-float target** — if that ever changes, the flare/push field is the first thing to break.
 
 ## The poses, and the measurements behind them
@@ -92,7 +99,7 @@ checks these continuously, `npm run tools:poses -- --set=flight` draws them. See
 | Fast glide | 0.92 | 28° | 0.7× | goshawk −2.0% span, −4.6° sweep per m/s |
 | Dive / deep fold | 0.72 | 48° | 0.18× | jackdaw span 0.90→0.75 b; swift sweep 5°→50° |
 | Flare / brake | 0.98 | **−13°** (forward) | 1.9× | wrists sweep forward, shoulders protract, tail fans |
-| Flap — upstroke flex | 0.41 | 68° | 1.0× | passerine span ratio 0.35–0.45 |
+| Flap — upstroke flex | 0.41 | 53° | 1.0× | passerine span ratio 0.35–0.45 |
 | Banked turn | 1.00 | asymmetric | 1.0× | outer wing forward, inner wing back |
 | fold + flex (composed) | 0.34 | 50° (capped) | 0.15× | — |
 
@@ -127,8 +134,11 @@ Guardrail notes. These were all modelled the other way round at first; do not re
    0.96–1.00 through the whole downstroke, 0.97 at the bottom, **minimum 0.34 just past
    mid-upstroke**. So the early downstroke is a fully extended wing angled upward, the top
    reversal is the classic raised V (~4/5 spread, still opening), and the tuck lives on the
-   upstroke, lagging slightly. `wFlex = pow(max(cos(θ − FLAP_FLEX_LAG), 0), FLAP_FLEX_SHARP)`
-   fits that trace to within its own per-beat scatter (max error 0.05). Corroborated by the
+   upstroke, lagging slightly. `wFlex = 1 − smoothstep(FLAP_FLEX_HOLD, FLAP_FLEX_HALF, |θ − FLAP_FLEX_LAG|)`
+   reads 0.00 at the bottom reversal, 1.00 through the mid-upstroke pause and 0.31 at the top
+   (span 0.80, inside the trace's 0.74–0.90). It replaced `pow(cos, 0.6)`, which fit the same
+   numbers but started and ended with an infinite slope: the hand whipped back at the bottom of
+   the stroke and forward again at the top. Corroborated by the
    house martin's mid-upstroke "pause", the zebra finch's extension-velocity peak at the
    upstroke→downstroke transition, and bird-mimicking robot schedules (Johansson 2024).
 2. **Turning birds show no span asymmetry.** Measured pigeon turns found no contralateral
@@ -151,6 +161,18 @@ Guardrail notes. These were all modelled the other way round at first; do not re
    gliding bird. So `wFold` is multiplied by `unpoweredDescent`: zero in level or climbing
    flight (a level glide is flown fully spread), and scaled by `1 − isFlapping` in a descent,
    so the deeper the fold, the shallower the beat.
+
+5. **The wingtip's side-view path is a loop, not a line, but a narrow one.** Every measured
+   species puts the tip further forward on the downstroke than on the upstroke: magpie and
+   pigeon at 10–14 m/s trace an ellipse 0.32–0.55 as wide as it is tall (Tobalske & Dial 1996),
+   barn swallow 0.50–0.56 at 8–12 m/s (Park et al. 2001), on a stroke axis within 10° of
+   vertical. The backward motion comes from folding the hand about the wrist, not from rowing
+   the wing at the shoulder: the wrist travels fore-aft only 15–25% as far as the tip. The
+   hand also droops below the raised wrist early in the upstroke (Rosén et al. 2004, rear
+   views). So the upstroke is both swept and drooped; removing the sweep is wrong, and so is a
+   wide or abrupt one. The model's loop is 0.36–0.37 (`tools/render-poses.js --views=side`).
+   No starling tip path was found; the two published starling frames put the tip at the same
+   fore-aft station at the top and bottom of the stroke, which the model matches.
 
 Also worth keeping straight: the fold's *depth* tracks **airspeed**, not dive steepness (a gliding
 jackdaw's span showed no significant dependence on glide angle, p = 0.53). The descent only
@@ -195,10 +217,10 @@ The longitudinal signal behind the flare and the beat is **signed and eased**: +
 
 It is built before the ease so the pose follows a change of pitch as smoothly as a change of
 command: computed un-eased in the pose shader, the flare changed by more than 0.25 within 0.1 s in
-8% of bird-samples, against 5 to 6% eased. **Never gate any of this on the binary `effort` flag or the raw per-step
+8% of bird-samples, against 5 to 6% eased. **Never gate any of this on the raw per-step
 speed delta** — that delta is mostly the symmetry-breaking noise; measured, gating the dive
-relief on it strobed the wings of a third of the flock every frame. The flag stays in the
-`velocity.w` layout but drives nothing.
+relief on it strobed the wings of a third of the flock every frame. The `effort` and `forceLow`
+bits that once carried such gates are gone from the `velocity.w` layout.
 
 Two calibration facts, both measured on the live sim, that every threshold here depends on:
 
@@ -215,6 +237,18 @@ Two calibration facts, both measured on the live sim, that every threshold here 
 The glide-turn lottery is phase-offset per bird and enveloped (ease-in/out over ~0.7 s), because
 a shared epoch re-rolled the whole flock on one frame — measured, ~160 of 2,000 wings popped
 simultaneously every draw.
+
+## The pitch limit
+
+A bird's attitude is drawn from its heading and the world's up, and no frame built that way is
+continuous through straight up or straight down: a bird pitching over the top has to be drawn
+rolled 180° on the far side, in one step. Measured over every physics step of 800 birds, birds
+spent about 1% of their time steeper than 80°, and 603 of 634 single-step rotations faster than
+600°/s were a bird crossing the vertical. `PITCH_SOFT_DEG` (45) and `PITCH_MAX_DEG` (62) fade
+out the part of the pitch command that steepens the flight path and hold the path at the
+maximum, which also keeps the heading out of the frame's near-vertical blend zone (64° up). A
+demand the bird cannot pitch to is left to the roll. With it the largest single-step rotation
+fell from 180° to about 24°.
 
 ## Banking is physical
 
@@ -257,7 +291,7 @@ zero both angles to disable):
 | Stroke phase | Hand relative to arm | Why |
 |---|---|---|
 | Bottom reversal | straight (0°), arm plunged to −55° | about to lift |
-| Mid-upstroke | **droops −40°** below the rising arm (arm at −18°: the deep arc of upstroke photos) | the hand trails; this is the vertical half of the same wrist flexion whose chordwise half is `MORPH_FLEX` (sweep + span 0.41) — the two share the phase and compose into the folded upstroke silhouette |
+| Mid-upstroke | **droops −52°** below the rising arm (arm at −18°: the deep arc of upstroke photos) | the hand trails; this is the vertical half of the same wrist flexion whose chordwise half is `MORPH_FLEX` (sweep + span 0.41) — the two share the phase and compose into the folded upstroke silhouette |
 | Top reversal | passing through, whip beginning; chordwise flex still ~26% (the raised, still-opening V) | the arm turns down while the tip is still finishing its rise |
 | Early downstroke | fully extended and angled up; tip **whips +16°** above the arm, one sine bump over `FLAP_HINGE_WINDOW` (~⅓ of the downstroke) | tip inertia carries it past the arm; the last of the re-extension completes here |
 | Rest of the downstroke | locked straight | the force stroke is the extended one — never add droop here to fake power |
@@ -294,6 +328,8 @@ birds (the pose pass is per-bird, not per-vertex).
 - Berg & Biewener 2008, *JEB* — [pigeons flap through slow descents at −53°](https://doi.org/10.1242/jeb.010413)
 - Tobalske, Puccinelli & Sheridan 2005, *JEB* — [zebra finches flap in a −60° descent](https://doi.org/10.1242/jeb.01734)
 - Tucker, Cade & Tucker 1998, *JEB* — [gyrfalcon dives: span reduced while accelerating](https://doi.org/10.1242/jeb.201.13.2061)
+- Tobalske & Dial 1996, *JEB* — [magpie and pigeon wingtip paths across speeds](https://typeset.io/pdf/flight-kinematics-of-black-billed-magpies-and-pigeons-over-a-3znrg2t2m9.pdf)
+- Rosén, Spedding & Hedenström 2004, *JEB* — [thrush nightingale kinematics, span ratio and rear views](https://sites.usc.edu/drydenwt/files/2022/06/RSH_JEB_2004.pdf)
 - Tobalske 1995, *JEB* — [starling glides, partial-bounds and bounds at 8–18 m/s](https://journals.biologists.com/jeb/article/198/6/1259/6940/)
 - Wolf et al. 2010, *JEB* — [passerine span ratios 0.3–0.45](https://journals.biologists.com/jeb/article/213/12/2142/9935/)
 - Warrick, Bundle & Dial 2002, *Integr Comp Biol* — [head stabilisation during banked turns](https://academic.oup.com/icb/article/42/1/141/559951)
