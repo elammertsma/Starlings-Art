@@ -9,7 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
-## [0.67.0](https://github.com/elammertsma/Starlings-Art/pull/100) - 2026-12-10
+## [0.67.0] - 2026-12-10
 
 ### Changed
 
@@ -670,6 +670,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.67.0]: https://github.com/elammertsma/Starlings-Art/pull/100
 [0.66.0]: https://github.com/elammertsma/Starlings-Art/pull/99
 [0.65.6]: https://github.com/elammertsma/Starlings-Art/pull/98
 [0.65.5]: https://github.com/elammertsma/Starlings-Art/pull/97
