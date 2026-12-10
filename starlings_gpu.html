@@ -3250,7 +3250,6 @@
         // Flapping //
 
         // Flap harder while actively accelerating (visual effort cue). Render-only.
-        const FLAP_EFFORT_THRESHOLD = 0.0005; // 0.0005 / min per-step speed gain that counts as accelerating (1e9 disables)
         const EFFORT_FLAP_GAIN      = 1.0;    // 0.5 / scales the push beat of climbing and accelerating birds (0.0 = off)
         // What the wings must add along the flight path is the commanded speed change plus
         // gravity's share (push and flare in the velocity shader; docs/WING_MORPHING.md, "The beat").
@@ -3487,6 +3486,11 @@
         const MORPH_ENABLE      = 1.0;   // 0.0 = every bird holds the glide shape (old behaviour)
         const MORPH_BLEND_TIME  = 0.2;   // 0.2 s. Ease time for the flare, the one pose driven by
                                          // a discrete signal. The rest ride already-smooth inputs.
+        // The two eased fields carried in velocity.w (see "Pack the eased fields" in the velocity
+        // shader): the signed flare/push field at 2 * MORPH_LONG_HALF + 1 levels, so zero is a
+        // level of its own, and the glide's calm field at MORPH_CALM_LEVELS + 1.
+        const MORPH_LONG_HALF   = 47;
+        const MORPH_CALM_LEVELS = 7;
         // The rig. The wrist sits on the leading edge; MORPH_HAND_LO/HI is the blend band over
         // which a vertex stops belonging to the arm and starts belonging to the hand.
         // The wrist sits at ~28% along the wing from the body, not 39% as first modelled.
@@ -6617,7 +6621,6 @@ ${DONOR_UV_GLSL}
             const float uBurstOnDive = ${glslFloat(BURST_ON_DIVE)};
             const float uBurstDiveStartSin = ${glslFloat(BURST_DIVE_START_SIN)};
             const float uBurstDiveFullSin = ${glslFloat(BURST_DIVE_FULL_SIN)};
-            const float uEffortThreshold = ${glslFloat(FLAP_EFFORT_THRESHOLD)};
             uniform float uBankGEff;
             const float uVisionBlindCos = ${glslFloat(Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180))};
             const float uLiftLimitedTurns = ${glslFloat(LIFT_LIMITED_TURNS)};
@@ -6661,6 +6664,9 @@ ${DONOR_UV_GLSL}
             #define BANK_REVERSAL_TORQUE ${BANK_REVERSAL_TORQUE.toFixed(3)}
             #define MORPH_BRAKE_BEHAVIOR_ONLY 1.0
             #define MORPH_BLEND_TIME ${MORPH_BLEND_TIME.toFixed(3)}
+            #define MORPH_LONG_HALF ${MORPH_LONG_HALF.toFixed(1)}
+            #define MORPH_LONG_SPAN ${(2 * MORPH_LONG_HALF + 1).toFixed(1)}
+            #define MORPH_CALM_LEVELS ${MORPH_CALM_LEVELS.toFixed(1)}
             #define MORPH_BRAKE_REF ${MORPH_BRAKE_REF.toFixed(3)}
             #define FLAP_EFFORT_FULL ${FLAP_EFFORT_FULL.toFixed(3)}
             #define FLAP_CLIMB_FULL_SIN ${FLAP_CLIMB_FULL_SIN.toFixed(3)}
@@ -6805,6 +6811,18 @@ ${DONOR_UV_GLSL}
 
             // Velocity.w packs the roll: magnitude in [0, BANK_PHYS_MAX] as the residue mod 5, sign
             // as the sign of the whole word. The flag bits live at the multiples of 5.
+            // One step of an exponential ease for a field stored in whole levels of size lsb.
+            // The increment is rounded to whole levels at random in proportion to its fraction
+            // (rnd is uniform in [0, 1)), so the expected move is exactly the exponential's. It
+            // holds still once the stored level is the nearest one to the target, and never
+            // steps past that level.
+            float easeLevels(float prev, float target, float lerp, float lsb, float rnd) {
+                float d = target - prev;
+                float dist = abs(d) / lsb;
+                if (dist <= 0.5005) return prev;
+                float n = min(floor(dist * lerp + rnd), floor(dist + 0.5));
+                return prev + sign(d) * n * lsb;
+            }
             float signedBank(float packedW) {
                 return mod(abs(packedW), 5.0) * sign(packedW);
             }
@@ -6870,7 +6888,11 @@ ${DONOR_UV_GLSL}
                 // the raw per-step speed delta - that delta is mostly
                 // the symmetry-breaking noise (measured: gating on it strobed the wings of a third
                 // of the flock every frame).
-                float prevLong = floor(floor(abs(rawBanking) / 5.0) * 0.25) / 31.0 * 2.0 - 1.0;
+                // ...and, beside it, the calm field (1 = barely steering) that deepens a glide.
+                float prevK = floor(abs(rawBanking) / 5.0);
+                float prevCalmLevel = floor((prevK + 0.5) / MORPH_LONG_SPAN);
+                float prevLong = (prevK - prevCalmLevel * MORPH_LONG_SPAN) / MORPH_LONG_HALF - 1.0;
+                float prevCalm = prevCalmLevel / MORPH_CALM_LEVELS;
                 float affinity = birdAffinity(spawnId);
 
                 // Is this bird one of the distracted few? The list is three entries long, so a
@@ -7878,35 +7900,44 @@ ${updateNearestCode}
                 float flare = clamp(brakeCmd - gravClimb + min(gravDive, 1.0) * resist, 0.0, 1.0);
                 // Signed target: positive = flare, negative = push.
                 float longNow = flare - push;
-                // Ease toward it, but never by less than one quantisation level. The field is
-                // stored in 32 levels across [-1, 1], and a plain exponential ease stalls dead
-                // once its per-step increment falls under half a level: measured, the flare would
-                // stick between 0.19 and 0.81 at 60 Hz and 0.39-0.61 at 120 Hz - wings permanently
-                // part-flared, never fully open, never fully closed. The floor guarantees
-                // convergence while the exponential still shapes the approach.
+                // Ease toward it over MORPH_BLEND_TIME. The field is stored in whole levels, and a
+                // plain exponential ease stalls once its per-step increment falls under half a
+                // level. The first fix for that was a floor of one level a step, which converges
+                // but ties the ease to the STEP RATE: slowed to 0.1x on the speed slider a step
+                // is 2.8 ms of sim time, so the field crossed its whole range in ~90 ms where
+                // MORPH_BLEND_TIME asks for 200, and it followed the command's step-to-step noise
+                // almost unfiltered - measured at 0.1x, the wings' beat depth swung by more than
+                // half inside 0.1 s ten times as often as at 1.0x. easeLevels() rounds the
+                // exponential's increment to whole levels at random instead, in proportion to the
+                // fraction, so the field moves at the exponential's rate on average at any step
+                // length and still cannot stall.
                 float brakeLerp = 1.0 - exp(-uDelta / (60.0 * MORPH_BLEND_TIME));
-                float bDelta = longNow - prevLong;
-                float bAbs2 = abs(bDelta);
-                float bLsb = 2.0 / 31.0;
-                float bStep = min(max(brakeLerp * bAbs2, (bAbs2 > 0.5 * bLsb) ? bLsb : 0.0), bAbs2);
-                float longSm = clamp(prevLong + sign(bDelta) * bStep, -1.0, 1.0);
+                float longSm = clamp(easeLevels(prevLong, longNow, brakeLerp, 1.0 / MORPH_LONG_HALF,
+                                                rand(uv + tWrapped + 3.0)), -1.0, 1.0);
+                // Calm: how nearly the bird is flying hands-off, 1 below ~0.4 of the force cap
+                // and 0 above ~0.6. It deepens a descending bird's glide (isGliding in the pose
+                // shader). This was a single bit, set below half the cap and read raw, and it
+                // flipped several times a second on a bird near the threshold - each flip
+                // snapping the wings between a half-eased beat and a full glide. Eased here the
+                // same way as the field above, so a glide comes on and goes over MORPH_BLEND_TIME.
+                float calmNow = 1.0 - smoothstep(0.4, 0.6, length(acc) / MAX_FORCE);
+                float calmSm = clamp(easeLevels(prevCalm, calmNow, brakeLerp, 1.0 / MORPH_CALM_LEVELS,
+                                                rand(uv + tWrapped + 4.0)), 0.0, 1.0);
 
-                // Pack flags into banking.w for the vertex shader. Offsets are multiples of 5 so
-                // mod(abs(w), 5.0) still decodes banking exactly (|banking| < MAX_BANKING < 5).
-                // Field layout, as an integer k where the packed offset is 5*k:
-                //   bit 0  (+5)   effort   - legacy accelerating flag; retained in the layout but
-                //                 no longer drives the beat (superseded by the signed field, which
-                //                 is smooth where this is a noise-dominated coin flip)
-                //   bit 1  (+10)  forceLow - below half force, i.e. gliding
-                //   bits 2+ (+20) signed longitudinal field, 32 levels across [-1, 1]:
-                //                 +1 full flare (the wings hold the bird back), -1 full push
-                //                 (the wings drive it forward)
-                // Worst case |w| ~ 637. The compute textures are 32-bit float (see
-                // GPUComputationRenderer), so the banking residue still resolves to ~8e-5 rad;
-                // this packing would NOT survive a half-float target.
-                float forceLow = (length(acc) < MAX_FORCE * 0.5) ? 1.0 : 0.0;
-                float effort = (vLen - oldVLen > uEffortThreshold) ? 1.0 : 0.0;
-                float flags = 5.0 * (effort + 2.0 * forceLow + 4.0 * floor((longSm * 0.5 + 0.5) * 31.0 + 0.5));
+                // Pack the eased fields into banking.w for the pose shader. Offsets are multiples
+                // of 5 so mod(abs(w), 5.0) still decodes banking exactly (|banking| < 5).
+                // As an integer k, where the packed offset is 5 * k:
+                //   k = longLevel + MORPH_LONG_SPAN * calmLevel
+                //   longLevel  0 .. 2 * MORPH_LONG_HALF: the signed longitudinal field across
+                //              [-1, 1]; +1 full flare (the wings hold the bird back), -1 full
+                //              push (the wings drive it forward), the middle level exactly 0
+                //   calmLevel  0 .. MORPH_CALM_LEVELS: the calm field across [0, 1]
+                // Worst case |w| ~ 3800. The compute textures are 32-bit float (see
+                // GPUComputationRenderer), so the banking residue still resolves to ~2.4e-4 rad
+                // (0.014 deg); this packing would NOT survive a half-float target.
+                float longLevel = floor((longSm + 1.0) * MORPH_LONG_HALF + 0.5);
+                float calmLevel = floor(calmSm * MORPH_CALM_LEVELS + 0.5);
+                float flags = 5.0 * (longLevel + MORPH_LONG_SPAN * calmLevel);
                 float packedBanking = newBanking + (newBanking >= 0.0 ? flags : -flags);
 
                 gl_FragColor = vec4(vel, packedBanking);
@@ -7920,6 +7951,9 @@ ${updateNearestCode}
         // identical values: the pass computes a pose, the vertex shader unpacks it, and any
         // disagreement between them shows up as wings that hinge around the wrong angle.
         const BIRD_SHADER_DEFINES = `
+            #define MORPH_LONG_HALF ${MORPH_LONG_HALF.toFixed(1)}
+            #define MORPH_LONG_SPAN ${(2 * MORPH_LONG_HALF + 1).toFixed(1)}
+            #define MORPH_CALM_LEVELS ${MORPH_CALM_LEVELS.toFixed(1)}
             #define FLAP_UCURVE ${FLAP_UCURVE.toFixed(2)}
             #define FLAP_SLOW_START ${FLAP_SLOW_START.toFixed(3)}
             #define FLAP_FAST_START ${FLAP_FAST_START.toFixed(3)}
@@ -8027,11 +8061,13 @@ ${ID_HASH_GLSL}
                 // Decode flags packed as multiples of 5 (see velocity shader). floor() is robust to
                 // float error because the banking residue (< MAX_BANKING) keeps abs/5 away from integers.
                 float bAbs = abs(rawBanking);
-                float bFlagQ = floor(bAbs / 5.0);            // packed flag field
-                float forceLow = mod(floor(bFlagQ * 0.5), 2.0); // bit 1: low force / glide
-                // bits 2+: signed longitudinal field, built and eased in the velocity shader from
-                // the commanded speed change plus gravity's share.
-                float longSm = floor(bFlagQ * 0.25) / 31.0 * 2.0 - 1.0;
+                float bFlagQ = floor(bAbs / 5.0);            // packed field: long + SPAN * calm
+                // Calm (1 = barely steering) and the signed longitudinal field, both built and
+                // eased in the velocity shader - the latter from the commanded speed change plus
+                // gravity's share.
+                float calmLevel = floor((bFlagQ + 0.5) / MORPH_LONG_SPAN);
+                float calm = calmLevel / MORPH_CALM_LEVELS;
+                float longSm = (bFlagQ - calmLevel * MORPH_LONG_SPAN) / MORPH_LONG_HALF - 1.0;
                 float flare = max(longSm, 0.0);              // the wings must hold the bird back
                 float push  = max(-longSm, 0.0);             // the wings must drive it forward
                 float banking = (bAbs - bFlagQ * 5.0) * sign(rawBanking);
@@ -8042,7 +8078,7 @@ ${ID_HASH_GLSL}
                 // Unpowered descent starts SHALLOW (see FLAP_DIVE_* in the config block): the
                 // beat fades over roughly -2 to -8 deg. -vel.y is sin(descent angle).
                 float downward = smoothstep(FLAP_DIVE_START_SIN, FLAP_DIVE_FULL_SIN, -vel.y);
-                float isGliding = downward * forceLow;
+                float isGliding = downward * calm;
 
                 // Construct rotation matrix from velocity
                 vec3 zAxis = vel;
@@ -8163,9 +8199,9 @@ ${ID_HASH_GLSL}
                 // ---- and when does it not need to flap at all? ----
                 // Descending: gravity is doing the work, so the beat eases off with dive angle. This
                 // is what quiets a descending turn, so the bank needs no separate relief term.
-                // isGliding (the existing flag) also requires the bird to be barely steering, and
-                // since the flocking forces sit at the force cap ~96% of the time that almost never
-                // fires on its own - it now deepens a dive-driven glide rather than gating it.
+                // isGliding also requires the bird to be barely steering (the eased calm field),
+                // which is true only a few percent of the time, so it deepens a dive-driven glide
+                // rather than gating it.
                 // Same shallow thresholds as isGliding, and a bird whose wings must still push
                 // after gravity's share is exempt from this term (steepRelief below still eases
                 // its beat). The gate must never be the binary effort flag (see above).
