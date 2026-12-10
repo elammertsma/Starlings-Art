@@ -25,7 +25,7 @@ const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b
  *          { demand, flapAmp, brake, speedNorm, banking, unpoweredDescent }
  */
 function poseAt(theta, state = {}) {
-  const C = constants(['FLAP_SNAP', 'FLAP_FLARE_SOFT', 'FLAP_FLEX_LAG', 'FLAP_FLEX_SHARP',
+  const C = constants(['FLAP_SNAP', 'FLAP_FLARE_SOFT', 'FLAP_FLEX_LAG', 'FLAP_FLEX_HOLD', 'FLAP_FLEX_HALF',
                        'FLAP_HINGE_DOWN', 'FLAP_HINGE_UP', 'FLAP_HINGE_WINDOW',
                        'MORPH_FOLD_START', 'MORPH_FOLD_FULL', 'MORPH_BANK_REF']);
   const demand = state.demand ?? 0.7;
@@ -43,7 +43,9 @@ function poseAt(theta, state = {}) {
 
   // Flex follows stroke PHASE, not wing height: peaked just past mid-upstroke, gone
   // through the whole downstroke (see the guardrail in docs/WING_MORPHING.md).
-  const wFlex = Math.pow(Math.max(Math.cos(thetaW - C.FLAP_FLEX_LAG), 0), C.FLAP_FLEX_SHARP) * flapAmp;
+  const TAU = 2 * Math.PI;
+  const flexD = Math.abs((((thetaW - C.FLAP_FLEX_LAG + Math.PI) % TAU) + TAU) % TAU - Math.PI);
+  const wFlex = (1 - smoothstep(C.FLAP_FLEX_HOLD, C.FLAP_FLEX_HALF, flexD)) * flapAmp;
 
   // Wrist flap-hinge: droop through the upstroke, one whip bump into the early downstroke.
   let hinge = -C.FLAP_HINGE_DOWN * Math.max(Math.cos(thetaW), 0);
