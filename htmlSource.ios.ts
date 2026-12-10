@@ -14,7 +14,7 @@
  */
 import { Asset } from 'expo-asset';
 import Constants from 'expo-constants';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 
 // Everything is unpacked to the same cache directory so the relative scene photo
 // references in the HTML (`Kinderdijk.webp`, `waddenzee.webp`) resolve correctly via file://.

@@ -11,12 +11,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [0.65.7] - 2026-12-10
 
+### Changed
+
+- Upgraded Expo from SDK 52 to SDK 58, with React Native 0.88.2, React 19.3 and
+  `react-native-webview` 14.0.1. Android now compiles against API 37 with Kotlin 2.2.0
+  (`app.json`); the target API level stays 36. The debug APK script bundles JavaScript with
+  `npx expo export:embed` in place of `npx react-native bundle`.
+- Adjusted the app code to the new APIs: `htmlSource.ios.ts` imports `expo-file-system/legacy`,
+  `App.tsx` drops the `StatusBar` props React Native removed, and `LiveWallpaperModule.kt` reads
+  the current activity from `reactContext`.
+
 ### Fixed
 
-- Updated build-tool dependencies to clear 23 of the 61 `npm audit` warnings (`npm audit fix`,
-  plus `overrides` in `package.json` that pin `postcss` to 8.5.34+ and `@xmldom/xmldom` to
-  0.8.15+). The remaining warnings come from Expo SDK 52 and React Native 0.76 and need an Expo
-  upgrade. None of these packages are part of the website.
+- `npm audit` now reports 0 vulnerabilities (61 before). Besides the upgrade, `overrides` in
+  `package.json` pin `postcss`, `@xmldom/xmldom`, `glob` and `minimatch` to patched versions.
+  `@react-native-community/cli` is removed from `devDependencies` because no script uses it.
+  None of these packages are part of the website.
 
 ## [0.65.6] - 2026-12-10
 

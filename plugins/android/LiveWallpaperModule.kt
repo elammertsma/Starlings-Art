@@ -44,7 +44,7 @@ class LiveWallpaperModule(private val reactContext: ReactApplicationContext) :
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
-        val activity = currentActivity
+        val activity = reactContext.currentActivity
         if (activity != null) {
             activity.startActivity(intent)
         } else {
