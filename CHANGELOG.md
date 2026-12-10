@@ -9,6 +9,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-10
+
+### Changed
+
+- Bank reversals are now torque-limited. A bird rolling from one side straight over to the other
+  takes about 1.4x as long as a roll-in from level and peaks at about 1.4x its roll rate, as a
+  fixed roll acceleration predicts. Before, a reversal snapped over at twice the roll rate of any
+  other bank (`BANK_REVERSAL_TORQUE`).
+
+### Fixed
+
+- The speed slider now slows every part of the flight evenly. The per-step turn limit and the
+  small velocity jitter were set per physics step, not per unit of sim time, so a slowed flock
+  could turn tighter than the same flock at full speed. No change at 1.0x.
+
 ## [0.66.0] - 2026-12-10
 
 ### Changed

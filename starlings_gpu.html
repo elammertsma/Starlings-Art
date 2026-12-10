@@ -1797,6 +1797,8 @@
         // pinning means multiplying. Both are 1.0 at TIME_SCALE 1.
         let FLAP_CLOCK = 1.0;
         let ROLL_CLOCK = 1.0;
+        // SIM_STEP_SCALE over its value at 1.0x on the slider; see uStepRefScale.
+        let STEP_REF_SCALE = 1.0;
         // Flipped once the compute textures and the bird mesh exist; until then applyTimeScale
         // only updates the JS side, which is all the load-time call needs.
         let timeScaleLive = false;
@@ -1814,6 +1816,7 @@
             SIM_STEP_MS = PHYSICS_STEP * TIME_SCALE;
             FLAP_CLOCK = Math.pow(TIME_SCALE, TIME_SCALE_FLAP - 1.0);
             ROLL_CLOCK = Math.pow(TIME_SCALE, 1.0 - TIME_SCALE_ROLL);
+            STEP_REF_SCALE = SIM_STEP_SCALE / Math.min(TIME_SCALE_BASE, TIME_SCALE_MAX_UDELTA);
             // Guarded by a flag declared right here rather than by testing gpuInitialized:
             // that is a `let` declared thousands of lines below, and `typeof` on a let in its
             // temporal dead zone THROWS rather than returning 'undefined'. The load-time call
@@ -1823,6 +1826,7 @@
                 velocityUniforms["uDelta"].value = uD;
                 positionUniforms["uDelta"].value = uD;
                 velocityUniforms["uRollClock"].value = ROLL_CLOCK;
+                velocityUniforms["uStepRefScale"].value = STEP_REF_SCALE;
                 // Clamped to what the history texture actually holds: the row count is sized
                 // once, for the slowest the slider goes (see DISTRACT_HISTORY), so a slower
                 // setting asking for more rows than exist would read past the end.
@@ -3442,6 +3446,23 @@
                                         // the demand's own length. Test 0.3-0.9.
         const BANK_ROLL_IN_TIME  = 0.10; // 0.35 / Seconds for the roll to build. Test 0.07-0.15.
         const BANK_ROLL_OUT_TIME = 0.28; // 0.15 / Seconds for it to come off. Test 0.15-0.40.
+        // -- Reversals are torque-limited --
+        // A bird rolls by making a torque with asymmetric wingbeats, so what it can command is a
+        // roll ACCELERATION; it starts a roll, then reverses the torque to stop it (pigeons peak
+        // at ~900 deg/s and ~7e4 deg/s^2 in low-speed turns). Under a fixed roll acceleration the
+        // time to cover an angle, and the peak roll rate on the way, both go as the SQUARE ROOT
+        // of the angle. A left-to-right reversal covers about twice the angle of a roll-in from
+        // level, so it should take ~1.4x as long and peak at ~1.4x the roll rate.
+        // The plain first-order lag got the time about right (1.29x) but not the rate: its peak
+        // rate is distance/tau, so a reversal snapped over at TWICE the roll rate of any roll-in,
+        // which is what read as a sudden bank. Using ROLL_OUT for reversals instead was checked
+        // and rejected: OUT is slow because it models a bird choosing to hold its bank, not a
+        // limit on how fast it can roll, and it would make a reversal 1.83x a roll-in.
+        // So ROLL_IN is stretched by sqrt(distance / commanded bank) whenever the roll has
+        // further to go than the bank it is heading for - which only happens when it starts on
+        // the other side. Modelled at 45 deg: a reversal takes 1.36x a roll-in to settle and
+        // peaks at 1.42x its roll rate. A roll-in from level, or a deepening bank, is untouched.
+        const BANK_REVERSAL_TORQUE = 1.0; // 0 = old first-order reversal. 1 = sqrt stretch.
         // -- Physical bank mapping --
         // Coordinated-turn relation: tan(bank) = v * omega / g, with one calibration constant,
         // g_eff, chosen so a real starling reference point holds: a 60 deg bank corresponds to a
@@ -6586,6 +6607,9 @@ ${DONOR_UV_GLSL}
             const float uSpeedDecelPerSec = ${glslFloat(SPEED_DECEL_PER_SEC)};
             const float uSpeedSlopeBias = ${glslFloat(SPEED_SLOPE_BIAS)};
             uniform float uRollClock;
+            // This step's uDelta over the uDelta at 1.0x on the speed slider: for the few
+            // quantities set PER STEP rather than per unit of sim time. 1.0 at 1.0x.
+            uniform float uStepRefScale;
             const float uBurstCeiling = ${glslFloat(BURST_CEILING)};
             const float uBurstThrust = ${glslFloat(BURST_THRUST)};
             const float uBurstOnPredator = ${glslFloat(BURST_ON_PREDATOR)};
@@ -6634,6 +6658,7 @@ ${DONOR_UV_GLSL}
             #define BANK_COUPLING ${BANK_COUPLING.toFixed(3)}
             #define BANK_ROLL_IN_TIME ${BANK_ROLL_IN_TIME.toFixed(3)}
             #define BANK_ROLL_OUT_TIME ${BANK_ROLL_OUT_TIME.toFixed(3)}
+            #define BANK_REVERSAL_TORQUE ${BANK_REVERSAL_TORQUE.toFixed(3)}
             #define MORPH_BRAKE_BEHAVIOR_ONLY 1.0
             #define MORPH_BLEND_TIME ${MORPH_BLEND_TIME.toFixed(3)}
             #define MORPH_BRAKE_REF ${MORPH_BRAKE_REF.toFixed(3)}
@@ -7659,6 +7684,10 @@ ${updateNearestCode}
                 // wall-clock means stretching it by the clock (see TIME_SCALE_ROLL). 1.0 at
                 // TIME_SCALE 1, so this is a no-op on the shipped build.
                 float rollTau = ((abs(bankCmd) >= abs(currentBanking)) ? BANK_ROLL_IN_TIME : BANK_ROLL_OUT_TIME) * uRollClock;
+                // A reversal is one roll through about twice the angle; see BANK_REVERSAL_TORQUE.
+                // The ratio only exceeds 1 when the bird starts on the far side of level.
+                float rollSpan = abs(bankCmd - currentBanking) / max(abs(bankCmd), 0.01);
+                rollTau *= mix(1.0, sqrt(max(rollSpan, 1.0)), BANK_REVERSAL_TORQUE);
                 float bankLerp = 1.0 - exp(-uDelta / (60.0 * max(rollTau, 0.001)));
                 float newBanking = clamp(currentBanking + (bankCmd - currentBanking) * bankLerp,
                                          -BANK_PHYS_MAX, BANK_PHYS_MAX);
@@ -7684,7 +7713,11 @@ ${updateNearestCode}
                     if (latLen > latCap) lat *= latCap / latLen;
                     acc = lat + visHeading * clamp(along, -MAX_FORCE, MAX_FORCE);
                 }
-                float maxTurnBird = uMaxTurnAngle;
+                // Per STEP, so it is scaled by the step's length in sim time against the step at
+                // 1.0x on the slider. Unscaled, slowing the slider left the cap as wide per step
+                // while the forces shrank with uDelta, so a slowed flock was allowed tighter turns
+                // per sim second than the same flock at full speed. 1.0 at 1.0x.
+                float maxTurnBird = uMaxTurnAngle * uStepRefScale;
 
                 // Global acceleration cap to prevent "explosions" / "spitting out"
                 // This ensures that even with high weights, a bird can only change
@@ -7802,7 +7835,9 @@ ${updateNearestCode}
                 vLen = length(vel);
 
                 // Add a tiny bit of random noise to velocity to break symmetry (moved here to avoid banking jitter)
-                vel += (vec3(rand(uv + tWrapped), rand(uv + tWrapped + 1.0), rand(uv + tWrapped + 2.0)) - 0.5) * 0.01;
+                // A random walk, so it scales with the square root of the step's sim time to keep
+                // the same jitter per sim second at any slider setting (see uStepRefScale).
+                vel += (vec3(rand(uv + tWrapped), rand(uv + tWrapped + 1.0), rand(uv + tWrapped + 2.0)) - 0.5) * (0.01 * sqrt(uStepRefScale));
 
                 // How hard this bird commands braking or thrust. Normalised against the same
                 // deceleration cap the speed model uses, then eased over MORPH_BLEND_TIME so the
@@ -9405,6 +9440,7 @@ ${DEBUG_DISTRACT ? `
             // the same distance, which is what makes it look the same at any TIME_SCALE.
             velocityUniforms["uReactionSteps"] = { value: Math.min(DISTRACT_HISTORY - 2, REACTION_TIME_MS / SIM_STEP_MS) };
             velocityUniforms["uRollClock"] = { value: ROLL_CLOCK };
+            velocityUniforms["uStepRefScale"] = { value: STEP_REF_SCALE };
             velocityUniforms["uReactionHop"] = { value: REACTION_HOP_WINGSPANS };
             if (distractLocTarget) velocityUniforms["uDistractState"].value = distractLocTarget.texture;
             velocityUniforms["activeBoids"] = { value: activeBoids };
