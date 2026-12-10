@@ -39,8 +39,9 @@ http
     const urlPath = decodeURIComponent(req.url.split('?')[0]);
     const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
     let file = path.join(DIST, rel);
-    // Serve real files; otherwise fall back to index.html (the catch-all rewrite behaviour).
-    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    // Serve real files inside dist/ only; anything else (including "../" escapes) gets
+    // index.html, the catch-all rewrite behaviour.
+    if (!file.startsWith(DIST + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
       file = path.join(DIST, 'index.html');
     }
     fs.readFile(file, (err, data) => {
@@ -53,6 +54,6 @@ http
       res.end(data);
     });
   })
-  .listen(PORT, () => {
+  .listen(PORT, 'localhost', () => {
     console.log(`  serve-web: serving dist/ at http://localhost:${PORT}  (Ctrl+C to stop)`);
   });
