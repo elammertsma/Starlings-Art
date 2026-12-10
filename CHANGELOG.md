@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.65.6] - 2026-12-10
+
+### Fixed
+
+- The local preview server (`scripts/serve-web.js`, used by `npm run web`) no longer serves files
+  outside `dist/`. An encoded `../` in the URL could read any file on the computer, and the server
+  answered other devices on the network. It now serves only files inside `dist/` and listens on
+  `localhost` only.
+
 ## [0.65.5] - 2026-12-03
 
 ### Fixed
@@ -627,6 +636,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.65.6]: https://github.com/elammertsma/Starlings-Art/pull/98
 [0.65.5]: https://github.com/elammertsma/Starlings-Art/pull/97
 [0.65.3]: https://github.com/elammertsma/Starlings-Art/pull/92
 [0.65.2]: https://github.com/elammertsma/Starlings-Art/pull/93
