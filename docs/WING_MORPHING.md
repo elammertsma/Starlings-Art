@@ -66,17 +66,22 @@ result over `MORPH_BLEND_TIME` (0.2 s), and packs it back into `velocity.w` — 
 Banking lives in the sub-5 residue; flags are multiples of 5. The field is now:
 
 ```
-k = effort(bit 0, legacy/unused) + 2*forceLow(bit 1)
-  + 4*round((longSm*0.5 + 0.5) * 31)      // signed flare/push field, 32 levels over [-1, 1]
+k = round((longSm + 1) * 47)          // signed flare/push field, 95 levels over [-1, 1], zero exact
+  + 95 * round(calm * 7)              // calm field (1 = barely steering), 8 levels over [0, 1]
 packed = banking + sign(banking) * 5 * k
 ```
 
 `longSm` is +1 at full flare (the wings must hold the bird back) and −1 at full push (the wings must
-drive it forward); see "The beat" for how it is built. It is eased in the velocity shader with an
-LSB-floored exponential so it can neither chatter nor stall on the quantisation.
+drive it forward); see "The beat" for how it is built. `calm` is how nearly hands-off the bird is
+flying (1 below ~0.4 of the force cap, 0 above ~0.6) and deepens a descending bird's glide. Both are
+eased in the velocity shader over `MORPH_BLEND_TIME` by `easeLevels()`: the exponential's increment
+is rounded to whole levels at random in proportion to its fraction, so the field moves at the
+exponential's rate at any step length (and so at any speed-slider setting) and cannot stall on the
+quantisation. `calm` replaced a raw one-bit flag that flipped several times a second and snapped
+the wings between a half-eased beat and a full glide.
 
-Worst case `|w| ≈ 637`. The compute textures are **32-bit float** (`GPUComputationRenderer` line
-106), so the banking residue still resolves to ~8e-5 rad. **This packing would not survive a
+Worst case `|w| ≈ 3800`. The compute textures are **32-bit float** (`GPUComputationRenderer` line
+106), so the banking residue still resolves to ~2.4e-4 rad. **This packing would not survive a
 half-float target** — if that ever changes, the flare/push field is the first thing to break.
 
 ## The poses, and the measurements behind them

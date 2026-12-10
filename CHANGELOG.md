@@ -9,6 +9,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-10
+
+### Changed
+
+- Bank reversals are now torque-limited. A bird rolling from one side straight over to the other
+  takes about 1.4x as long as a roll-in from level and peaks at about 1.4x its roll rate, as a
+  fixed roll acceleration predicts. Before, a reversal snapped over at twice the roll rate of any
+  other bank (`BANK_REVERSAL_TORQUE`).
+
+### Fixed
+
+- Wings no longer snap between flapping and a full glide. The glide used a raw one-bit "barely
+  steering" flag that flipped several times a second; it is now a field eased over 0.2 s like the
+  flare.
+- The wing pose's ease no longer speeds up in slow motion. It moved at least one level per physics
+  step, so at 0.1x it ran about twice as fast as intended and followed step-to-step noise.
+  Measured at 0.1x, beat-depth swings of more than half within 0.1 s fell from 2.4 to 0.4 per
+  bird per second of flight, level with 1.0x (0.6 to 0.3).
+- The speed slider now slows every part of the flight evenly. The per-step turn limit and the
+  small velocity jitter were set per physics step, not per unit of sim time, so a slowed flock
+  could turn tighter than the same flock at full speed. No change at 1.0x.
+
 ## [0.66.0] - 2026-12-10
 
 ### Changed
@@ -655,6 +677,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.67.0]: https://github.com/elammertsma/Starlings-Art/pull/100
 [0.66.0]: https://github.com/elammertsma/Starlings-Art/pull/99
 [0.65.6]: https://github.com/elammertsma/Starlings-Art/pull/98
 [0.65.5]: https://github.com/elammertsma/Starlings-Art/pull/97
