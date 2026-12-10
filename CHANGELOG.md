@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.65.7] - 2026-12-10
+
+### Fixed
+
+- Updated build-tool dependencies to clear 23 of the 61 `npm audit` warnings (`npm audit fix`,
+  plus `overrides` in `package.json` that pin `postcss` to 8.5.34+ and `@xmldom/xmldom` to
+  0.8.15+). The remaining warnings come from Expo SDK 52 and React Native 0.76 and need an Expo
+  upgrade. None of these packages are part of the website.
+
 ## [0.65.6] - 2026-12-10
 
 ### Fixed
@@ -636,6 +645,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.65.7]: https://github.com/elammertsma/Starlings-Art/pull/99
 [0.65.6]: https://github.com/elammertsma/Starlings-Art/pull/98
 [0.65.5]: https://github.com/elammertsma/Starlings-Art/pull/97
 [0.65.3]: https://github.com/elammertsma/Starlings-Art/pull/92
