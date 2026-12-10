@@ -9,7 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
-## [0.67.0] - 2026-12-10
+## [0.67.0](https://github.com/elammertsma/Starlings-Art/pull/100) - 2026-12-10
 
 ### Changed
 
