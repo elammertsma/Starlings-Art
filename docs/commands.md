@@ -57,9 +57,9 @@ plugin block (`compileSdkVersion` / `targetSdkVersion` / `buildToolsVersion`) â€
 the only place to edit it. `expo prebuild` copies the values into
 `android/gradle.properties`, which is generated and must not be hand-edited.
 
-Currently **API 36**. Raising it needs the matching platform and build-tools installed in
-the Android SDK, and Gradle will warn that the React Native-pinned Android Gradle plugin
-(8.6.0) was only tested up to `compileSdk 35` â€” that warning is expected and harmless.
+Currently **target API 36, compile API 37** (Expo SDK 58 libraries require compiling
+against API 37). Raising either needs the matching platform and build-tools installed in
+the Android SDK.
 
 Run `npm run verify:android` after a release build to read the level back out of the
 merged manifest, which is what Play actually inspects.

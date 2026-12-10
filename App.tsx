@@ -50,7 +50,8 @@ function handleMessage(event: WebViewMessageEvent) {
 
 export default function App() {
   const [uri, setUri] = useState<string | null>(null);
-  const webviewRef = useRef<WebView>(null);
+  // WebView<{}>: react-native-webview 14 defaults its props generic to undefined, which types every prop as never.
+  const webviewRef = useRef<WebView<{}>>(null);
 
   useEffect(() => {
     // The flags ride in on the URL because injectedJavaScriptBeforeContentLoaded is
@@ -71,9 +72,9 @@ export default function App() {
 
   return (
     <View style={styles.container}>
-      <StatusBar hidden translucent backgroundColor="transparent" />
+      <StatusBar hidden />
       {uri && (
-        <WebView
+        <WebView<{}>
           ref={webviewRef}
           source={{ uri }}
           style={styles.webview}
