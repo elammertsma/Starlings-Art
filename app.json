@@ -55,10 +55,10 @@
         "expo-build-properties",
         {
           "android": {
-            "kotlinVersion": "1.9.24",
-            "compileSdkVersion": 36,
+            "kotlinVersion": "2.2.0",
+            "compileSdkVersion": 37,
             "targetSdkVersion": 36,
-            "buildToolsVersion": "36.0.0",
+            "buildToolsVersion": "37.0.0",
             "enableProguardInReleaseBuilds": true,
             "extraProguardRules": "# The live wallpaper's Kotlin classes are reached by name, not by a\n# static call R8 can trace: StarlingsWallpaperService from AndroidManifest,\n# LiveWallpaperModule through React Native's NativeModules bridge. The app\n# package holds only a handful of classes, so keeping all of it is cheap\n# insurance against R8 stripping or renaming one of them.\n-keep class com.starlings.app.** { *; }\n"
           }

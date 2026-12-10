@@ -822,6 +822,7 @@
                 <div id="val-about-ua" class="debug-about">--</div>
                 <div id="val-about-screen" class="debug-about">--</div>
                 <div id="val-about-fps" class="debug-about">--</div>
+                <div id="val-about-gpuloss" class="debug-about">--</div>
                 <div>BIRD_SIZE: <span id="val-bird-size">--</span></div>
                 <div>SEP_DIST_SQ: <span id="val-sep-dist">--</span></div>
                 <div>COH_DIST_SQ: <span id="val-coh-dist">--</span></div>
@@ -1328,7 +1329,7 @@
         // wallpaper whose URL names none, on a desktop too: it is sized for two thirds of the device
         // (see WALLPAPER_PROBE_LOAD), which Ultra seldom fits, and the probe's first frames - the
         // heaviest, where the tier is too much - are drawn behind someone else's page. A phone's
-        // wallpaper started at Medium, which put High out of the probe's reach: it only steps down.
+        // wallpaper started at Medium, which put High out of the probe's reach: it only stepped down, then.
         const DEFAULT_QUALITY = WALLPAPER_MODE || isMobile ? 'high' : 'ultra';
 
         // -- Device probe -- //
@@ -1337,8 +1338,8 @@
         // fly, and the frame-rate governor then shed about 1% of the flock a second. The probe
         // picks the tier instead: in the start, behind the loading bar, once the shaders are built
         // and the photo is up, it times a few real frames of this device, offscreen, at the
-        // screen's pretty flock, and on a device's first run steps the tier down until that flock
-        // fits (see DEVICE_PROBE_FPS). What it finds is stored, and a later run with nothing new
+        // screen's pretty flock, and on a device's first run climbs the tiers from Low for as long
+        // as that flock fits with room to spare (see DEVICE_PROBE_FPS). What it finds is stored, and a later run with nothing new
         // to decide skips it. Everything is in runDeviceProbe(); ?probe=0 skips it, and the reset
         // button runs it again (see recalibrate). The wallpaper probes too - it used to open on
         // the platform's default tier and the screen's whole flock, with no governor to thin it -
@@ -1352,6 +1353,9 @@
         // own: what fits in two thirds of the device is not what the page should fly. Versioned:
         // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
+        // 9: climbs from Low and stops at the first tier that fails or only just fits, where 8
+        // started on the platform's default tier - the heaviest thing the page draws, on a device
+        // nobody had measured - and stepped down (see DEVICE_PROBE_FPS).
         // 8: a frame costs less than the one 7 timed - the bird blur is one pass where it was
         // two, and a small flock is drawn and simulated over fewer instances (see blurOnePassFS
         // and instanceStep) - so a tier or a cap that 7 stored may be lower than the device
@@ -1369,7 +1373,7 @@
         // phone before it had clocked up, and picked a tier below what a reload after clearing its
         // data did. 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each
         // one back before the next and picked tiers below what a phone could fly.
-        const DEVICE_PROBE_VERSION = 8;
+        const DEVICE_PROBE_VERSION = 9;
 
         // What the probe stored on an earlier run, or null.
         function readDeviceProbeRecord() {
@@ -1386,8 +1390,65 @@
             return QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(rec.tier), QUALITY_ORDER.indexOf(DEFAULT_QUALITY))];
         }
 
+        // --- A lost GPU context, remembered (see noteGpuLoss) ---
+        // A driver that gives up - out of memory, a shader it cannot build, a reset - takes the
+        // WebGL context with it: the canvas goes clear, and the page's own copy of the photo is
+        // all that is left, with no birds. The browser hands some contexts back (see the
+        // webglcontextrestored handler); one it blames on the page it does not, and an Android
+        // WebView blinks white as it rebuilds its own. So the page looks after itself: a context
+        // not back within GPU_LOSS_RESTORE_MS is a reload, and what was running when it went is
+        // kept here, so that the next start does less of it:
+        //   - lost while another tier's shader was compiling in the background (see
+        //     stepTierWarm): no more of those on this device (noWarm);
+        //   - lost again within GPU_LOSS_LOOP_MS of the last: a loop, and each turn of it takes a
+        //     tier off the top (maxTier), down to Low;
+        //   - lost while the device probe was timing a tier: that tier is off the top at once;
+        //   - lost while the flock was growing: the next flocks stop at GPU_LOSS_BIRDS of the
+        //     count it had reached (maxBirds) - never under STARTING_BIRDS, below which the
+        //     birds no longer flock - until the visitor asks for more;
+        //   - GPU_LOSS_MAX in a row: the reloads stop, and the photo stays.
+        // The count starts again once a flock has flown GPU_LOSS_STABLE_MS; noWarm and maxTier
+        // stay until the reset button (see recalibrate). ?debug shows the record, and the
+        // console (logcat, on Android) has a line for every loss.
+        const GPU_LOSS_STORAGE_KEY = 'starlings_gpu_loss';
+        const GPU_LOSS_RESTORE_MS = 6000;   // the browser's own restore comes within a second or two, or not at all
+        const GPU_LOSS_LOOP_MS = 120000;
+        const GPU_LOSS_STABLE_MS = 60000;
+        const GPU_LOSS_MAX = 5;
+        const GPU_LOSS_BIRDS = 0.75;
+        let gpuBirdCapLifted = false;       // the visitor has moved the bird count since
+        // Where the browser has shut WebGL to the page after a loss (Chromium does, for about
+        // two minutes): the waits before each reload that asks again, in seconds.
+        const GPU_LOSS_RETRY_S = [5, 15, 30, 60, 60];
+        const GPU_LOSS_RETRY_KEY = 'starlings_gpu_retry';
+        let gpuLoss = (() => {
+            try {
+                const rec = JSON.parse(localStorage.getItem(GPU_LOSS_STORAGE_KEY) || 'null');
+                if (!rec || typeof rec !== 'object') return null;
+                if (!(Date.now() - rec.at < GPU_LOSS_LOOP_MS)) rec.n = 0;   // long ago: not a loop
+                if (rec.maxTier && !QUALITY_MODES[rec.maxTier]) delete rec.maxTier;
+                return rec;
+            } catch (e) { return null; } // localStorage may be unavailable, or hold something else
+        })();
+        function storeGpuLoss() {
+            try {
+                if (gpuLoss) localStorage.setItem(GPU_LOSS_STORAGE_KEY, JSON.stringify(gpuLoss));
+                else localStorage.removeItem(GPU_LOSS_STORAGE_KEY);
+            } catch (e) { /* not stored: this page still knows */ }
+        }
+        function gpuLossText() {
+            const g = gpuLoss;
+            if (!g) return 'gpu context: never lost';
+            return `gpu context lost ${g.total || 1}x, last ${new Date(g.at).toISOString()} during ${g.phase} ` +
+                   `(${g.tier}, ${g.birds} birds, ${g.liveS}s live); ${g.n} in a row` +
+                   (g.noWarm ? ', background compiles off' : '') + (g.maxTier ? `, tier capped at ${g.maxTier}` : '') +
+                   (g.maxBirds ? `, flock capped at ${g.maxBirds}` : '');
+        }
+        if (gpuLoss) console.log('[Starlings] ' + gpuLossText());
+
         // Active mode: ?quality= (passed by the wallpaper) > saved preference > the probe's pick >
-        // default, then one tier down if the wallpaper is in power-save mode. QUALITY_SOURCE says
+        // default, then one tier down if the wallpaper is in power-save mode - and never above
+        // the tier a loop of lost GPU contexts left standing (see gpuLoss), but for the URL's. QUALITY_SOURCE says
         // which of those won: 'url', 'user', 'auto' or 'default'. Both are live: the quality
         // buttons, the TV remote and the device probe switch the tier on the running page (see
         // switchQuality), and so is every value below that is read from Q.
@@ -1396,13 +1457,17 @@
             const chosen = (() => {
                 const fromUrl = STARLINGS_PARAMS.get('quality');
                 if (fromUrl && QUALITY_MODES[fromUrl]) { QUALITY_SOURCE = 'url'; return fromUrl; }
-                try {
-                    const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
-                    if (saved && QUALITY_MODES[saved]) { QUALITY_SOURCE = 'user'; return saved; }
-                } catch (e) { /* localStorage may be unavailable */ }
-                const auto = DEVICE_PROBE ? readAutoQuality() : null;
-                if (auto) { QUALITY_SOURCE = 'auto'; return auto; }
-                return DEFAULT_QUALITY;
+                const pick = (() => {
+                    try {
+                        const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
+                        if (saved && QUALITY_MODES[saved]) { QUALITY_SOURCE = 'user'; return saved; }
+                    } catch (e) { /* localStorage may be unavailable */ }
+                    const auto = DEVICE_PROBE ? readAutoQuality() : null;
+                    if (auto) { QUALITY_SOURCE = 'auto'; return auto; }
+                    return DEFAULT_QUALITY;
+                })();
+                const cap = gpuLoss && gpuLoss.maxTier;
+                return cap ? QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(pick), QUALITY_ORDER.indexOf(cap))] : pick;
             })();
             if (!POWER_SAVE) return chosen;
             // Floored at Low: Low is already the austere end and has nowhere sensible to go.
@@ -1411,6 +1476,10 @@
             const i = QUALITY_ORDER.indexOf(chosen);
             return i > 0 ? QUALITY_ORDER[i - 1] : chosen;
         })();
+        // Where the tier is the device probe's to pick, the page opens on Low and the probe climbs
+        // from there, no higher than the tier picked above (see DEVICE_PROBE_FPS).
+        let probeTopTier = null;
+        if (QUALITY_SOURCE === 'default' && DEVICE_PROBE) { probeTopTier = QUALITY; QUALITY = 'low'; }
         let Q = QUALITY_MODES[QUALITY];
         // Re-reads every value the tier sets, once a live switch has changed Q (see
         // switchQuality). Each line mirrors the declaration of the same name further down: a value
@@ -1728,6 +1797,8 @@
         // pinning means multiplying. Both are 1.0 at TIME_SCALE 1.
         let FLAP_CLOCK = 1.0;
         let ROLL_CLOCK = 1.0;
+        // SIM_STEP_SCALE over its value at 1.0x on the slider; see uStepRefScale.
+        let STEP_REF_SCALE = 1.0;
         // Flipped once the compute textures and the bird mesh exist; until then applyTimeScale
         // only updates the JS side, which is all the load-time call needs.
         let timeScaleLive = false;
@@ -1745,6 +1816,7 @@
             SIM_STEP_MS = PHYSICS_STEP * TIME_SCALE;
             FLAP_CLOCK = Math.pow(TIME_SCALE, TIME_SCALE_FLAP - 1.0);
             ROLL_CLOCK = Math.pow(TIME_SCALE, 1.0 - TIME_SCALE_ROLL);
+            STEP_REF_SCALE = SIM_STEP_SCALE / Math.min(TIME_SCALE_BASE, TIME_SCALE_MAX_UDELTA);
             // Guarded by a flag declared right here rather than by testing gpuInitialized:
             // that is a `let` declared thousands of lines below, and `typeof` on a let in its
             // temporal dead zone THROWS rather than returning 'undefined'. The load-time call
@@ -1754,6 +1826,7 @@
                 velocityUniforms["uDelta"].value = uD;
                 positionUniforms["uDelta"].value = uD;
                 velocityUniforms["uRollClock"].value = ROLL_CLOCK;
+                velocityUniforms["uStepRefScale"].value = STEP_REF_SCALE;
                 // Clamped to what the history texture actually holds: the row count is sized
                 // once, for the slowest the slider goes (see DISTRACT_HISTORY), so a slower
                 // setting asking for more rows than exist would read past the end.
@@ -2013,6 +2086,12 @@
         const BIRD_SLIDER_MAX_FLOOR = 5000;
         let LESS_BIRDS = isMobile ? 100 : 500; // Dynamically set by LESS_BIRDS_PCT below.
         let MORE_BIRDS = isMobile ? 800 : 4000; // Dynamically set by MORE_BIRDS_PCT below.
+        // The flock stops growing where the frame rate is under this: the cap comes down to the
+        // birds flying, at once. Read as the governor reads it - one FPS_SAMPLE_MS window's
+        // trimmed mean - but from the go-live on, the governor's first 3 s included, and against
+        // a fixed rate: the governor's own floor follows the peak it measured, so a device that
+        // never drew faster than 20 fps kept growing until 14.
+        const GROW_MIN_FPS = 30;
         const LESS_BIRDS_PCT = 0.01; // Reduce birds by this many per second when below MIN_FPS_PCT.
         const MORE_BIRDS_PCT = 0.05; // Increase birds by this many per second when above MAX_FPS_PCT.
         // -- Bird count slider animation -- //
@@ -2094,12 +2173,22 @@
         // frame it times carries the physics steps a frame at this rate runs (1.2 at 60 steps a
         // second), so a 60 Hz panel's frames carry a little more than the loop's: the margin.
         const DEVICE_PROBE_FPS = 50;
-        // The tier steps down only while it is the probe's own pick - never from the URL or the
-        // quality buttons - and only on a device's first run, or the reset button's: from the
-        // platform's default a tier at a time, each switched to live (see applyQuality) and timed
-        // in turn, until one flies the pretty flock or it reaches Low. The pick is stored
-        // (QUALITY_AUTO_STORAGE_KEY), and later runs open on it without deciding again. It used to
-        // step straight to the tier a cost model of the tiers (an estimate, from software GL)
+        // A screen paces the frames it can keep up with, so on a 60 Hz one a tier that fits
+        // times at 16.7 ms of the 20 however lightly it runs; nearer the budget than this, it is
+        // missing refreshes.
+        const DEVICE_PROBE_BARELY = 0.95;
+        // The tier is the probe's to pick only while nobody else has - never over the URL or the
+        // quality buttons - and only on a device's first run, or the reset button's. It climbs:
+        // the page opens on Low (see probeTopTier), and each tier that flies its pretty flock
+        // with room to spare is followed by the next, switched to live (see applyQuality) and
+        // timed in turn, up to the platform's default. The climb ends at the first tier that only
+        // just fits (over DEVICE_PROBE_BARELY of the budget), which is kept, or that does not
+        // fit, which sends it back to the tier below - nothing heavier is tried after either. It
+        // used to start at the platform's default and step down, so every device's first frames
+        // with a flock were the heaviest the page draws - the likeliest moment for a weak GPU's
+        // driver to give up (see gpuLoss). The pick is stored
+        // (QUALITY_AUTO_STORAGE_KEY), and later runs open on it without deciding again. Before
+        // that it stepped straight to the tier a cost model of the tiers (an estimate, from software GL)
         // expected to fit, scaled from the one tier it had timed, and it never steps back up: a
         // phone's wallpaper timed High before its GPU had clocked up, the model put Medium out of
         // reach, and it went to Low, where Medium, when it was timed, mostly fitted.
@@ -2192,7 +2281,7 @@
         // short of LOADING_INIT, which init() fills; the steps fill on to LOADING_WARM_TO, or with
         // the device probe to run, to LOADING_WARM_TO_PROBE. The probe's length is not known up
         // front - about 2 s in a page's load where the first tier fits, under 1 s in a
-        // recalibration, and a second or more for each step down - so the bar closes on
+        // recalibration, and a second or more for each step to another tier - so the bar closes on
         // LOADING_PROBE_TO as it goes, all but 1/e of what is left in each LOADING_PROBE_MS. (A
         // share of what was left a frame, as it was, ran out in the cold count's warm-up alone.)
         // The go-live runs the bar out to the end.
@@ -3161,7 +3250,6 @@
         // Flapping //
 
         // Flap harder while actively accelerating (visual effort cue). Render-only.
-        const FLAP_EFFORT_THRESHOLD = 0.0005; // 0.0005 / min per-step speed gain that counts as accelerating (1e9 disables)
         const EFFORT_FLAP_GAIN      = 1.0;    // 0.5 / scales the push beat of climbing and accelerating birds (0.0 = off)
         // What the wings must add along the flight path is the commanded speed change plus
         // gravity's share (push and flare in the velocity shader; docs/WING_MORPHING.md, "The beat").
@@ -3357,6 +3445,23 @@
                                         // the demand's own length. Test 0.3-0.9.
         const BANK_ROLL_IN_TIME  = 0.10; // 0.35 / Seconds for the roll to build. Test 0.07-0.15.
         const BANK_ROLL_OUT_TIME = 0.28; // 0.15 / Seconds for it to come off. Test 0.15-0.40.
+        // -- Reversals are torque-limited --
+        // A bird rolls by making a torque with asymmetric wingbeats, so what it can command is a
+        // roll ACCELERATION; it starts a roll, then reverses the torque to stop it (pigeons peak
+        // at ~900 deg/s and ~7e4 deg/s^2 in low-speed turns). Under a fixed roll acceleration the
+        // time to cover an angle, and the peak roll rate on the way, both go as the SQUARE ROOT
+        // of the angle. A left-to-right reversal covers about twice the angle of a roll-in from
+        // level, so it should take ~1.4x as long and peak at ~1.4x the roll rate.
+        // The plain first-order lag got the time about right (1.29x) but not the rate: its peak
+        // rate is distance/tau, so a reversal snapped over at TWICE the roll rate of any roll-in,
+        // which is what read as a sudden bank. Using ROLL_OUT for reversals instead was checked
+        // and rejected: OUT is slow because it models a bird choosing to hold its bank, not a
+        // limit on how fast it can roll, and it would make a reversal 1.83x a roll-in.
+        // So ROLL_IN is stretched by sqrt(distance / commanded bank) whenever the roll has
+        // further to go than the bank it is heading for - which only happens when it starts on
+        // the other side. Modelled at 45 deg: a reversal takes 1.36x a roll-in to settle and
+        // peaks at 1.42x its roll rate. A roll-in from level, or a deepening bank, is untouched.
+        const BANK_REVERSAL_TORQUE = 1.0; // 0 = old first-order reversal. 1 = sqrt stretch.
         // -- Physical bank mapping --
         // Coordinated-turn relation: tan(bank) = v * omega / g, with one calibration constant,
         // g_eff, chosen so a real starling reference point holds: a 60 deg bank corresponds to a
@@ -3381,6 +3486,11 @@
         const MORPH_ENABLE      = 1.0;   // 0.0 = every bird holds the glide shape (old behaviour)
         const MORPH_BLEND_TIME  = 0.2;   // 0.2 s. Ease time for the flare, the one pose driven by
                                          // a discrete signal. The rest ride already-smooth inputs.
+        // The two eased fields carried in velocity.w (see "Pack the eased fields" in the velocity
+        // shader): the signed flare/push field at 2 * MORPH_LONG_HALF + 1 levels, so zero is a
+        // level of its own, and the glide's calm field at MORPH_CALM_LEVELS + 1.
+        const MORPH_LONG_HALF   = 47;
+        const MORPH_CALM_LEVELS = 7;
         // The rig. The wrist sits on the leading edge; MORPH_HAND_LO/HI is the blend band over
         // which a vertex stops belonging to the arm and starts belonging to the hand.
         // The wrist sits at ~28% along the wing from the body, not 39% as first modelled.
@@ -4840,10 +4950,13 @@
         // of it at a single bird, half of it at MAX_BIRDS, linear in between. A small flock is
         // already cheap and losing birds from it is conspicuous; a large one sheds a third
         // without anyone being able to tell. Nothing outside the wallpaper ever sets POWER_SAVE.
+        // And never more than a flock this device lost its GPU context growing (see gpuLoss),
+        // until the visitor moves the count.
         function birdBudget() {
-            if (!POWER_SAVE) return userBirdCount;
+            const lost = gpuLoss && gpuLoss.maxBirds && !gpuBirdCapLifted ? gpuLoss.maxBirds : Infinity;
+            if (!POWER_SAVE) return Math.min(userBirdCount, lost);
             const share = Math.min(1, Math.max(0, (userBirdCount - 1) / (MAX_BIRDS - 1)));
-            return Math.max(1, userBirdCount * (1 - POWER_SAVE_MAX_BIRD_CUT * share));
+            return Math.min(lost, Math.max(1, userBirdCount * (1 - POWER_SAVE_MAX_BIRD_CUT * share)));
         }
 
         // While the governor holds a cap, the slider's top end follows it, so the track shows how far
@@ -5200,6 +5313,7 @@
                     const newVal = sliderToBirdCount(parseFloat(birdSlider.value));
                     userBirdCount = newVal;
                     PRETTY_MODE = false; // Manual adjustment breaks pretty mode
+                    gpuBirdCapLifted = true;
                     PERF_CAP_HIT = false; // Allow increasing again after manual adjustment
                     PERF_CAP_BIRDS = MAX_BIRDS;
                     updateSliderMax();
@@ -5472,6 +5586,7 @@
                     const nextVal = Math.min(max, Math.max(BIRD_SLIDER_MIN, cur + dir * max * 0.08)); // ~8% of range per press
                     userBirdCount = sliderToBirdCount(nextVal);
                     PRETTY_MODE = false;        // manual adjustment breaks pretty mode (matches the slider)
+                    gpuBirdCapLifted = true;
                     PERF_CAP_HIT = false;       // allow growing again after a manual change
                     PERF_CAP_BIRDS = MAX_BIRDS;
                     lastUserInteractionTime = performance.now();
@@ -6496,6 +6611,9 @@ ${DONOR_UV_GLSL}
             const float uSpeedDecelPerSec = ${glslFloat(SPEED_DECEL_PER_SEC)};
             const float uSpeedSlopeBias = ${glslFloat(SPEED_SLOPE_BIAS)};
             uniform float uRollClock;
+            // This step's uDelta over the uDelta at 1.0x on the speed slider: for the few
+            // quantities set PER STEP rather than per unit of sim time. 1.0 at 1.0x.
+            uniform float uStepRefScale;
             const float uBurstCeiling = ${glslFloat(BURST_CEILING)};
             const float uBurstThrust = ${glslFloat(BURST_THRUST)};
             const float uBurstOnPredator = ${glslFloat(BURST_ON_PREDATOR)};
@@ -6503,7 +6621,6 @@ ${DONOR_UV_GLSL}
             const float uBurstOnDive = ${glslFloat(BURST_ON_DIVE)};
             const float uBurstDiveStartSin = ${glslFloat(BURST_DIVE_START_SIN)};
             const float uBurstDiveFullSin = ${glslFloat(BURST_DIVE_FULL_SIN)};
-            const float uEffortThreshold = ${glslFloat(FLAP_EFFORT_THRESHOLD)};
             uniform float uBankGEff;
             const float uVisionBlindCos = ${glslFloat(Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180))};
             const float uLiftLimitedTurns = ${glslFloat(LIFT_LIMITED_TURNS)};
@@ -6544,8 +6661,12 @@ ${DONOR_UV_GLSL}
             #define BANK_COUPLING ${BANK_COUPLING.toFixed(3)}
             #define BANK_ROLL_IN_TIME ${BANK_ROLL_IN_TIME.toFixed(3)}
             #define BANK_ROLL_OUT_TIME ${BANK_ROLL_OUT_TIME.toFixed(3)}
+            #define BANK_REVERSAL_TORQUE ${BANK_REVERSAL_TORQUE.toFixed(3)}
             #define MORPH_BRAKE_BEHAVIOR_ONLY 1.0
             #define MORPH_BLEND_TIME ${MORPH_BLEND_TIME.toFixed(3)}
+            #define MORPH_LONG_HALF ${MORPH_LONG_HALF.toFixed(1)}
+            #define MORPH_LONG_SPAN ${(2 * MORPH_LONG_HALF + 1).toFixed(1)}
+            #define MORPH_CALM_LEVELS ${MORPH_CALM_LEVELS.toFixed(1)}
             #define MORPH_BRAKE_REF ${MORPH_BRAKE_REF.toFixed(3)}
             #define FLAP_EFFORT_FULL ${FLAP_EFFORT_FULL.toFixed(3)}
             #define FLAP_CLIMB_FULL_SIN ${FLAP_CLIMB_FULL_SIN.toFixed(3)}
@@ -6690,6 +6811,18 @@ ${DONOR_UV_GLSL}
 
             // Velocity.w packs the roll: magnitude in [0, BANK_PHYS_MAX] as the residue mod 5, sign
             // as the sign of the whole word. The flag bits live at the multiples of 5.
+            // One step of an exponential ease for a field stored in whole levels of size lsb.
+            // The increment is rounded to whole levels at random in proportion to its fraction
+            // (rnd is uniform in [0, 1)), so the expected move is exactly the exponential's. It
+            // holds still once the stored level is the nearest one to the target, and never
+            // steps past that level.
+            float easeLevels(float prev, float target, float lerp, float lsb, float rnd) {
+                float d = target - prev;
+                float dist = abs(d) / lsb;
+                if (dist <= 0.5005) return prev;
+                float n = min(floor(dist * lerp + rnd), floor(dist + 0.5));
+                return prev + sign(d) * n * lsb;
+            }
             float signedBank(float packedW) {
                 return mod(abs(packedW), 5.0) * sign(packedW);
             }
@@ -6755,7 +6888,11 @@ ${DONOR_UV_GLSL}
                 // the raw per-step speed delta - that delta is mostly
                 // the symmetry-breaking noise (measured: gating on it strobed the wings of a third
                 // of the flock every frame).
-                float prevLong = floor(floor(abs(rawBanking) / 5.0) * 0.25) / 31.0 * 2.0 - 1.0;
+                // ...and, beside it, the calm field (1 = barely steering) that deepens a glide.
+                float prevK = floor(abs(rawBanking) / 5.0);
+                float prevCalmLevel = floor((prevK + 0.5) / MORPH_LONG_SPAN);
+                float prevLong = (prevK - prevCalmLevel * MORPH_LONG_SPAN) / MORPH_LONG_HALF - 1.0;
+                float prevCalm = prevCalmLevel / MORPH_CALM_LEVELS;
                 float affinity = birdAffinity(spawnId);
 
                 // Is this bird one of the distracted few? The list is three entries long, so a
@@ -7569,6 +7706,10 @@ ${updateNearestCode}
                 // wall-clock means stretching it by the clock (see TIME_SCALE_ROLL). 1.0 at
                 // TIME_SCALE 1, so this is a no-op on the shipped build.
                 float rollTau = ((abs(bankCmd) >= abs(currentBanking)) ? BANK_ROLL_IN_TIME : BANK_ROLL_OUT_TIME) * uRollClock;
+                // A reversal is one roll through about twice the angle; see BANK_REVERSAL_TORQUE.
+                // The ratio only exceeds 1 when the bird starts on the far side of level.
+                float rollSpan = abs(bankCmd - currentBanking) / max(abs(bankCmd), 0.01);
+                rollTau *= mix(1.0, sqrt(max(rollSpan, 1.0)), BANK_REVERSAL_TORQUE);
                 float bankLerp = 1.0 - exp(-uDelta / (60.0 * max(rollTau, 0.001)));
                 float newBanking = clamp(currentBanking + (bankCmd - currentBanking) * bankLerp,
                                          -BANK_PHYS_MAX, BANK_PHYS_MAX);
@@ -7594,7 +7735,11 @@ ${updateNearestCode}
                     if (latLen > latCap) lat *= latCap / latLen;
                     acc = lat + visHeading * clamp(along, -MAX_FORCE, MAX_FORCE);
                 }
-                float maxTurnBird = uMaxTurnAngle;
+                // Per STEP, so it is scaled by the step's length in sim time against the step at
+                // 1.0x on the slider. Unscaled, slowing the slider left the cap as wide per step
+                // while the forces shrank with uDelta, so a slowed flock was allowed tighter turns
+                // per sim second than the same flock at full speed. 1.0 at 1.0x.
+                float maxTurnBird = uMaxTurnAngle * uStepRefScale;
 
                 // Global acceleration cap to prevent "explosions" / "spitting out"
                 // This ensures that even with high weights, a bird can only change
@@ -7712,7 +7857,9 @@ ${updateNearestCode}
                 vLen = length(vel);
 
                 // Add a tiny bit of random noise to velocity to break symmetry (moved here to avoid banking jitter)
-                vel += (vec3(rand(uv + tWrapped), rand(uv + tWrapped + 1.0), rand(uv + tWrapped + 2.0)) - 0.5) * 0.01;
+                // A random walk, so it scales with the square root of the step's sim time to keep
+                // the same jitter per sim second at any slider setting (see uStepRefScale).
+                vel += (vec3(rand(uv + tWrapped), rand(uv + tWrapped + 1.0), rand(uv + tWrapped + 2.0)) - 0.5) * (0.01 * sqrt(uStepRefScale));
 
                 // How hard this bird commands braking or thrust. Normalised against the same
                 // deceleration cap the speed model uses, then eased over MORPH_BLEND_TIME so the
@@ -7753,35 +7900,44 @@ ${updateNearestCode}
                 float flare = clamp(brakeCmd - gravClimb + min(gravDive, 1.0) * resist, 0.0, 1.0);
                 // Signed target: positive = flare, negative = push.
                 float longNow = flare - push;
-                // Ease toward it, but never by less than one quantisation level. The field is
-                // stored in 32 levels across [-1, 1], and a plain exponential ease stalls dead
-                // once its per-step increment falls under half a level: measured, the flare would
-                // stick between 0.19 and 0.81 at 60 Hz and 0.39-0.61 at 120 Hz - wings permanently
-                // part-flared, never fully open, never fully closed. The floor guarantees
-                // convergence while the exponential still shapes the approach.
+                // Ease toward it over MORPH_BLEND_TIME. The field is stored in whole levels, and a
+                // plain exponential ease stalls once its per-step increment falls under half a
+                // level. The first fix for that was a floor of one level a step, which converges
+                // but ties the ease to the STEP RATE: slowed to 0.1x on the speed slider a step
+                // is 2.8 ms of sim time, so the field crossed its whole range in ~90 ms where
+                // MORPH_BLEND_TIME asks for 200, and it followed the command's step-to-step noise
+                // almost unfiltered - measured at 0.1x, the wings' beat depth swung by more than
+                // half inside 0.1 s ten times as often as at 1.0x. easeLevels() rounds the
+                // exponential's increment to whole levels at random instead, in proportion to the
+                // fraction, so the field moves at the exponential's rate on average at any step
+                // length and still cannot stall.
                 float brakeLerp = 1.0 - exp(-uDelta / (60.0 * MORPH_BLEND_TIME));
-                float bDelta = longNow - prevLong;
-                float bAbs2 = abs(bDelta);
-                float bLsb = 2.0 / 31.0;
-                float bStep = min(max(brakeLerp * bAbs2, (bAbs2 > 0.5 * bLsb) ? bLsb : 0.0), bAbs2);
-                float longSm = clamp(prevLong + sign(bDelta) * bStep, -1.0, 1.0);
+                float longSm = clamp(easeLevels(prevLong, longNow, brakeLerp, 1.0 / MORPH_LONG_HALF,
+                                                rand(uv + tWrapped + 3.0)), -1.0, 1.0);
+                // Calm: how nearly the bird is flying hands-off, 1 below ~0.4 of the force cap
+                // and 0 above ~0.6. It deepens a descending bird's glide (isGliding in the pose
+                // shader). This was a single bit, set below half the cap and read raw, and it
+                // flipped several times a second on a bird near the threshold - each flip
+                // snapping the wings between a half-eased beat and a full glide. Eased here the
+                // same way as the field above, so a glide comes on and goes over MORPH_BLEND_TIME.
+                float calmNow = 1.0 - smoothstep(0.4, 0.6, length(acc) / MAX_FORCE);
+                float calmSm = clamp(easeLevels(prevCalm, calmNow, brakeLerp, 1.0 / MORPH_CALM_LEVELS,
+                                                rand(uv + tWrapped + 4.0)), 0.0, 1.0);
 
-                // Pack flags into banking.w for the vertex shader. Offsets are multiples of 5 so
-                // mod(abs(w), 5.0) still decodes banking exactly (|banking| < MAX_BANKING < 5).
-                // Field layout, as an integer k where the packed offset is 5*k:
-                //   bit 0  (+5)   effort   - legacy accelerating flag; retained in the layout but
-                //                 no longer drives the beat (superseded by the signed field, which
-                //                 is smooth where this is a noise-dominated coin flip)
-                //   bit 1  (+10)  forceLow - below half force, i.e. gliding
-                //   bits 2+ (+20) signed longitudinal field, 32 levels across [-1, 1]:
-                //                 +1 full flare (the wings hold the bird back), -1 full push
-                //                 (the wings drive it forward)
-                // Worst case |w| ~ 637. The compute textures are 32-bit float (see
-                // GPUComputationRenderer), so the banking residue still resolves to ~8e-5 rad;
-                // this packing would NOT survive a half-float target.
-                float forceLow = (length(acc) < MAX_FORCE * 0.5) ? 1.0 : 0.0;
-                float effort = (vLen - oldVLen > uEffortThreshold) ? 1.0 : 0.0;
-                float flags = 5.0 * (effort + 2.0 * forceLow + 4.0 * floor((longSm * 0.5 + 0.5) * 31.0 + 0.5));
+                // Pack the eased fields into banking.w for the pose shader. Offsets are multiples
+                // of 5 so mod(abs(w), 5.0) still decodes banking exactly (|banking| < 5).
+                // As an integer k, where the packed offset is 5 * k:
+                //   k = longLevel + MORPH_LONG_SPAN * calmLevel
+                //   longLevel  0 .. 2 * MORPH_LONG_HALF: the signed longitudinal field across
+                //              [-1, 1]; +1 full flare (the wings hold the bird back), -1 full
+                //              push (the wings drive it forward), the middle level exactly 0
+                //   calmLevel  0 .. MORPH_CALM_LEVELS: the calm field across [0, 1]
+                // Worst case |w| ~ 3800. The compute textures are 32-bit float (see
+                // GPUComputationRenderer), so the banking residue still resolves to ~2.4e-4 rad
+                // (0.014 deg); this packing would NOT survive a half-float target.
+                float longLevel = floor((longSm + 1.0) * MORPH_LONG_HALF + 0.5);
+                float calmLevel = floor(calmSm * MORPH_CALM_LEVELS + 0.5);
+                float flags = 5.0 * (longLevel + MORPH_LONG_SPAN * calmLevel);
                 float packedBanking = newBanking + (newBanking >= 0.0 ? flags : -flags);
 
                 gl_FragColor = vec4(vel, packedBanking);
@@ -7795,6 +7951,9 @@ ${updateNearestCode}
         // identical values: the pass computes a pose, the vertex shader unpacks it, and any
         // disagreement between them shows up as wings that hinge around the wrong angle.
         const BIRD_SHADER_DEFINES = `
+            #define MORPH_LONG_HALF ${MORPH_LONG_HALF.toFixed(1)}
+            #define MORPH_LONG_SPAN ${(2 * MORPH_LONG_HALF + 1).toFixed(1)}
+            #define MORPH_CALM_LEVELS ${MORPH_CALM_LEVELS.toFixed(1)}
             #define FLAP_UCURVE ${FLAP_UCURVE.toFixed(2)}
             #define FLAP_SLOW_START ${FLAP_SLOW_START.toFixed(3)}
             #define FLAP_FAST_START ${FLAP_FAST_START.toFixed(3)}
@@ -7902,11 +8061,13 @@ ${ID_HASH_GLSL}
                 // Decode flags packed as multiples of 5 (see velocity shader). floor() is robust to
                 // float error because the banking residue (< MAX_BANKING) keeps abs/5 away from integers.
                 float bAbs = abs(rawBanking);
-                float bFlagQ = floor(bAbs / 5.0);            // packed flag field
-                float forceLow = mod(floor(bFlagQ * 0.5), 2.0); // bit 1: low force / glide
-                // bits 2+: signed longitudinal field, built and eased in the velocity shader from
-                // the commanded speed change plus gravity's share.
-                float longSm = floor(bFlagQ * 0.25) / 31.0 * 2.0 - 1.0;
+                float bFlagQ = floor(bAbs / 5.0);            // packed field: long + SPAN * calm
+                // Calm (1 = barely steering) and the signed longitudinal field, both built and
+                // eased in the velocity shader - the latter from the commanded speed change plus
+                // gravity's share.
+                float calmLevel = floor((bFlagQ + 0.5) / MORPH_LONG_SPAN);
+                float calm = calmLevel / MORPH_CALM_LEVELS;
+                float longSm = (bFlagQ - calmLevel * MORPH_LONG_SPAN) / MORPH_LONG_HALF - 1.0;
                 float flare = max(longSm, 0.0);              // the wings must hold the bird back
                 float push  = max(-longSm, 0.0);             // the wings must drive it forward
                 float banking = (bAbs - bFlagQ * 5.0) * sign(rawBanking);
@@ -7917,7 +8078,7 @@ ${ID_HASH_GLSL}
                 // Unpowered descent starts SHALLOW (see FLAP_DIVE_* in the config block): the
                 // beat fades over roughly -2 to -8 deg. -vel.y is sin(descent angle).
                 float downward = smoothstep(FLAP_DIVE_START_SIN, FLAP_DIVE_FULL_SIN, -vel.y);
-                float isGliding = downward * forceLow;
+                float isGliding = downward * calm;
 
                 // Construct rotation matrix from velocity
                 vec3 zAxis = vel;
@@ -8038,9 +8199,9 @@ ${ID_HASH_GLSL}
                 // ---- and when does it not need to flap at all? ----
                 // Descending: gravity is doing the work, so the beat eases off with dive angle. This
                 // is what quiets a descending turn, so the bank needs no separate relief term.
-                // isGliding (the existing flag) also requires the bird to be barely steering, and
-                // since the flocking forces sit at the force cap ~96% of the time that almost never
-                // fires on its own - it now deepens a dive-driven glide rather than gating it.
+                // isGliding also requires the bird to be barely steering (the eased calm field),
+                // which is true only a few percent of the time, so it deepens a dive-driven glide
+                // rather than gating it.
                 // Same shallow thresholds as isGliding, and a bird whose wings must still push
                 // after gravity's share is exempt from this term (steepRelief below still eases
                 // its beat). The gate must never be the binary effort flag (see above).
@@ -9315,6 +9476,7 @@ ${DEBUG_DISTRACT ? `
             // the same distance, which is what makes it look the same at any TIME_SCALE.
             velocityUniforms["uReactionSteps"] = { value: Math.min(DISTRACT_HISTORY - 2, REACTION_TIME_MS / SIM_STEP_MS) };
             velocityUniforms["uRollClock"] = { value: ROLL_CLOCK };
+            velocityUniforms["uStepRefScale"] = { value: STEP_REF_SCALE };
             velocityUniforms["uReactionHop"] = { value: REACTION_HOP_WINGSPANS };
             if (distractLocTarget) velocityUniforms["uDistractState"].value = distractLocTarget.texture;
             velocityUniforms["activeBoids"] = { value: activeBoids };
@@ -10334,6 +10496,7 @@ ${DEBUG_DISTRACT ? `
 
             renderer.domElement.addEventListener('webglcontextlost', (event) => {
                 event.preventDefault();
+                noteGpuLoss();      // first: it reads what was running
                 isPaused = true;
                 gpuInitialized = false;
                 // A start or a probe cut off mid-way is let go: what it holds belongs to the lost
@@ -10355,6 +10518,9 @@ ${DEBUG_DISTRACT ? `
 
             renderer.domElement.addEventListener('webglcontextrestored', () => {
                 console.log("WebGL Context Restored");
+                if (gpuLossTimer) { clearTimeout(gpuLossTimer); gpuLossTimer = null; }
+                // A loop of losses starts clean, on the tier it has come down to (see gpuLoss).
+                if (gpuLoss && gpuLoss.n >= 2) { reloadAfterGpuLoss(); return; }
                 // Re-initialize water reflector as it has its own render targets
                 if (waterReflector) {
                     scene.remove(waterReflector);
@@ -10702,6 +10868,75 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
+        // What a lost context leaves for the next start (see gpuLoss), and the wait for the
+        // browser to hand it back. A context taken from a page nobody is looking at - Android
+        // reclaims a background app's - is no fault of anything the page was drawing, and counts
+        // for nothing.
+        let gpuLossTimer = null;
+        let gpuLiveAt = -1;         // when the flock last went live; -1 before
+        function noteGpuLoss() {
+            const now = performance.now();
+            const hidden = nativeVisible !== null ? !nativeVisible : document.hidden;
+            if (!isPaused && !hidden) {
+                const stepName = startup && startup.steps[startup.i] ? startup.steps[startup.i][0] : 'go-live';
+                const phase = deviceProbeState ? 'probe'
+                            : startup ? 'start:' + stepName
+                            : qualitySwitch ? 'switch:' + qualitySwitch.tier
+                            : (tierWarmJob || now - tierWarmBusyAt < 2000) ? 'warm'
+                            : 'live';
+                const prev = gpuLoss || {};
+                const n = (prev.n || 0) + 1;
+                gpuLoss = { at: Date.now(), n, total: (prev.total || 0) + 1, phase, tier: QUALITY,
+                            birds: Math.round(smoothActiveBoids),
+                            liveS: gpuLiveAt < 0 || startup ? 0 : Math.round((now - gpuLiveAt) / 1000) };
+                if (prev.noWarm || phase === 'warm') gpuLoss.noWarm = true;
+                let cap = prev.maxTier ? QUALITY_ORDER.indexOf(prev.maxTier) : QUALITY_ORDER.length - 1;
+                if (n >= 2 || phase === 'probe') cap = Math.max(0, Math.min(cap, QUALITY_ORDER.indexOf(QUALITY)) - 1);
+                if (cap < QUALITY_ORDER.length - 1) gpuLoss.maxTier = QUALITY_ORDER[cap];
+                let birds = prev.maxBirds || Infinity;
+                if (phase === 'live' && window.isSpawningState && gpuLoss.birds > 0) {
+                    birds = Math.min(birds, Math.max(STARTING_BIRDS, Math.floor(gpuLoss.birds * GPU_LOSS_BIRDS)));
+                }
+                if (birds < Infinity) gpuLoss.maxBirds = birds;
+                storeGpuLoss();
+                console.warn('[Starlings] ' + gpuLossText());
+            }
+            if (gpuLossTimer) clearTimeout(gpuLossTimer);
+            gpuLossTimer = setTimeout(awaitGpuRestore, GPU_LOSS_RESTORE_MS);
+        }
+
+        // The context has not come back by itself. Hidden, the browser may only be waiting for
+        // the page to be seen again; in sight, it is not coming.
+        function awaitGpuRestore() {
+            gpuLossTimer = null;
+            if (!renderer || !renderer.getContext().isContextLost()) return;
+            const hidden = nativeVisible !== null ? !nativeVisible : document.hidden;
+            if (hidden) { gpuLossTimer = setTimeout(awaitGpuRestore, 1000); return; }
+            reloadAfterGpuLoss();
+        }
+
+        function reloadAfterGpuLoss() {
+            if (gpuLoss && gpuLoss.n >= GPU_LOSS_MAX) {
+                console.warn('[Starlings] GPU context lost ' + gpuLoss.n + ' times in a row; not starting again.');
+                return;
+            }
+            location.reload();
+        }
+
+        // The page could not start. If a context was lost a moment ago the browser may have shut
+        // WebGL to the page for a while: asks again, by a reload, after each of GPU_LOSS_RETRY_S.
+        // True if one is on its way.
+        function retryAfterGpuLoss() {
+            if (!gpuLoss || Date.now() - gpuLoss.at > 5 * 60000) return false;
+            try {
+                const tries = parseInt(sessionStorage.getItem(GPU_LOSS_RETRY_KEY) || '0', 10) || 0;
+                if (tries >= GPU_LOSS_RETRY_S.length) return false;
+                sessionStorage.setItem(GPU_LOSS_RETRY_KEY, String(tries + 1));
+                setTimeout(() => location.reload(), GPU_LOSS_RETRY_S[tries] * 1000);
+                return true;
+            } catch (e) { return false; }   // no sessionStorage to count in: no loop of reloads
+        }
+
         function resetSimulationState() {
             // A reset re-seeds every bird's position, so any inspected bird teleports -
             // let the selection go rather than snap the zoom panel across the sky.
@@ -11021,7 +11256,7 @@ ${DEBUG_DISTRACT ? `
             // steps: one per tier it timed, in order - { tier, want, fits, points: [{ n, ms,
             // frames }] }, and where the pretty flock did not fit, fixedMs + perBirdUs * n, its
             // frame-cost fit. tier is where it ended, tierPick what it stored, cap the flock cap,
-            // and software is true where a software renderer sent it straight to Low.
+            // and software is true where a software renderer kept it on Low.
             get deviceProbe()     { return deviceProbeResult; },
             // How evenly the frames come, over the last whole ten seconds: frames a second, the
             // usual time between two and the share longer or shorter, the physics steps they
@@ -12096,6 +12331,7 @@ ${DEBUG_DISTRACT ? `
                                     `window ${window.innerWidth}x${window.innerHeight}`);
             const fps = document.getElementById('fps-counter');
             set('val-about-fps', fps ? fps.textContent.replace(/\s+/g, ' ').trim() : '--');
+            set('val-about-gpuloss', gpuLossText());
         }
         // --- Where a frame's time goes, on this device (starlingsDebug.profile) ----------------
         // Times every pass of `frames` frames of the running page, each by the clock around it:
@@ -12340,7 +12576,14 @@ ${DEBUG_DISTRACT ? `
                     goLiveFadeMs = -1;
                 }
                 // The other tiers' flight shaders, built in the background (see stepTierWarm).
-                if (QUALITY_UI && gpuInitialized && !qualitySwitch && !isMeasuringFPS) stepTierWarm(now);
+                if (TIER_WARM && gpuInitialized && !qualitySwitch && !isMeasuringFPS &&
+                    !(gpuLoss && (gpuLoss.noWarm || gpuLoss.n > 0))) stepTierWarm(now);
+                // A flock that has flown this long ends a run of lost contexts (see gpuLoss).
+                if (gpuLoss && gpuLoss.n > 0 && now - gpuLiveAt > GPU_LOSS_STABLE_MS) {
+                    gpuLoss.n = 0;
+                    storeGpuLoss();
+                    try { sessionStorage.removeItem(GPU_LOSS_RETRY_KEY); } catch (e) { /* none kept */ }
+                }
 
                 physicsAccumulator += frameDelta;
 
@@ -12697,7 +12940,18 @@ ${DEBUG_DISTRACT ? `
                     const sampled = gpuInitialized ? sampledFps() : 0;
                     if (gpuInitialized && sampled > 0) {
                         const fps = Math.round(sampled);
-                        
+
+                        // Too slow to grow (see GROW_MIN_FPS). Not while the visitor is moving the
+                        // count, nor for a window that shared the CPU with a background compile.
+                        if (!WALLPAPER_MODE && fps < GROW_MIN_FPS && smoothActiveBoids > 0 &&
+                            Math.min(activeBoids, birdBudget()) - smoothActiveBoids >= 1 &&
+                            performance.now() - lastUserInteractionTime > 5000 && tierWarmBusyAt < lastTime) {
+                            activeBoids = Math.max(MIN_BIRDS, Math.ceil(smoothActiveBoids));
+                            PERF_CAP_HIT = true;
+                            PERF_CAP_BIRDS = activeBoids;
+                            updateSliderMax();
+                        }
+
                         if (isMeasuringFPS) {
                             if (fps > MEASURED_FPS) MEASURED_FPS = fps;
                             
@@ -13241,6 +13495,11 @@ ${DEBUG_DISTRACT ? `
         // birds for the frames drawn while it compiles. The passes only some tiers draw (the
         // water, the sun maps, the trail) still build at the first switch that needs them: they
         // compile through three, which waits for the driver.
+        // Not on a TV: its tiers are a remote's Up and Down away, seldom pressed, and a TV's
+        // driver is the one least to be trusted with a large shader compiled behind a frame it is
+        // drawing - a Google TV Streamer lost its context about when the first of these began.
+        // Nor on a device that has lost a context to one (see gpuLoss).
+        const TIER_WARM = QUALITY_UI && !IS_TV;
         const TIER_WARM_MAX_MS = 30000;     // a compile not done by then is given up on (a switch gives up at 10 s)
         let tierWarmJob = null;             // the compile in flight, or null
         let tierWarmPending = null;         // the tiers still to look at; null until the first look
@@ -13414,7 +13673,7 @@ ${DEBUG_DISTRACT ? `
         // is a tier they chose - unless an earlier run already timed it on this tier.
         function deviceProbePlan() {
             if (!DEVICE_PROBE) return null;
-            const tier = QUALITY_SOURCE === 'default' && QUALITY !== 'low';
+            const tier = QUALITY_SOURCE === 'default' && !!probeTopTier && probeTopTier !== 'low';
             const flock = PRETTY_MODE && URL_BIRD_COUNT === null;
             if (!tier && flock && knownFlock(prettyBirdsNow())) return null;
             return (tier || flock) ? { tier, flock } : null;
@@ -13553,10 +13812,14 @@ ${DEBUG_DISTRACT ? `
             return { n: pt.n, ms: Math.min(...pt.windows), frames: pt.frames, windows: pt.windows };
         }
 
-        // What a finished count decides: { next } with the tier to step down to, { more } when the
-        // step needs its second count, or {} at the end. The pretty flock either holds
-        // DEVICE_PROBE_FPS or it does not; if not, a tier the probe picked steps down to the next
-        // (see DEVICE_PROBE_FPS). A tier that cannot give - Low, or the visitor's - gives the flock
+        // What a finished count decides: { next } with the tier to switch to - the one above, or
+        // with back the one below, which is then kept as timed - { more } when the step needs its
+        // second count, or {} at the end. The pretty flock either holds DEVICE_PROBE_FPS or it
+        // does not; a tier the probe is picking climbs while it does with room to spare, and
+        // stops where it only just does or does not (see DEVICE_PROBE_FPS). A software renderer
+        // stays on Low: a CPU does not fly the pretty flock on a heavier tier, and finding that
+        // out is the slowest thing the probe can do (under SwiftShader at 1920x1080, Medium took
+        // 0.5 s a frame, High 3.9 s and Ultra 6.6 s). A tier that cannot give - Low, or the visitor's - gives the flock
         // instead, and charging the whole frame per bird under-costs any smaller flock - the fixed
         // passes do not shrink with it - so that model only stands where it cannot change the
         // answer: even the floor does not fit, which the true cost only makes more so. Otherwise a
@@ -13567,8 +13830,16 @@ ${DEBUG_DISTRACT ? `
             const floor = Math.min(MIN_BIRDS, want);
             if (!lo) {
                 step.fits = hi.ms <= budget;
-                if (step.fits) return {};
-                if (plan.tier && QUALITY !== 'low') return { next: QUALITY_ORDER[QUALITY_ORDER.indexOf(QUALITY) - 1] };
+                if (plan.tier) {
+                    const i = QUALITY_ORDER.indexOf(QUALITY);
+                    if (step.fits) {
+                        step.barely = hi.ms > budget * DEVICE_PROBE_BARELY;
+                        if (step.barely || r.software || i >= QUALITY_ORDER.indexOf(probeTopTier)) return {};
+                        st.keep = step;
+                        return { next: QUALITY_ORDER[i + 1] };
+                    }
+                    if (st.keep) return { next: st.keep.tier, back: true };
+                } else if (step.fits) return {};
                 const lowN = Math.max(Math.min(256, Math.round(want / 2)), Math.round(want / 4));
                 if (Math.max(hi.ms, 1e-3) / want * floor < budget && lowN < want) {
                     st.point = deviceProbePoint(lowN, DEVICE_PROBE_WARM_MS);
@@ -13619,9 +13890,9 @@ ${DEBUG_DISTRACT ? `
         }
 
         // Runs once the photo is up (see the call in animate()), one timed frame per call. Times
-        // this device at the screen's pretty flock on the tier it is on. If that holds
-        // DEVICE_PROBE_FPS, the tier stays - on a first run, as the device's tier from now on. If
-        // it does not, a first run steps down, live, to the next tier and times that one in turn.
+        // this device at the screen's pretty flock on the tier it is on. A first run starts on
+        // Low and climbs, live, a tier at a time while that holds DEVICE_PROBE_FPS with room to
+        // spare; the tier it stops on is the device's from now on (see deviceProbeAfterPoint).
         // Where the tier cannot give (Low, or a tier the visitor chose), a second, smaller count
         // splits the frame into fixed and per-bird cost, and the governor's cap comes down to the
         // flock that fits instead.
@@ -13632,20 +13903,11 @@ ${DEBUG_DISTRACT ? `
                 if (!plan || !birdMesh) { deviceProbeFinish(null); return; }
                 st = deviceProbeState = { plan, t0: performance.now(), target: null, step: null, point: null,
                     screen: WALLPAPER_MODE && !probeScreenFps ? [] : null, stepTo: null, stepJob: null,
+                    keep: null, back: false,
                     instanceCountBefore: birdMesh.geometry.instanceCount,
                     r: { from: QUALITY, source: QUALITY_SOURCE, budgetMs: 0, steps: [] } };
-                // A software renderer goes straight to Low, by the step below, with nothing
-                // timed on the way. A CPU does not fly the pretty flock on a heavier tier, and
-                // finding that out a tier at a time is the slowest thing the probe can do: timed
-                // under SwiftShader at 1920x1080, Ultra took 6.6 s a frame, High 3.9 s and
-                // Medium 0.5 s, 24 frames each - 4 min 44 s behind the loading bar before the
-                // first bird, where this is 12 s. Low is still timed, for the flock's cap.
-                if (plan.tier && softwareRenderer()) {
-                    st.r.software = true;
-                    st.stepTo = 'low';
-                    try { st.stepJob = startShaderPrecompile(QUALITY_MODES.low); }
-                    catch (e) { st.stepJob = null; }
-                }
+                // A software renderer stays on Low (see deviceProbeAfterPoint).
+                if (plan.tier && softwareRenderer()) st.r.software = true;
             }
             // The wallpaper's first frames draw nothing: they time the screen (see probeFpsFor),
             // each by the frame's own time - the document timeline's, in a frame callback the
@@ -13661,7 +13923,7 @@ ${DEBUG_DISTRACT ? `
                 probeScreenFps = Math.min(240, Math.max(20, 1000 / gaps[1]));
                 st.screen = null;
             }
-            // A step down: the new tier's flight shader compiles in the background first (see
+            // A step to another tier: its flight shader compiles in the background first (see
             // startShaderPrecompile), the page free meanwhile, and the tier is applied once it is
             // done - its compile then a cache hit, where it was a second's freeze in one frame.
             if (st.stepTo) {
@@ -13681,6 +13943,8 @@ ${DEBUG_DISTRACT ? `
                 renderFrame(performance.now(), 0, null);
                 st.step = null;
                 st.point = null;
+                // Back on the tier that fitted, after one that did not: as timed, not timed again.
+                if (st.back) deviceProbeFinish(st);
                 return;
             }
             const { plan, r } = st;
@@ -13689,7 +13953,7 @@ ${DEBUG_DISTRACT ? `
             try {
                 if (!st.step) {
                     // A tier's first frame. The scratch target takes the size of a frame on
-                    // screen, which a step down can change (dprCap).
+                    // screen, which a step to another tier can change (dprCap).
                     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
                     const w = Math.max(1, size.x), h = Math.max(1, size.y);
                     if (!st.target) st.target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
@@ -13706,7 +13970,7 @@ ${DEBUG_DISTRACT ? `
                 if (counted) {
                     st.step.points.push(deviceProbePointResult(st.point));
                     const out = deviceProbeAfterPoint(st);
-                    if (out.next) next = out.next;
+                    if (out.next) { next = out.next; st.back = !!out.back; }
                     else if (!out.more) done = true;
                 }
             } catch (e) {
@@ -13741,7 +14005,7 @@ ${DEBUG_DISTRACT ? `
                 catch (e) { console.warn('Re-seed after the device probe failed, re-initialising', e); initComputeRenderer(); }
                 updateDynamicParameters();
 
-                const last = r.steps[r.steps.length - 1];
+                const last = st.back ? st.keep : r.steps[r.steps.length - 1];
                 r.tier = QUALITY;
                 r.want = last ? last.want : 0;
                 r.fits = !!(last && last.fits);
@@ -13773,8 +14037,8 @@ ${DEBUG_DISTRACT ? `
                         ` (windows ${s.points[0].windows.map(w => w.toFixed(1)).join(', ')})` +
                         (s.fits || s.fixedMs === undefined ? '' : ` (${s.fixedMs.toFixed(1)} ms + ${s.perBirdUs.toFixed(2)} us/bird)`)).join(' > ') +
                     (r.error ? ` - failed: ${r.error}` : '') +
-                    (r.software ? ' - software renderer, so straight to Low' : '') +
-                    (r.fits ? ` - ${Q.label} flies the pretty flock` : '') +
+                    (r.software ? ' - software renderer, so it stays on Low' : '') +
+                    (r.fits ? ` - ${Q.label} flies the pretty flock` + (last.barely ? ', only just' : '') : '') +
                     (r.cap !== undefined ? ` - flock capped at ${n(r.cap)}` : ''));
                 const el = document.getElementById('val-device');
                 if (el) el.textContent = (r.error ? 'probe failed ' : '') +
@@ -14067,8 +14331,8 @@ ${DEBUG_DISTRACT ? `
             ['frame',    2, (now) => { renderFrame(now, 0, null); return true; }],
         ];
         // What a recalibration does first (see recalibrate): the flock fades out over the empty
-        // sky - a tier switch's crossfade - and the tier goes back to the platform's default, as
-        // on a first visit: the probe only ever steps down from where it starts.
+        // sky - a tier switch's crossfade - and the tier goes back to Low, as on a first visit:
+        // the probe climbs from there (see probeTopTier).
         const RECALIBRATE_STEPS = [
             ['fade', 1, (now) => {
                 renderFrame(now, 0, null);
@@ -14076,8 +14340,9 @@ ${DEBUG_DISTRACT ? `
                 return qualityFadeStart >= 0 ? STARTUP_WAIT : true;
             }],
             ['tier', 3, (now) => {
-                if (QUALITY === DEFAULT_QUALITY) return false;
-                applyQuality(DEFAULT_QUALITY);
+                const to = DEVICE_PROBE ? 'low' : DEFAULT_QUALITY;   // the probe climbs from Low
+                if (QUALITY === to) return false;
+                applyQuality(to);
                 renderFrame(now, 0, null);     // the resize cleared the canvas: the sky back on it
                 return true;
             }],
@@ -14150,6 +14415,7 @@ ${DEBUG_DISTRACT ? `
                 const t = performance.now();
                 goLiveFadeMs = hideLoading();
                 birdFadeInAfter = t + goLiveFadeMs;     // until the next frame (see animate)
+                gpuLiveAt = t;
                 lastFrameTime = t;
                 physicsAccumulator = 0;
                 markFrameAsOutlier();
@@ -14204,7 +14470,10 @@ ${DEBUG_DISTRACT ? `
                 localStorage.removeItem(QUALITY_STORAGE_KEY);
                 localStorage.removeItem(QUALITY_AUTO_STORAGE_KEY);
             } catch (e) { /* nothing stored, nothing to forget */ }
+            gpuLoss = null;                 // and what a lost context left behind (see gpuLoss)
+            storeGpuLoss();
             QUALITY_SOURCE = 'default';
+            probeTopTier = DEVICE_PROBE ? DEFAULT_QUALITY : null;
             if (qualitySwitch && qualitySwitch.precompile) endShaderPrecompile(qualitySwitch.precompile);
             qualitySwitch = null;
             deviceProbeResult = null;
@@ -14582,6 +14851,7 @@ ${DEBUG_DISTRACT ? `
             } catch (e) {
                 console.error(e);
                 hideLoading();
+                if (!isWebGLAvailable() && retryAfterGpuLoss()) return;     // the photo, until it is back
                 showFpsCounterMessage(isWebGLAvailable() ? "Crash: " + e.message :
                     "WebGL is not supported or context was lost. Please refresh the page or restart your browser.");
             }
