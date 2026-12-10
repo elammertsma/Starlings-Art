@@ -9,6 +9,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-10
+
+### Changed
+
+- Birds no longer fly through straight up or straight down. The pitch command fades out between
+  45 and 62 degrees for the part that steepens the flight path, and a bird that has to reverse
+  turns instead of looping (`PITCH_SOFT_DEG`, `PITCH_MAX_DEG`).
+- The upstroke folds and opens smoothly. The fold's window in stroke phase was `pow(cos, 0.6)`,
+  which starts and ends with an infinite slope, so the hand whipped back at the bottom of the
+  stroke and forward again at the top (`FLAP_FLEX_HOLD`, `FLAP_FLEX_HALF`).
+- Less of the upstroke fold is backward sweep and more is droop at the wrist: hand sweep 50 to 34
+  degrees, arm sweep 18 to 10, wrist droop 40 to 52, with the span ratio held at 0.41. Seen from
+  the side the wingtip's loop is 0.36 as wide as it is tall, down from 0.48 to 0.53; measured
+  birds are 0.32 to 0.56.
+- Whether a bird is flapping is now eased over 0.2 s, about two wingbeats, so a beat grows and
+  dies away. The flap decision moved into one GLSL function shared by the velocity and pose
+  shaders (`flapDrive`), and `velocity.w` carries the eased value in place of the calm field.
+
+### Fixed
+
+- Birds snapping to a new attitude in one frame, most visibly when chased. A bird crossing the
+  vertical was drawn rolled 180 degrees on the far side. Measured over every physics step, the
+  largest single-step rotation fell from 180 to 24 degrees, and steps faster than 600 degrees a
+  second from 0.39 to 0.03 per bird per second when chased.
+- Wings stopping dead or bursting into a full beat. Beat-depth swings of more than half within
+  0.1 s fell from 0.34 per bird per second to none.
+
 ## [0.67.0] - 2026-12-10
 
 ### Changed
@@ -677,6 +704,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.68.0]: https://github.com/elammertsma/Starlings-Art/pull/102
 [0.67.0]: https://github.com/elammertsma/Starlings-Art/pull/100
 [0.66.0]: https://github.com/elammertsma/Starlings-Art/pull/99
 [0.65.6]: https://github.com/elammertsma/Starlings-Art/pull/98
