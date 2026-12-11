@@ -131,18 +131,35 @@ const withManifest = (config) =>
   });
 
 // 2. Register the React package (same Kotlin package as MainApplication, so no import needed).
+// The template's MainApplication.kt changes between Expo SDKs, so each shape it has had is an
+// anchor of its own: [the text to find, what to put in its place]. A template none of them
+// matches stops the prebuild. It used to be skipped in silence, and after the SDK 58 upgrade the
+// app built and ran with no LiveWallpaper module, so no "set as live wallpaper" button.
+const PACKAGE_ANCHORS = [
+  // SDK 58: packageList = PackageList(this).packages.apply { ... }
+  [
+    /PackageList\(this\)\.packages\.apply \{/,
+    (m) => `${m}\n          add(LiveWallpaperPackage())`,
+  ],
+  // Up to SDK 57: val packages = PackageList(this).packages
+  [
+    /val packages = PackageList\(this\)\.packages/,
+    (m) => `${m}\n            packages.add(LiveWallpaperPackage())`,
+  ],
+];
+
 const withPackageRegistration = (config) =>
   withMainApplication(config, (cfg) => {
-    const anchor = 'val packages = PackageList(this).packages';
-    if (
-      cfg.modResults.contents.includes(anchor) &&
-      !cfg.modResults.contents.includes('LiveWallpaperPackage()')
-    ) {
-      cfg.modResults.contents = cfg.modResults.contents.replace(
-        anchor,
-        `${anchor}\n            packages.add(LiveWallpaperPackage())`
+    const contents = cfg.modResults.contents;
+    if (contents.includes('LiveWallpaperPackage()')) return cfg; // already registered
+    const anchor = PACKAGE_ANCHORS.find(([pattern]) => pattern.test(contents));
+    if (!anchor) {
+      throw new Error(
+        '[withLiveWallpaper] No known anchor in MainApplication.kt to register LiveWallpaperPackage. ' +
+          'The Expo template has changed: add its new shape to PACKAGE_ANCHORS.'
       );
     }
+    cfg.modResults.contents = contents.replace(anchor[0], anchor[1]);
     return cfg;
   });
 
