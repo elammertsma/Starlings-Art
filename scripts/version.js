@@ -10,6 +10,7 @@
  *   - scripts/sync-public.js   -> stamps the label into public/starlings_gpu.html (web)
  *   - plugins/withLiveWallpaper -> stamps it into the android_asset HTML (app + wallpaper)
  *   - `npm run version:print` / the build scripts -> shows the values before building
+ *   - `npm run build:android` runs it with --release, which refuses any branch but main
  *
  * The master starlings_gpu.html keeps a placeholder ("Version 0.0.0 build 0", which its
  * ?debug panel reads as an unknown build); the real values are stamped into the generated
@@ -47,6 +48,15 @@ function applyVersionToHtml(html) {
 module.exports = { getVersionName, getVersionCode, applyVersionToHtml };
 
 if (require.main === module) {
+  // Release builds must come from main: dev is squash-merged, so it has fewer commits (a lower
+  // versionCode) than main, and Play rejects a release whose versionCode is below one it already has.
+  if (process.argv.includes('--release')) {
+    const branch = execSync('git branch --show-current', { cwd: ROOT }).toString().trim();
+    if (branch !== 'main') {
+      console.error(`  Release builds must be made from main, not "${branch}". Run "git checkout main" and "git pull", then build again.`);
+      process.exit(1);
+    }
+  }
   const name = getVersionName();
   const code = getVersionCode();
   console.log('────────────────────────────────────────────');
