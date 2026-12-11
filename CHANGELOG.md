@@ -9,6 +9,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.68.2] - 2026-12-11
+
+### Fixed
+
+- The "set as live wallpaper" button is back in the Android app. Since the Expo SDK 58 upgrade
+  (0.66.0) the generated `MainApplication.kt` has a new shape, and the `withLiveWallpaper` plugin
+  no longer found the line it registers the `LiveWallpaper` module after. It skipped the
+  registration without a word, so the app built and ran without the module and never showed the
+  button. The plugin now knows both shapes, and stops the prebuild if it finds neither.
+
 ## [0.68.0] - 2026-12-10
 
 ### Changed
