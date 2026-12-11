@@ -42,7 +42,7 @@ Output: `android/app/build/outputs/apk/debug/app-debug.apk`
 
 | Command | Description |
 |---|---|
-| `npm run build:android` | Build a signed release AAB (requires signing config) |
+| `npm run build:android` | Build a signed release AAB (requires signing config). Run it on `main` only; it stops on any other branch |
 
 Output: `android/app/build/outputs/bundle/release/app-release.aab`
 
@@ -118,6 +118,7 @@ These are wired through [`app.config.js`](../app.config.js) into `versionName`/`
 
 > To inspect the AAB itself: `java -jar bundletool.jar dump manifest --bundle=android/app/build/outputs/bundle/release/app-release.aab` ([bundletool releases](https://github.com/google/bundletool/releases)).
 > Note: re-uploading without a new commit reuses the same `versionCode` and Play will reject it — make a commit first.
+> Build releases from `main`. Pull requests are squash-merged into `dev`, so `dev` has fewer commits (a lower `versionCode`) than `main`, and Play rejects a release whose `versionCode` is lower than one it already has. `npm run build:android` stops on any branch other than `main`.
 
 ---
 
