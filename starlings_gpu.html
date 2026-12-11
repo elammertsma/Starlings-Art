@@ -956,9 +956,9 @@
                     <a href="/about" id="about-link">How does this simulation work?</a>
                 </p>
                 <p id="info-mobile-warning">
-                    This simulation can be pretty intense for your phone, especially with larger flocks. Tap the scales 
-                    to get a more battery-friendly, balanced experience or turn it up and use your phone as a 
-                    hand-warmer!
+                    This simulation can be pretty intense for your phone, especially with bigger flocks. Tap the scales
+                    for a balanced setting that's easier on your battery, or turn it all the way up and use your phone
+                    as a hand warmer!
                 </p>
                 <p id="info-version">
                     Version 0.0.0 build 0<br />
@@ -993,7 +993,7 @@
                 </button>
             </div>
             <div id="about-modal-body" class="flex-1 min-h-0 overflow-y-auto py-3 px-1">
-                <p class="about-subtitle">A real-time 3D starling murmuration and the science and sleight-of-hand behind it.</p>
+                <p class="about-subtitle">A real-time 3D starling murmuration, and the science and tricks that make it work.</p>
 
                 <p>
                     <em>At dusk the sky over Kinderdijk fills with starlings.</em> They lift from the reeds in
@@ -1006,88 +1006,87 @@
 
                 <h3>Three simple rules</h3>
                 <p>
-                    The heart of it is older than the computers that run it. In 1987 Craig Reynolds showed that
-                    convincing flocking needs only three rules, applied by every individual to the few neighbors
-                    around it. Call them the <strong>forces of will</strong> or the decisions each starling makes for
-                    itself: <strong>separation</strong>, the urge not to crowd or collide; <strong>alignment</strong>,
-                    the instinct to steer roughly in the direction neighbors are steering; and <strong>cohesion</strong>,
-                    the gentle pull to stay with nearby birds. Hold those three in balance and a loose
-                    scattering of points becomes a beautiful murmuration, but holding them in balance is quite a trick.
+                    The idea at the center of this is older than the computers that run it. In 1987, Craig Reynolds
+                    showed that a convincing flock needs only three rules, and every bird applies them to the few
+                    neighbors around it. <strong>Separation</strong> is the urge not to crowd or hit the birds next to
+                    you. <strong>Alignment</strong> is the instinct to steer roughly the way your neighbors are
+                    steering. <strong>Cohesion</strong> is the gentle pull to stay close to the birds nearby. Keep
+                    those three in balance and a loose scatter of dots turns into a beautiful murmuration. Keeping
+                    them in balance is the hard part.
                 </p>
 
                 <h3>What a starling can actually see</h3>
                 <p>
-                    Real starlings, though, are subtler than the textbook flock and a landmark study of genuine
-                    murmurations over Rome (the STARFLAG project, Ballerini and colleagues, 2008) revealed how. A
-                    starling doesn't respond to every bird within some fixed distance; it tracks a fixed
-                    <em>number</em> of nearest neighbors, around <strong>seven</strong>, however near or far they
-                    drift. This "topological" rule is what lets a murmuration tear open around a falcon and knit
-                    itself whole again. The simulation follows the same idea, each bird reading a handful of true
-                    neighbors rather than a crowd.
+                    Real starlings are a bit more subtle than the textbook flock. A well-known study of real
+                    murmurations over Rome (the STARFLAG project, by Ballerini and colleagues in 2008) showed how. A
+                    starling doesn't react to every bird within a fixed distance. It keeps track of a fixed
+                    <em>number</em> of nearest neighbors, about <strong>seven</strong>, no matter how near or far
+                    they are. This "topological" rule is what lets a murmuration tear open around a falcon and then
+                    close up again. The simulation uses the same idea, so each bird reacts to a handful of real
+                    neighbors instead of a crowd.
                 </p>
                 <p>
-                    This simulation also honors something the classic model ignores: a bird can only act on what it can see.
-                    Starlings have eyes set to the sides of the head and a wide blind region directly behind them, so
-                    here every bird is given that same field of vision. They have a rear blind cone in which neighbors are
-                    simply invisible to them. A starling doesn't react, impossibly, to a bird tucked behind its own
-                    tail.
+                    The simulation also includes something the classic model leaves out: a bird can only react to
+                    what it can see. Starlings have eyes on the sides of their head and a wide blind spot right behind
+                    them, so every bird here has that same field of view, including a blind cone behind it where it
+                    can't see its neighbors at all. A starling here never reacts to a bird tucked behind its own tail.
                 </p>
 
                 <h3>The forces of nature</h3>
                 <p>
-                    Around those decisions plays a second set of forces, namely the world acting upon the birds.
-                    Each starling has a minimum and a maximum airspeed and transitions smoothly between them. A
-                    <strong>momentum</strong> rule limits how quickly it may gather speed, and lets it shed speed
-                    faster than it builds it, so birds flare to brake and flap harder when they climb or press for
-                    pace. And as they fly, they bank and roll into turns naturally, which is the secret to the
-                    "flashes" murmurations are also famous for. When the whole flock banks together, the undersides
-                    of their wings catch the light or they block it, creating those iconic shimmers and flashes.
+                    Around those decisions there's a second set of forces: the world acting on the birds. Each
+                    starling has a minimum and a maximum airspeed and moves smoothly between them. A
+                    <strong>momentum</strong> rule limits how fast it can speed up, and it can slow down faster than
+                    it speeds up, so birds flare to brake and flap harder when they climb or need speed. They also
+                    bank and roll into their turns, and that's where the famous "flashes" of a murmuration come from.
+                    When the whole flock banks together, the undersides of their wings either catch the light or
+                    block it, and you see those shimmers move through the flock.
                 </p>
-                <p>                    
-                    A slow, gentle <strong>turbulent wind</strong> breathes through the
-                    whole flock, giving the murmuration its restless undulation. And a soft, invisible
-                    <strong>encouragement to stay in view</strong> as a gentle force that strengthens the
-                    further a bird wanders toward the edge of the screen, which keeps the spectacle on screen without
-                    ever bouncing the birds back off a wall.
+                <p>
+                    A slow, gentle <strong>turbulent wind</strong> blows through the whole flock and gives the
+                    murmuration its restless waves. And a soft, invisible push <strong>to stay in view</strong> gets
+                    stronger the closer a bird gets to the edge of the screen. That keeps the flock on screen without
+                    the birds ever bouncing off a wall.
                 </p>
 
-                <h3>One image, and the trick of the reeds</h3>
+                <h3>One image, and the reeds</h3>
                 <p>
-                    The part that fools almost everyone? There is only <strong>one image</strong> in the
-                    entire scene with no foreground layer at all. The reeds you seem to watch the reflections slip
-                    behind are not a separate picture sitting in front of the water. Every starling is mirrored
-                    beneath the waterline and then blurred — far more <strong>vertically</strong> than horizontally —
-                    so the reflections smear and shimmer downward exactly the way the reeds' own reflections do in
-                    the AI-generated photograph. The occlusion is done entirely in code: the reflection paints each bird only
-                    where it finds <strong>bright, sunlit pixels</strong>, identified as the white-yellow-orange glow of the sky on
-                    the water, and leaves the dark reed silhouettes bare. So the reeds appear to stand in front of
-                    the flock and hide its reflection, when in truth they're all just part of the background.
+                    The part that fools almost everyone is that there's only <strong>one image</strong> in the whole
+                    scene, with no foreground layer at all. The reeds that the reflections seem to slip behind aren't
+                    a separate picture in front of the water. Every starling is mirrored below the waterline and then
+                    blurred, much more <strong>vertically</strong> than horizontally, so the reflections smear and
+                    shimmer downward the same way the reeds' own reflections do in the AI-generated photo. Hiding the
+                    reflections behind the reeds is done completely in code. A reflection is only painted where the
+                    photo has <strong>bright, sunlit pixels</strong>, the white, yellow and orange glow of the sky on
+                    the water, and the dark reeds are left alone. So the reeds look like they're standing in front of
+                    the flock and hiding its reflection, but they're really just part of the background.
                 </p>
 
                 <h3>Light, shadow and depth</h3>
                 <p>
-                    The sun sits low, far behind the scene, illuminating the birds and warming the haze. Deep inside a dense
-                    murmuration the light genuinely dims: volumetric shadowing lets the birds in front shade the birds
-                    deeper in the flock. This is the same darkened look real
-                    murmurations take on when they bunch together. Each bird also casts its own soft shadow,
-                    birds in the distance gently shaded by haze, and because the birds are illuminted by the sun below, the water reflects
-                    the brighter underside of their wings. Although these effects are subtle and mostly noticed at
-                    the edges of the scene, together they help make the murmuration look that much more realistic.
+                    The sun sits low and far behind the scene. It lights the birds and warms the haze. Deep inside a
+                    dense murmuration the light really does get dimmer: the birds in front shade the birds behind
+                    them, which gives the flock the same darker look real murmurations get when they bunch together.
+                    Each bird also casts its own soft shadow, the birds in the distance fade into the haze, and because
+                    the sun lights the birds from below, the water reflects the brighter undersides of their wings.
+                    These effects are subtle and you mostly notice them at the edges of the scene, but together they
+                    make the murmuration look a lot more real.
                 </p>
 
-                <h3>Tens to hundreds of thousands, all at once</h3>
+                <h3>Up to a quarter of a million birds at once</h3>
                 <p>
-                    But how can this be possible on the web? None of this would move if it were computed the ordinary way. Every starling's position and
-                    heading lives in a texture on your <strong>GPU</strong>, and the flocking is solved in parallel, calculating millions of factors
-                    across thousands of birds on every frame. This is how the scene can hold a murmuration of up to 262,144 
-                    strong and still run smoothly. The flock automatically sizes itself to your device to ensure it runs 
-                    well and still looks great, and you can take part: sweep through the sky and the starlings scatter from you like a
-                    predator, or open the controls to summon more. No two moments ever repeat.
+                    None of this would run in a web browser if it were calculated the usual way. Every starling's
+                    position and heading is stored in a texture on your <strong>GPU</strong>, and the flocking is
+                    calculated for all the birds in parallel, on every frame. That's how the scene can fly a
+                    murmuration of up to 262,144 birds and still run smoothly. The flock sizes itself to your device
+                    so it runs well and still looks great. You can also join in: sweep across the sky and the
+                    starlings scatter from you like you're a predator, or open the controls to add more birds. The
+                    flock never moves the same way twice.
                 </p>
 
                 <p>
-                    <em>Meditate and watch for a while. Like the real thing, it rewards patience. The longer you look, the more
-                    the murmuration seems to be alive.</em>
+                    <em>Take a few minutes and just watch. Like the real thing, the longer you look, the more alive the
+                    murmuration seems.</em>
                 </p>
             </div>
         </div>
