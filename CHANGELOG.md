@@ -9,6 +9,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.68.2] - 2026-12-11
+
+### Fixed
+
+- The "set as live wallpaper" button is back in the Android app. Since the Expo SDK 58 upgrade
+  (0.66.0) the generated `MainApplication.kt` has a new shape, and the `withLiveWallpaper` plugin
+  no longer found the line it registers the `LiveWallpaper` module after. It skipped the
+  registration without a word, so the app built and ran without the module and never showed the
+  button. The plugin now knows both shapes, and stops the prebuild if it finds neither.
+
 ## [0.68.0] - 2026-12-10
 
 ### Changed
@@ -704,6 +714,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.68.2]: https://github.com/elammertsma/Starlings-Art/pull/104
 [0.68.0]: https://github.com/elammertsma/Starlings-Art/pull/102
 [0.67.0]: https://github.com/elammertsma/Starlings-Art/pull/100
 [0.66.0]: https://github.com/elammertsma/Starlings-Art/pull/99
