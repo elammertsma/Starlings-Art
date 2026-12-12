@@ -2641,7 +2641,7 @@
         const PAIR_FORCE_WEIGHT = 1.0;        // 1.0 / Test 0.4-1.2.
         const PAIR_FORCE_EQ_WINGSPANS = 3.5;  // 3.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
         const PAIR_FORCE_CORE_GAIN = 10.0;     // 10.0 / Repulsion at contact, relative to the far pull of 1.
-        const PAIR_FORCE_ATTRACT_RAMP = 0.0;  // 20.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
+        const PAIR_FORCE_ATTRACT_RAMP = 20.0;  // 20.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
 
 
@@ -2750,7 +2750,7 @@
         // This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it
         // bleeds vertical velocity so level flight is an attractor, and the pressure then
         // stratifies along y. Raise with care and watch for banding at high counts.
-        const VERTICAL_DRAG_UP = 0.010;   // 0.008 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.02.
+        const VERTICAL_DRAG_UP = 0.040;   // 0.010 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.050.
         const VERTICAL_DRAG_DOWN = 0.004; // 0.004 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.008.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
@@ -2885,7 +2885,7 @@
         // count. Expect AT_MAX to bite through the middle of the range and fade out at the very
         // top. Also watch for banding as you raise it: separation range is pressure, and a
         // pressurised dense flock is what stratifies into horizontal sheets.
-        const COUNT_TUNING_SPACING_AT_ONE = 0.001; // 0.01 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
+        const COUNT_TUNING_SPACING_AT_ONE = 0.01; // 0.01 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
         const COUNT_TUNING_SPACING_AT_MAX = 2.00; // 1.20 / Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
         // COHESION - biases the pull-together share of the blend. There
         // the three weights are RATIOS, not magnitudes, so this trades cohesion against separation
@@ -2900,8 +2900,8 @@
         // way for this goal: it hands a small flock ~47% more turbulence than a large one, so a
         // sparse flock is both spread out and being stirred. The default AT_ONE below roughly
         // cancels that bump, leaving a small flock at about the turbulence the tuned count sees.
-        const COUNT_TUNING_TURBULENCE_AT_ONE = 1.00; // 0.70 / Test 0.5-1.0.
-        const COUNT_TUNING_TURBULENCE_AT_MAX = 1.00; // 1.15 / Test 1.0-1.5.
+        const COUNT_TUNING_TURBULENCE_AT_ONE = 0.60; // 1.00 / Test 0.5-1.0.
+        const COUNT_TUNING_TURBULENCE_AT_MAX = 1.00; // 1.00 / Test 1.0-1.5.
         // SPEED - off by default, and the strongest single lever on the low end if the radii are
         // not enough. A bird's minimum turn radius is v^2 / MAX_FORCE, and the speed band is tied
         // to bird size: a small flock cruises at ~2.1 units/frame against ~0.8 at max count, so its
