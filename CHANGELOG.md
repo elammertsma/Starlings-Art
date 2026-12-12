@@ -9,6 +9,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.68.6] - 2026-12-12
+
+### Changed
+
+- Retuned the flock in `starlings_gpu.html`: `VERTICAL_DRAG_UP` 0.040 to 0.025 and 
+  `VERTICAL_DRAG_DOWN` 0.004 to 0.010 to keep the flock a bit flatter without causing as many
+  scattering collisions.
+  
 ## [0.68.5] - 2026-12-11
 
 ### Changed
