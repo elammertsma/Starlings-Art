@@ -9,6 +9,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.68.5] - 2026-12-11
+
+### Changed
+
+- Retuned the flock in `starlings_gpu.html`: `SEPARATION_WINGSPANS` 4.0 to 3.0,
+  `COHESION_WINGSPANS` 40 to 30, and `VERTICAL_DRAG_UP` 0.010 to 0.040 to flatten the flock.
+  The count tuning now widens spacing more at large flocks (`COUNT_TUNING_SPACING_AT_MAX` 1.2
+  to 2.0), lowers turbulence (`COUNT_TUNING_TURBULENCE_AT_ONE` 1.0 to 0.6, `_AT_MAX` 1.5 to
+  1.0), and no longer changes flock speed with bird count (`COUNT_TUNING_SPEED_*` both 1.0).
+- Rewrote the remaining site text in Eric's voice: the page title, meta and social
+  descriptions, search FAQ text, the info dialog opening, and the privacy policy. The site now
+  mentions the Waddenzee scene next to Kinderdijk, and uses US spelling ("neighbor").
+
 ## [0.68.4] - 2026-12-11
 
 ### Changed
@@ -732,6 +745,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.68.5]: https://github.com/elammertsma/Starlings-Art/pull/109
 [0.68.4]: https://github.com/elammertsma/Starlings-Art/pull/107
 [0.68.3]: https://github.com/elammertsma/Starlings-Art/pull/106
 [0.68.2]: https://github.com/elammertsma/Starlings-Art/pull/104
