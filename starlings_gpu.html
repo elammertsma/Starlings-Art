@@ -2526,7 +2526,7 @@
         // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
         // it has no inner deadzone - a bird should match the heading of its closest neighbors most
         // of all - so it is full strength out to half the radius and tapers to zero at the radius.
-        const ALIGNMENT_WINGSPANS = 16.0; // 10.0 / Test 4.0-16.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 14.0; // 16.0 / Test 4.0-16.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -2569,7 +2569,7 @@
         // cut the banding index from 48-86 to 3.3-6.1 and restored the vertical spread from 8% of
         // horizontal to 62-68%. Keep this near the actual spacing (2-4); it resolves collisions
         // without long-range pressure.
-        const SEPARATION_WINGSPANS = 3.0; // 3.0 / Spacing birds hold, in wingspans. Test 2.0-4.5.
+        const SEPARATION_WINGSPANS = 3.5; // 3.0 / Spacing birds hold, in wingspans. Test 2.0-4.5.
         // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
         // envelope has no restoring force once a bird's neighbors drift past the outer radius:
         // spread -> less cohesion -> more spread. Poorer sampling puts neighbors further out to
@@ -2584,7 +2584,7 @@
         // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
         // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
         // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
-        const COHESION_WINGSPANS = 30.0;  // 40.0 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
+        const COHESION_WINGSPANS = 40.0;  // 40.0 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
         const SEPARATION_WEIGHT = 0.0; // 4.0 / Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
