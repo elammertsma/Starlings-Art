@@ -9,6 +9,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.68.7] - 2026-12-13
+
+### Changed
+
+- Retuned the flock in `starlings_gpu.html`: It had become more chaotic again, so I increased 
+  `SEPARATION_WINGSPANS` 3.0 to 3.5, `COHESION_WINGSPANS` 30 back to 40 and reduced 
+  `ALIGNMENT_WINGSPANS` slightly from 16 to 14.
+  
 ## [0.68.6] - 2026-12-12
 
 ### Changed
