@@ -3961,13 +3961,13 @@
         let BOUNDARY_X = 0; // This value is overwritten dynamically in updateBoundaries()
 
         // The pretty flock for a screen of this size on this tier: PRETTY_NUMBER at my ultra-wide
-        // monitor's pixel count and above, in proportion below it. Physical pixels on desktop. On
-        // mobile, CSS pixels times dpr once rather than squared: a phone's dense screen earns a
-        // fuller flock, but dpr squared (~9x on a dpr 3 phone) overshot it. Scaled per quality tier: bird count is the
+        // monitor's pixel count and above, in proportion below it. CSS pixels times dpr once rather
+        // than squared (physical pixels): a denser screen earns a somewhat fuller flock, but dpr
+        // squared (~9x on a dpr 3 phone, 4x on a Retina monitor) overshot it. Scaled per quality tier: bird count is the
         // one lever measured to move cost linearly, and every tier used to target the same flock.
         function prettyBirdsFor(width, height, q = Q) {
             const dpr = window.devicePixelRatio || 1;
-            const pixels = width * height * (isMobile ? dpr : dpr * dpr);
+            const pixels = width * height * dpr;
             const prettyRatio = Math.min(pixels / (3440 * 1440), 1.0);
             return Math.round(prettyRatio * PRETTY_NUMBER * q.prettyScale);
         }

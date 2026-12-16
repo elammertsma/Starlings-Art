@@ -11,9 +11,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ### Changed
 
-- The pretty flock on mobile now scales with the device pixel ratio once instead of squared
-  (physical pixels), so a phone's dense screen no longer inflates the bird count about ninefold.
-  Desktop is unchanged.
+- The pretty flock now scales with the device pixel ratio once instead of squared (physical
+  pixels), so a dense screen no longer inflates the bird count (about ninefold on a dpr 3 phone,
+  fourfold on a Retina monitor). Screens at dpr 1 are unchanged.
 - Lowered the mobile `MAX_BIRDS` cap from 65,536 to 32,768.
 
 ## [0.68.7] - 2026-12-13
