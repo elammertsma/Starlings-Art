@@ -9,6 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+### Changed
+
+- The pretty flock on mobile now sizes by CSS pixels instead of physical pixels, so a phone's
+  high device pixel ratio no longer inflates the bird count. Desktop is unchanged.
+
 ## [0.68.7] - 2026-12-13
 
 ### Changed
