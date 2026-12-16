@@ -2018,7 +2018,7 @@
         // still looking great.
         // We set a low starting number for a smooth FPS and then quickly ramp up to the PRETTY_BIRDS count,
         // stopping if the FPS drops too much and scaling back down in smaller steps to a smooth FPS.
-        const MAX_BIRDS = isMobile ? 262144 / 4 : 262144 // 262144. (512x512 max capacity)
+        const MAX_BIRDS = isMobile ? 262144 / 8 : 262144 // 262144. (512x512 max capacity)
         // Where the frame-rate governor's cap (activeBoids) starts, before it has measured anything.
         // The flock a cold start begins with is STARTING_BIRDS, in the Start-up block below.
         const FPS_CAP_START = MAX_BIRDS / 10; // 6.0
