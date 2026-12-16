@@ -1078,7 +1078,7 @@
                     None of this would run in a web browser if it were calculated the usual way. Every starling's
                     position and heading is stored in a texture on your <strong>GPU</strong>, and the flocking is
                     calculated for all the birds in parallel, on every frame. That's how the scene can fly a
-                    murmuration of up to 262,144 birds and still run smoothly. The flock sizes itself to your device
+                    murmuration of up to 100,000 birds and still run smoothly. The flock sizes itself to your device
                     so it runs well and still looks great. You can also join in: sweep across the sky and the
                     starlings scatter from you like you're a predator, or open the controls to add more birds or make
                     them fly in slow-motion as if in a nature documentary. The flock never moves the same way twice.
@@ -2018,7 +2018,7 @@
         // still looking great.
         // We set a low starting number for a smooth FPS and then quickly ramp up to the PRETTY_BIRDS count,
         // stopping if the FPS drops too much and scaling back down in smaller steps to a smooth FPS.
-        const MAX_BIRDS = isMobile ? 262144 / 8 : 262144 // 262144. (512x512 max capacity)
+        const MAX_BIRDS = isMobile ? 40000 : 100000; // 262144. (512x512 max capacity)
         // Where the frame-rate governor's cap (activeBoids) starts, before it has measured anything.
         // The flock a cold start begins with is STARTING_BIRDS, in the Start-up block below.
         const FPS_CAP_START = MAX_BIRDS / 10; // 6.0
