@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.68.8] - 2026-12-16
+
 ### Changed
 
 - The pretty flock now scales with the device pixel ratio once instead of squared (physical
@@ -768,6 +770,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.68.8]: https://github.com/elammertsma/Starlings-Art/pull/113
 [0.68.5]: https://github.com/elammertsma/Starlings-Art/pull/109
 [0.68.4]: https://github.com/elammertsma/Starlings-Art/pull/107
 [0.68.3]: https://github.com/elammertsma/Starlings-Art/pull/106
