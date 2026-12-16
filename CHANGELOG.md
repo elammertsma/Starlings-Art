@@ -9,6 +9,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-16
+
+### Changed
+
+- The speed slider is now a row of four settings in the quality row's style: pause, 0.1x, 0.5x
+  and 1x, the one in force at full opacity and the others dimmed. The slider's 1.5x top speed is
+  gone. A `speed=` value in a link snaps to the nearest moving setting.
+
+### Added
+
+- Pause (0x): the flock holds still, wingbeat and motion blur included, while the page keeps
+  drawing it, so the scene, quality and bird count still respond. Links and wallpapers made while
+  paused open at the last moving speed instead.
+
 ## [0.68.8] - 2026-12-16
 
 ### Changed
@@ -770,6 +784,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.69.0]: https://github.com/elammertsma/Starlings-Art/pull/115
 [0.68.8]: https://github.com/elammertsma/Starlings-Art/pull/113
 [0.68.5]: https://github.com/elammertsma/Starlings-Art/pull/109
 [0.68.4]: https://github.com/elammertsma/Starlings-Art/pull/107
