@@ -2018,7 +2018,7 @@
         // still looking great.
         // We set a low starting number for a smooth FPS and then quickly ramp up to the PRETTY_BIRDS count,
         // stopping if the FPS drops too much and scaling back down in smaller steps to a smooth FPS.
-        const MAX_BIRDS = isMobile ? 262144 / 4 : 262144 // 262144. (512x512 max capacity)
+        const MAX_BIRDS = isMobile ? 262144 / 8 : 262144 // 262144. (512x512 max capacity)
         // Where the frame-rate governor's cap (activeBoids) starts, before it has measured anything.
         // The flock a cold start begins with is STARTING_BIRDS, in the Start-up block below.
         const FPS_CAP_START = MAX_BIRDS / 10; // 6.0
@@ -3961,12 +3961,13 @@
         let BOUNDARY_X = 0; // This value is overwritten dynamically in updateBoundaries()
 
         // The pretty flock for a screen of this size on this tier: PRETTY_NUMBER at my ultra-wide
-        // monitor's pixel count and above, in proportion below it. Physical pixels, because a
-        // phone's density is pixels it has to fill. Scaled per quality tier: bird count is the
+        // monitor's pixel count and above, in proportion below it. CSS pixels times dpr once rather
+        // than squared (physical pixels): a denser screen earns a somewhat fuller flock, but dpr
+        // squared (~9x on a dpr 3 phone, 4x on a Retina monitor) overshot it. Scaled per quality tier: bird count is the
         // one lever measured to move cost linearly, and every tier used to target the same flock.
         function prettyBirdsFor(width, height, q = Q) {
             const dpr = window.devicePixelRatio || 1;
-            const pixels = (width * dpr) * (height * dpr);
+            const pixels = width * height * dpr;
             const prettyRatio = Math.min(pixels / (3440 * 1440), 1.0);
             return Math.round(prettyRatio * PRETTY_NUMBER * q.prettyScale);
         }
