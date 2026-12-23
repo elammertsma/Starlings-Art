@@ -221,7 +221,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
-| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up) and holds it there whatever the frame rate, also in the wallpaper and on TV, where it is otherwise off. See "The 3D backdrop" below. |
+| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also in the wallpaper and on TV, where it is otherwise off. See "The 3D backdrop" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
 | `?mp` | Start with the secret monogram revealed |
@@ -280,21 +280,41 @@ three.js r188, packed with that library into one script by `npm run build:scene3
 `assets/scene3d/kinderdijk3d.js`, with its textures in `assets/scene3d/kinderdijk/`. Both are committed,
 and `sync-public.js` and the wallpaper plugin copy the folder beside the HTML.
 
-The page loads that script once the flock is live, builds the scene behind the photo a part at a time
-between frames, and crossfades to it. It draws with the page's own WebGL context (two three.js renderers,
-each resetting its state when it takes over) and hands its picture back as a texture, which the composite
-lays the flock over as it does over the photo. Its camera was solved from the photo and follows the
-photo's cover fit, so the flock and everything placed against the photo stay where they were. While it is
-on, the water plane and its reflections, the photo's sky mask and the birds' glow are off: the 3D scene has
-real water that mirrors the flock, says from its own depth where the view is open, and lays its own lens
-glare over the birds. The flight is untouched.
+The scene is part of the start. Where the tier the page opens on has a 3D level, the page loads that
+script once the photo is up and builds the scene behind the loading bar, a part a frame; where the device
+probe climbs to such a tier, the scene is built there, before the tier is timed. Either way the probe's
+frames draw it, so the tier and the flock the probe settles on are what the device flies with the scene.
+A scene with a 3D backdrop keeps a probe record of its own (`starlings_quality_auto_3d`), apart from the
+photo scenes'. A later switch of tier or scene builds it between frames and crossfades to it.
 
-The flock comes first when the frame rate is short: the governor makes the 3D scene draw smaller (down to
-60%), then steps it down a level, then hands back to the photo, and only then takes birds. What a device
-was found to hold is kept in `localStorage` (`starlings_scene3d`) until the reset button or another build,
-as is a lost WebGL context while it was on. It is off in the wallpaper, on TV and in the iOS app (which does
-not ship its files), and without WebGL 2. `?scene3d=` overrides, the debug panel's SCENE row shows the level
-and share in force, and `starlingsDebug.scene3d` has the rest.
+It draws with the page's own WebGL context (two three.js renderers, each resetting its state when it
+takes over) and hands its picture back as a texture, which the composite lays the flock over as it does
+over the photo. Its camera was solved from the photo and follows the photo's cover fit, so the flock and
+everything placed against the photo stay where they were. While it is on, the water plane and its
+reflections, the photo's sky mask and the birds' glow are off: the 3D scene has real water that mirrors
+the flock, says from its own depth where the view is open, and lays its own lens glare over the birds.
+The flight is untouched.
+
+One setting decides both. The tier names the 3D level and nothing else changes it: the frame-rate
+governor works on the flock as it always has, and a device that cannot hold a tier's 3D level belongs on
+the tier below. What the page and the scene both have, one of them decides:
+
+| Setting | Decided by | In force |
+| --- | --- | --- |
+| Edge smoothing | the tier's `aaSamples` | the birds and the 3D scene use the same sample count (1 is none) |
+| Backdrop softness | the tier's `bgBlur` | the 3D picture is sized as the photo's buffer was: 90% of the canvas on Medium, 95% on High, 100% on Ultra |
+| Picture size | the 3D level (`pixelRatio` in the scene's `config.js`, through `pictureScale`) | the canvas's pixel ratio on a tier with a 3D level, in place of the tier's `dprCap`: the screen's ratio (2 at most) times 1, 1 and 1.5 for low, medium and high, three quarters of that on a phone, and no picture wider than 2560 |
+
+Left apart on purpose: the birds' `renderScale` and the scene's `drawScale` both draw smaller than the
+canvas, but the scene gathers several frames into a full picture and the birds cannot.
+
+It is off in the wallpaper, on TV and in the iOS app (which does not ship its files), without WebGL 2,
+and in a run of lost WebGL contexts. `?scene3d=` overrides, the debug panel's SCENE row shows the level
+in force, and `starlingsDebug.scene3d` has the rest. Under `?debug` a third button, beside the readouts
+and the tuning panel, opens the 3D scene's own settings panel while the scene is on: its tabs for sky,
+light, water, land, plants, mills, camera and quality, as on the scene's own page. What the tier decides
+(the level, the picture's size, the edge smoothing) is not in it. `starlingsDebug.scene3dPanel(true)`
+opens it from the consoleand share in force, and `starlingsDebug.scene3d` has the rest.
 
 **Tuning one.** Under `?debug`, the palette button beside the debug panel's opens a slider for each of
 the scene's values, applied as they move through the same uniforms a switch uses; the blur rebuilds the

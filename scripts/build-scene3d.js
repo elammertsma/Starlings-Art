@@ -49,6 +49,8 @@ const result = esbuild.buildSync({
   legalComments: 'eof',
   // The scene is plain JavaScript: the app's tsconfig.json (which extends Expo's) is not its.
   tsconfigRaw: '{}',
+  // The settings panel's stylesheet travels in the script, and is put in the page with the panel.
+  loader: { '.css': 'text' },
   write: false,
   logLevel: 'warning',
 });

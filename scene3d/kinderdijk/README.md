@@ -38,8 +38,11 @@ commit both.
 - The view follows the host's photo: laid over the window with a centered cover fit.
 - The picture's alpha is the share of each pixel where the view is open (sky or water), gathered
   from the scene's depth. The host hides its birds everywhere else.
-- No frame pacer and no governor of its own: the host calls `frame()` from its loop and lowers
-  `setShare()` when its frame rate is short.
+- No frame pacer and no governor of its own: the host calls `frame()` from its loop.
+- One picture with the host: the host sizes its canvas by the scene's rule (`pictureScale`), hands
+  over its own edge smoothing (`samples`) and caps the picture's size (`view.most`).
+- The settings panel (`core/panel.js`, `core/panel.css`) is opened by the host (`panel()`), and
+  leaves out what the host decides: the level, the picture's size and the edge smoothing.
 - The host's birds are mirrored in the water, and the lens glare is offered to the host so it can
   lay the same veil over what it draws on top.
 - Textures are WebP.

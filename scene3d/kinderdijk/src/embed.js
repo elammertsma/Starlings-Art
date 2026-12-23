@@ -24,14 +24,20 @@
 //   - The output's alpha is the share of open sky in each pixel (gathered from the frames' depth,
 //     core/temporal.js and core/post.js): the host hides its birds wherever something solid stands
 //     in front of the sky.
-//   - No pacer and no governor of its own: the host's loop calls frame(), and the host's governor
-//     calls setShare().
+//   - No pacer and no governor of its own: the host's loop calls frame().
+//   - One picture, the host's and the scene's: how large it is drawn is the scene's rule and the
+//     host sizes its canvas by it (pictureScale, below), the edges are smoothed with the host's
+//     sample count (host.samples), and the picture is never larger than the host allows
+//     (view.most), which is where the host's softer backdrop on its lower settings comes in.
+//   - The settings panel is the host's to open (panel()), and what the host decides is not in it.
 //   - The host's birds are mirrored in the water (flock.js) and can be given the lens glare
 //     (glareTexture and tone, for the host's own final pass).
 import * as THREE from 'three';
 import * as CONFIG from './config.js';
 import { createShared, registerChunks, applyHaze, addSharedUniforms, makeRng, windStrengthAt } from './core/shared.js';
 import { createParams } from './core/params.js';
+import { createPanel } from './core/panel.js';
+import PANEL_CSS from './core/panel.css';
 import { createPost } from './core/post.js';
 import { createCuller } from './core/chunks.js';
 import { createMirrorNeed } from './core/mirrorNeed.js';
@@ -53,6 +59,17 @@ const MODULES = { sky: skyModule, terrain: terrainModule, windmills: windmillsMo
 export const REVISION = THREE.REVISION;
 export const QUALITY_NAMES = ['low', 'medium', 'high'];
 
+// The picture's pixels to a CSS pixel at a quality level, in a window of this size on this screen:
+// the screen's own ratio (2 at most) times the level's share, three quarters of that on a phone,
+// and never a picture wider than 2560. The host sizes its own canvas with it, so what it draws on
+// top is as sharp as the scene and no sharper.
+export function pictureScale(level, view) {
+  const q = QUALITY[level];
+  if (!q || !view) return null;
+  const dpr = Math.min(view.dpr || 1, 2) * q.pixelRatio * (view.coarse ? 0.75 : 1);
+  return Math.min(dpr, 2560 / Math.max(view.width || 1, view.height || 1, 1), 4);
+}
+
 // host: {
 //   gl            the host's WebGL2 context
 //   textureBase   address of the folder that holds the texture files, with its closing slash
@@ -73,6 +90,14 @@ export async function create(host) {
   const handBack = host.handBack || (() => {});
   const cancelled = host.cancelled || (() => false);
   let qualityName = QUALITY[host.quality] ? host.quality : 'medium';
+  // The edges are smoothed with the host's sample count where it names one (host.samples, and
+  // setQuality's second argument; 0 or 1 for none), not with the level's own.
+  let hostSamples = host.samples;
+  const hostPicture = () => {
+    if (hostSamples !== undefined && hostSamples !== null) ctx.quality.msaa = hostSamples > 1 ? Math.min(4, Math.round(hostSamples)) : 0;
+  };
+  let panel = null;
+  let panelRoot = null;
 
   registerChunks(ATMOSPHERE_GLSL);
   const shared = createShared();
@@ -171,6 +196,7 @@ export async function create(host) {
     },
   };
 
+  hostPicture();
   defineCoreParams(ctx);
   let leveling = false;
   ctx.leveling = () => leveling;
@@ -193,8 +219,8 @@ export async function create(host) {
   const view = { cssW: first.width > 0 ? first.width : 2, cssH: first.height > 0 ? first.height : 2, dpr: first.dpr || 1, most: first.most > 0 ? first.most : Infinity, share: 1 };
   let output = null; // the finished picture: display color in rgb, the share of open sky in alpha
   function layout(force) {
-    const dpr = Math.min(view.dpr || 1, 2) * ctx.quality.pixelRatio * (host.coarse ? 0.75 : 1);
-    const scale = Math.min(dpr, view.most, 2560 / Math.max(view.cssW, view.cssH), 4);
+    const own = pictureScale(qualityName, { width: view.cssW, height: view.cssH, dpr: view.dpr, coarse: host.coarse });
+    const scale = Math.min(own, view.most);
     const w = Math.max(2, Math.round(view.cssW * scale));
     const h = Math.max(2, Math.round(view.cssH * scale));
     if (!force && w === ctx.size.width && h === ctx.size.height && post.sceneTarget) {
@@ -239,6 +265,11 @@ export async function create(host) {
   function teardown() {
     if (disposed) return;
     disposed = true;
+    if (panelRoot) {
+      panelRoot.textContent = '';
+      panelRoot.classList.remove('kd-root');
+      panel = panelRoot = null;
+    }
     renderer.resetState();
     for (const name of MODULE_ORDER) ctx.modules[name]?.dispose?.();
     if (flock) flock.dispose();
@@ -287,6 +318,19 @@ export async function create(host) {
     throw e;
   }
 
+  // The panel's picture controls that stay the scene's own (the level, the picture's size and the
+  // edge smoothing are the host's, and are not shown).
+  const gathering = () => {
+    if (leveling) return;
+    ctx.quality.drawScale = params.get('quality.temporal') ? params.get('quality.drawScale') : null;
+    renderer.resetState();
+    layout(true);
+    handBack();
+  };
+  params.on('quality.temporal', gathering);
+  params.on('quality.drawScale', gathering);
+  params.on('quality.still', (v) => leveling || (ctx.quality.still = v));
+
   params.onAny((id) => {
     if (id.startsWith('tools.') && id !== 'tools.quality') return;
     ctx.invalidate();
@@ -295,10 +339,12 @@ export async function create(host) {
   });
 
   const EDGES = { 0: 'off', 2: '2x', 4: '4x' };
-  function setQuality(name) {
+  function setQuality(name, picture) {
     if (!QUALITY[name]) return false;
+    if (picture && picture.samples !== undefined) hostSamples = picture.samples;
     qualityName = name;
     Object.assign(ctx.quality, QUALITY[name]);
+    hostPicture();
     ctx.showQuality('quality.pixelRatio', ctx.quality.pixelRatio);
     ctx.showQuality('quality.msaa', EDGES[ctx.quality.msaa] || 'off');
     ctx.showQuality('quality.temporal', ctx.quality.drawScale !== null);
@@ -451,6 +497,23 @@ export async function create(host) {
         return params.get('light.exposure');
       },
     },
+    // The settings panel of the scene's own page, built into `root` (an element of the host's, which
+    // gets the class kd-root; see core/panel.css). The host opens and closes it: setOpen(), isOpen.
+    panel(root) {
+      if (disposed || !root) return null;
+      if (!panel) {
+        if (!document.getElementById('kd-panel-css')) {
+          const style = document.createElement('style');
+          style.id = 'kd-panel-css';
+          style.textContent = PANEL_CSS;
+          document.head.appendChild(style);
+        }
+        root.classList.add('kd-root');
+        panelRoot = root;
+        panel = createPanel(root, params, { open: false });
+      }
+      return panel;
+    },
     stats() {
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, size: { ...ctx.size }, quality: qualityName, share: view.share, programs: renderer.info.programs?.length ?? 0 };
     },
@@ -531,9 +594,9 @@ function defineCoreParams(ctx) {
   P({ id: 'cam.pitch', tab: 'Camera', group: 'Target', label: 'Tilt up and down', unit: 'deg', min: -20, max: 45, step: 0.1, value: CAMERA.pitchDeg });
   P({ id: 'cam.fov', tab: 'Camera', group: 'Lens', label: 'Field of view', unit: 'deg', min: 15, max: 75, step: 0.1, value: CAMERA.fovY });
 
-  P({ id: 'tools.quality', tab: 'Quality', order: 0, label: 'Quality level (sets everything below)', type: 'select', value: ctx.quality.name, options: ['low', 'medium', 'high'], noReset: true });
-  P({ id: 'quality.pixelRatio', tab: 'Quality', order: 10, group: 'Picture', label: 'Picture size', min: 0.5, max: 2, step: 0.05, value: ctx.quality.pixelRatio });
-  P({ id: 'quality.msaa', tab: 'Quality', order: 10, group: 'Picture', label: 'Edge smoothing', type: 'select', value: { 0: 'off', 2: '2x', 4: '4x' }[ctx.quality.msaa] || 'off', options: ['off', '2x', '4x'] });
+  P({ id: 'tools.quality', tab: 'Quality', order: 0, label: 'Quality level (sets everything below)', type: 'select', value: ctx.quality.name, options: ['low', 'medium', 'high'], noReset: true, hidden: true });
+  P({ id: 'quality.pixelRatio', tab: 'Quality', order: 10, group: 'Picture', label: 'Picture size', min: 0.5, max: 2, step: 0.05, value: ctx.quality.pixelRatio, hidden: true });
+  P({ id: 'quality.msaa', tab: 'Quality', order: 10, group: 'Picture', label: 'Edge smoothing', type: 'select', value: { 0: 'off', 2: '2x', 4: '4x' }[ctx.quality.msaa] || 'off', options: ['off', '2x', '4x'], hidden: true });
   P({ id: 'quality.temporal', tab: 'Quality', order: 10, group: 'Picture', label: 'Draw small, gather frames to full size', type: 'toggle', value: ctx.quality.drawScale !== null });
   P({ id: 'quality.drawScale', tab: 'Quality', order: 10, group: 'Picture', label: 'Drawn size before gathering', min: 0.4, max: 1, step: 0.05, value: ctx.quality.drawScale ?? 0.7 });
   P({ id: 'quality.still', tab: 'Quality', order: 10, group: 'Picture', label: 'Paint land and mill bodies once', type: 'toggle', value: !!ctx.quality.still });

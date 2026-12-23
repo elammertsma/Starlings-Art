@@ -16,15 +16,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - Kinderdijk as a real 3D scene. On Medium, High and Ultra the Kinderdijk photo is replaced by a
   live 3D scene of the same view, at its own low, medium and high levels: moving clouds, turning
   sails, swaying reeds and real water. Low keeps the photo, and so does Waddenzee on every tier.
-  The scene loads after the flock is flying and fades in over the photo. Its camera follows the
+  The scene is built behind the loading bar, before the flock appears. Its camera follows the
   photo's framing, so the flock is where it was, and the birds fly exactly as before.
+- The device probe times each tier with its 3D scene drawn, so the tier and the flock it settles
+  on are what the device flies with the scene. A scene with a 3D backdrop keeps a probe result of
+  its own, apart from the photo scenes.
 - With the 3D scene on, the flock is hidden behind the mills, trees and reeds to their true
   edges, is mirrored in the scene's water, and sits under the scene's own lens glare. The water
   plane, its reflection, the photo's sky mask and the birds' glow are switched off meanwhile.
-- When the frame rate is short the 3D scene gives way before the flock does: it is drawn smaller,
-  then a level lower, then the photo comes back. The device remembers what it held until the
-  reset button or the next build.
-- `?scene3d=0` keeps the photo; `?scene3d=low|medium|high` holds a level. `npm run build:scene3d`
+- One quality setting decides the flock and the 3D scene together. The birds and the scene share
+  the tier's edge smoothing and backdrop softness, and the canvas takes the 3D level's picture
+  size, so the flock is as sharp as the scene behind it.
+- `?debug` has a third button while the 3D scene is on: the scene's own settings panel, with tabs
+  for sky, light, water, land, plants, mills, camera and quality.
+- `?scene3d=0` keeps the photo; `?scene3d=low|medium|high` picks the level whatever the tier. `npm run build:scene3d`
   packs the scene (`scene3d/kinderdijk/src`) into `assets/scene3d/kinderdijk3d.js`.
 
 ### Changed

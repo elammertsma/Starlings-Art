@@ -496,7 +496,7 @@
             display: flex;
             gap: 8px;
         }
-        #debug-toggle, #tune-toggle {
+        #debug-toggle, #tune-toggle, #scene3d-toggle {
             background-color: rgba(105, 89, 76, 0.4);
             backdrop-filter: blur(4px);
             -webkit-backdrop-filter: blur(4px);
@@ -508,7 +508,7 @@
             align-items: center;
             transition: opacity 0.2s;
         }
-        #debug-toggle:hover, #tune-toggle:hover {
+        #debug-toggle:hover, #tune-toggle:hover, #scene3d-toggle:hover {
             opacity: 1;
         }
         #debug-panel {
@@ -802,6 +802,9 @@
     <div id="loading" class="show" role="progressbar" aria-label="Loading"
          aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="loading-fill"></div></div>
 
+    <!-- The 3D scene builds its settings panel in here (?debug, see toggleScene3dPanel). -->
+    <div id="scene3d-panel"></div>
+
     <div id="ui-container" class="flex justify-between items-end">
         <div id="ui-top-left" class="flex pointer-events-auto">
             <!-- ?debug's two buttons, side by side: the readouts, and the scene tuning panel
@@ -812,6 +815,10 @@
                 </button>
                 <button id="tune-toggle" class="p-2 rounded-lg w-10 h-10" title="Tune the scene">
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+                </button>
+                <!-- The 3D scene's own settings panel (see toggleScene3dPanel), while it is on. -->
+                <button id="scene3d-toggle" class="p-2 rounded-lg w-10 h-10" title="3D scene settings">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5Z"></path><path d="m3 8 9 5 9-5"></path><path d="M12 13v8"></path></svg>
                 </button>
             </div>
             <div id="debug-panel" class="mt-2">
@@ -1319,7 +1326,9 @@
         //                  Ignored in-app.
         //   scene3d      : the level a scene's 3D backdrop is drawn at on this tier, where the
         //                  scene has one (SCENES scene3d; see "The 3D backdrop"): the 3D scene's
-        //                  own 'low', 'medium' or 'high', or null for the scene's photo.
+        //                  own 'low', 'medium' or 'high', or null for the scene's photo. With a
+        //                  3D backdrop, aaSamples and bgBlur are the scene's too, and the canvas's
+        //                  pixel ratio is the 3D level's own in place of dprCap (tierPixelRatio).
         const QUALITY_MODES = {
             low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 10,  prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1, scene3d: null },
             medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 30,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1, scene3d: 'low' },
@@ -1379,9 +1388,19 @@
         const DEVICE_PROBE_VERSION = 9;
 
         // What the probe stored on an earlier run, or null.
+        // A scene that opens on a 3D backdrop (see "The 3D backdrop") is another load than a
+        // photo, so it has a record of its own: what a device flies over a photo says nothing
+        // of what it flies with the scene drawn behind, and the other way round.
+        function probesWith3d() {
+            try {
+                if (!SCENE.scene3d || SCENE3D_PARAM === '0' || SCENE3D_PARAM === 'off') return false;
+                return SCENE3D_FORCED || !(WALLPAPER_MODE || IS_TV);
+            } catch (e) { return false; }   // asked before the scene is known (the tier's first read, below)
+        }
+        function deviceProbeKey() { return QUALITY_AUTO_STORAGE_KEY + (probesWith3d() ? '_3d' : ''); }
         function readDeviceProbeRecord() {
             try {
-                const rec = JSON.parse(localStorage.getItem(QUALITY_AUTO_STORAGE_KEY) || 'null');
+                const rec = JSON.parse(localStorage.getItem(deviceProbeKey()) || 'null');
                 return rec && rec.v === DEVICE_PROBE_VERSION ? rec : null;
             } catch (e) { return null; } // localStorage may be unavailable, or hold something else
         }
@@ -1492,7 +1511,7 @@
         function refreshTierSettings() {
             RENDER_SCALE = Q.renderScale;
             ANTI_ALIASING_SAMPLES = Q.aaSamples;
-            EFFECTIVE_DPR = Math.min(window.devicePixelRatio, Q.dprCap);
+            EFFECTIVE_DPR = tierPixelRatio();    // dprCap, or the 3D backdrop's own (see "The 3D backdrop")
             MOTION_TRAIL_FRAMES = Q.trailFrames;
             MOTION_TRAIL_COPIES_DEFAULT = Q.trailCopies;
             MOTION_TRAIL_COPIES = motionTrailCopies();
@@ -1608,11 +1627,22 @@
         // because syncSceneUniforms, just below, already reads it.
         //   ?scene3d=0                keeps every scene on its photo
         //   ?scene3d=low|medium|high  draws the 3D scene at that level on every tier that has
-        //                             one, and holds it there whatever the frame rate
+        //                             one, whatever level the tier names
         const SCENE3D_PARAM = (STARLINGS_PARAMS.get('scene3d') || '').toLowerCase();
         const SCENE3D_LEVELS = ['low', 'medium', 'high'];
         const SCENE3D_FORCED = SCENE3D_LEVELS.includes(SCENE3D_PARAM);
-        const SCENE3D_STORAGE_KEY = 'starlings_scene3d';
+        // The tier the page opens on was read, far above, from the photo's probe record: the
+        // scene was not known yet. A scene that opens on a 3D backdrop has its own record (see
+        // deviceProbeKey), so where the tier is the probe's to say it is read again here: a
+        // device's first start on such a scene probes, climbing from Low with the scene drawn.
+        if (DEVICE_PROBE && probesWith3d() && (QUALITY_SOURCE === 'auto' || QUALITY_SOURCE === 'default')) {
+            const top = gpuLoss && gpuLoss.maxTier;
+            const capped = (tier) => top ? QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(tier), QUALITY_ORDER.indexOf(top))] : tier;
+            const auto = readAutoQuality();
+            if (auto) { QUALITY_SOURCE = 'auto'; QUALITY = capped(auto); probeTopTier = null; }
+            else { QUALITY_SOURCE = 'default'; probeTopTier = capped(DEFAULT_QUALITY); QUALITY = 'low'; }
+            Q = QUALITY_MODES[QUALITY];
+        }
         const scene3d = {
             state: 'off',       // 'off' (the photo), 'loading' (the photo, while the scene is built) or 'on'
             api: null,          // the scene while it is on: what its create() answered
@@ -1620,22 +1650,17 @@
             job: 0,             // counts the loads: one that was overtaken or dropped finds it changed
             sceneId: null,      // the SCENES entry it is, or is being built, for
             level: null,        // the level it runs at, or is being built for
+            samples: 0,         // the edge smoothing it was given (the tier's aaSamples)
             due: false,         // look again at what should be on, at the top of the next frame
-            waiters: [],        // the build's pauses: each ends after the next frame drawn
-            cap: undefined,     // the highest level this device held its frame rate at, 'off' for none,
-                                // null for no limit; undefined until it is read from storage
+            waiters: [],        // the build's pauses: each ends after the next frame
             failed: null,       // why it is not tried again on this page, or null
             built: 0,           // how far its build has come, 0 to 1 (-1: still waiting to begin)
-            share: 1,           // the share of its size it is drawn at (the frame-rate governor's)
-            slowWindows: 0,     // governor windows in a row too slow at the least share
-            fastWindows: 0,     // governor windows in a row with frame rate to spare
-            growAfter: 0,       // no larger share before this time...
-            growWait: 0,        // ...which is this long after the last time one was too much
+            since: 0,           // when its load began (a start waits SCENE3D_WAIT_MS for it)
             settleUntil: 0,     // frames until then are a change settling in, not the device's pace
-            raised: false,      // the share was last changed upward
             lastFrameAt: 0,     // when its last frame was drawn
             base: null,         // three textures that stand for its picture...
             glare: null,        // ...and for its lens glare, in the composite
+            panel: null,        // its own settings panel (?debug), once it has been opened
         };
 
         // The scene's light and masks reach the shaders as these uniforms, not as literals, so
@@ -5492,12 +5517,20 @@
                     isDebugVisible = isHidden;
                     if (isHidden) updateDynamicParameters();
                     if (isHidden && tunePanel) tunePanel.style.display = 'none'; // one panel at a time
+                    if (isHidden) toggleScene3dPanel(false);
                     fitDebugPanels();
                 });
                 // While it scrolls (see fitDebugPanels), its drags are its own.
                 keepPointerIn(debugPanel);
                 window.addEventListener('resize', fitDebugPanels);
                 if (window.visualViewport) window.visualViewport.addEventListener('resize', fitDebugPanels);
+            }
+
+            // --- The 3D scene's own settings (?debug) ---
+            const scene3dToggle = document.getElementById('scene3d-toggle');
+            if (DEBUG_UI && scene3dToggle) {
+                scene3dToggle.addEventListener('click', () => { toggleScene3dPanel(); fitDebugPanels(); });
+                refreshScene3dButton();
             }
 
             // --- Scene tuning (?debug) ---
@@ -5510,6 +5543,7 @@
                     const isHidden = window.getComputedStyle(tunePanel).display === 'none';
                     tunePanel.style.display = isHidden ? 'block' : 'none';
                     if (isHidden) refreshTunePanel();
+                    if (isHidden) toggleScene3dPanel(false);
                     if (isHidden && debugPanel) {
                         debugPanel.style.display = 'none';
                         isDebugVisible = false;
@@ -10725,16 +10759,10 @@ ${DEBUG_DISTRACT ? `
             renderer.domElement.addEventListener('webglcontextlost', (event) => {
                 event.preventDefault();
                 noteGpuLoss();      // first: it reads what was running
-                // The 3D backdrop goes with the context. Lost in plain sight while it was on or
-                // being built, it may be what the driver gave up on: it then stays off on this
-                // device until the reset button or another build (see scene3d.cap).
-                if (scene3d.state !== 'off') {
-                    if (!isPaused && !(nativeVisible !== null ? !nativeVisible : document.hidden)) {
-                        scene3d.cap = 'off';
-                        storeScene3dCap('gpu');
-                    }
-                    dropScene3d(true);
-                }
+                // The 3D backdrop goes with the context, and is not built again in a run of
+                // lost contexts (see scene3dLevelWanted); the tiers that come off the top after
+                // a loss (gpuLoss.maxTier) take its levels with them.
+                if (scene3d.state !== 'off') dropScene3d(true);
                 isPaused = true;
                 gpuInitialized = false;
                 // A start or a probe cut off mid-way is let go: what it holds belongs to the lost
@@ -11566,14 +11594,16 @@ ${DEBUG_DISTRACT ? `
             distract: function (durationMs, id) { return startDistraction(durationMs, id); },
             get sortPassesPerFrame() { return SORT_PASSES_PER_FRAME; },
             get waterReflection() { return !!waterReflector; },
-            // The 3D backdrop (see "The 3D backdrop"): what is on, at which level and share of
-            // its size, what this device was found to hold, and the scene's own numbers.
+            // The 3D backdrop (see "The 3D backdrop"): what is on and at which level, what it
+            // shares with the tier, and the scene's own numbers.
             get scene3d()         { return { state: scene3d.state, scene: scene3d.sceneId, level: scene3d.level,
-                                             wanted: scene3dLevelWanted(), forced: SCENE3D_FORCED, cap: scene3d.cap,
-                                             share: scene3d.share, failed: scene3d.failed, built: scene3d.built,
+                                             wanted: scene3dLevelWanted(), forced: SCENE3D_FORCED,
+                                             samples: scene3d.samples, pixelRatio: EFFECTIVE_DPR, bgScale: BG_RENDER_SCALE,
+                                             failed: scene3d.failed, built: scene3d.built,
+                                             panel: !!(scene3d.panel && scene3d.panel.isOpen),
                                              stats: scene3d.api ? scene3d.api.stats() : null }; },
-            // The frame-rate governor's answer to one sample window, for a test: governScene3d(fps).
-            governScene3d: function (fps, birdsCanGrow) { return governScene3d(fps, !!birdsCanGrow); },
+            // Opens or closes the 3D scene's own settings panel (?debug's third button).
+            scene3dPanel: function (open) { return toggleScene3dPanel(open); },
             // Read back a sample of the per-bird pose textures. xAxisBanked must be unit length
             // and the morph weights must sit in range; all-zero means the pass is not running or
             // the mesh is reading the wrong texture, which renders without any GL error at all.
@@ -12822,6 +12852,8 @@ ${DEBUG_DISTRACT ? `
                 // and nothing else, behind the loading bar, until the flock goes live.
                 if (startup) {
                     stepStartup(now);
+                    // A pause in the 3D backdrop's build ends behind each of the start's frames.
+                    if (scene3d.waiters.length) releaseScene3dWaiters();
                     return;
                 }
                 // The go-live's bar starts to fade as the go-live's frame reaches the screen, which
@@ -13212,8 +13244,7 @@ ${DEBUG_DISTRACT ? `
                         // count, nor for a window that shared the CPU with a background compile.
                         if (!WALLPAPER_MODE && fps < GROW_MIN_FPS && smoothActiveBoids > 0 &&
                             Math.min(activeBoids, birdBudget()) - smoothActiveBoids >= 1 &&
-                            performance.now() - lastUserInteractionTime > 5000 && tierWarmBusyAt < lastTime &&
-                            !scene3dGivesWay()) {
+                            performance.now() - lastUserInteractionTime > 5000 && tierWarmBusyAt < lastTime) {
                             activeBoids = Math.max(MIN_BIRDS, Math.ceil(smoothActiveBoids));
                             PERF_CAP_HIT = true;
                             PERF_CAP_BIRDS = activeBoids;
@@ -13283,12 +13314,6 @@ ${DEBUG_DISTRACT ? `
                             const stepMore = MORE_BIRDS / 2;
                             const stepLess = LESS_BIRDS / 2;
 
-                            // The 3D backdrop gives way before the flock does (see governScene3d):
-                            // a slow window it answered costs no birds.
-                            const birdsCanGrow = fps >= MAX_FPS && activeBoids < currentMax && (!PERF_CAP_HIT || performance.now() - lastUserInteractionTime < 5000) && userBirdCount >= activeBoids;
-                            if (tierWarmBusyAt < lastTime && governScene3d(fps, birdsCanGrow)) {
-                                // the backdrop took this window
-                            } else
                             // A window that overlapped a background compile (see stepTierWarm) shared the
                             // CPU with it: slow as it may have been, it costs no birds.
                             if (fps < MIN_FPS && activeBoids > MIN_BIRDS && tierWarmBusyAt < lastTime) {
@@ -13299,7 +13324,7 @@ ${DEBUG_DISTRACT ? `
                                     PERF_CAP_BIRDS = activeBoids;
                                     updateSliderMax();
                                 }
-                            } else if (birdsCanGrow) {
+                            } else if (fps >= MAX_FPS && activeBoids < currentMax && (!PERF_CAP_HIT || performance.now() - lastUserInteractionTime < 5000) && userBirdCount >= activeBoids) {
                                 // Allow increasing again if FPS is high, even if we needed less before
                                 // Or if the user just interacted, ignore the cap for a bit
                                 activeBoids = Math.min(currentMax, activeBoids + stepMore);
@@ -13595,96 +13620,122 @@ ${DEBUG_DISTRACT ? `
         //     the scene's own lens glare is laid over the flock in the composite.
         // The birds' flight, light, shadows, blur and trail are as they were.
         //
-        // It is built once the flock is live, behind the photo, a part at a time between frames,
-        // and fades in over the photo (captureQualityFade). The photo simply stays where the 3D
-        // scene cannot be: in the wallpaper and on TV (unless the address asks for it with
-        // ?scene3d=), without WebGL 2, where its files are missing (the iOS app does not ship
-        // them), and on a device that lost its context while it was on.
+        // It is part of the start. Where the tier the page opens on has a 3D level, the scene is
+        // built behind the loading bar, a part a frame, once the photo is up (STARTUP_STEPS
+        // 'scene3d'); where the device probe climbs to such a tier, it is built there, before
+        // that tier is timed (runDeviceProbe). Either way the probe's frames draw it, so the
+        // tier and the flock the probe settles on are what this device flies WITH the scene.
+        // A later switch of tier or scene builds it between frames and fades it in over the
+        // photo (captureQualityFade). The photo simply stays where the 3D scene cannot be: in
+        // the wallpaper and on TV (unless the address asks for it with ?scene3d=), without
+        // WebGL 2, where its files are missing (the iOS app does not ship them), and in a run
+        // of lost contexts (see gpuLoss).
         //
-        // The frame rate: the flock comes first. A slow sample window makes the 3D scene draw
-        // smaller first (setShare, down to SCENE3D_MIN_SHARE: its frames are gathered to full
-        // size, so it softens rather than turns blocky). Still too slow there, it steps down a
-        // level, and from its lowest level back to the photo. Only then does the governor take
-        // birds, as it always has. What a device was found to hold is kept for the next visit
-        // (SCENE3D_STORAGE_KEY), until the reset button or another build.
-        const SCENE3D_MIN_SHARE = 0.6;          // the least share of its size it is drawn at
-        const SCENE3D_SHARE_DOWN = 0.1;         // per slow sample window
-        const SCENE3D_SHARE_UP = 0.05;          // per SCENE3D_GROW_WINDOWS with frame rate to spare
-        const SCENE3D_STEP_WINDOWS = 4;         // slow windows at the least share before a level goes
-        const SCENE3D_GROW_WINDOWS = 6;
-        const SCENE3D_REGROW_MS = 20000;        // no larger share this long after one proved too much...
-        const SCENE3D_REGROW_MAX_MS = 480000;   // ...twice as long each time, up to this
+        // One setting for both. The tier decides the 3D level and nothing else does: the
+        // frame-rate governor works on the flock as it always has, and a device that cannot
+        // hold a tier's 3D level is a device for the tier below, which is the probe's to find
+        // and the quality buttons' to change. What the page and the scene both have, one decides:
+        //   - edge smoothing: the tier's aaSamples, for the birds and for the scene;
+        //   - the backdrop's softness: the tier's bgBlur sizes the scene's picture as it sizes
+        //     the photo's buffer (BG_RENDER_SCALE);
+        //   - the picture's size: the 3D level's own rule (the scene's pictureScale) is the
+        //     canvas's pixel ratio while the tier has a 3D level, in place of the tier's
+        //     dprCap (tierPixelRatio), so the flock is drawn as sharp as the scene behind it.
         const SCENE3D_SETTLE_MS = 2500;         // after it comes on, goes or changes level: frames that measure nothing
+        const SCENE3D_WAIT_MS = 45000;          // a start waits this long for it, then goes on with the photo
+        const SCENE3D_START_WEIGHT = 14;        // its stretch of the loading bar (see STARTUP_STEPS)
         const SCENE3D_FLOCK_GLARE = true;       // the scene's lens glare lies over the flock too
 
         function wantsWaterReflector() { return Q.waterReflection && scene3d.state !== 'on'; }
 
-        // What this device was found to hold, kept per build: another build may be faster.
-        function scene3dCapVersion() { return appVersionLabel() || 'dev'; }
-        function readScene3dCap() {
-            try {
-                const rec = JSON.parse(localStorage.getItem(SCENE3D_STORAGE_KEY) || 'null');
-                if (rec && rec.v === scene3dCapVersion() &&
-                    (rec.cap === 'off' || SCENE3D_LEVELS.includes(rec.cap))) return rec.cap;
-            } catch (e) { /* nothing kept, or not ours */ }
-            return null;
-        }
-        function storeScene3dCap(why) {
-            try {
-                if (scene3d.cap) {
-                    localStorage.setItem(SCENE3D_STORAGE_KEY, JSON.stringify(
-                        { v: scene3dCapVersion(), cap: scene3d.cap, why: why || 'fps', at: Date.now() }));
-                } else localStorage.removeItem(SCENE3D_STORAGE_KEY);
-            } catch (e) { /* not stored: this page still knows */ }
-        }
-
-        // The level the 3D backdrop should run at now, or null for the photo.
+        // The level the 3D backdrop should run at now, or null for the photo: the tier's.
         function scene3dLevelWanted() {
             if (!SCENE.scene3d || !Q.scene3d || !renderer || !renderer.capabilities.isWebGL2) return null;
             if (SCENE3D_PARAM === '0' || SCENE3D_PARAM === 'off' || scene3d.failed) return null;
             if (SCENE3D_FORCED) return SCENE3D_PARAM;
             if (WALLPAPER_MODE || IS_TV) return null;
             if (gpuLoss && gpuLoss.n > 0) return null;      // in a run of lost contexts: nothing more to build
-            if (scene3d.cap === undefined) scene3d.cap = readScene3dCap();
-            if (scene3d.cap === 'off') return null;
-            const top = scene3d.cap ? SCENE3D_LEVELS.indexOf(scene3d.cap) : SCENE3D_LEVELS.length - 1;
-            return SCENE3D_LEVELS[Math.min(SCENE3D_LEVELS.indexOf(Q.scene3d), top)];
+            return Q.scene3d;
         }
 
-        // Brings the backdrop in line with the scene, the tier and the device: called where one
-        // of them changed (a go-live, applyQuality, putSceneInPlace, the governor). Never during
-        // a start, whose frames are the photo's.
+        // The edge smoothing the scene draws with: the birds' (1 sample is none).
+        function scene3dSamples() { return ANTI_ALIASING_SAMPLES > 1 ? ANTI_ALIASING_SAMPLES : 0; }
+
+        // The canvas's pixels to a CSS pixel. A tier with a 3D backdrop takes the 3D level's
+        // own picture size (the scene's script has the rule, so not before it has loaded: a
+        // load sets it right, see loadScene3d); any other the screen's ratio up to its dprCap.
+        function scene3dPixelRatio() {
+            const def = typeof SCENE !== 'undefined' && SCENE && SCENE.scene3d;
+            const lib = def && window[def.global];
+            if (!lib || typeof lib.pictureScale !== 'function') return null;
+            const level = scene3dLevelWanted();
+            const c = level && document.getElementById('webgl-container');
+            if (!c || !(c.clientWidth > 0 && c.clientHeight > 0)) return null;
+            return lib.pictureScale(level, { width: c.clientWidth, height: c.clientHeight,
+                                             dpr: window.devicePixelRatio || 1, coarse: isMobile }) || null;
+        }
+        function tierPixelRatio() { return scene3dPixelRatio() || Math.min(window.devicePixelRatio, Q.dprCap); }
+        // Puts it in force where it changed (the scene's script arrived, the scene came or
+        // went): the canvas and every buffer sized from it. true: it did.
+        function syncPixelRatio() {
+            const ratio = tierPixelRatio();
+            if (Math.abs(ratio - EFFECTIVE_DPR) < 0.001) return false;
+            EFFECTIVE_DPR = ratio;
+            renderer.setPixelRatio(ratio);
+            onWindowResize();
+            return true;
+        }
+
+        // Brings the backdrop in line with the scene and the tier: called where one of them
+        // changed (applyQuality, putSceneInPlace, a start, a go-live).
         function syncScene3d() {
             scene3d.due = false;
-            if (startup || !gpuInitialized) return;
+            if (!gpuInitialized) return;
             const want = scene3dLevelWanted();
             if (scene3d.state !== 'off' && (!want || scene3d.sceneId !== SCENE_ID)) dropScene3d();
             if (want) {
                 if (scene3d.state === 'off') loadScene3d(want);
-                else if (scene3d.level !== want) {
-                    scene3d.level = want;       // a build in flight takes it up when it is done
+                else if (scene3d.level !== want || scene3d.samples !== scene3dSamples()) {
+                    scene3d.level = want;       // a build in flight takes both up when it is done
                     if (scene3d.state === 'on') {
-                        scene3d.api.setQuality(want);
-                        sizeScene3d();
+                        scene3d.samples = scene3dSamples();
+                        scene3d.api.setQuality(want, { samples: scene3d.samples });
                         settleScene3d();
                     }
                 }
             }
+            if (!syncPixelRatio()) sizeScene3d();
             refreshSceneRow();
+        }
+
+        // Whether a start should still wait for the build: it is under way and has not taken
+        // longer than a start will wait (a slow connection: the flock then flies over the photo
+        // and the scene fades in when it is done).
+        function scene3dBusy() {
+            return scene3d.state === 'loading' && performance.now() - scene3d.since < SCENE3D_WAIT_MS;
+        }
+        // The start's step for it: begins the build where the tier has a 3D level, and holds
+        // the start, the bar filling with the build, until the scene is on.
+        function stepScene3dStart() {
+            if (scene3d.state === 'off') syncScene3d();
+            if (!scene3dBusy()) return false;
+            setLoadingFill(startupMark(startup.done + SCENE3D_START_WEIGHT * Math.max(0, scene3d.built)), LOADING_STEP_MS);
+            return STARTUP_WAIT;
         }
 
         function settleScene3d() {
             scene3d.settleUntil = performance.now() + SCENE3D_SETTLE_MS;
-            scene3d.slowWindows = scene3d.fastWindows = 0;
             markFrameAsOutlier();
         }
 
         // The window as the scene needs it: its size in CSS pixels, the screen's pixel ratio, and
-        // the canvas's own pixels to a CSS pixel, which the scene's picture never exceeds.
+        // the most picture pixels to a CSS pixel: the canvas's own, times the share the tier
+        // gives its backdrop (bgBlur: a softer backdrop is a smaller picture).
         function scene3dView() {
             const c = document.getElementById('webgl-container');
             if (!c || !(c.clientWidth > 0 && c.clientHeight > 0)) return null;
-            return { width: c.clientWidth, height: c.clientHeight, dpr: window.devicePixelRatio || 1, most: EFFECTIVE_DPR };
+            return { width: c.clientWidth, height: c.clientHeight, dpr: window.devicePixelRatio || 1,
+                     most: EFFECTIVE_DPR * BG_RENDER_SCALE };
         }
         function sizeScene3d() {
             const view = scene3d.state === 'on' ? scene3dView() : null;
@@ -13720,27 +13771,32 @@ ${DEBUG_DISTRACT ? `
         }
 
         // Builds the scene behind the photo. Its script and textures download on their own; the
-        // build itself runs in parts, each after a finished frame (scene3d.waiters, released at
-        // the end of animate), so the flock keeps flying, if in steps while a part runs.
+        // build itself runs in parts, each after a frame (scene3d.waiters, released at the end
+        // of animate): in a start that is a frame of the loading bar, and in flight the flock
+        // keeps flying, if in steps while a part runs.
         function loadScene3d(level) {
             const def = SCENE.scene3d, job = ++scene3d.job;
             const mine = () => job === scene3d.job;
             scene3d.state = 'loading';
             scene3d.sceneId = SCENE_ID;
             scene3d.level = level;
+            scene3d.samples = scene3dSamples();
             scene3d.built = -1;             // until its script is in and the build begins
+            scene3d.since = performance.now();
             const nextFrame = () => new Promise((resolve) => scene3d.waiters.push(resolve));
-            // Not while the governor still reads the screen's rate off the empty sky (three
-            // seconds; twice that is waited for at most).
+            // In flight, not while the governor still reads the screen's rate off the empty sky
+            // (three seconds; twice that is waited for at most).
             const asked = performance.now();
-            const clear = () => (!mine() || !isMeasuringFPS || performance.now() - asked > 6000)
+            const clear = () => (!mine() || startup || !isMeasuringFPS || performance.now() - asked > 6000)
                 ? Promise.resolve() : nextFrame().then(clear);
             loadScene3dScript(def).then((lib) => clear().then(() => lib)).then((lib) => {
                 if (!mine()) return null;
+                syncPixelRatio();           // the picture's size is the scene's to say, now that it can
                 return lib.create({
                     gl: renderer.getContext(),
                     textureBase: def.textures,
                     quality: scene3d.level,
+                    samples: scene3d.samples,
                     coarse: isMobile,
                     view: scene3dView(),
                     yieldFrame: nextFrame,
@@ -13761,6 +13817,7 @@ ${DEBUG_DISTRACT ? `
                 scene3d.sceneId = scene3d.level = null;
                 scene3d.failed = String((e && e.message) || e);
                 console.warn('[Starlings] The 3D scene could not be built; the photo stays.', e);
+                syncPixelRatio();
                 refreshSceneRow();
             });
         }
@@ -13774,19 +13831,19 @@ ${DEBUG_DISTRACT ? `
             for (const resolve of waiters) resolve();
         }
 
-        // The built scene takes the photo's place, under a fade from the photo's last frame.
+        // The built scene takes the photo's place, under a fade from the photo's last frame: in
+        // a start that is the frame under the loading bar, and the fade plays as the bar goes.
         function putScene3dOn(api) {
             captureQualityFade();
             scene3d.api = api;
             scene3d.state = 'on';
-            scene3d.share = 1;
-            scene3d.raised = false;
-            scene3d.growAfter = 0;
-            scene3d.growWait = SCENE3D_REGROW_MS;
             scene3d.lastFrameAt = 0;
             scene3d.base = new THREE.Texture();
             scene3d.glare = new THREE.Texture();
-            if (api.quality !== scene3d.level) api.setQuality(scene3d.level);
+            if (api.quality !== scene3d.level || scene3d.samples !== scene3dSamples()) {
+                scene3d.samples = scene3dSamples();
+                api.setQuality(scene3d.level, { samples: scene3d.samples });
+            }
             sizeScene3d();
             clearTimeout(waterRebuildTimer);
             disposeWaterReflector();
@@ -13807,6 +13864,7 @@ ${DEBUG_DISTRACT ? `
                 try { end(); } catch (e) { console.warn(e); }
             }
             scene3d.api = null;
+            scene3d.panel = null;           // its panel goes with it (the scene empties the element)
             scene3d.state = 'off';
             scene3d.sceneId = scene3d.level = null;
             if (was === 'on') {
@@ -13845,6 +13903,7 @@ ${DEBUG_DISTRACT ? `
                 renderer.resetState();
                 scene3d.failed = String((e && e.message) || e);
                 dropScene3d();
+                scene3d.due = true;         // the canvas's pixel ratio is the tier's own again, next frame
                 return false;
             }
             adoptGlTexture(scene3d.base, api.output.texture);
@@ -13862,75 +13921,51 @@ ${DEBUG_DISTRACT ? `
             return true;
         }
 
-        // Whether the backdrop still has something to give before the flock does.
-        function scene3dGivesWay() { return scene3d.state === 'on' && !SCENE3D_FORCED; }
-
-        // One sample window of the frame-rate governor (see animate). true: the window was too
-        // slow and the backdrop answered for it, so the flock keeps its birds. With frame rate
-        // to spare and a flock that has no more to grow, its share comes back a step at a time.
-        function governScene3d(fps, birdsCanGrow) {
-            if (!scene3dGivesWay()) return false;
-            const now = performance.now();
-            if (fps < MIN_FPS) {
-                scene3d.fastWindows = 0;
-                if (scene3d.raised) {       // a larger share that proved too much
-                    scene3d.raised = false;
-                    scene3d.growWait = Math.min(SCENE3D_REGROW_MAX_MS, scene3d.growWait * 2);
-                }
-                scene3d.growAfter = now + scene3d.growWait;
-                if (scene3d.share > SCENE3D_MIN_SHARE + 0.001) {
-                    scene3d.share = Math.max(SCENE3D_MIN_SHARE, Math.round((scene3d.share - SCENE3D_SHARE_DOWN) * 100) / 100);
-                    scene3d.api.setShare(scene3d.share);
-                    scene3d.slowWindows = 0;
-                } else if (++scene3d.slowWindows >= SCENE3D_STEP_WINDOWS) {
-                    stepScene3dDown();
-                }
-                refreshSceneRow();
-                return true;
-            }
-            scene3d.slowWindows = 0;
-            if (fps >= MAX_FPS && !birdsCanGrow && scene3d.share < 1 && now >= scene3d.growAfter) {
-                if (++scene3d.fastWindows >= SCENE3D_GROW_WINDOWS) {
-                    scene3d.fastWindows = 0;
-                    scene3d.raised = true;
-                    scene3d.share = Math.min(1, Math.round((scene3d.share + SCENE3D_SHARE_UP) * 100) / 100);
-                    scene3d.api.setShare(scene3d.share);
-                    refreshSceneRow();
-                }
-            } else scene3d.fastWindows = 0;
-            return false;
-        }
-
-        // The level in force did not hold the frame rate at its least share: the next one down,
-        // or the photo, here and on this device's next visits (see scene3d.cap).
-        function stepScene3dDown() {
-            const i = SCENE3D_LEVELS.indexOf(scene3d.level);
-            scene3d.cap = i > 0 ? SCENE3D_LEVELS[i - 1] : 'off';
-            storeScene3dCap('fps');
-            console.log(`[Starlings] 3D scene: ${scene3d.level} did not hold ${Math.round(MIN_FPS)} fps; ` +
-                        (i > 0 ? `down to ${scene3d.cap}` : 'back to the photo'));
-            captureQualityFade();           // the frame on screen, to fade out over what comes
-            scene3d.share = 1;
-            scene3d.raised = false;
-            scene3d.growAfter = 0;
-            scene3d.growWait = SCENE3D_REGROW_MS;
-            if (i > 0) scene3d.api.setShare(1);
-            syncScene3d();
-        }
-
         // The debug panel's SCENE row: the scene, why it is the one, and its 3D backdrop.
         function sceneRowText() {
             let text = `${SCENE_ID} (${SCENE_SOURCE})`;
-            if (scene3d.state === 'on') {
-                text += `, 3D ${scene3d.level}` + (scene3d.share < 1 ? ` at ${Math.round(scene3d.share * 100)}%` : '');
-            } else if (scene3d.state === 'loading') text += ', 3D loading';
+            if (scene3d.state === 'on') text += `, 3D ${scene3d.level}` + (SCENE3D_FORCED ? ' (address)' : '');
+            else if (scene3d.state === 'loading') text += ', 3D loading';
             else if (SCENE.scene3d && scene3d.failed) text += ', 3D failed';
-            else if (SCENE.scene3d && Q.scene3d && scene3d.cap === 'off') text += ', 3D off (too slow here)';
             return text;
         }
         function refreshSceneRow() {
             const row = document.getElementById('val-scene');
             if (row && row.textContent !== '--') row.textContent = sceneRowText();
+            refreshScene3dButton();
+        }
+
+        // ?debug's third button: the 3D scene's own settings panel, as on the scene's own page
+        // (its tabs for sky, light, water, land, plants, mills, camera and quality), built by
+        // the scene into #scene3d-panel. The button shows while the 3D scene is on; one panel
+        // is open at a time. What the tier decides (the level, the picture's size, the edge
+        // smoothing) is not in it.
+        function refreshScene3dButton() {
+            const button = document.getElementById('scene3d-toggle');
+            if (!button) return;
+            const on = DEBUG_UI && scene3d.state === 'on' && typeof scene3d.api.panel === 'function';
+            button.style.display = on ? 'flex' : 'none';
+        }
+        function toggleScene3dPanel(open) {
+            if (scene3d.state !== 'on' || typeof scene3d.api.panel !== 'function') return false;
+            const root = document.getElementById('scene3d-panel');
+            if (!root) return false;
+            if (!scene3d.panel) {
+                if (open === false) return false;
+                if (!root.dataset.kept) { keepPointerIn(root); root.dataset.kept = '1'; }
+                scene3d.panel = scene3d.api.panel(root);
+                if (!scene3d.panel) return false;
+            }
+            const to = open === undefined ? !scene3d.panel.isOpen : !!open;
+            if (to) {
+                for (const id of ['debug-panel', 'tune-panel']) {
+                    const other = document.getElementById(id);
+                    if (other) other.style.display = 'none';
+                }
+                isDebugVisible = false;
+            }
+            scene3d.panel.setOpen(to);
+            return to;
         }
 
         // --- Live quality switch -------------------------------------------------------------
@@ -14357,7 +14392,7 @@ ${DEBUG_DISTRACT ? `
                 rec.flock[QUALITY] = f;
             }
             try {
-                localStorage.setItem(QUALITY_AUTO_STORAGE_KEY, JSON.stringify(rec));
+                localStorage.setItem(deviceProbeKey(), JSON.stringify(rec));
             } catch (e) { /* localStorage may be unavailable */ }
         }
 
@@ -14593,6 +14628,9 @@ ${DEBUG_DISTRACT ? `
                 if (st.back) deviceProbeFinish(st);
                 return;
             }
+            // A tier with a 3D backdrop is timed with it. Its build, begun by the step to the
+            // tier (applyQuality), has these frames to itself first.
+            if (scene3dBusy()) { advanceLoading(); return; }
             const { plan, r } = st;
             let next = null;    // the tier to time from the next frame, when this one does not do
             let done = false;
@@ -14975,6 +15013,9 @@ ${DEBUG_DISTRACT ? `
             // above cannot reach, three's own for the photo, and is every other program's first
             // draw, which is when some drivers finish building one.
             ['frame',    2, (now) => { renderFrame(now, 0, null); return true; }],
+            // The 3D backdrop of the tier the page opens on, built behind the bar over the photo
+            // just drawn (see stepScene3dStart). The device probe's frames, next, draw it too.
+            ['scene3d',  () => scene3dLevelWanted() ? SCENE3D_START_WEIGHT : 0, () => stepScene3dStart()],
         ];
         // What a recalibration does first (see recalibrate): the flock fades out over the empty
         // sky - a tier switch's crossfade - and the tier goes back to Low, as on a first visit:
@@ -14999,7 +15040,6 @@ ${DEBUG_DISTRACT ? `
         function beginStartup(kind) {
             // The start, and the device probe in it, time the tier on the photo: a 3D backdrop
             // is built again once the flock is live (see startupGoLive).
-            if (scene3d.state !== 'off') dropScene3d();
             const steps = (kind === 'recalibrate' ? RECALIBRATE_STEPS : []).concat(STARTUP_STEPS)
                 .map(([name, weight, run]) => [name, typeof weight === 'function' ? weight() : weight, run]);
             const total = steps.reduce((sum, step) => sum + step[1], 0);
@@ -15060,11 +15100,13 @@ ${DEBUG_DISTRACT ? `
                     sortWorkPending = true;
                 }
                 renderFrame(now, 0, null);
+                // A 3D backdrop built in the start fades in over the photo from this frame on.
+                if (qualityFadeStart >= 0) drawQualityFade();
             } finally {
                 const t = performance.now();
                 goLiveFadeMs = hideLoading();
                 birdFadeInAfter = t + goLiveFadeMs;     // until the next frame (see animate)
-                scene3d.due = true;                     // the 3D backdrop, built behind the photo from here on
+                scene3d.due = true;                     // the 3D backdrop is looked at once more (a start that did not wait for it)
                 gpuLiveAt = t;
                 lastFrameTime = t;
                 physicsAccumulator = 0;
@@ -15119,6 +15161,7 @@ ${DEBUG_DISTRACT ? `
             try {
                 localStorage.removeItem(QUALITY_STORAGE_KEY);
                 localStorage.removeItem(QUALITY_AUTO_STORAGE_KEY);
+                localStorage.removeItem(QUALITY_AUTO_STORAGE_KEY + '_3d');   // a 3D scene's own (see deviceProbeKey)
             } catch (e) { /* nothing stored, nothing to forget */ }
             gpuLoss = null;                 // and what a lost context left behind (see gpuLoss)
             storeGpuLoss();
@@ -15128,12 +15171,9 @@ ${DEBUG_DISTRACT ? `
             qualitySwitch = null;
             deviceProbeResult = null;
             captureQualityFade();           // the flock's last frame, to fade out over the empty sky
-            // The 3D backdrop goes too, with what this device was found to hold of it: it is
-            // built and measured again after the start.
-            dropScene3d();
-            scene3d.cap = null;
+            // The 3D backdrop goes with the tier (the 'tier' step, back to Low) and is built
+            // again where the probe climbs to a tier that has one; a failed build is tried again.
             scene3d.failed = null;
-            storeScene3dCap();
             resetSimulationState();         // ...which this leaves
             deviceProbePending = DEVICE_PROBE;
             showLoading();
@@ -15260,6 +15300,13 @@ ${DEBUG_DISTRACT ? `
             
             camera.aspect = width / height;
             camera.updateProjectionMatrix();
+            // With a 3D backdrop the canvas's pixel ratio is the scene's rule, which has a
+            // widest picture: another window can be another ratio.
+            const ratio3d = scene3dPixelRatio();
+            if (ratio3d && Math.abs(ratio3d - EFFECTIVE_DPR) >= 0.001) {
+                EFFECTIVE_DPR = ratio3d;
+                renderer.setPixelRatio(ratio3d);
+            }
             renderer.setSize(width, height);
             
             if (scene.background && scene.background.isTexture) {
