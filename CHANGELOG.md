@@ -9,6 +9,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-23
+
+### Added
+
+- Kinderdijk as a real 3D scene. On Medium, High and Ultra the Kinderdijk photo is replaced by a
+  live 3D scene of the same view, at its own low, medium and high levels: moving clouds, turning
+  sails, swaying reeds and real water. Low keeps the photo, and so does Waddenzee on every tier.
+  The scene loads after the flock is flying and fades in over the photo. Its camera follows the
+  photo's framing, so the flock is where it was, and the birds fly exactly as before.
+- With the 3D scene on, the flock is hidden behind the mills, trees and reeds to their true
+  edges, is mirrored in the scene's water, and sits under the scene's own lens glare. The water
+  plane, its reflection, the photo's sky mask and the birds' glow are switched off meanwhile.
+- When the frame rate is short the 3D scene gives way before the flock does: it is drawn smaller,
+  then a level lower, then the photo comes back. The device remembers what it held until the
+  reset button or the next build.
+- `?scene3d=0` keeps the photo; `?scene3d=low|medium|high` holds a level. `npm run build:scene3d`
+  packs the scene (`scene3d/kinderdijk/src`) into `assets/scene3d/kinderdijk3d.js`.
+
+### Changed
+
+- The Android app and the site carry the 3D scene's script and textures, about 4 MB more. The
+  3D scene is off in the live wallpaper, on TV and in the iOS app.
+
 ## [0.69.0] - 2026-12-16
 
 ### Changed
@@ -784,6 +807,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.70.0]: https://github.com/elammertsma/Starlings-Art/pull/118
 [0.69.0]: https://github.com/elammertsma/Starlings-Art/pull/115
 [0.68.8]: https://github.com/elammertsma/Starlings-Art/pull/113
 [0.68.5]: https://github.com/elammertsma/Starlings-Art/pull/109

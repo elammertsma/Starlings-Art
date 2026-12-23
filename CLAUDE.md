@@ -18,6 +18,9 @@
 - `starlings_gpu.html` in the repo root is the entire simulation and the only
   file to edit. The copies under `public/` and the platform wrappers are
   generated — never edit them by hand.
+- The one exception is the Kinderdijk 3D backdrop: its source is `scene3d/kinderdijk/src/`, packed
+  into `assets/scene3d/kinderdijk3d.js` by `npm run build:scene3d`. Edit the source, rebuild, and
+  commit both. See "The 3D backdrop" in `docs/commands.md`.
 - The version label lives in `.VERSION` (the HTML keeps a
   "Version X.Y.Z build N" placeholder, stamped into generated copies at build
   time). Bump `.VERSION` on `dev`; the Android `versionCode` is the git commit

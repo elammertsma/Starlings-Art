@@ -239,6 +239,16 @@ const withNativeFiles = (config) =>
         }
       }
 
+      // The 3D backdrop: mirror assets/scene3d/ -> file:///android_asset/scene3d/, folders and
+      // all (the packed Kinderdijk scene and its textures; see scripts/build-scene3d.js). The HTML
+      // loads it as scene3d/<file>, like the web build's public/scene3d/.
+      const scene3dDir = path.join(projectRoot, 'assets', 'scene3d');
+      if (fs.existsSync(scene3dDir)) {
+        const destScene3d = path.join(assetsDir, 'scene3d');
+        fs.rmSync(destScene3d, { recursive: true, force: true });
+        fs.cpSync(scene3dDir, destScene3d, { recursive: true });
+      }
+
       // Drop-in icon folder: mirror assets/images/ -> file:///android_asset/images/ (all file
       // types, incl. .svg). The HTML references these as images/<file>; adding a file there is all
       // that's needed. (Matches the web build's public/images/ and iOS's cache images/.)

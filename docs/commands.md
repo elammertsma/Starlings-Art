@@ -76,6 +76,7 @@ architectures at once. For an `arm64-v8a` `xxhdpi` device the payload breaks dow
 | React Native + Hermes native libs | 4.2 / 13.4 MB | `libreactnative.so` alone is 6.4 MB installed; stored uncompressed |
 | `classes.dex` | 2.2 / 5.3 MB | shrunk by R8 — see below |
 | `assets/` (HTML, `vendor/`, photos, icons, JS bundle) | 2.1 / 3.8 MB | the whole simulation |
+| `assets/scene3d/` (since 0.70.0, not in the measurement above) | about 3.2 / 4.0 MB | the Kinderdijk 3D backdrop: its script (1.1 MB, 0.3 MB zipped) and 27 textures (2.9 MB of WebP) |
 | icons, splash, resources | 1.2 / 1.9 MB | |
 
 That is about 9.7 MB to download and 24 MB installed. The simulation is the *small* part; the
@@ -220,6 +221,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
+| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up) and holds it there whatever the frame rate, also in the wallpaper and on TV, where it is otherwise off. See "The 3D backdrop" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
 | `?mp` | Start with the secret monogram revealed |
@@ -268,6 +270,31 @@ does what the list does. Adding a scene means
 its `SCENES` entry, its photo in the `<head>` script's `SCENE_PHOTOS`, a 64 × 36 placeholder in the
 `#backdrop` CSS, and shipping the photo: `MASTER_FILES` in `scripts/sync-public.js` and
 `htmlSource.ios.ts` (Android copies every photo beside the HTML itself).
+
+**The 3D backdrop.** A scene can also name a real 3D scene of the same view (`scene3d` in its `SCENES`
+entry; Kinderdijk has one). The tier picks what is drawn (`scene3d` in `QUALITY_MODES`): Low keeps the
+photo, and Medium, High and Ultra draw the 3D scene at its own low, medium and high levels. The 3D scene
+is a separate program under [`scene3d/kinderdijk/`](../scene3d/kinderdijk/README.md): ES modules on
+three.js r188, packed with that library into one script by `npm run build:scene3d`
+(`scripts/build-scene3d.js`, also run before every web and Android build) as
+`assets/scene3d/kinderdijk3d.js`, with its textures in `assets/scene3d/kinderdijk/`. Both are committed,
+and `sync-public.js` and the wallpaper plugin copy the folder beside the HTML.
+
+The page loads that script once the flock is live, builds the scene behind the photo a part at a time
+between frames, and crossfades to it. It draws with the page's own WebGL context (two three.js renderers,
+each resetting its state when it takes over) and hands its picture back as a texture, which the composite
+lays the flock over as it does over the photo. Its camera was solved from the photo and follows the
+photo's cover fit, so the flock and everything placed against the photo stay where they were. While it is
+on, the water plane and its reflections, the photo's sky mask and the birds' glow are off: the 3D scene has
+real water that mirrors the flock, says from its own depth where the view is open, and lays its own lens
+glare over the birds. The flight is untouched.
+
+The flock comes first when the frame rate is short: the governor makes the 3D scene draw smaller (down to
+60%), then steps it down a level, then hands back to the photo, and only then takes birds. What a device
+was found to hold is kept in `localStorage` (`starlings_scene3d`) until the reset button or another build,
+as is a lost WebGL context while it was on. It is off in the wallpaper, on TV and in the iOS app (which does
+not ship its files), and without WebGL 2. `?scene3d=` overrides, the debug panel's SCENE row shows the level
+and share in force, and `starlingsDebug.scene3d` has the rest.
 
 **Tuning one.** Under `?debug`, the palette button beside the debug panel's opens a slider for each of
 the scene's values, applied as they move through the same uniforms a switch uses; the blur rebuilds the

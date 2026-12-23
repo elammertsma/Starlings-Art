@@ -10,6 +10,7 @@ these components are governed solely by their respective licenses.
 | three.js | [assets/vendor/three.min.js](assets/vendor/three.min.js) | MIT | © 2010–present three.js authors |
 | GPUComputationRenderer (three.js examples) | [assets/vendor/GPUComputationRenderer.js](assets/vendor/GPUComputationRenderer.js) | MIT | © 2010–present three.js authors |
 | Reflector (three.js examples) | [assets/vendor/Reflector.js](assets/vendor/Reflector.js) | MIT | © 2010–present three.js authors |
+| three.js r188 | bundled into [assets/scene3d/kinderdijk3d.js](assets/scene3d/kinderdijk3d.js) (the Kinderdijk 3D backdrop, from the `three` npm package) | MIT | © 2010–present three.js authors |
 | Tailwind CSS | [assets/vendor/tailwind.css](assets/vendor/tailwind.css) | MIT | © Tailwind Labs, Inc. and contributors |
 | Lucide | icon paths inlined in [starlings_gpu.html](starlings_gpu.html) | ISC | © Lucide Contributors |
 
