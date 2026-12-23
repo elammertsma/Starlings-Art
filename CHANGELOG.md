@@ -21,14 +21,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - The device probe times each tier with its 3D scene drawn, so the tier and the flock it settles
   on are what the device flies with the scene. A scene with a 3D backdrop keeps a probe result of
   its own, apart from the photo scenes.
-- With the 3D scene on, the flock is hidden behind the mills, trees and reeds to their true
-  edges, is mirrored in the scene's water, and sits under the scene's own lens glare. The water
-  plane, its reflection, the photo's sky mask and the birds' glow are switched off meanwhile.
+- With the 3D scene on, the flock flies in the scene, not over a picture of it. Each bird is
+  tested against the scene's depth, so it passes behind the near mill, its sails, the trees and
+  the reeds, and in front of the mills farther off. The scene's `meters` in `SCENES` places the
+  flock among them.
+- One light and one set of effects for both: the scene's sun, sky light and haze light the birds,
+  and the scene's lens glare, tone curve, vignette and grain run once, over the scene and the
+  flock together. The birds keep the colors they have over the photo. The water plane, its
+  reflection, the photo's sky mask and the birds' glow are switched off meanwhile, and the flock
+  is mirrored in the scene's own water.
+- The bird zoom panel and the floating artwork work in the 3D scene.
 - One quality setting decides the flock and the 3D scene together. The birds and the scene share
   the tier's edge smoothing and backdrop softness, and the canvas takes the 3D level's picture
   size, so the flock is as sharp as the scene behind it.
 - `?debug` has a third button while the 3D scene is on: the scene's own settings panel, with tabs
-  for sky, light, water, land, plants, mills, camera and quality.
+  for sky, light, water, land, plants, mills, camera and quality. Moving the scene's camera or sun
+  there moves the flock's with it.
 - `?scene3d=0` keeps the photo; `?scene3d=low|medium|high` picks the level whatever the tier. `npm run build:scene3d`
   packs the scene (`scene3d/kinderdijk/src`) into `assets/scene3d/kinderdijk3d.js`.
 

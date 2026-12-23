@@ -66,6 +66,7 @@ uniform float uGrain;
 uniform float uGrainColor;
 uniform float uSeed;
 uniform float uSky; // 1: the picture's alpha holds the share of open sky in each pixel, and is handed on
+uniform float uHost; // 1: a host drew into the picture (finish()); its alpha is the share of each pixel that is still the scene's own
 uniform vec2 uResolution;
 varying vec2 vUv;
 
@@ -83,12 +84,15 @@ void main() {
   vec3 c = c4.rgb;
   if (uSharp > 0.0) {
     vec2 d = 1.0 / uResolution;
-    vec3 n = texture2D(tScene, vUv + vec2(0.0, d.y)).rgb;
-    vec3 s = texture2D(tScene, vUv - vec2(0.0, d.y)).rgb;
-    vec3 e = texture2D(tScene, vUv + vec2(d.x, 0.0)).rgb;
-    vec3 w = texture2D(tScene, vUv - vec2(d.x, 0.0)).rgb;
-    vec3 most = max(c, max(max(n, s), max(e, w)));
-    c = clamp(c + uSharp * (c - 0.25 * (n + s + e + w)), vec3(0.0), most * 1.05);
+    vec4 n = texture2D(tScene, vUv + vec2(0.0, d.y));
+    vec4 s = texture2D(tScene, vUv - vec2(0.0, d.y));
+    vec4 e = texture2D(tScene, vUv + vec2(d.x, 0.0));
+    vec4 w = texture2D(tScene, vUv - vec2(d.x, 0.0));
+    // Only what gathering frames softened is sharpened: not what a host drew in afterwards, nor the
+    // pixels next to it (a small dark shape on a bright sky would be sharpened to black).
+    float own = uHost > 0.5 ? min(c4.a, min(min(n.a, s.a), min(e.a, w.a))) : 1.0;
+    vec3 most = max(c, max(max(n.rgb, s.rgb), max(e.rgb, w.rgb)));
+    c = clamp(c + uSharp * own * (c - 0.25 * (n.rgb + s.rgb + e.rgb + w.rgb)), vec3(0.0), most * 1.05);
   } else if (uSoft > 0.01) {
     // A real lens and sensor never resolve single pixels: a small blur in scene light, so bright sky
     // eats a little into thin dark shapes.
@@ -191,6 +195,7 @@ export function createPost(renderer, params, more = {}) {
     uGrainColor: { value: 0.5 },
     uSeed: { value: 0 },
     uSky: { value: 0 },
+    uHost: { value: 0 },
     uResolution: { value: new THREE.Vector2(1, 1) },
   });
 
@@ -291,11 +296,35 @@ export function createPost(renderer, params, more = {}) {
       drawn = sceneRT.texture;
     }
 
+    if (opts.hold) {
+      // A host draws into the picture before the glare and the final pass: finish() goes on from here.
+      held = { picture, opts, bloomOn, glare };
+      renderer.setRenderTarget(null);
+      return;
+    }
+    finishWith(picture, opts, bloomOn, glare, temporal && sceneRT.depthTexture ? 1 : 0, 0);
+  }
+
+  // The second half of a held render: the glare and the final pass, over the gathered picture or
+  // over the one the host made of it (the same scene light, with what the host drew in it).
+  let held = null;
+  function finish(picture) {
+    if (!held) return false;
+    const h = held;
+    held = null;
+    // The glare is always that of the scene's own light: what a host drew in is veiled by it like
+    // everything else, and does not dim it.
+    finishWith(picture || h.picture, h.opts, h.bloomOn, h.glare, picture ? 0 : temporal && sceneRT.depthTexture ? 1 : 0, picture ? 1 : 0, h.picture);
+    return true;
+  }
+
+  function finishWith(picture, opts, bloomOn, glare, sky, host, lightSource = picture) {
+    const u = final.uniforms;
     if (bloomOn && opts.keepBloom && bloomTex) {
       // The glare of the frame before: it is a wide soft halo of a scene that hardly changes.
       u.tBloom.value = bloomTex;
     } else if (bloomOn) {
-      bright.uniforms.tSrc.value = picture;
+      bright.uniforms.tSrc.value = lightSource;
       bright.uniforms.uThreshold.value = params.get('light.bloomThreshold');
       bright.uniforms.uBloom.value = params.get('light.bloom');
       bright.uniforms.uGlare.value = glare;
@@ -320,7 +349,8 @@ export function createPost(renderer, params, more = {}) {
       bloomTex = null;
     }
     u.tScene.value = picture;
-    u.uSky.value = temporal && sceneRT.depthTexture ? 1 : 0;
+    u.uSky.value = sky;
+    u.uHost.value = host;
     pass(final, opts.output ?? null);
     renderer.setRenderTarget(null);
   }
@@ -340,5 +370,5 @@ export function createPost(renderer, params, more = {}) {
     ups = [];
   }
 
-  return { sharp, setSize, setShare, render, dispose, get temporal() { return temporal; }, get small() { return small; }, get sceneTarget() { return sceneRT; }, get bloomTexture() { return bloomTex; } };
+  return { sharp, setSize, setShare, render, finish, get held() { return held; }, dispose, get temporal() { return temporal; }, get small() { return small; }, get sceneTarget() { return sceneRT; }, get bloomTexture() { return bloomTex; } };
 }

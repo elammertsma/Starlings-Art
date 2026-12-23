@@ -287,13 +287,44 @@ frames draw it, so the tier and the flock the probe settles on are what the devi
 A scene with a 3D backdrop keeps a probe record of its own (`starlings_quality_auto_3d`), apart from the
 photo scenes'. A later switch of tier or scene builds it between frames and crossfades to it.
 
-It draws with the page's own WebGL context (two three.js renderers, each resetting its state when it
-takes over) and hands its picture back as a texture, which the composite lays the flock over as it does
-over the photo. Its camera was solved from the photo and follows the photo's cover fit, so the flock and
-everything placed against the photo stay where they were. While it is on, the water plane and its
-reflections, the photo's sky mask and the birds' glow are off: the 3D scene has real water that mirrors
-the flock, says from its own depth where the view is open, and lays its own lens glare over the birds.
-The flight is untouched.
+The flock is in the scene, not laid over a picture of it. A frame is made in this order
+(`beginScene3dFrame` and `finishScene3dFrame` in `starlings_gpu.html`):
+
+1. The scene draws itself and stops before its lens glare and final grade (`world()`). Its picture is
+   still light, and its depth is kept.
+2. The flock is drawn as ever, with each bird tested against the scene's depth (`s3Visible` in
+   `SCENE3D_DEPTH_GLSL`): a bird is in front of what lies farther along its ray and behind what lies
+   nearer, and the scene's own soft edges (the share of a pixel that is open sky or water) hide it to
+   the true outline of a sail or a reed. The floating artwork is tested the same way.
+3. The flock is laid into the scene's light, and the scene finishes the frame (`finish()`): one lens
+   glare, tone curve, contrast, saturation, vignette and grain over both. The glare is taken from the
+   scene's own light, and what the scene sharpens after gathering its frames leaves the birds out.
+
+One space: the scene's `meters` in `SCENES` is how many meters of the scene a unit of the flock's space
+is, along the camera's rays. It moves the flock nearer or farther among the mills without changing its
+size or place on the screen. At Kinderdijk's 1.5 the flock flies from about 130 m to over a kilometer
+out: always behind the near mill (100 m) and in among the four behind it (230 to 785 m).
+`starlingsDebug.tuneScene({ scene3d: { meters: 4 } })` tries another.
+
+One light: the scene's sun, sky light and haze light the birds (`lightFlockByScene3d`). The sun's
+direction is the scene's; its color, the sky light and the haze are the values `SCENES` tuned against
+the photo, scaled by how far the scene's own have moved from the scene as built. So with the scene as
+built the birds look as they do over the photo, and a change to the scene's sun changes them too.
+
+One camera: the scene's camera was solved from the photo and follows the photo's cover fit, so the
+flock and everything placed against the photo stay where they were. Where the scene's camera is moved
+(its settings panel), the page's camera makes the same move in the flock's space
+(`followScene3dCamera`).
+
+One set of effects, with nothing drawn twice: while the scene is on, the water plane and its
+reflections, the photo's sky mask, the composite's own blend over a finished picture and the birds'
+glow are off. The scene has the only sun, the only glare, the only tone curve and grain, and real
+water that mirrors the flock. The flight is untouched.
+
+It is still two three.js renderers on the page's one WebGL context (the page on r128, the scene on
+r188), each resetting its state when it takes over; textures cross as raw WebGL handles. Not shared
+yet: the water mirrors the flock of the frame before, the birds cast no shadow on the scene, and the
+swarm's own shadow maps keep their own sun direction.
 
 One setting decides both. The tier names the 3D level and nothing else changes it: the frame-rate
 governor works on the flock as it always has, and a device that cannot hold a tier's 3D level belongs on
@@ -314,7 +345,8 @@ in force, and `starlingsDebug.scene3d` has the rest. Under `?debug` a third butt
 and the tuning panel, opens the 3D scene's own settings panel while the scene is on: its tabs for sky,
 light, water, land, plants, mills, camera and quality, as on the scene's own page. What the tier decides
 (the level, the picture's size, the edge smoothing) is not in it. `starlingsDebug.scene3dPanel(true)`
-opens it from the consoleand share in force, and `starlingsDebug.scene3d` has the rest.
+opens it from the console, and `starlingsDebug.scene3dSetting('cam.yaw', 30)` reads or sets one of its
+settings by id.
 
 **Tuning one.** Under `?debug`, the palette button beside the debug panel's opens a slider for each of
 the scene's values, applied as they move through the same uniforms a switch uses; the blur rebuilds the

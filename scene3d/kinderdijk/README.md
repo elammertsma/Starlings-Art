@@ -36,13 +36,21 @@ commit both.
 ## What differs from the scene's own page
 
 - The view follows the host's photo: laid over the window with a centered cover fit.
-- The picture's alpha is the share of each pixel where the view is open (sky or water), gathered
-  from the scene's depth. The host hides its birds everywhere else.
-- No frame pacer and no governor of its own: the host calls `frame()` from its loop.
+- A frame comes in two halves, so the host can draw into the scene: `world()` draws the scene and
+  gathers its frames, and stops before the glare and the final pass; `finish(texture)` runs those
+  over the picture the host made of it. In between the host has the scene as light (`hdr`), its
+  depth (`depth`), its sun, sky light and haze (`light`), its lens (`lens`), its grade (`grade`) and
+  how far its camera has moved from the view as built (`cameraMoved`). `frame()` does both halves.
+- The held picture's alpha is the share of each pixel where the view is open (sky or water),
+  gathered from the scene's depth: the soft edge of whatever stands in front. The alpha of the
+  picture the host hands to `finish()` is the share of each pixel that is still the scene's own,
+  so the sharpening after gathering leaves the host's drawing out.
+- The glare is always taken from the scene's own light, whatever the host drew in.
+- No frame pacer and no governor of its own: the host calls `world()` and `finish()` from its loop.
 - One picture with the host: the host sizes its canvas by the scene's rule (`pictureScale`), hands
   over its own edge smoothing (`samples`) and caps the picture's size (`view.most`).
 - The settings panel (`core/panel.js`, `core/panel.css`) is opened by the host (`panel()`), and
   leaves out what the host decides: the level, the picture's size and the edge smoothing.
-- The host's birds are mirrored in the water, and the lens glare is offered to the host so it can
-  lay the same veil over what it draws on top.
+- The host's birds are mirrored in the water (`setFlock`), from the host's picture of them.
+- `setting(id, value)` reads or sets one of the panel's settings from a script.
 - Textures are WebP.

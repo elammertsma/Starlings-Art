@@ -30,8 +30,10 @@
 //     sample count (host.samples), and the picture is never larger than the host allows
 //     (view.most), which is where the host's softer backdrop on its lower settings comes in.
 //   - The settings panel is the host's to open (panel()), and what the host decides is not in it.
-//   - The host's birds are mirrored in the water (flock.js) and can be given the lens glare
-//     (glareTexture and tone, for the host's own final pass).
+//   - The host's birds are mirrored in the water (flock.js).
+//   - The host draws INTO the scene: a frame comes in two halves (world(), finish()), and between
+//     them the host has the scene as light, its depth, its light, lens and grade, and lays its own
+//     drawing into the picture. The glare and the final pass then run once, over both.
 import * as THREE from 'three';
 import * as CONFIG from './config.js';
 import { createShared, registerChunks, applyHaze, addSharedUniforms, makeRng, windStrengthAt } from './core/shared.js';
@@ -245,6 +247,7 @@ export async function create(host) {
   // The photo laid over the window as the host lays it (cover, centered): a window narrower than
   // the photo shows the middle of its width at full height, a wider one the middle of its height
   // at full width.
+  const coverFov = (base) => (camera.aspect > FRAME.aspect ? (2 * Math.atan((Math.tan((base * DEG) / 2) * FRAME.aspect) / camera.aspect)) / DEG : base);
   function updateCamera() {
     camera.position.set(params.get('cam.x'), params.get('cam.y'), params.get('cam.z'));
     camera.rotation.set(params.get('cam.pitch') * DEG, params.get('cam.yaw') * DEG, 0);
@@ -363,7 +366,7 @@ export async function create(host) {
   let seenLook = -1;
   let seenTime = 0;
   let time = 0;
-  function renderFrame(dt, t) {
+  function renderFrame(dt, t, hold = false) {
     ctx.time = t;
     u.uTime.value = t;
     updateCamera();
@@ -388,7 +391,7 @@ export async function create(host) {
     for (const name of MODULE_ORDER) ctx.modules[name]?.prerender?.(ctx);
     ctx.culler.run(camera);
     const putBack = still.before(camera, post.temporal, !moved && restart === undefined);
-    post.render(scene, camera, { grainSeed: ctx.frame % 97, bloom: ctx.quality.bloom, keepBloom: steady && (ctx.frame & 1) === 0, moved, restart, gathering: u.uGather, rotors: ctx.modules.windmills?.rotors, output });
+    post.render(scene, camera, { grainSeed: ctx.frame % 97, bloom: ctx.quality.bloom, keepBloom: steady && (ctx.frame & 1) === 0, moved, restart, gathering: u.uGather, rotors: ctx.modules.windmills?.rotors, output, hold });
     if (putBack) putBack();
     ctx.frame++;
     ctx.accumFrame++;
@@ -423,6 +426,24 @@ export async function create(host) {
     throw e;
   }
 
+  let merged = null; // the host's picture, for finish()
+  const readLight = () => {
+    const dir = u.uSunDir.value;
+    const inView = dir.clone().transformDirection(camera.matrixWorldInverse);
+    return {
+      sunDir: [dir.x, dir.y, dir.z],
+      sunView: [inView.x, inView.y, inView.z],
+      sun: [u.uSunColor.value.r, u.uSunColor.value.g, u.uSunColor.value.b],
+      ambient: u.uAmbient.value,
+      haze: u.uHaze.value.x,
+    };
+  };
+  updateCamera();
+  camera.updateMatrixWorld();
+  const light0 = readLight();
+  // The camera as built: where the photo was taken from.
+  const camera0 = { fov: CONFIG.CAMERA.fovY, matrixWorld: camera.matrixWorld.clone() };
+  const seenDelta = new THREE.Matrix4();
   const rawTexture = (texture) => (texture ? renderer.properties.get(texture).__webglTexture || null : null);
   const api = {
     ctx,
@@ -463,6 +484,83 @@ export async function create(host) {
     setFlock(texture) {
       flock.setTexture(texture);
     },
+    // One frame in two halves, for a host that draws INTO the scene: world() draws the scene and
+    // gathers it, and stops before the glare and the final pass. The host then has the picture as
+    // scene light (hdr), its depth (depth) and its light (light), draws what it adds in that same
+    // light, and hands the result to finish(), which lays the one glare, tone curve, vignette and
+    // grain over all of it into output. finish(null) finishes the scene's own picture.
+    world(real) {
+      if (disposed) return;
+      const dt = Math.min(0.1, Math.max(0, real || 0));
+      time += dt;
+      renderer.resetState();
+      renderFrame(dt, time, true);
+      handBack();
+    },
+    finish(texture) {
+      if (disposed || !post.held) return;
+      renderer.resetState();
+      if (texture) {
+        if (!merged) merged = new THREE.ExternalTexture(null);
+        merged.sourceTexture = texture;
+      }
+      post.finish(texture ? merged : null);
+      handBack();
+    },
+    // The gathered picture of the frame world() drew: scene light before exposure (half floats),
+    // with the share of each pixel where the view is open (sky or water) in alpha.
+    hdr: {
+      get texture() {
+        return post.held ? rawTexture(post.held.picture) : null;
+      },
+      get width() {
+        return ctx.size.width;
+      },
+      get height() {
+        return ctx.size.height;
+      },
+    },
+    // The depth of that frame as the camera saw it (0 near to 1 far, not linear), drawn smaller
+    // than the picture and a fraction of a pixel aside (the gathering's shift), and the camera's
+    // near and far in meters to read it with.
+    depth: {
+      get texture() {
+        const t = post.sceneTarget && post.sceneTarget.depthTexture;
+        return t ? rawTexture(t) : null;
+      },
+      get width() {
+        return post.sceneTarget ? post.sceneTarget.width : 0;
+      },
+      get height() {
+        return post.sceneTarget ? post.sceneTarget.height : 0;
+      },
+      near: CONFIG.CAMERA.near,
+      far: CONFIG.CAMERA.far,
+    },
+    // The scene's light now, and as it was built (`was`): the sun's direction in the world and as
+    // the camera sees it (view space), its color times its strength, the sky's ambient strength
+    // and the haze's density. For a host that lights what it adds with the same sun.
+    get light() {
+      const now = readLight();
+      return { ...now, was: light0 };
+    },
+    // The camera now against the camera the scene was built with (the photo's): null while it is
+    // that one, else { view: this view matrix times the inverse of that one (16 numbers, column
+    // major), zoom: how much larger things are drawn }. A host that placed its own things
+    // against the photo's camera moves them with this.
+    // The lens the scene was built with, in this window: the projection's x and y scale.
+    get lens() {
+      const y = 1 / Math.tan((coverFov(camera0.fov) * DEG) / 2);
+      return { x: y / camera.aspect, y };
+    },
+    get cameraMoved() {
+      camera.updateMatrixWorld();
+      const zoom = Math.tan((camera0.fov * DEG) / 2) / Math.tan((params.get('cam.fov') * DEG) / 2);
+      seenDelta.copy(camera.matrixWorldInverse).multiply(camera0.matrixWorld);
+      let same = Math.abs(zoom - 1) < 1e-6;
+      for (let i = 0; same && i < 16; i++) same = Math.abs(seenDelta.elements[i] - (i % 5 === 0 ? 1 : 0)) < 1e-6;
+      return same ? null : { view: seenDelta.elements.slice(), zoom };
+    },
     // One frame, real seconds after the one before.
     frame(real) {
       if (disposed) return;
@@ -496,6 +594,18 @@ export async function create(host) {
       get exposure() {
         return params.get('light.exposure');
       },
+    },
+    // The final pass's grade, for a host that lays its own drawing into the held picture (world(),
+    // finish()) and wants it to come out in given screen colors: out = srgb(saturation(contrast(
+    // tone(light * exposure)))), see FINAL_FRAG in core/post.js.
+    get grade() {
+      return { exposure: params.get('light.exposure'), contrast: params.get('light.contrast'), saturation: params.get('light.saturation') };
+    },
+    // One of the settings the panel shows, by its id ('cam.yaw', 'light.sunHeight'): its value, after
+    // setting it when a value is given. For a host's own debug tools and tests.
+    setting(id, value) {
+      if (value !== undefined) params.set(id, value);
+      return params.get(id);
     },
     // The settings panel of the scene's own page, built into `root` (an element of the host's, which
     // gets the class kd-root; see core/panel.css). The host opens and closes it: setOpen(), isOpen.
