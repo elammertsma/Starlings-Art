@@ -1,22 +1,25 @@
 // Kinderdijk sunset as a backdrop inside another page (Starlings): the scene without its page.
 //
 // The scene's own page (main.js in the Kinderdijk project, not kept here) owns the canvas, a
-// settings panel and the frame loop. This file builds the same scene for a host that owns all three. The host hands over a WebGL2 context it already draws
-// with, calls frame() from its own loop, and gets the finished picture back as a texture to draw
-// behind whatever it adds on top:
+// settings panel and the frame loop. This file builds the same scene for a host that owns all
+// three, and the renderer too: the host hands over the three.js renderer it draws with (this
+// file's `three` is the host's own copy, the global THREE, see scripts/build-scene3d.js), calls
+// frame() from its own loop, and gets the finished picture back as a texture of that renderer to
+// draw behind whatever it adds on top:
 //
-//   const kd = await KinderdijkScene.create({ gl, textureBase, quality, handBack });
+//   const kd = await KinderdijkScene.create({ renderer, textureBase, quality });
 //   kd.resize(cssWidth, cssHeight, devicePixelRatio, canvasPixelsPerCssPixel);
 //   kd.frame(seconds since the last frame);        // draws into kd.output
-//   kd.output.texture                              // WebGLTexture, rgb = picture, a = 1 where sky shows
+//   kd.output.texture                              // THREE.Texture, rgb = picture, a = 1 where sky shows
 //   kd.dispose();
 //
-// The context is shared, and three.js keeps what it last set on a context in its own books. So
-// this renderer calls resetState() whenever it takes the context up (in create() after every
-// pause, and at the start of every call below that draws or allocates), and calls the host's
-// handBack() whenever it lets go of it, for the host to do the same on its own renderer. Nothing
-// here runs between the two but straight-line code, and nothing touches the canvas: not its
-// size, its style or its default framebuffer.
+// One renderer draws both, so nothing is handed over between two sets of books and textures go
+// across as they are. The renderer's few settings the scene needs its own way (what a frame
+// clears and to which color, the tone mapping, how draw calls are counted) are set whenever the
+// scene takes the renderer up (take(), at the start of every call below that draws or allocates)
+// and put back as the host had them, with its render target, whenever it lets go (give()).
+// Nothing here runs between the two but straight-line code, and nothing touches the canvas: not
+// its size, its style or its default framebuffer.
 //
 // What differs from the scene's own page on purpose:
 //   - The view is the photo laid over the window with background-size: cover (updateCamera), not
@@ -73,23 +76,21 @@ export function pictureScale(level, view) {
 }
 
 // host: {
-//   gl            the host's WebGL2 context
+//   renderer      the host's THREE.WebGLRenderer (of the same THREE this file runs on)
 //   textureBase   address of the folder that holds the texture files, with its closing slash
 //   quality       'low' | 'medium' | 'high'
 //   coarse        true on a touch device (the scene draws three quarters of the size there)
 //   view          the window to start with: { width, height, dpr, most }, as resize() takes them
 //   onProgress    called with (done, total) as the scene's parts are built
 //   yieldFrame    async function the build awaits between parts, so the host can draw a frame
-//   handBack      called each time the scene lets go of the context (see above)
 //   cancelled     asked after each pause in the build: true stops it, and create() rejects
 //   onTeardown    given the function that ends the build at once and frees what it made
 // }
 export async function create(host) {
-  const gl = host.gl;
-  if (!gl || typeof gl.texStorage2D !== 'function') throw new Error('Kinderdijk scene: a WebGL2 context is needed');
+  const renderer = host.renderer;
+  if (!renderer || !renderer.isWebGLRenderer) throw new Error('Kinderdijk scene: the host\'s three.js renderer is needed');
   const yieldFrame = host.yieldFrame || (() => new Promise((r) => setTimeout(r, 0)));
   const progress = host.onProgress || (() => {});
-  const handBack = host.handBack || (() => {});
   const cancelled = host.cancelled || (() => false);
   let qualityName = QUALITY[host.quality] ? host.quality : 'medium';
   // The edges are smoothed with the host's sample count where it names one (host.samples, and
@@ -106,17 +107,32 @@ export async function create(host) {
   const u = shared.uniforms;
   const params = createParams();
 
-  // A new renderer uploads its stand-in textures as it is made, with the context's unpack settings
-  // as it finds them. The host may have left its own there (a flipped photo), which a 3D texture
-  // does not take.
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-  const renderer = new THREE.WebGLRenderer({ canvas: gl.canvas, context: gl, antialias: false, alpha: true, powerPreference: 'high-performance' });
-  renderer.toneMapping = THREE.NoToneMapping;
-  renderer.autoClear = true;
-  renderer.setClearColor(0x000000, 1);
-  renderer.info.autoReset = false;
+  // The renderer while the scene draws, and as the host had it (see the top of this file).
+  const hostHad = { taken: false, color: new THREE.Color(), alpha: 1, autoClear: true, autoReset: true, toneMapping: THREE.NoToneMapping, target: null };
+  function take() {
+    if (hostHad.taken) return;
+    hostHad.taken = true;
+    hostHad.autoClear = renderer.autoClear;
+    renderer.getClearColor(hostHad.color);
+    hostHad.alpha = renderer.getClearAlpha();
+    hostHad.autoReset = renderer.info.autoReset;
+    hostHad.toneMapping = renderer.toneMapping;
+    hostHad.target = renderer.getRenderTarget();
+    renderer.autoClear = true;
+    renderer.setClearColor(0x000000, 1);
+    renderer.info.autoReset = false;
+    renderer.toneMapping = THREE.NoToneMapping;
+  }
+  function give() {
+    if (!hostHad.taken) return;
+    hostHad.taken = false;
+    renderer.autoClear = hostHad.autoClear;
+    renderer.setClearColor(hostHad.color, hostHad.alpha);
+    renderer.info.autoReset = hostHad.autoReset;
+    renderer.toneMapping = hostHad.toneMapping;
+    renderer.setRenderTarget(hostHad.target);
+  }
+  take();
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(CAMERA.fovY, FRAME.aspect, CAMERA.near, CAMERA.far);
@@ -273,7 +289,7 @@ export async function create(host) {
       panelRoot.classList.remove('kd-root');
       panel = panelRoot = null;
     }
-    renderer.resetState();
+    take();
     for (const name of MODULE_ORDER) ctx.modules[name]?.dispose?.();
     if (flock) flock.dispose();
     if (still) still.before(camera, null, false); // lets its stored picture go
@@ -284,21 +300,18 @@ export async function create(host) {
     for (const tex of textures) tex.dispose();
     post.dispose();
     if (output) output.dispose();
-    renderer.resetState();
-    // Lets go of everything this renderer keeps, and of its listeners on the canvas. It does not
-    // end the context, which is the host's.
-    renderer.dispose();
-    handBack();
+    take();
+    give();
   }
   // The host can end a build in flight at once (a lost context, a scene switched away): the build
   // is always waiting when the host runs, and finds out at its next step.
   if (host.onTeardown) host.onTeardown(teardown);
   // A pause in the build: the host draws a frame of its own, and the scene takes the context up again.
   const pause = async () => {
-    handBack();
+    give();
     await yieldFrame();
     if (disposed || cancelled()) throw new Error('Kinderdijk scene: the build was called off');
-    renderer.resetState();
+    take();
   };
 
   ctx.mirrorNeed = createMirrorNeed(ctx);
@@ -326,9 +339,9 @@ export async function create(host) {
   const gathering = () => {
     if (leveling) return;
     ctx.quality.drawScale = params.get('quality.temporal') ? params.get('quality.drawScale') : null;
-    renderer.resetState();
+    take();
     layout(true);
-    handBack();
+    give();
   };
   params.on('quality.temporal', gathering);
   params.on('quality.drawScale', gathering);
@@ -353,7 +366,7 @@ export async function create(host) {
     ctx.showQuality('quality.temporal', ctx.quality.drawScale !== null);
     ctx.showQuality('quality.still', !!ctx.quality.still);
     if (ctx.quality.drawScale !== null) ctx.showQuality('quality.drawScale', ctx.quality.drawScale);
-    renderer.resetState();
+    take();
     for (const n of MODULE_ORDER) ctx.modules[n]?.setQuality?.(ctx.quality);
     layout(true);
     return true;
@@ -366,6 +379,7 @@ export async function create(host) {
   let seenLook = -1;
   let seenTime = 0;
   let time = 0;
+  const drawn = { calls: 0, triangles: 0 };
   function renderFrame(dt, t, hold = false) {
     ctx.time = t;
     u.uTime.value = t;
@@ -393,12 +407,15 @@ export async function create(host) {
     const putBack = still.before(camera, post.temporal, !moved && restart === undefined);
     post.render(scene, camera, { grainSeed: ctx.frame % 97, bloom: ctx.quality.bloom, keepBloom: steady && (ctx.frame & 1) === 0, moved, restart, gathering: u.uGather, rotors: ctx.modules.windmills?.rotors, output, hold });
     if (putBack) putBack();
+    // What the frame drew, kept here: the host's own drawing counts on the same renderer.
+    drawn.calls = renderer.info.render.calls;
+    drawn.triangles = renderer.info.render.triangles;
     ctx.frame++;
     ctx.accumFrame++;
   }
 
   try {
-    handBack();
+    give();
     await Promise.all(pendingTextures);
     if (disposed || cancelled()) throw new Error('Kinderdijk scene: the build was called off');
     // The shaders of everything the main picture draws, built on the driver's own threads where it
@@ -408,11 +425,11 @@ export async function create(host) {
     // books stay right. The mirror image's and the passes' own shaders are still built by the
     // first frame.
     try {
-      renderer.resetState();
+      take();
       renderer.setRenderTarget(post.sceneTarget);
       const ready = renderer.compileAsync(scene, camera);
       renderer.setRenderTarget(null);
-      handBack();
+      give();
       await ready;
     } catch (e) {
       console.warn('Kinderdijk scene: shaders are built by the first frame instead', e);
@@ -420,13 +437,12 @@ export async function create(host) {
     await pause();
     renderFrame(0, 0); // builds what is left and fills the stored pictures, before the host shows anything
     progress(MODULE_ORDER.length + 1, MODULE_ORDER.length + 1);
-    handBack();
+    give();
   } catch (e) {
     teardown();
     throw e;
   }
 
-  let merged = null; // the host's picture, for finish()
   const readLight = () => {
     const dir = u.uSunDir.value;
     const inView = dir.clone().transformDirection(camera.matrixWorldInverse);
@@ -444,7 +460,6 @@ export async function create(host) {
   // The camera as built: where the photo was taken from.
   const camera0 = { fov: CONFIG.CAMERA.fovY, matrixWorld: camera.matrixWorld.clone() };
   const seenDelta = new THREE.Matrix4();
-  const rawTexture = (texture) => (texture ? renderer.properties.get(texture).__webglTexture || null : null);
   const api = {
     ctx,
     params,
@@ -454,7 +469,7 @@ export async function create(host) {
     setQuality(name) {
       if (disposed) return false;
       const ok = setQuality(name);
-      handBack();
+      give();
       return ok;
     },
     // The window in CSS pixels, the screen's pixel ratio, and how many pixels of the host's canvas
@@ -465,9 +480,9 @@ export async function create(host) {
       view.cssH = cssH;
       view.dpr = dpr || 1;
       view.most = most > 0 ? most : Infinity;
-      renderer.resetState();
+      take();
       layout(false);
-      handBack();
+      give();
     },
     // The share of its full size the scene is drawn at, 1 or less (the host's frame-rate governor).
     setShare(share) {
@@ -479,8 +494,8 @@ export async function create(host) {
     get share() {
       return view.share;
     },
-    // The host's birds, drawn by the host's own renderer in this context: a WebGLTexture with
-    // premultiplied color as it goes to the screen, laid over the window like the output. null: none.
+    // The host's birds, as the host draws them: a texture with premultiplied color as it goes to
+    // the screen, laid over the window like the output. null: none.
     setFlock(texture) {
       flock.setTexture(texture);
     },
@@ -493,25 +508,24 @@ export async function create(host) {
       if (disposed) return;
       const dt = Math.min(0.1, Math.max(0, real || 0));
       time += dt;
-      renderer.resetState();
+      take();
       renderFrame(dt, time, true);
-      handBack();
+      give();
     },
     finish(texture) {
       if (disposed || !post.held) return;
-      renderer.resetState();
-      if (texture) {
-        if (!merged) merged = new THREE.ExternalTexture(null);
-        merged.sourceTexture = texture;
-      }
-      post.finish(texture ? merged : null);
-      handBack();
+      take();
+      renderer.info.reset();
+      post.finish(texture || null);
+      drawn.calls += renderer.info.render.calls;
+      drawn.triangles += renderer.info.render.triangles;
+      give();
     },
     // The gathered picture of the frame world() drew: scene light before exposure (half floats),
     // with the share of each pixel where the view is open (sky or water) in alpha.
     hdr: {
       get texture() {
-        return post.held ? rawTexture(post.held.picture) : null;
+        return post.held ? post.held.picture : null;
       },
       get width() {
         return ctx.size.width;
@@ -526,7 +540,7 @@ export async function create(host) {
     depth: {
       get texture() {
         const t = post.sceneTarget && post.sceneTarget.depthTexture;
-        return t ? rawTexture(t) : null;
+        return t ? t : null;
       },
       get width() {
         return post.sceneTarget ? post.sceneTarget.width : 0;
@@ -566,13 +580,13 @@ export async function create(host) {
       if (disposed) return;
       const dt = Math.min(0.1, Math.max(0, real || 0)); // a slow frame does not make the scene jump
       time += dt;
-      renderer.resetState();
+      take();
       renderFrame(dt, time);
-      handBack();
+      give();
     },
     output: {
       get texture() {
-        return rawTexture(output.texture);
+        return output.texture;
       },
       get width() {
         return output.width;
@@ -586,7 +600,7 @@ export async function create(host) {
     // that wants the same veil over what it draws on top.
     glare: {
       get texture() {
-        return post.bloomTexture ? rawTexture(post.bloomTexture) : null;
+        return post.bloomTexture ? post.bloomTexture : null;
       },
       get keep() {
         return 1 - params.get('light.glare') * 2.3;
@@ -625,7 +639,7 @@ export async function create(host) {
       return panel;
     },
     stats() {
-      return { time, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, size: { ...ctx.size }, quality: qualityName, share: view.share, programs: renderer.info.programs?.length ?? 0 };
+      return { time, calls: drawn.calls, triangles: drawn.triangles, size: { ...ctx.size }, quality: qualityName, share: view.share, programs: renderer.info.programs?.length ?? 0 };
     },
     dispose: teardown,
   };

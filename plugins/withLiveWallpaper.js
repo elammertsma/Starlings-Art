@@ -32,17 +32,11 @@ const HTML_FILE = 'starlings_gpu.html';
 const IMAGE_EXTS = ['.webp', '.png', '.jpg', '.jpeg', '.gif'];
 const SERVICE_NAME = '.StarlingsWallpaperService';
 
-// Locally vendored copies of the CDN scripts (populate with `npm run vendor`).
+// The engine and the stylesheet the page loads (three.r188.js from `npm run build:three`,
+// tailwind.css from `npm run build:css`). The HTML references them as local `vendor/<file>`
+// paths (the web build serves them too, via scripts/sync-public.js), so the app runs fully
+// offline with nothing to rewrite.
 const VENDOR_DIR_NAME = 'vendor';
-// The HTML now ships referencing these local `vendor/<file>` paths directly (the web build serves
-// them too, via scripts/sync-public.js), so the app runs fully offline without any rewriting. These
-// rules are a backstop: if a stray third-party CDN URL is ever reintroduced into the HTML, it is
-// rewritten to the local copy here so the android_asset build stays offline-capable.
-const VENDOR_REWRITES = [
-  [/https?:\/\/cdnjs\.cloudflare\.com\/[^"']*?three\.min\.js/g, 'vendor/three.min.js'],
-  [/https?:\/\/unpkg\.com\/three@[^"']*?Reflector\.js/g, 'vendor/Reflector.js'],
-  [/https?:\/\/cdn\.jsdelivr\.net\/[^"']*?GPUComputationRenderer\.js/g, 'vendor/GPUComputationRenderer.js'],
-];
 
 /** Basenames of images used as app icon/splash/favicon — excluded from wallpaper assets. */
 function iconBasenames(config) {
@@ -198,12 +192,8 @@ const withNativeFiles = (config) =>
       const assetsDir = path.join(platformRoot, 'app', 'src', 'main', 'assets');
       fs.mkdirSync(assetsDir, { recursive: true });
 
-      // Copy the simulation HTML, rewriting its CDN <script> URLs to the locally
-      // vendored copies so the wallpaper and app run offline.
+      // Copy the simulation HTML (it references its scripts as local vendor/ paths already).
       let html = fs.readFileSync(path.join(projectRoot, HTML_FILE), 'utf8');
-      for (const [pattern, local] of VENDOR_REWRITES) {
-        html = html.replace(pattern, local);
-      }
       html = applyVersionToHtml(html);
       fs.writeFileSync(path.join(assetsDir, HTML_FILE), html);
 
@@ -220,7 +210,7 @@ const withNativeFiles = (config) =>
         }
       } else {
         console.warn(
-          '[withLiveWallpaper] assets/vendor not found — run "npm run vendor". The app will not run offline.'
+          '[withLiveWallpaper] assets/vendor not found — run "npm run build:three" and "npm run build:css". The app will not run.'
         );
       }
 

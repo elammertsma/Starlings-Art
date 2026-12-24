@@ -131,7 +131,7 @@
     <!-- The library <script> tags now live at the bottom of <body> so they don't block first paint
          (letting the backdrop photo appear right away). This preload hint starts the heaviest
          download immediately and same-origin, so it is already cached when the parser reaches it. -->
-    <link rel="preload" as="script" href="vendor/three.min.js">
+    <link rel="preload" as="script" href="vendor/three.r188.js">
     <style>
         body, html {
             margin: 0;
@@ -1221,14 +1221,15 @@
         </div>
     </div>
 
-    <!-- Locally vendored libraries (see assets/vendor/ + scripts/vendor.js). Loaded here at the
-         bottom of <body>, not in <head>, so the backdrop photo paints before this ~620 KB of JS runs.
-         They are preloaded in <head>, so by the time the parser reaches these tags the bytes are
-         already cached. Order matters: three.js first, then its dependants. They execute before the
-         inline simulation script below (which references THREE at the top level). -->
-    <script src="vendor/three.min.js"></script>
-    <script src="vendor/Reflector.js"></script>
-    <script src="vendor/GPUComputationRenderer.js"></script>
+    <!-- The engine: three.js r188 with GPUComputationRenderer, packed into one classic script that
+         defines the global THREE (see scripts/build-three.js; three.js no longer ships such a
+         build, and the Android app's file:// page cannot load ES modules). Loaded here at the
+         bottom of <body>, not in <head>, so the backdrop photo paints before this ~750 KB of JS runs.
+         It is preloaded in <head>, so by the time the parser reaches this tag the bytes are
+         already cached. It executes before the inline simulation script below (which references
+         THREE at the top level), and the Kinderdijk 3D scene (assets/scene3d/kinderdijk3d.js)
+         runs on this same copy. -->
+    <script src="vendor/three.r188.js"></script>
 
     <script>
         // --- Configuration & Variables ---
@@ -1658,10 +1659,7 @@
             since: 0,           // when its load began (a start waits SCENE3D_WAIT_MS for it)
             settleUntil: 0,     // frames until then are a change settling in, not the device's pace
             lastFrameAt: 0,     // when its last frame was drawn
-            base: null,         // three textures that stand for its picture as scene light...
-            depth: null,        // ...its depth...
-            out: null,          // ...and its finished picture, as it goes to the screen
-            glare: null,        // its lens glare, for the zoom panel's backdrop
+            base: null,         // its picture as scene light, of the frame being drawn (the scene's own texture)
             merge: null,        // the scene's light with the flock drawn in it (half floats)
             sunPos: new THREE.Vector3(),    // the scene's sun, in the flock's space (uLightPos)
             slaved: false,      // the page's camera is following the scene's (it was moved)
@@ -4704,7 +4702,7 @@
             // Same clone-and-re-share dance the sun passes do: material.clone() deep-copies
             // uniform VALUES, so the textures have to be pointed back at the live ones (the
             // per-frame loop does that) and uDistract at the live array.
-            const m = material.clone();
+            const m = cloneMaterial(material);
             m.defines = Object.assign({}, material.defines || {}, { GHOST_TRAIL: 1 });
             // SHARE the uniform objects with the main material rather than keeping what
             // clone() left behind. clone() deep-copies uniform VALUES, and the per-frame loop
@@ -6568,28 +6566,47 @@
 
         // --- GPGPU Shaders ---
 
-        // Every texture read in our shaders is at full precision. three r128 heads a shader with
-        // precision statements for float and int only, so its samplers keep GLSL ES's default,
-        // lowp, and a texture lookup returns values at its sampler's precision. A desktop GPU and
-        // SwiftShader compute everything at fp32 whatever the qualifier says, so no PC and no
-        // headless run ever showed it. A phone GPU takes it literally: an Adreno 740 read the
-        // RGBA32F state at half precision, which holds whole numbers exactly only to 2,048 and
-        // stops at 65,504. Spawn IDs past 2,048 rounded onto their neighbors - two or more birds
-        // with one ID, the others gone (?debug's FLOCK row: 4,231 unique of 9,269 at the pretty
-        // count, exactly the half-precision values below it) - and every ID past 65,504, the
-        // parked tail included, saturated to 65,504, which at the cap is a live bird: tens of
-        // thousands of copies parked on one donor, bursting out as one tight clump beating its
-        // wings in step. Positions were rounded too, to a quarter unit and coarser.
-        // So every ShaderMaterial (GPUComputationRenderer's own included) gets sampler precision
-        // statements at the very top of both shaders, ahead of every sampler it declares -
-        // GPUComputationRenderer puts its dependency samplers first of all. At three's own float
-        // precision, which is highp wherever WebGL2, and so the sort, runs.
-        THREE.ShaderMaterial.prototype.onBeforeCompile = function (shader) {
-            const p = shader.precision || 'highp';
-            const head = `precision ${p} sampler2D;\nprecision ${p} samplerCube;\n`;
-            shader.vertexShader = head + shader.vertexShader;
-            shader.fragmentShader = head + shader.fragmentShader;
-        };
+        // Every texture read in our shaders is at full precision. GLSL ES leaves a sampler at
+        // lowp unless a shader says otherwise, and a texture lookup returns values at its
+        // sampler's precision. A desktop GPU and SwiftShader compute everything at fp32 whatever
+        // the qualifier says, so no PC and no headless run ever shows it. A phone GPU takes it
+        // literally: an Adreno 740 read the RGBA32F state at half precision, which holds whole
+        // numbers exactly only to 2,048 and stops at 65,504. Spawn IDs past 2,048 rounded onto
+        // their neighbors - two or more birds with one ID, the others gone (?debug's FLOCK row:
+        // 4,231 unique of 9,269 at the pretty count, exactly the half-precision values below it) -
+        // and every ID past 65,504, the parked tail included, saturated to 65,504, which at the
+        // cap is a live bird: tens of thousands of copies parked on one donor, bursting out as one
+        // tight clump beating its wings in step. Positions were rounded too, to a quarter unit and
+        // coarser.
+        // three r128 headed a shader with precision statements for float and int only, so the
+        // page added the sampler ones itself (a ShaderMaterial.prototype.onBeforeCompile). three
+        // r188 heads every ShaderMaterial, GPUComputationRenderer's own included, with them for
+        // every sampler type, at its float precision (highp wherever a GPU has it), so that hook
+        // is gone. A RawShaderMaterial gets no such header and has to state them itself. ?debug's
+        // PRECISION row still checks the result on the device (see samplerPrecisionReport).
+
+        // A colour exactly as its hex digits read, the way the shaders here expect it. three.js
+        // manages colour by default: new THREE.Color(hex) takes the digits as sRGB and stores
+        // them converted to linear light, which every colour this page hands a shader of its own
+        // would then be wrong by. The page's shaders work in the photo's display values from end
+        // to end (its textures carry no colour space and the renderer writes what the shaders
+        // give it, see outputColorSpace in init), so its colours are stored unconverted.
+        function rawColor(hex) { return new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace); }
+
+        // material.clone() with the textures that cannot be copied left out. clone() deep-copies
+        // uniform VALUES; a render target's texture or a depth texture has no copy that means
+        // anything (three warns and leaves null for the first, and would allocate a second,
+        // empty one for the other), and every clone here points its textures back at the live
+        // ones anyway (see makeBirdTrailMaterial, shareDistractUniform, shareSceneUniforms).
+        function cloneMaterial(source) {
+            const held = [];
+            for (const name in source.uniforms) {
+                const u = source.uniforms[name], v = u && u.value;
+                if (v && (v.isRenderTargetTexture || v.isDepthTexture)) { held.push(u, v); u.value = null; }
+            }
+            try { return source.clone(); }
+            finally { for (let i = 0; i < held.length; i += 2) held[i].value = held[i + 1]; }
+        }
 
         // A per-bird random number in [0, 1) from a spawn ID (an exact integer, 0..262,143) and a
         // salt. Deliberately NOT the classic fract(sin(x) * k) on the raw ID: a GPU evaluates sin by
@@ -9897,7 +9914,7 @@ ${DEBUG_DISTRACT ? `
 
         function initWaterReflector() {
             try {
-                if (typeof THREE.Reflector === 'function') {
+                {
                     const container = document.getElementById('webgl-container');
                     const width = container ? container.clientWidth : window.innerWidth;
                     const height = container ? container.clientHeight : window.innerHeight;
@@ -9909,22 +9926,25 @@ ${DEBUG_DISTRACT ? `
                     const reflHeight = Math.max(1, Math.round(height * dpr * reflScale));
 
                     const geometryWater = new THREE.PlaneGeometry(WATER_WIDTH, WATER_LENGTH);
-                    waterReflector = new THREE.Reflector(geometryWater, {
-                        textureWidth: reflWidth,
-                        textureHeight: reflHeight,
-                        color: 0xeb8a60 // eb8a60 lighter sunset tint - Sunset tint - eb795b warm peach - 56342e warm brown (desaturates the reflection a bit)
+                    // The water is a plain mesh with a render target of its own for the flock's
+                    // reflection. (It was three's Reflector add-on, of which only the mesh and the
+                    // target were ever used: the material and the reflection pass below are ours.)
+                    // Colour only, 8 bits: the water shader reads the reflection's rgb and derives
+                    // its own alpha from it.
+                    const reflectionTarget = new THREE.WebGLRenderTarget(reflWidth, reflHeight, {
+                        minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
                     });
+                    waterReflector = new THREE.Mesh(geometryWater);
+                    waterReflector.getRenderTarget = () => reflectionTarget;
 
-                    // Override the material to support transparency
-                    const oldMaterial = waterReflector.material;
                     waterReflector.material = new THREE.ShaderMaterial({
                         uniforms: {
-                            color: { value: oldMaterial.uniforms.color.value },
-                            tDiffuse: { value: oldMaterial.uniforms.tDiffuse.value },
+                            color: { value: rawColor(0xeb8a60) }, // eb8a60 lighter sunset tint - Sunset tint - eb795b warm peach - 56342e warm brown (desaturates the reflection a bit)
+                            tDiffuse: { value: reflectionTarget.texture },
                             tBackground: { value: scene.background },
                             tBackgroundRepeat: { value: scene.background ? scene.background.repeat : new THREE.Vector2(1, 1) },
                             tBackgroundOffset: { value: scene.background ? scene.background.offset : new THREE.Vector2(0, 0) },
-                            textureMatrix: { value: oldMaterial.uniforms.textureMatrix.value },
+                            textureMatrix: { value: new THREE.Matrix4() },
                             opacity: { value: WATER_REFLECTION },
                             uReflMask: sceneUniforms.uReflMask,
                             resolution: { value: new THREE.Vector2(reflWidth, reflHeight) }
@@ -10024,11 +10044,10 @@ ${DEBUG_DISTRACT ? `
                         depthWrite: false // false 
                     });
 
-                    // The reflection target stays RGB. The water shader derives its alpha from the
-                    // luminance of the reflected birds, so an alpha channel would only cost bandwidth.
+                    // The water shader derives its alpha from the luminance of the reflected birds,
+                    // never from the target's own alpha channel.
                     //
-                    // Reflector supplies the mesh and the render target, but the pass below is ours:
-                    // a true mirror image does not line up under its bird on screen here, so we cast
+                    // The reflection pass is ours: a true mirror image does not line up under its bird on screen here, so we cast
                     // the reflection ourselves. See REFLECTION_DROP for why. The pass also clears to
                     // transparent black, so the luminance the water shader reads is the birds' own
                     // colour and bloom against nothing.
@@ -10048,7 +10067,6 @@ ${DEBUG_DISTRACT ? `
                         0.0, 0.0, 0.5, 0.5,
                         0.0, 0.0, 0.0, 1.0
                     );
-                    const reflectionTarget = waterReflector.getRenderTarget();
                     const textureMatrix = waterReflector.material.uniforms.textureMatrix.value;
 
                     waterReflector.onBeforeRender = function(renderer, scene, camera) {
@@ -10129,7 +10147,6 @@ ${DEBUG_DISTRACT ? `
                         const oldShadowAutoUpdate = renderer.shadowMap.autoUpdate;
                         renderer.xr.enabled = false; // Avoid camera modification
                         renderer.shadowMap.autoUpdate = false; // Avoid re-computing shadows
-                        reflectionTarget.texture.encoding = renderer.outputEncoding;
                         waterReflector.visible = false; // Keep the water out of its own reflection
                         renderer.setRenderTarget(reflectionTarget);
                         renderer.state.buffers.depth.setMask(true); // So the depth buffer can clear
@@ -10157,9 +10174,6 @@ ${DEBUG_DISTRACT ? `
                     
                     waterReflector.layers.set(0); // Ensure reflector mesh is on layer 0
                     scene.add(waterReflector);
-
-                } else {
-                    console.warn("THREE.Reflector not found. Reflection disabled.");
                 }
             } catch (e) {
                 console.error("Failed to initialize Reflector:", e);
@@ -10245,7 +10259,7 @@ ${DEBUG_DISTRACT ? `
 
         function applySceneFog() {
             if (!material) return;
-            material.uniforms.fogColor.value.setHex(SCENE.light.fog);
+            material.uniforms.fogColor.value.setHex(SCENE.light.fog, THREE.LinearSRGBColorSpace);
             material.uniforms.fogDensity.value = SCENE.light.fogDensity;
         }
 
@@ -10332,6 +10346,11 @@ ${DEBUG_DISTRACT ? `
             SCENE_SOURCE = 'user';
             if (tex && tex.isTexture) {
                 const old = tex.image;
+                // three allocates a texture's storage once, at the size of its first image:
+                // another photo, of another size, needs the texture freed first, to be
+                // allocated again at its next draw. (Everything that reads the photo holds
+                // this same texture object, which stays.)
+                tex.dispose();
                 tex.image = photo.image;
                 tex.flipY = photo.flipY;
                 tex.needsUpdate = true;
@@ -10824,7 +10843,7 @@ ${DEBUG_DISTRACT ? `
             });
 
             // We handle fog manually in the shader, but keep it here for reference
-            scene.fog = new THREE.FogExp2(0x8C708C, 0.00);
+            scene.fog = new THREE.FogExp2(rawColor(0x8C708C), 0.00);
 
             camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 0.1, 1000);
             camera.position.z = CAMERA_Z;
@@ -10838,6 +10857,11 @@ ${DEBUG_DISTRACT ? `
             // written and resolved, every frame (the composite at 1920x1080 under software GL:
             // 49 ms with them, 33 ms without). A TV and the wallpaper have no inspection.
             renderer = new THREE.WebGLRenderer({ antialias: INSPECT_ENABLED, alpha: true, preserveDrawingBuffer: true });
+            // The canvas gets exactly what the shaders write. Every colour on this page is in
+            // the photo's own display values already (see rawColor), so three's conversion from
+            // linear light to sRGB on the way out would brighten all of it. The 3D backdrop
+            // encodes its own picture and expects the same of the renderer.
+            renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
             renderer.setPixelRatio(EFFECTIVE_DPR);
             renderer.setSize(width, height);
             container.appendChild(renderer.domElement);
@@ -10998,7 +11022,7 @@ ${DEBUG_DISTRACT ? `
                     time: { value: 0.0 },
                     resolution: { value: new THREE.Vector2(WIDTH, WIDTH) },
                     uLightPos: { value: SUN_POSITION }, // Directional light postion
-                    fogColor: { value: new THREE.Color(SCENE.light.fog) }, // Kinderdijk's warm peach 0xeb7a5b, the colour of its sun; was cloud lavender 0x8C708C
+                    fogColor: { value: rawColor(SCENE.light.fog) }, // Kinderdijk's warm peach 0xeb7a5b, the colour of its sun; was cloud lavender 0x8C708C
                     fogDensity: { value: FOG_DENSITY }, 
                     uEnvMap: { value: scene.background },
                     uSceneSun: sceneUniforms.uSceneSun,
@@ -11064,7 +11088,7 @@ ${DEBUG_DISTRACT ? `
             bindPoseUniforms(material);
 
             // Sun-view Materials
-            sunDepthMaterial = material.clone();
+            sunDepthMaterial = cloneMaterial(material);
             shareDistractUniform(sunDepthMaterial);
             sunDepthMaterial.fragmentShader = `
                 #define MOTION_BLUR ${MOTION_BLUR_COMPILED}
@@ -11080,7 +11104,7 @@ ${DEBUG_DISTRACT ? `
             sunDepthMaterial.transparent = false;
             sunDepthMaterial.depthWrite = true;
 
-            sunDensityMaterial = material.clone();
+            sunDensityMaterial = cloneMaterial(material);
             shareDistractUniform(sunDensityMaterial);
             sunDensityMaterial.fragmentShader = `
                 #define MOTION_BLUR ${MOTION_BLUR_COMPILED}
@@ -11113,15 +11137,11 @@ ${DEBUG_DISTRACT ? `
 
             // Gaussian Blur Setup
             // Use higher resolution and MSAA for birds to prevent aliasing
-            birdRenderTarget = new THREE.WebGLMultisampleRenderTarget(rtWidth, rtHeight, { 
-                format: THREE.RGBAFormat
+            // The tier's sample count: the bird target is the largest pass in the frame, and
+            // only the tiers that ask for 4x should pay for it.
+            birdRenderTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight, {
+                format: THREE.RGBAFormat, samples: ANTI_ALIASING_SAMPLES
             });
-            // r128's WebGLMultisampleRenderTarget constructor hard-codes this.samples = 4 and
-            // never reads options.samples, so passing it in the options object above did nothing
-            // and EVERY quality tier rendered the bird target - the largest pass in the frame -
-            // at 4x MSAA. The renderer reads the property at draw time, so assigning it here is
-            // what actually takes effect (same pattern as inspectPanelTarget below).
-            birdRenderTarget.samples = ANTI_ALIASING_SAMPLES;
             blurRenderTarget1 = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
             blurRenderTarget2 = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
 
@@ -11351,7 +11371,6 @@ ${DEBUG_DISTRACT ? `
             if (gpuCompute && velocityVariable && positionVariable) {
                 try {
                     if (!reseedFlockTextures()) {
-                        // Fallback for older Three.js versions if copyTextureToTexture is missing
                         initComputeRenderer();
                     }
                 } catch (e) {
@@ -11366,9 +11385,7 @@ ${DEBUG_DISTRACT ? `
         // Re-seed every bird in place: a fresh start-up cluster (sized for the count the flock will
         // start at, see startupSpawnRadius) written into both ping-pong targets of each variable.
         // Much faster than re-creating the GPUComputationRenderer, which recompiles its shaders.
-        // False if this three.js cannot copy into a texture; the caller falls back to a full init.
         function reseedFlockTextures() {
-            if (!renderer.copyTextureToTexture) return false;
             const dtPosition = gpuCompute.createTexture();
             const dtVelocity = gpuCompute.createTexture();
 
@@ -11376,10 +11393,10 @@ ${DEBUG_DISTRACT ? `
             fillVelocityTexture(dtVelocity);
 
             // Reset both render targets for each variable to ensure double buffering starts fresh.
-            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtPosition, positionVariable.renderTargets[0].texture);
-            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtPosition, positionVariable.renderTargets[1].texture);
-            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtVelocity, velocityVariable.renderTargets[0].texture);
-            renderer.copyTextureToTexture(new THREE.Vector2(0, 0), dtVelocity, velocityVariable.renderTargets[1].texture);
+            renderer.copyTextureToTexture(dtPosition, positionVariable.renderTargets[0].texture);
+            renderer.copyTextureToTexture(dtPosition, positionVariable.renderTargets[1].texture);
+            renderer.copyTextureToTexture(dtVelocity, velocityVariable.renderTargets[0].texture);
+            renderer.copyTextureToTexture(dtVelocity, velocityVariable.renderTargets[1].texture);
             return true;
         }
 
@@ -12065,7 +12082,7 @@ ${DEBUG_DISTRACT ? `
         // WebGL2, float readback refused) leaves the sim exactly as it was.
         function inspectEnsureAssets() {
             if (inspectAssetsReady) return true;
-            if (!renderer || !renderer.capabilities.isWebGL2 || !material || !camera) return false;
+            if (!renderer || !material || !camera) return false;
             try {
                 markFrameAsOutlier(); // three shader compiles in one frame - not a flock problem
 
@@ -12124,13 +12141,13 @@ ${DEBUG_DISTRACT ? `
                 // The two inspection bird materials: same shaders, same uniforms, one mode
                 // flag each. Heavy shared textures are re-pointed at the originals (clone()
                 // deep-copies them) and kept in sync by the animate loop.
-                inspectWhiteMaterial = material.clone();
+                inspectWhiteMaterial = cloneMaterial(material);
                 inspectWhiteMaterial.uniforms.uSelectedOnly.value = 1.0;
                 inspectWhiteMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
                 shareDistractUniform(inspectWhiteMaterial);
                 shareSceneUniforms(inspectWhiteMaterial);
                 scene3dUntested(inspectWhiteMaterial);     // a marker shows through everything
-                inspectPanelMaterial = material.clone();
+                inspectPanelMaterial = cloneMaterial(material);
                 inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
                 inspectPanelMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
                 shareDistractUniform(inspectPanelMaterial);
@@ -12144,8 +12161,8 @@ ${DEBUG_DISTRACT ? `
                 inspectPanelCamera.layers.set(1);
                 inspectCamUp.set(0, 1, 0).applyQuaternion(camera.quaternion); // main camera's world up
 
-                inspectPanelTarget = new THREE.WebGLMultisampleRenderTarget(4, 3, { format: THREE.RGBAFormat });
-                inspectPanelTarget.samples = Math.max(2, ANTI_ALIASING_SAMPLES);
+                inspectPanelTarget = new THREE.WebGLRenderTarget(4, 3, {
+                    format: THREE.RGBAFormat, samples: Math.max(2, ANTI_ALIASING_SAMPLES) });
 
                 inspectCompositeMaterial = new THREE.ShaderMaterial({
                     uniforms: {
@@ -12557,10 +12574,9 @@ ${DEBUG_DISTRACT ? `
                 cu.uBgOffset.value.set(0, 0);
                 cu.uBlurLod.value = 0;
                 cu.uBg3d.value = 1;
-                const glare = scene3d.api.glare, raw = glare.texture;
-                if (raw) adoptGlTexture(scene3d.glare, raw);
-                cu.tBgGlare.value = raw ? scene3d.glare : null;
-                cu.uBgGlare.value.set(raw ? glare.keep : 1, raw ? 1 : 0);
+                const glare = scene3d.api.glare, veil = glare.texture;
+                cu.tBgGlare.value = veil || null;
+                cu.uBgGlare.value.set(veil ? glare.keep : 1, veil ? 1 : 0);
             } else if (bg && bg.isTexture) {
                 cu.tBackground.value = bg;
                 cu.uBgRepeat.value.copy(bg.repeat);
@@ -12661,7 +12677,7 @@ ${DEBUG_DISTRACT ? `
         // 23 is fp32, 10 is half precision - then a float texture read back the way the position
         // and velocity shaders read the flock, texture2D at texel centres: through a sampler
         // declared the way ours are, and through an explicitly lowp one. Spawn IDs only survive
-        // if the first reads exact (see ShaderMaterial.prototype.onBeforeCompile). The second is
+        // if the first reads exact (three heads every ShaderMaterial with highp samplers). The second is
         // for comparison: 2049 -> 2048 there means this GPU reads a lowp sampler at half
         // precision. It used to read with texelFetch, which came back exact through a lowp
         // sampler on the very Adreno 740 that had rounded the flock.
@@ -12938,7 +12954,7 @@ ${DEBUG_DISTRACT ? `
                 if (x * x + (y - c.y) * (y - c.y) + (z - c.z) * (z - c.z) <= r2) atStart++;
             }
             // The most-copied bird says where duplicates came from. IDs read at half precision
-            // (see ShaderMaterial.prototype.onBeforeCompile) duplicate from #2048 up, and pile up
+            // (a lowp sampler; see docs/TESTING.md rule 5) duplicate from #2048 up, and pile up
             // on #65504, the largest value half precision holds.
             let top = '';
             if (dup) {
@@ -13736,16 +13752,16 @@ ${DEBUG_DISTRACT ? `
         // The tier picks (QUALITY_MODES scene3d): Low keeps the photo; Medium, High and Ultra
         // draw the 3D scene at its own low, medium and high levels.
         //
-        // The 3D scene is another program: ES modules on a newer three.js, packed with its own
-        // copy of that library into one script (scripts/build-scene3d.js; the source is under
-        // scene3d/). It draws with THIS page's WebGL context, and the flock is drawn INTO it:
-        // one space, one light, one camera and one set of effects (see "One frame with the 3D
-        // backdrop", below, for how a frame is made). Two three.js renderers on one context each
-        // keep books on what they last set, so each clears its books when it takes the context
-        // up: this page's in the handBack the scene calls whenever it lets go
-        // (renderer.resetState()), the scene's at the start of each of its calls. What crosses
-        // between them are textures, as raw WebGL handles: the scene's light, depth, glare and
-        // finished picture this way, the flock's layer and the merged picture the other.
+        // The 3D scene is a program of its own: ES modules, packed into one script
+        // (scripts/build-scene3d.js; the source is under scene3d/). It runs on THIS page's
+        // three.js (the global THREE) and draws with this page's renderer, and the flock is
+        // drawn INTO it: one engine, one space, one light, one camera and one set of effects
+        // (see "One frame with the 3D backdrop", below, for how a frame is made). The scene
+        // sets the renderer's few settings it needs its own way when it takes it up and puts
+        // them back when it lets go (see take() and give() in the scene's embed.js). What
+        // crosses between the two are plain textures of the one renderer: the scene's light,
+        // depth, glare and finished picture this way, the flock's layer and the merged picture
+        // the other.
         //
         // The scene's camera was solved from this very photo, and frames the window the way the
         // photo's cover fit does. So the flock, its bounds and everything else that was placed
@@ -13793,7 +13809,7 @@ ${DEBUG_DISTRACT ? `
 
         // The level the 3D backdrop should run at now, or null for the photo: the tier's.
         function scene3dLevelWanted() {
-            if (!SCENE.scene3d || !Q.scene3d || !renderer || !renderer.capabilities.isWebGL2) return null;
+            if (!SCENE.scene3d || !Q.scene3d || !renderer) return null;
             if (SCENE3D_PARAM === '0' || SCENE3D_PARAM === 'off' || scene3d.failed) return null;
             if (SCENE3D_FORCED) return SCENE3D_PARAM;
             if (WALLPAPER_MODE || IS_TV) return null;
@@ -13936,7 +13952,7 @@ ${DEBUG_DISTRACT ? `
                 if (!mine()) return null;
                 syncPixelRatio();           // the picture's size is the scene's to say, now that it can
                 return lib.create({
-                    gl: renderer.getContext(),
+                    renderer,
                     textureBase: def.textures,
                     quality: scene3d.level,
                     samples: scene3d.samples,
@@ -13944,7 +13960,6 @@ ${DEBUG_DISTRACT ? `
                     view: scene3dView(),
                     yieldFrame: nextFrame,
                     onProgress: (done, total) => { if (mine()) scene3d.built = done / total; },
-                    handBack: () => renderer.resetState(),
                     cancelled: () => !mine(),
                     onTeardown: (end) => { if (mine()) scene3d.abort = end; },
                 });
@@ -13981,10 +13996,7 @@ ${DEBUG_DISTRACT ? `
             scene3d.api = api;
             scene3d.state = 'on';
             scene3d.lastFrameAt = 0;
-            scene3d.base = new THREE.Texture();
-            scene3d.depth = new THREE.Texture();
-            scene3d.out = new THREE.Texture();
-            scene3d.glare = new THREE.Texture();
+            scene3d.base = null;            // the scene's light of the frame being drawn (see beginScene3dFrame)
             if (api.quality !== scene3d.level || scene3d.samples !== scene3dSamples()) {
                 scene3d.samples = scene3dSamples();
                 api.setQuality(scene3d.level, { samples: scene3d.samples });
@@ -14022,9 +14034,7 @@ ${DEBUG_DISTRACT ? `
                     cu.tBgGlare.value = null;
                     if (cu.tBackground.value === scene3d.base) cu.tBackground.value = null;
                 }
-                // The stand-in textures own nothing on the GPU: three is only made to forget them.
-                for (const tex of [scene3d.base, scene3d.depth, scene3d.out, scene3d.glare]) if (tex) renderer.properties.remove(tex);
-                scene3d.base = scene3d.depth = scene3d.out = scene3d.glare = null;
+                scene3d.base = null;
                 if (scene3d.merge) { scene3d.merge.dispose(); scene3d.merge = null; }
                 // The flock is out of the scene: its depth test off, its own sun, fog and camera back.
                 scene3dUniforms.uS3.value.x = 0;
@@ -14039,10 +14049,6 @@ ${DEBUG_DISTRACT ? `
             }
             refreshSceneRow();
         }
-
-        // A three texture standing for a WebGL texture another renderer made on this context:
-        // three binds it as it is, and never uploads to it (its version stays 0) or deletes it.
-        function adoptGlTexture(texture, raw) { renderer.properties.get(texture).__webglTexture = raw; }
 
         // --- One frame with the 3D backdrop: the flock drawn into the scene ---
         // The scene and the flock are one picture, made in this order:
@@ -14078,8 +14084,9 @@ ${DEBUG_DISTRACT ? `
         function beginScene3dFrame(now) {
             const api = scene3d.api;
             try {
-                // The flock's layer of the frame before, for its mirror image in the water.
-                api.setFlock(renderer.properties.get(blurRenderTarget2.texture).__webglTexture || null);
+                // The flock's layer of the frame before, for its mirror image in the water (once
+                // there is one: a target never drawn to reads as opaque black).
+                api.setFlock(renderer.properties.get(blurRenderTarget2.texture).__webglTexture ? blurRenderTarget2.texture : null);
                 // One clock: the scene's time runs at the flock's speed setting (see
                 // scene3dClockRate), so the mills, reeds, clouds and ripples slow down and
                 // stop with the birds. A frame is never more than a tenth of a second of it.
@@ -14088,11 +14095,10 @@ ${DEBUG_DISTRACT ? `
                 api.world(real * scene3dClockRate());
                 const light = api.hdr.texture, depth = api.depth.texture;
                 if (!light || !depth) throw new Error('the scene gave no picture to draw into');
-                adoptGlTexture(scene3d.base, light);
-                adoptGlTexture(scene3d.depth, depth);
+                scene3d.base = light;
                 const u = scene3dUniforms;
-                u.tS3Open.value = scene3d.base;
-                u.tS3Depth.value = scene3d.depth;
+                u.tS3Open.value = light;
+                u.tS3Depth.value = depth;
                 u.uS3.value.set(1, scene3dMeters(), api.depth.near, api.depth.far);
                 u.uS3Size.value.set(1 / birdRenderTarget.width, 1 / birdRenderTarget.height,
                                     1 / Math.max(1, api.depth.width), 1 / Math.max(1, api.depth.height));
@@ -14121,10 +14127,9 @@ ${DEBUG_DISTRACT ? `
                 renderer.setRenderTarget(scene3d.merge);
                 renderer.render(quadScene, quadCamera);
                 renderer.setRenderTarget(null);
-                api.finish(renderer.properties.get(scene3d.merge.texture).__webglTexture);
-                adoptGlTexture(scene3d.out, api.output.texture);
+                api.finish(scene3d.merge.texture);
                 u.uScene3d.value = 2.0;
-                u.tScene3d.value = scene3d.out;
+                u.tScene3d.value = api.output.texture;
                 renderer.setRenderTarget(finalTarget);
                 renderer.render(quadScene, quadCamera);
             } catch (e) {
@@ -14137,7 +14142,6 @@ ${DEBUG_DISTRACT ? `
 
         function failScene3d(e) {
             console.warn('[Starlings] The 3D scene failed while drawing; the photo is back.', e);
-            renderer.resetState();
             scene3d.failed = String((e && e.message) || e);
             dropScene3d();
             scene3d.due = true;         // the canvas's pixel ratio is the tier's own again, next frame
@@ -14318,6 +14322,7 @@ ${DEBUG_DISTRACT ? `
                 object.material = mat;
                 try { renderer.compile(scene, camera); }
                 finally { object.material = prev; scene.children = all; }
+                finishProgram(mat);
             };
             if (SWARM_SHADOWS) {
                 compileWith(birdMesh, sunDepthMaterial);
@@ -14381,9 +14386,9 @@ ${DEBUG_DISTRACT ? `
         }
 
         // --- Compiling ahead of a switch ---
-        // three r128 reads a program's uniforms back the moment it links it, so a compile through
-        // three always waits for the driver to finish - with KHR_parallel_shader_compile as
-        // without. A switch to a tier with another maxChecks needs a new velocity shader, the
+        // A program built through three is waited for: at its first draw, or sooner where the
+        // page asks (see finishProgram) - with KHR_parallel_shader_compile as without. A switch
+        // to a tier with another maxChecks needs a new velocity shader, the
         // largest program in the page, and on a slow device that wait is a freeze of a second or
         // more. So a manual switch compiles it first, outside three, where the extension lets the
         // driver do it on its own threads: the exact source three is about to build (three's own
@@ -15037,6 +15042,17 @@ ${DEBUG_DISTRACT ? `
         // format), the rest by renderer.compile() on just their object, in the scene they draw
         // in - three keys a program on the scene, its fog among other things, so another scene
         // would build a second copy. Each is false (or 0) when there was nothing to build.
+        // renderer.compile() hands a program to the driver and returns: three reads nothing back
+        // from it until its first draw, which is then the one that waits for the driver to
+        // finish. Asking for the link status here does that waiting now, so a program is built
+        // in the step (or the tier switch) that builds it, not in the first frame that draws it.
+        function finishProgram(mat) {
+            const prog = mat && renderer.properties.get(mat).currentProgram;
+            if (prog && prog.program) {
+                const gl = renderer.getContext();
+                gl.getProgramParameter(prog.program, gl.LINK_STATUS);
+            }
+        }
         function warmGpgpuProgram(mat) {
             if (!mat || !gpuInitialized || renderer.properties.get(mat).currentProgram) return false;
             if (!compileScratch) compileScratch = gpuCompute.createRenderTarget(1, 1);
@@ -15051,6 +15067,7 @@ ${DEBUG_DISTRACT ? `
             object.material = mat;
             try { renderer.compile(where, cam || camera); }
             finally { object.material = prev; where.children = all; }
+            finishProgram(mat);
             checkPrebuilt(mat);
             return 1;
         }
@@ -15123,8 +15140,11 @@ ${DEBUG_DISTRACT ? `
 
         // The source three will build `mat` from, drawn as the step draws it, from its twin.
         function prebuildSources([where, object, mat, cam]) {
-            const twin = mat.clone();
-            twin.uniforms = {};
+            // (Without its uniforms: clone() deep-copies their values, which the twin never reads.)
+            const uniforms = mat.uniforms;
+            mat.uniforms = {};
+            let twin;
+            try { twin = mat.clone(); } finally { mat.uniforms = uniforms; }
             if (where) twin.vertexShader = PREBUILD_VS;     // a GPGPU twin keeps the compute renderer's pass-through
             twin.fragmentShader = mat.glslVersion === THREE.GLSL3 ? PREBUILD_FS3 : PREBUILD_FS;
             try {
@@ -15825,7 +15845,7 @@ ${DEBUG_DISTRACT ? `
         function isWebGLAvailable() {
             try {
                 const canvas = document.createElement('canvas');
-                return !!(window.WebGLRenderingContext && (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')));
+                return !!(window.WebGL2RenderingContext && canvas.getContext('webgl2'));   // three.js needs WebGL 2
             } catch (e) {
                 return false;
             }

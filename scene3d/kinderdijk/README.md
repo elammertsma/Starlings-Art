@@ -21,9 +21,12 @@ was solved from that photo. What is kept here is the part Starlings needs:
 ## Building
 
 The source is plain ES modules written against three.js r188 (the `three` dev dependency).
-Starlings itself runs on three.js r128 as a global, and the Android app loads its page from
-`file://`, where ES modules do not load. So the scene and its own copy of three.js are packed into
-one classic script that defines a single global, `KinderdijkScene`:
+Starlings runs on the same release as a global (`assets/vendor/three.r188.js`, see
+`npm run build:three`), and the Android app loads its page from `file://`, where ES modules do not
+load. So the scene is packed into one classic script that defines a single global,
+`KinderdijkScene`, with every `import ... from 'three'` pointed at the page's `THREE`
+(`scene3d/three-global.js`). The script holds no three.js of its own and has to load after the
+engine:
 
 ```
 npm run build:scene3d      # scene3d/kinderdijk/src/embed.js -> assets/scene3d/kinderdijk3d.js
@@ -46,6 +49,10 @@ commit both.
   picture the host hands to `finish()` is the share of each pixel that is still the scene's own,
   so the sharpening after gathering leaves the host's drawing out.
 - The glare is always taken from the scene's own light, whatever the host drew in.
+- No renderer of its own: it draws with the host's `THREE.WebGLRenderer` (`host.renderer`), on the
+  host's three.js. Around each of its turns it sets what it needs and puts the host's settings back
+  (`take()` and `give()` in `embed.js`), and what it hands the host (`hdr`, `depth`, `output`,
+  `glare`) are that renderer's own textures.
 - No frame pacer and no governor of its own: the host calls `world()` and `finish()` from its loop.
 - One picture with the host: the host sizes its canvas by the scene's rule (`pictureScale`), hands
   over its own edge smoothing (`samples`) and caps the picture's size (`view.most`).

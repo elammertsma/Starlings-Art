@@ -95,7 +95,7 @@ The simulation is kept in **one place**: the root files `starlings_gpu.html` and
 
 - **Web** serves them from `public/`: the HTML, the scene photos, the `images/` icons and the vendored `vendor/` libraries. [`scripts/sync-public.js`](scripts/sync-public.js) generates that folder before every web build, and `npm run build:web` then assembles `dist/` from `public/`, with the simulation as `index.html`.
 - **Android** copies them, including the `vendor/` libraries, into the app's Android assets at prebuild through the [`withLiveWallpaper`](plugins/withLiveWallpaper.js) plugin, so the app and the live wallpaper run without network access. The HTML already points at the local `vendor/` copies, so it loads them straight from the bundled assets (see [Vendor scripts](docs/commands.md)).
-- **iOS** bundles the master copy with `require()`, unpacks it to a cache folder and stamps the version into it at runtime. The precompiled `vendor/tailwind.css` is bundled with it, and the JavaScript libraries load from their CDNs.
+- **iOS** bundles the master copy with `require()`, unpacks it to a cache folder and stamps the version into it at runtime. The precompiled `vendor/tailwind.css` is bundled with it, and the engine (`vendor/three.r188.js`) loads from the website.
 
 The Android and iOS paths have to stay strictly separate, and that's what [`htmlSource.ios.ts`](htmlSource.ios.ts) and [`htmlSource.android.ts`](htmlSource.android.ts) are for. Metro resolves `require()` **statically**, so every asset `require()` it can reach from the entry point gets copied into *every* platform's build, including Android, which already ships its own copy through the plugin. When the iOS requires were in a shared module, every Android build carried a second copy of the photo, the HTML, the icons and the CSS: 4.2 MB of dead weight. **Every asset `require()` belongs in `htmlSource.ios.ts`**, and `htmlSource.android.ts` has to stay free of them.
 
@@ -121,7 +121,7 @@ The full command reference is in **[`docs/commands.md`](docs/commands.md)**: dev
 | `npm run deploy:android` | Builds a standalone debug APK and installs it over ADB |
 | `npm run build:android` | Builds a signed release `.aab` for the Play Store (from `main` only) |
 | `npm run build:css` | Recompiles `vendor/tailwind.css` from the classes used in the HTML (runs automatically before web and Android builds) |
-| `npm run vendor` | Downloads the JavaScript libraries (Three.js and others) into `assets/vendor/` for offline builds |
+| `npm run build:three` | Packs three.js r188 and its GPUComputationRenderer into `assets/vendor/three.r188.js`, the one engine the simulation and the 3D scene share (runs automatically before web and Android builds) |
 
 ### Make it your own
 
@@ -260,6 +260,6 @@ One warm directional light far behind the scene plays the sun. The birds get sof
 
 ## Tech stack
 
-React Native, Expo, `react-native-webview`, Three.js (r128), WebGL, GLSL and GPU computing, Firebase Hosting for the website, and an Android live wallpaper service.
+React Native, Expo, `react-native-webview`, Three.js (r188), WebGL, GLSL and GPU computing, Firebase Hosting for the website, and an Android live wallpaper service.
 
 There's no backend and the app makes no network calls while it runs.

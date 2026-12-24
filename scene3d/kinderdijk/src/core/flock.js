@@ -1,6 +1,6 @@
 // A host page's birds in the water's mirror image (see embed.js).
 //
-// The host draws its flock itself, over the finished picture, with its own renderer: a layer of
+// The host draws its flock itself, with the renderer it shares with the scene: a layer of
 // premultiplied color laid over the window. The birds are far off and the camera stands 2.6 m
 // above the water, so their mirror image is that same layer seen in the direction mirrored at the
 // horizon. One far-away sheet, drawn only in the mirror view, puts it there: for each pixel of the
@@ -50,10 +50,9 @@ void main() {
 
 export function createFlockMirror(ctx) {
   const { THREE, scene, params, LAYERS } = ctx;
-  const texture = new THREE.ExternalTexture(null);
   const material = new THREE.ShaderMaterial({
     name: 'flock mirror',
-    uniforms: { tFlock: { value: texture }, uMainVP: { value: new THREE.Matrix4() }, uExposure: { value: 1 } },
+    uniforms: { tFlock: { value: null }, uMainVP: { value: new THREE.Matrix4() }, uExposure: { value: 1 } },
     vertexShader: VERT,
     fragmentShader: FRAG,
     transparent: true, // drawn after everything solid, the sky included
@@ -77,10 +76,10 @@ export function createFlockMirror(ctx) {
     get active() {
       return mesh.visible;
     },
-    // A WebGLTexture of this context, or null for no birds.
-    setTexture(raw) {
-      texture.sourceTexture = raw || null;
-      mesh.visible = !!raw;
+    // The host's texture of its birds, or null for no birds.
+    setTexture(texture) {
+      material.uniforms.tFlock.value = texture || null;
+      mesh.visible = !!texture;
     },
     update(camera) {
       if (!mesh.visible) return;
