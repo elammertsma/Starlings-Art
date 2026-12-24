@@ -316,6 +316,10 @@ flock and everything placed against the photo stay where they were. Where the sc
 (its settings panel), the page's camera makes the same move in the flock's space
 (`followScene3dCamera`).
 
+One clock: the scene's time runs at the flock's speed setting (`scene3dClockRate`). On 0.5x and 0.1x
+the mills, reeds, clouds and ripples slow down with the birds, and on pause they stand still;
+`?timescale=` moves both alike. Only the film grain keeps flickering, as a camera's would.
+
 One set of effects, with nothing drawn twice: while the scene is on, the water plane and its
 reflections, the photo's sky mask, the composite's own blend over a finished picture and the birds'
 glow are off. The scene has the only sun, the only glare, the only tone curve and grain, and real

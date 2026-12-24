@@ -625,7 +625,7 @@ export async function create(host) {
       return panel;
     },
     stats() {
-      return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, size: { ...ctx.size }, quality: qualityName, share: view.share, programs: renderer.info.programs?.length ?? 0 };
+      return { time, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, size: { ...ctx.size }, quality: qualityName, share: view.share, programs: renderer.info.programs?.length ?? 0 };
     },
     dispose: teardown,
   };

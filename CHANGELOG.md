@@ -30,6 +30,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   flock together. The birds keep the colors they have over the photo. The water plane, its
   reflection, the photo's sky mask and the birds' glow are switched off meanwhile, and the flock
   is mirrored in the scene's own water.
+- One clock for both: the speed setting slows the scene's mills, reeds, clouds and ripples with
+  the birds, and pause stops them.
 - The bird zoom panel and the floating artwork work in the 3D scene.
 - One quality setting decides the flock and the 3D scene together. The birds and the scene share
   the tier's edge smoothing and backdrop softness, and the canvas takes the 3D level's picture

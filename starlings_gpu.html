@@ -14061,6 +14061,14 @@ ${DEBUG_DISTRACT ? `
         // number moves the flock away, behind more of the scene; it changes nothing about
         // how large or where on the screen a bird is. The scene's camera is the camera: where
         // it is moved (the scene's settings panel), the page's follows it (followScene3dCamera).
+        // How fast the scene's time runs against the wall clock: the flock's own dial (see
+        // SIMULATION TIME SCALE). 1 at the speed setting's 1.0x - the scene as it was built, in
+        // real time - less on the slower settings, 0 while the flock is paused, and with
+        // ?timescale= by as much as that moves the flock's 1.0x.
+        function scene3dClockRate() {
+            return speedPaused ? 0 : TIME_SCALE / TIME_SCALE_DEFAULT;
+        }
+
         function scene3dMeters() {
             const m = SCENE.scene3d && SCENE.scene3d.meters;
             return m > 0 ? m : 1.5;
@@ -14072,10 +14080,12 @@ ${DEBUG_DISTRACT ? `
             try {
                 // The flock's layer of the frame before, for its mirror image in the water.
                 api.setFlock(renderer.properties.get(blurRenderTarget2.texture).__webglTexture || null);
-                // Its own clock: real seconds since its last frame.
-                const dt = scene3d.lastFrameAt ? (now - scene3d.lastFrameAt) / 1000 : 0;
+                // One clock: the scene's time runs at the flock's speed setting (see
+                // scene3dClockRate), so the mills, reeds, clouds and ripples slow down and
+                // stop with the birds. A frame is never more than a tenth of a second of it.
+                const real = scene3d.lastFrameAt ? Math.min(0.1, Math.max(0, (now - scene3d.lastFrameAt) / 1000)) : 0;
                 scene3d.lastFrameAt = now;
-                api.world(dt);
+                api.world(real * scene3dClockRate());
                 const light = api.hdr.texture, depth = api.depth.texture;
                 if (!light || !depth) throw new Error('the scene gave no picture to draw into');
                 adoptGlTexture(scene3d.base, light);
