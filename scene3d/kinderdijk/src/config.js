@@ -139,8 +139,8 @@ export const QUALITY = {
 // from which a plant is drawn simpler, and the distance from which it joins a clump picture. mirror: the
 // share of those distances that counts in the mirror image. clump: plants in a clump. The frozen frames
 // of the cycles (`shot`) draw every plant whole.
-  low: { name: 'low', pixelRatio: 1.0, drawScale: 0.8, still: true, cloudScale: 0.25, cloudSteps: 28, cloudEvery: 1, cloudCell: 2, reflectionScale: 0.35, vegetation: 0.35, msaa: 2, msaaFull: 0, bloom: true, lod: { on: true, reed: [25, 45], grass: [15, 35], shrub: [40, 40], mirror: 0.5, clump: 5 } },
-  medium: { name: 'medium', pixelRatio: 1.0, drawScale: 0.8, still: true, cloudScale: 0.4, cloudSteps: 48, cloudEvery: 1, cloudCell: 4, reflectionScale: 0.5, vegetation: 0.7, msaa: 2, msaaFull: 2, bloom: true, lod: { on: true, reed: [35, 60], grass: [25, 50], shrub: [40, 40], mirror: 0.5, clump: 5 } },
+  low: { name: 'low', pixelRatio: 1.0, drawScale: 0.8, still: true, cloudScale: 0.4, cloudSteps: 28, cloudEvery: 1, cloudCell: 2, reflectionScale: 0.5, vegetation: 0.35, msaa: 2, msaaFull: 0, bloom: true, lod: { on: true, reed: [25, 45], grass: [15, 35], shrub: [40, 40], mirror: 0.5, clump: 5 } },
+  medium: { name: 'medium', pixelRatio: 1.0, drawScale: 0.8, still: true, cloudScale: 0.45, cloudSteps: 48, cloudEvery: 1, cloudCell: 4, reflectionScale: 0.55, vegetation: 0.7, msaa: 2, msaaFull: 2, bloom: true, lod: { on: true, reed: [35, 60], grass: [25, 50], shrub: [40, 40], mirror: 0.5, clump: 5 } },
   high: { name: 'high', pixelRatio: 1.5, drawScale: 0.7, still: true, cloudScale: 0.5, cloudSteps: 72, cloudEvery: 1, cloudCell: 4, reflectionScale: 0.6, vegetation: 1.0, msaa: 2, msaaFull: 4, bloom: true, lod: { on: true, reed: [45, 80], grass: [30, 60], shrub: [40, 40], mirror: 0.6, clump: 5 } },
   shot: { name: 'shot', pixelRatio: 1.0, drawScale: null, still: false, cloudScale: 0.75, cloudSteps: 96, cloudEvery: 1, cloudCell: 2, reflectionScale: 1.0, vegetation: 1.0, msaa: 4, msaaFull: 4, bloom: true, lod: { on: false, reed: [45, 80], grass: [30, 60], shrub: [40, 40], mirror: 0.6, clump: 5 } },
 };

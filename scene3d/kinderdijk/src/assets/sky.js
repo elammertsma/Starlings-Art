@@ -236,7 +236,7 @@ export async function create(ctx) {
   P({ id: 'clouds.softness', label: 'Edge softness', min: 0.04, max: 0.8, step: 0.01, value: 0.1, onChange: (v) => ((cu.uCloudB.value.z = v), touch()) });
   P({ id: 'clouds.height', label: 'Cloud height', unit: 'm', min: 800, max: 5000, step: 10, value: 1800, onChange: (v) => ((cu.uCloudA.value.x = v / 1000), touch()) });
   P({ id: 'clouds.thickness', label: 'Layer thickness', unit: 'm', min: 500, max: 4000, step: 10, value: 2400, onChange: (v) => ((cu.uCloudA.value.y = v / 1000), touch()) });
-  P({ id: 'clouds.bandFade', label: 'Purple to orange: gradual (0 = hard line)', min: 0, max: 2, step: 0.01, value: 1, onChange: (v) => (cu.uCloudG.value.set(1 + 5 * v, 1 + Math.min(1, v / 0.15), 0, 0), touch()) });
+  P({ id: 'clouds.bandFade', label: 'Purple to orange: gradual (0 = hard line)', min: 0, max: 2, step: 0.01, value: 0.5, onChange: (v) => (cu.uCloudG.value.set(1 + 5 * v, 1 + Math.min(1, v / 0.15), 0, 0), touch()) });
   P({ id: 'clouds.wisps', label: 'Pale smoke', min: 0, max: 2.4, step: 0.01, value: 1, onChange: (v) => ((cu.uCloudC.value.w = v), touch()) });
   // Motion. Only the cloud's texture travels; the coverage map and the light stay with the sky, so the
   // composition holds while the clouds pass through it (see kdCloudDensity).

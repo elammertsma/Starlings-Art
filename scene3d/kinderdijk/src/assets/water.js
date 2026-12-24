@@ -54,22 +54,22 @@ const FRAY_RATE = 0.22;
 
 const DEFAULTS = {
   reflection: 1, // share of the light the mirror keeps at the horizon
-  rippleSize: 1,
-  rippleSpeed: 1,
-  distortion: 1, // still water at the photo moment; above it comes an undulation, from about 2 the wind ruffles it
-  roughness: 0.16, // a film of ripples too fine to draw, which softens the mirrored sky and far things a little and leaves a bank's reeds their stems
+  rippleSize: 0.2,
+  rippleSpeed: 4,
+  distortion: 0.58, // 1 is still water at the photo moment; above it comes an undulation, from about 2 the wind ruffles it
+  roughness: 0.25, // a film of ripples too fine to draw, which softens the mirrored sky and far things a little and leaves a bank's reeds their stems
   brightness: 2.5, // 1 is plain water; with 2.5 the share is still 0.8 to 0.9 along the bottom of the photo
   tint: [0.034, 0.0215, 0.017], // what deep peat water sends back of the light falling on it
   depthDarkening: 1,
   patches: 1,
   lanes: 1,
-  wavelets: 1.5,
+  wavelets: 2.51,
   streaks: 1,
   // The Cycle 10 corrections. Each is 0 for the water as it was before and 1 for the new look.
   farGold: 1,
   nearRed: 0.5,
   farPale: 1,
-  lineThin: 0, // thinning the ripple lines made the water read as glass at whole-frame size
+  lineThin: 0.5, // at 1 the water read as glass at whole-frame size
   millMirror: 0, // also crushed the bank's mirror image to black, so off
 };
 
