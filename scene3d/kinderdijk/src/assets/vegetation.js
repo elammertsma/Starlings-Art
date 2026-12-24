@@ -819,7 +819,8 @@ export async function create(ctx) {
   // and the distance from which it joins a clump picture; how much sooner both happen in the mirror
   // image; and how many plants make a clump. Distances count from the photo's viewpoint.
   let quality = ctx.quality;
-  const density = { reed: 1, grass: 1, shrub: 1 };
+  // Grass and bushes start at the level's amounts (QUALITY.plants) and follow a change of level.
+  const density = { reed: 1, grass: quality.plants?.grass ?? 1, shrub: quality.plants?.shrub ?? 1 };
   // How much of a bush's model is drawn: its branches and, by the amount of plants, a part of its leaves.
   const leafRange = (leaves, share = 1) => {
     const q = 0.45 + 0.55 * quality.vegetation;
@@ -1106,8 +1107,8 @@ export async function create(ctx) {
   const relayLater = () => lod.on && (relay = performance.now()); // the clumps hold the plants that were drawn when they were made
   const P = (def) => params.define({ tab: 'Foliage', step: 0.01, ...def });
   P({ id: 'foliage.reedDensity', group: 'Amount', label: 'Reeds', min: 0, max: OVER, value: 1, onChange: (v) => ((density.reed = v), applyDensity(), relayLater()) });
-  P({ id: 'foliage.grassDensity', group: 'Amount', label: 'Grass', min: 0, max: OVER, value: 1, onChange: (v) => ((density.grass = v), applyDensity(), relayLater()) });
-  P({ id: 'foliage.shrubDensity', group: 'Amount', label: 'Bushes', min: 0, max: 1.6, value: 1, onChange: (v) => ((density.shrub = v), applyDensity(), relayLater()) });
+  P({ id: 'foliage.grassDensity', group: 'Amount', label: 'Grass', min: 0, max: OVER, value: density.grass, onChange: (v) => ((density.grass = v), applyDensity(), relayLater()) });
+  P({ id: 'foliage.shrubDensity', group: 'Amount', label: 'Bushes', min: 0, max: 1.6, value: density.shrub, onChange: (v) => ((density.shrub = v), applyDensity(), relayLater()) });
   P({ id: 'foliage.height', group: 'Look', label: 'Plant height', min: 0.4, max: 1.8, value: 1, onChange: (v) => (uniforms.uVegHeight.value = v) });
   P({ id: 'foliage.colorVariation', group: 'Look', label: 'Color variation', min: 0, max: 2.5, value: 1, onChange: (v) => (uniforms.uVegVariation.value = v) });
   P({ id: 'foliage.translucency', group: 'Look', label: 'Light through leaves', min: 0, max: 4, value: 1, onChange: (v) => (uniforms.uVegThrough.value = v) });
@@ -1182,6 +1183,8 @@ export async function create(ctx) {
     setQuality(q) {
       quality = q;
       ctx.showQuality('quality.vegetation', q.vegetation);
+      ctx.showQuality('foliage.grassDensity', q.plants?.grass ?? 1);
+      ctx.showQuality('foliage.shrubDensity', q.plants?.shrub ?? 1);
       lod = cloneLod(q.lod);
       for (const [id, , get] of LOD) ctx.showQuality(`quality.${id}`, get(lod));
       relayLevels();
