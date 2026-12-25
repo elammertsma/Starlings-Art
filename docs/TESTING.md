@@ -211,9 +211,10 @@ randomness off `idHash` (`ID_HASH_GLSL` in the sim) or keep the argument small t
 shader's `idSeed` does. To see what hardware would, wrap the argument the way its GPU does in a
 scratch copy: `sin(fract(x * 0.15915494) * 6.2831853)`.
 
-**5. A sampler must be highp, or a phone reads the texture at half precision.** three r128 heads a
-shader with precision statements for float and int only, so its samplers keep GLSL ES's default,
-lowp, and a texture lookup returns values at its sampler's precision. SwiftShader and desktop GPUs
+**5. A sampler must be highp, or a phone reads the texture at half precision.** GLSL ES's default for a
+sampler is lowp, and a texture lookup returns values at its sampler's precision. three r128, which the
+page ran on up to 0.70.0, headed a shader with precision statements for float and int only, so its
+samplers kept that default. SwiftShader and desktop GPUs
 compute everything at fp32 whatever the qualifier says, so no headless run and no PC, Chrome's mobile
 emulation included, ever shows it. An Adreno 740 takes it literally: it read the RGBA32F flock state
 at half precision, which holds whole numbers exactly only to 2,048 and nothing past 65,504. Spawn IDs
@@ -221,8 +222,10 @@ above 2,048 rounded onto their neighbours, so `?debug`'s FLOCK row counted exact
 birds as there are half-precision values below the count (4,231 of 9,269). At the cap every ID past
 65,504, the parked tail included, saturated to bird #65504: tens of thousands of copies parked on one
 donor, bursting out as one tight clump with their wings beating in step.
-`ShaderMaterial.prototype.onBeforeCompile` now puts `precision highp sampler2D` at the top of every
-ShaderMaterial; a material with an `onBeforeCompile` of its own has to do the same. To see what such
+The page added the statements itself then. three r188 heads every ShaderMaterial with
+`precision highp sampler2D` and the other sampler types, so no shader here has to; a
+RawShaderMaterial, which gets no heading, would. `?debug`'s PRECISION row still measures what the
+device does with them (`samplers: ours exact`). To see what such
 a GPU does, round every texture read in a scratch copy, right after three's `precision highp int;`
 line:
 

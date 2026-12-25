@@ -9,6 +9,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-25
+
+### Changed
+
+- One engine. All of Starlings moved from three.js r128 to r188, the release the Kinderdijk 3D
+  scene was written on, and the scene now runs on the page's own three.js and its own renderer.
+  Before, the page carried two copies of three.js that took turns on one WebGL context and passed
+  pictures across as raw handles. The flight is untouched: on the same starting flock the new
+  build's flock state is identical to the old one's, bit for bit, on every tier.
+- The engine is one file, `vendor/three.r188.js` (765 KB, 194 KB zipped), packed from the `three`
+  dev dependency by `npm run build:three`. It replaces `three.min.js`, `Reflector.js` and
+  `GPUComputationRenderer.js`, and `npm run vendor`, which downloaded them, is gone. The 3D
+  scene's script no longer holds a three.js of its own: 341 KB where it was 1.1 MB. Together the
+  two scripts are about 150 KB less to download than the three were.
+- One scene graph. With the 3D backdrop on, the flock, its trail, the floating artwork and the
+  cameras that draw them are a node of the 3D scene's own tree, placed in the scene's world, where
+  they were a separate tree that only shared the scene's depth and light. The picture is the same,
+  pixel for pixel, on Medium, High and Ultra, and so is the page over a photo.
+- Depth buffers of the bird, reflection and shadow passes are 24 bits where they were 16 (r188's
+  default). It is the one difference in the picture: where two birds overlap closely, a few
+  pixels differ by a few shades.
+- The page needs WebGL 2 (r188 dropped WebGL 1). Every device the flock simulation could run on
+  already had it.
+- The iOS app loads the engine from `https://starlingsart.com/vendor/three.r188.js`, since
+  three.js no longer publishes a script that defines a global `THREE` for a CDN to serve.
+
+### Fixed
+
+- Birds in the 3D scene looked see-through against bright clouds. Two things did it. On Medium
+  and High the birds were laid into the scene's picture at its softer size (90 and 95% of the
+  canvas) and enlarged with it; they now go in at the canvas's own size, as over the photo. And
+  the scene's lens glare was laid over the birds, which lifted dark birds in front of bright
+  clouds; it now veils the scene only, and a bird keeps the color it has over the photo, with its
+  own glow looking into the sun back on.
+
 ## [0.70.0] - 2026-12-23
 
 ### Added
@@ -822,6 +857,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.71.0]: https://github.com/elammertsma/Starlings-Art/pull/119
 [0.70.0]: https://github.com/elammertsma/Starlings-Art/pull/118
 [0.69.0]: https://github.com/elammertsma/Starlings-Art/pull/115
 [0.68.8]: https://github.com/elammertsma/Starlings-Art/pull/113

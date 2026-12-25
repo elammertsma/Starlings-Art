@@ -1,13 +1,17 @@
 /**
  * Packs the Kinderdijk 3D scene into one plain script the simulation can load.
  *
- * The scene's source lives in scene3d/kinderdijk/src as ES modules written against three.js
- * r188, while starlings_gpu.html runs on a vendored three.js r128 global. The Android app loads
- * the page from file:///android_asset/ with no network, where ES modules do not load at all. So
- * the scene and its own copy of three.js are bundled into a single classic script that defines
- * one global, `KinderdijkScene` (see scene3d/kinderdijk/src/embed.js), and touches nothing else:
+ * The scene's source lives in scene3d/kinderdijk/src as ES modules. The Android app loads the
+ * page from file:///android_asset/ with no network, where ES modules do not load at all. So the
+ * scene is bundled into a single classic script that defines one global, `KinderdijkScene` (see
+ * scene3d/kinderdijk/src/embed.js), and touches nothing else:
  *
  *   scene3d/kinderdijk/src/embed.js  ->  assets/scene3d/kinderdijk3d.js
+ *
+ * three.js is NOT in the bundle. The scene runs on the page's own copy, the global `THREE` that
+ * assets/vendor/three.r188.js defines (scripts/build-three.js): one engine and one renderer for
+ * the flock and the scene. Every `import ... from 'three'` in the source is answered from that
+ * global (scene3d/three-global.js), so the page has to load the engine before this script.
  *
  * The output is committed, like the other vendored scripts, so a checkout runs without a build.
  * It is rebuilt before every web and Android build (prebuild:web / prebuild:android), and by
@@ -51,6 +55,8 @@ const result = esbuild.buildSync({
   tsconfigRaw: '{}',
   // The settings panel's stylesheet travels in the script, and is put in the page with the panel.
   loader: { '.css': 'text' },
+  // `import ... from 'three'` reads the page's global (see the header).
+  alias: { three: path.join(ROOT, 'scene3d', 'three-global.js') },
   write: false,
   logLevel: 'warning',
 });

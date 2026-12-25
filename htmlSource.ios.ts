@@ -20,16 +20,16 @@ import * as FileSystem from 'expo-file-system/legacy';
 // references in the HTML (`Kinderdijk.webp`, `waddenzee.webp`) resolve correctly via file://.
 const CACHE_DIR = FileSystem.cacheDirectory + 'starlings/';
 
-// The HTML ships referencing its libraries as local `vendor/<file>` paths (served from our own
+// The HTML ships referencing its engine as a local `vendor/<file>` path (served from our own
 // origin on web, staged into android_asset on Android). On iOS we unpack into a cache dir, but
-// Metro can't bundle .js files as copyable assets (.js is a source extension), so the three JS
-// libs are pointed back at their CDNs here — iOS's existing behavior, no offline regression. The
-// canonical URL list lives in scripts/vendor.js. Tailwind ships as a precompiled .css asset and is
-// staged locally below.
+// Metro can't bundle .js files as copyable assets (.js is a source extension), so the engine is
+// loaded over the network here, as the three r128 files were from their CDNs: no offline
+// regression. three.js no longer publishes a script that defines a global THREE, so there is no
+// CDN copy to point at: the one this project builds (scripts/build-three.js) is served by the
+// website, and iOS loads that. The file name carries the three.js release, so a new release is a
+// new address. Tailwind ships as a precompiled .css asset and is staged locally below.
 const IOS_VENDOR_CDN: Record<string, string> = {
-  'vendor/three.min.js': 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
-  'vendor/Reflector.js': 'https://unpkg.com/three@0.128.0/examples/js/objects/Reflector.js',
-  'vendor/GPUComputationRenderer.js': 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/misc/GPUComputationRenderer.js',
+  'vendor/three.r188.js': 'https://starlingsart.com/vendor/three.r188.js',
 };
 
 // Drop-in quality icons live in assets/images/. require.context (enabled in metro.config.js)

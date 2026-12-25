@@ -21,6 +21,9 @@
 - The one exception is the Kinderdijk 3D backdrop: its source is `scene3d/kinderdijk/src/`, packed
   into `assets/scene3d/kinderdijk3d.js` by `npm run build:scene3d`. Edit the source, rebuild, and
   commit both. See "The 3D backdrop" in `docs/commands.md`.
+- The engine is three.js r188 for the simulation and the 3D scene alike: `assets/vendor/three.r188.js`,
+  packed from the `three` dev dependency by `npm run build:three`. Generated and committed; never
+  edit it by hand.
 - The version label lives in `.VERSION` (the HTML keeps a
   "Version X.Y.Z build N" placeholder, stamped into generated copies at build
   time). Bump `.VERSION` on `dev`; the Android `versionCode` is the git commit
