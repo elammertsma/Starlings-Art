@@ -9,6 +9,44 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-23
+
+### Added
+
+- Kinderdijk as a real 3D scene. On Medium, High and Ultra the Kinderdijk photo is replaced by a
+  live 3D scene of the same view, at its own low, medium and high levels: moving clouds, turning
+  sails, swaying reeds and real water. Low keeps the photo, and so does Waddenzee on every tier.
+  The scene is built behind the loading bar, before the flock appears. Its camera follows the
+  photo's framing, so the flock is where it was, and the birds fly exactly as before.
+- The device probe times each tier with its 3D scene drawn, so the tier and the flock it settles
+  on are what the device flies with the scene. A scene with a 3D backdrop keeps a probe result of
+  its own, apart from the photo scenes.
+- With the 3D scene on, the flock flies in the scene, not over a picture of it. Each bird is
+  tested against the scene's depth, so it passes behind the near mill, its sails, the trees and
+  the reeds, and in front of the mills farther off. The scene's `meters` in `SCENES` places the
+  flock among them.
+- One light and one set of effects for both: the scene's sun, sky light and haze light the birds,
+  and the scene's lens glare, tone curve, vignette and grain run once, over the scene and the
+  flock together. The birds keep the colors they have over the photo. The water plane, its
+  reflection, the photo's sky mask and the birds' glow are switched off meanwhile, and the flock
+  is mirrored in the scene's own water.
+- One clock for both: the speed setting slows the scene's mills, reeds, clouds and ripples with
+  the birds, and pause stops them.
+- The bird zoom panel and the floating artwork work in the 3D scene.
+- One quality setting decides the flock and the 3D scene together. The birds and the scene share
+  the tier's edge smoothing and backdrop softness, and the canvas takes the 3D level's picture
+  size, so the flock is as sharp as the scene behind it.
+- `?debug` has a third button while the 3D scene is on: the scene's own settings panel, with tabs
+  for sky, light, water, land, plants, mills, camera and quality. Moving the scene's camera or sun
+  there moves the flock's with it.
+- `?scene3d=0` keeps the photo; `?scene3d=low|medium|high` picks the level whatever the tier. `npm run build:scene3d`
+  packs the scene (`scene3d/kinderdijk/src`) into `assets/scene3d/kinderdijk3d.js`.
+
+### Changed
+
+- The Android app and the site carry the 3D scene's script and textures, about 4 MB more. The
+  3D scene is off in the live wallpaper, on TV and in the iOS app.
+
 ## [0.69.0] - 2026-12-16
 
 ### Changed
@@ -784,6 +822,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.70.0]: https://github.com/elammertsma/Starlings-Art/pull/118
 [0.69.0]: https://github.com/elammertsma/Starlings-Art/pull/115
 [0.68.8]: https://github.com/elammertsma/Starlings-Art/pull/113
 [0.68.5]: https://github.com/elammertsma/Starlings-Art/pull/109

@@ -1,0 +1,56 @@
+# Kinderdijk 3D scene
+
+The Kinderdijk sunset as a real-time 3D scene: sky and volumetric clouds, water with a mirror
+image, land, five mills with turning sails, reeds, grass and bushes in the wind. Starlings draws it
+in place of the Kinderdijk photo on the Medium, High and Ultra quality settings (see "The 3D
+backdrop" in [`docs/commands.md`](../../docs/commands.md)).
+
+The scene was built as a project of its own, against the same photo Starlings uses, and its camera
+was solved from that photo. What is kept here is the part Starlings needs:
+
+| Path | What it is |
+| --- | --- |
+| `src/embed.js` | The entry point for a host page: builds the scene on a WebGL 2 context the host already draws with, and hands its picture back as a texture. Its header describes the interface. |
+| `src/config.js` | Camera, sun, wind, and the three quality levels (`low`, `medium`, `high`). |
+| `src/assets/` | One module per part of the scene: `sky`, `terrain`, `windmills`, `vegetation`, `water`. |
+| `src/core/` | What the parts share: the final image chain (`post.js`), gathering small frames into a full picture (`temporal.js`), the stored picture of what never moves (`still.js`), the flock's mirror image (`flock.js`). |
+| `ART_BIBLE.md` | The scene's design notes: palette, camera, how each part is made, and its performance work (sections 8 and 9). It also mentions the scene's own page, panel and test tools, which live in the scene's project and not here. |
+| `../../assets/scene3d/kinderdijk/` | Its 27 textures (1024 px WebP). |
+| `../../assets/scene3d/kinderdijk3d.js` | The built script. Generated: do not edit. |
+
+## Building
+
+The source is plain ES modules written against three.js r188 (the `three` dev dependency).
+Starlings itself runs on three.js r128 as a global, and the Android app loads its page from
+`file://`, where ES modules do not load. So the scene and its own copy of three.js are packed into
+one classic script that defines a single global, `KinderdijkScene`:
+
+```
+npm run build:scene3d      # scene3d/kinderdijk/src/embed.js -> assets/scene3d/kinderdijk3d.js
+```
+
+The web and Android builds run it too. The output is committed, and the build is deterministic, so
+an unchanged source leaves the file as it is. After changing anything under `src/`, rebuild and
+commit both.
+
+## What differs from the scene's own page
+
+- The view follows the host's photo: laid over the window with a centered cover fit.
+- A frame comes in two halves, so the host can draw into the scene: `world()` draws the scene and
+  gathers its frames, and stops before the glare and the final pass; `finish(texture)` runs those
+  over the picture the host made of it. In between the host has the scene as light (`hdr`), its
+  depth (`depth`), its sun, sky light and haze (`light`), its lens (`lens`), its grade (`grade`) and
+  how far its camera has moved from the view as built (`cameraMoved`). `frame()` does both halves.
+- The held picture's alpha is the share of each pixel where the view is open (sky or water),
+  gathered from the scene's depth: the soft edge of whatever stands in front. The alpha of the
+  picture the host hands to `finish()` is the share of each pixel that is still the scene's own,
+  so the sharpening after gathering leaves the host's drawing out.
+- The glare is always taken from the scene's own light, whatever the host drew in.
+- No frame pacer and no governor of its own: the host calls `world()` and `finish()` from its loop.
+- One picture with the host: the host sizes its canvas by the scene's rule (`pictureScale`), hands
+  over its own edge smoothing (`samples`) and caps the picture's size (`view.most`).
+- The settings panel (`core/panel.js`, `core/panel.css`) is opened by the host (`panel()`), and
+  leaves out what the host decides: the level, the picture's size and the edge smoothing.
+- The host's birds are mirrored in the water (`setFlock`), from the host's picture of them.
+- `setting(id, value)` reads or sets one of the panel's settings from a script.
+- Textures are WebP.

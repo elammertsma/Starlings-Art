@@ -76,6 +76,7 @@ architectures at once. For an `arm64-v8a` `xxhdpi` device the payload breaks dow
 | React Native + Hermes native libs | 4.2 / 13.4 MB | `libreactnative.so` alone is 6.4 MB installed; stored uncompressed |
 | `classes.dex` | 2.2 / 5.3 MB | shrunk by R8 — see below |
 | `assets/` (HTML, `vendor/`, photos, icons, JS bundle) | 2.1 / 3.8 MB | the whole simulation |
+| `assets/scene3d/` (since 0.70.0, not in the measurement above) | about 3.2 / 4.0 MB | the Kinderdijk 3D backdrop: its script (1.1 MB, 0.3 MB zipped) and 27 textures (2.9 MB of WebP) |
 | icons, splash, resources | 1.2 / 1.9 MB | |
 
 That is about 9.7 MB to download and 24 MB installed. The simulation is the *small* part; the
@@ -220,6 +221,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
+| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also in the wallpaper and on TV, where it is otherwise off. See "The 3D backdrop" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
 | `?mp` | Start with the secret monogram revealed |
@@ -268,6 +270,87 @@ does what the list does. Adding a scene means
 its `SCENES` entry, its photo in the `<head>` script's `SCENE_PHOTOS`, a 64 × 36 placeholder in the
 `#backdrop` CSS, and shipping the photo: `MASTER_FILES` in `scripts/sync-public.js` and
 `htmlSource.ios.ts` (Android copies every photo beside the HTML itself).
+
+**The 3D backdrop.** A scene can also name a real 3D scene of the same view (`scene3d` in its `SCENES`
+entry; Kinderdijk has one). The tier picks what is drawn (`scene3d` in `QUALITY_MODES`): Low keeps the
+photo, and Medium, High and Ultra draw the 3D scene at its own low, medium and high levels. The 3D scene
+is a separate program under [`scene3d/kinderdijk/`](../scene3d/kinderdijk/README.md): ES modules on
+three.js r188, packed with that library into one script by `npm run build:scene3d`
+(`scripts/build-scene3d.js`, also run before every web and Android build) as
+`assets/scene3d/kinderdijk3d.js`, with its textures in `assets/scene3d/kinderdijk/`. Both are committed,
+and `sync-public.js` and the wallpaper plugin copy the folder beside the HTML.
+
+The scene is part of the start. Where the tier the page opens on has a 3D level, the page loads that
+script once the photo is up and builds the scene behind the loading bar, a part a frame; where the device
+probe climbs to such a tier, the scene is built there, before the tier is timed. Either way the probe's
+frames draw it, so the tier and the flock the probe settles on are what the device flies with the scene.
+A scene with a 3D backdrop keeps a probe record of its own (`starlings_quality_auto_3d`), apart from the
+photo scenes'. A later switch of tier or scene builds it between frames and crossfades to it.
+
+The flock is in the scene, not laid over a picture of it. A frame is made in this order
+(`beginScene3dFrame` and `finishScene3dFrame` in `starlings_gpu.html`):
+
+1. The scene draws itself and stops before its lens glare and final grade (`world()`). Its picture is
+   still light, and its depth is kept.
+2. The flock is drawn as ever, with each bird tested against the scene's depth (`s3Visible` in
+   `SCENE3D_DEPTH_GLSL`): a bird is in front of what lies farther along its ray and behind what lies
+   nearer, and the scene's own soft edges (the share of a pixel that is open sky or water) hide it to
+   the true outline of a sail or a reed. The floating artwork is tested the same way.
+3. The flock is laid into the scene's light, and the scene finishes the frame (`finish()`): one lens
+   glare, tone curve, contrast, saturation, vignette and grain over both. The glare is taken from the
+   scene's own light, and what the scene sharpens after gathering its frames leaves the birds out.
+
+One space: the scene's `meters` in `SCENES` is how many meters of the scene a unit of the flock's space
+is, along the camera's rays. It moves the flock nearer or farther among the mills without changing its
+size or place on the screen. At Kinderdijk's 1.5 the flock flies from about 130 m to over a kilometer
+out: always behind the near mill (100 m) and in among the four behind it (230 to 785 m).
+`starlingsDebug.tuneScene({ scene3d: { meters: 4 } })` tries another.
+
+One light: the scene's sun, sky light and haze light the birds (`lightFlockByScene3d`). The sun's
+direction is the scene's; its color, the sky light and the haze are the values `SCENES` tuned against
+the photo, scaled by how far the scene's own have moved from the scene as built. So with the scene as
+built the birds look as they do over the photo, and a change to the scene's sun changes them too.
+
+One camera: the scene's camera was solved from the photo and follows the photo's cover fit, so the
+flock and everything placed against the photo stay where they were. Where the scene's camera is moved
+(its settings panel), the page's camera makes the same move in the flock's space
+(`followScene3dCamera`).
+
+One clock: the scene's time runs at the flock's speed setting (`scene3dClockRate`). On 0.5x and 0.1x
+the mills, reeds, clouds and ripples slow down with the birds, and on pause they stand still;
+`?timescale=` moves both alike. Only the film grain keeps flickering, as a camera's would.
+
+One set of effects, with nothing drawn twice: while the scene is on, the water plane and its
+reflections, the photo's sky mask, the composite's own blend over a finished picture and the birds'
+glow are off. The scene has the only sun, the only glare, the only tone curve and grain, and real
+water that mirrors the flock. The flight is untouched.
+
+It is still two three.js renderers on the page's one WebGL context (the page on r128, the scene on
+r188), each resetting its state when it takes over; textures cross as raw WebGL handles. Not shared
+yet: the water mirrors the flock of the frame before, the birds cast no shadow on the scene, and the
+swarm's own shadow maps keep their own sun direction.
+
+One setting decides both. The tier names the 3D level and nothing else changes it: the frame-rate
+governor works on the flock as it always has, and a device that cannot hold a tier's 3D level belongs on
+the tier below. What the page and the scene both have, one of them decides:
+
+| Setting | Decided by | In force |
+| --- | --- | --- |
+| Edge smoothing | the tier's `aaSamples` | the birds and the 3D scene use the same sample count (1 is none) |
+| Backdrop softness | the tier's `bgBlur` | the 3D picture is sized as the photo's buffer was: 90% of the canvas on Medium, 95% on High, 100% on Ultra |
+| Picture size | the 3D level (`pixelRatio` in the scene's `config.js`, through `pictureScale`) | the canvas's pixel ratio on a tier with a 3D level, in place of the tier's `dprCap`: the screen's ratio (2 at most) times 1, 1 and 1.5 for low, medium and high, three quarters of that on a phone, and no picture wider than 2560 |
+
+Left apart on purpose: the birds' `renderScale` and the scene's `drawScale` both draw smaller than the
+canvas, but the scene gathers several frames into a full picture and the birds cannot.
+
+It is off in the wallpaper, on TV and in the iOS app (which does not ship its files), without WebGL 2,
+and in a run of lost WebGL contexts. `?scene3d=` overrides, the debug panel's SCENE row shows the level
+in force, and `starlingsDebug.scene3d` has the rest. Under `?debug` a third button, beside the readouts
+and the tuning panel, opens the 3D scene's own settings panel while the scene is on: its tabs for sky,
+light, water, land, plants, mills, camera and quality, as on the scene's own page. What the tier decides
+(the level, the picture's size, the edge smoothing) is not in it. `starlingsDebug.scene3dPanel(true)`
+opens it from the console, and `starlingsDebug.scene3dSetting('cam.yaw', 30)` reads or sets one of its
+settings by id.
 
 **Tuning one.** Under `?debug`, the palette button beside the debug panel's opens a slider for each of
 the scene's values, applied as they move through the same uniforms a switch uses; the blur rebuilds the
