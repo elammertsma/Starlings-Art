@@ -334,9 +334,27 @@ is untouched.
 One engine: since 0.71.0 the page and the scene run on the same three.js (r188) and the same
 `THREE.WebGLRenderer`. The scene draws with the page's renderer, putting back the few settings it
 changes (`take()` and `give()` in `embed.js`), and its pictures and depth reach the birds' shaders as
-ordinary textures. Not shared
-yet: the water mirrors the flock of the frame before, the birds cast no shadow on the scene, and the
-swarm's own shadow maps keep their own sun direction.
+ordinary textures.
+
+One scene graph: everything the flock's passes draw (the page's scene with the birds, their trail and
+the floating artwork, the two small scenes that read the flock back, and the cameras that look at
+them) hangs from one node, the flock's stage (`flockStage`). With the 3D backdrop on, that node is a
+child of the 3D scene's own tree (`adopt()`), placed so that the page's camera stands where the
+scene's does and a unit of the flock's space is `meters` of the scene along the camera's rays
+(`followScene3dCamera`). Every bird then has a place in the scene's world, and the cameras' world
+matrices are the scene's. The stage is marked invisible, which keeps the scene's own cameras (its
+view, its mirror image, its stored still parts, its shadows) from drawing it; the flock's passes draw
+their part of the tree as the root they hand to `renderer.render()`. The birds keep a pass of their
+own on purpose: the scene builds its picture from several smaller frames, and a moving bird drawn in
+those would smear. Three rules follow for code in the page, and the comment at `flockStage` gives
+them: shaders take a point of the flock's space to the view with `modelViewMatrix`, not `viewMatrix`;
+script reads a camera's place from `camera.matrix` and projects with `projectFlock()`, not from
+`camera.matrixWorld` or with `Vector3.project()`; and a camera of the stage is made one with
+`stageCamera()` and aimed with `aimInFlock()`. Over a photo the stage is a tree of its own at the
+identity, and the page draws exactly what it drew before.
+
+Not shared yet: the water mirrors the flock of the frame before, the birds cast no shadow on the
+scene, and the swarm's own shadow maps keep their own sun direction.
 
 One setting decides both. The tier names the 3D level and nothing else changes it: the frame-rate
 governor works on the flock as it always has, and a device that cannot hold a tier's 3D level belongs on

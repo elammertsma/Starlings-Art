@@ -57,6 +57,12 @@ commit both.
   host's three.js. Around each of its turns it sets what it needs and puts the host's settings back
   (`take()` and `give()` in `embed.js`), and what it hands the host (`hdr`, `depth`, `output`,
   `glare`) are that renderer's own textures.
+- One scene graph with the host: `adopt(node)` makes the host's own node (a group holding what it
+  draws and the cameras it draws it with) a child of the scene, so what the host draws has a place
+  in the scene's world. The host gives the node its matrix, from `built.camera` (the world matrix
+  of the camera the scene was built with) and `lens`, and keeps it invisible, so none of the
+  scene's own cameras draws it; the host draws it itself. What the scene does to everything in
+  its tree (its haze on every material, letting go of every geometry) leaves the host's node out.
 - No frame pacer and no governor of its own: the host calls `world()` and `finish()` from its loop.
 - One picture with the host: the host sizes its canvas by the scene's rule (`pictureScale`), hands
   over its own edge smoothing (`samples`) and caps the picture's size (`view.most`).

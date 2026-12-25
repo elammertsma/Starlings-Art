@@ -23,6 +23,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   `GPUComputationRenderer.js`, and `npm run vendor`, which downloaded them, is gone. The 3D
   scene's script no longer holds a three.js of its own: 341 KB where it was 1.1 MB. Together the
   two scripts are about 150 KB less to download than the three were.
+- One scene graph. With the 3D backdrop on, the flock, its trail, the floating artwork and the
+  cameras that draw them are a node of the 3D scene's own tree, placed in the scene's world, where
+  they were a separate tree that only shared the scene's depth and light. The picture is the same,
+  pixel for pixel, on Medium, High and Ultra, and so is the page over a photo.
 - Depth buffers of the bird, reflection and shadow passes are 24 bits where they were 16 (r188's
   default). It is the one difference in the picture: where two birds overlap closely, a few
   pixels differ by a few shades.

@@ -135,6 +135,18 @@ export async function create(host) {
   take();
 
   const scene = new THREE.Scene();
+  // A host's own things in this tree (adopt()), and the scene's own things without them: what
+  // the scene does to everything in it (its haze on every material, letting go of every geometry)
+  // is not for the host's.
+  let guest = null;
+  const own = (fn) => {
+    const visit = (o) => {
+      if (o === guest) return;
+      fn(o);
+      for (const child of o.children) visit(child);
+    };
+    visit(scene);
+  };
   const camera = new THREE.PerspectiveCamera(CAMERA.fovY, FRAME.aspect, CAMERA.near, CAMERA.far);
   camera.rotation.order = 'YXZ';
   const LAYERS = { BOTH: 0, MAIN_ONLY: 1, REFLECTION_ONLY: 2 };
@@ -207,7 +219,7 @@ export async function create(host) {
       ctx.accumFrame = 0;
     },
     refreshMaterials() {
-      scene.traverse((o) => {
+      own((o) => {
         if (!o.material) return;
         for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && !m.userData.noHaze) applyHaze(m, shared);
       });
@@ -300,7 +312,9 @@ export async function create(host) {
     for (const name of MODULE_ORDER) ctx.modules[name]?.dispose?.();
     if (flock) flock.dispose();
     if (still) still.before(camera, null, false); // lets its stored picture go
-    scene.traverse((o) => {
+    if (guest) scene.remove(guest); // the host's own things are the host's to dispose of
+    guest = null;
+    own((o) => {
       if (o.geometry) o.geometry.dispose();
       if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) m && m.dispose();
     });
@@ -583,6 +597,22 @@ export async function create(host) {
     // that one, else { view: this view matrix times the inverse of that one (16 numbers, column
     // major), zoom: how much larger things are drawn }. A host that placed its own things
     // against the photo's camera moves them with this.
+    // One scene graph with a host: the host's own node (a group holding what it draws, and the
+    // cameras it draws it with) becomes a child of the scene, so what the host draws has a place
+    // in the scene's world. The host gives the node its matrix (see `built`) and keeps it
+    // invisible, so none of the scene's own cameras draws it; the host draws it itself, with
+    // the node or a part of it as the root it renders. null: lets it go again.
+    adopt(node) {
+      if (disposed) return;
+      if (guest && guest !== node) scene.remove(guest);
+      guest = node || null;
+      if (guest) scene.add(guest);
+    },
+    // The camera the scene was built with (the photo's), in the scene's world: its world matrix,
+    // 16 numbers, column major. With `lens`, what a host needs to place its node.
+    get built() {
+      return { camera: camera0.matrixWorld.elements.slice() };
+    },
     // The lens the scene was built with, in this window: the projection's x and y scale.
     get lens() {
       const y = 1 / Math.tan((coverFov(camera0.fov) * DEG) / 2);

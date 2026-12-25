@@ -1667,6 +1667,63 @@
             panel: null,        // its own settings panel (?debug), once it has been opened
         };
 
+        // One scene graph. Everything the flock's passes draw hangs from one node, the flock's
+        // stage: the page's scene (the birds, their trail, the floating artwork, the water
+        // plane), the two small scenes that read the flock back (the tap's pick, the
+        // distraction's whereabouts), and the cameras that look at them. Over a photo the stage
+        // is a tree of its own, and its space is the flock's. With the 3D backdrop on it is a
+        // node of the 3D scene's own tree (api.adopt), placed in that scene's world by
+        // followScene3dCamera: every bird then has a place in the scene, in meters, and the
+        // cameras' world matrices are the scene's.
+        // The stage is marked invisible, which is what keeps the scene's own cameras (its view,
+        // its mirror image, its stored still parts, its shadows) from drawing it: the flock's
+        // passes draw their part of the tree as the root they hand to renderer.render(), and
+        // three asks only that root and what is below it whether it is visible. The birds
+        // need their own pass either way: the scene builds its picture from several smaller
+        // frames, and a moving bird drawn in those would smear.
+        // What follows from it, for anything written here:
+        //   - a shader takes a point of the flock's space to the view with modelViewMatrix,
+        //     never with viewMatrix (which is the camera against the scene's world);
+        //   - script takes a camera's place in the flock's space from camera.matrix, and
+        //     projects with projectFlock(), never from camera.matrixWorld or with
+        //     Vector3.project(camera);
+        //   - a camera is aimed with aimInFlock(), never with lookAt() (which aims in the world).
+        // Over a photo the stage sits at the identity and all of these give the same numbers.
+        const flockStage = new THREE.Group();
+        flockStage.name = 'flock stage';
+        flockStage.visible = false;
+        flockStage.matrixAutoUpdate = false;
+        const _flockView = new THREE.Matrix4();
+        // A point of the flock's space onto the screen (NDC), through a camera of the stage:
+        // Vector3.project() for a camera that stands in the flock's space.
+        function projectFlock(v, cam) {
+            return v.applyMatrix4(_flockView.copy(cam.matrix).invert()).applyMatrix4(cam.projectionMatrix);
+        }
+        // Makes a camera one of the stage's. three leaves a camera's scale out of its view matrix
+        // (as glTF has it), and a camera of the stage gets the stage's stretch through its
+        // parents: left out, the flock would be seen from the scene's world and drawn as if in
+        // its own. So while the stage is in the scene's tree these cameras take the plain
+        // inverse of their world matrix, which is also what a camera that follows the scene's
+        // (followScene3dCamera: its matrix is not a plain turn and shift) needs. Over a photo
+        // they are three's own cameras, to the bit.
+        function stageCamera(cam) {
+            const world = cam.updateMatrixWorld, up = cam.updateWorldMatrix;
+            cam.updateMatrixWorld = function (force) {
+                world.call(this, force);
+                if (flockStage.parent) this.matrixWorldInverse.copy(this.matrixWorld).invert();
+            };
+            cam.updateWorldMatrix = function (parents, children) {
+                up.call(this, parents, children);
+                if (flockStage.parent) this.matrixWorldInverse.copy(this.matrixWorld).invert();
+            };
+            return cam;
+        }
+        // Turns a camera of the stage to look at a point of the flock's space (Object3D.lookAt()
+        // for a camera without a parent).
+        function aimInFlock(cam, target) {
+            cam.quaternion.setFromRotationMatrix(_flockView.lookAt(cam.position, target, cam.up));
+        }
+
         // With the 3D backdrop on, the flock is IN the scene: what draws into the bird layer is
         // tested against the scene's own depth (see "The 3D backdrop"). These reach every such
         // material, by reference like sceneUniforms:
@@ -6279,16 +6336,16 @@
                 // as the art grows, which changes its distance a little), so run the solve
                 // twice; on a screen-parallel plane it converges immediately.
                 for (let round = 0; round < 2; round++) {
-                    _secretProj0.copy(secretCenter).project(camera);
+                    projectFlock(_secretProj0.copy(secretCenter), camera);
                     if (ch <= cw) {
                         // Landscape: the artwork's HEIGHT is the fraction of the screen height.
                         // One unit along the plane's screen-up:
-                        _secretProj1.set(0, secretCenter.y + upY, secretCenter.z + SECRET_VIEW_DIR.y).project(camera);
+                        projectFlock(_secretProj1.set(0, secretCenter.y + upY, secretCenter.z + SECRET_VIEW_DIR.y), camera);
                         const pxPerUnit = Math.abs(_secretProj1.y - _secretProj0.y) * 0.5 * ch;
                         if (pxPerUnit > 0.0001) secretWorldH = (SECRET_SCREEN_FRACTION * ch) / pxPerUnit;
                     } else {
                         // Portrait: the artwork's WIDTH is the fraction of the screen width.
-                        _secretProj1.copy(secretCenter).setX(secretCenter.x + 1).project(camera);
+                        projectFlock(_secretProj1.copy(secretCenter).setX(secretCenter.x + 1), camera);
                         const pxPerUnit = Math.abs(_secretProj1.x - _secretProj0.x) * 0.5 * cw;
                         if (pxPerUnit > 0.0001) secretWorldH = (SECRET_SCREEN_FRACTION * cw) / pxPerUnit / artAspect;
                     }
@@ -9131,7 +9188,7 @@ ${DEBUG_DISTRACT ? `
                 
                 // Lighting and Fog in View Space for stability
                 vNormal = normalMatrix * (rot * mNrm);
-                vLightDir = (viewMatrix * vec4(uLightPos, 1.0)).xyz - mvPosition.xyz;
+                vLightDir = (modelViewMatrix * vec4(uLightPos, 1.0)).xyz - mvPosition.xyz;
                 vViewDir = -mvPosition.xyz;
                 vDepth = -mvPosition.z;
                 
@@ -10838,12 +10895,14 @@ ${DEBUG_DISTRACT ? `
             const bgHeight = Math.max(1, Math.round(height * EFFECTIVE_DPR * BG_RENDER_SCALE));
 
             scene = new THREE.Scene();
+            flockStage.add(scene);      // see flockStage: the flock's part of the one scene graph
             
             // Sun Setup
             sunCamera = new THREE.OrthographicCamera(-1200, 1200, 600, -600, -SUN_POSITION.z - 2000, -SUN_POSITION.z + 2000); // left, right, top, bottom, near, far
             sunCamera.position.set(SUN_POSITION.x, SUN_POSITION.y - 100.0, SUN_POSITION.z);
             sunCamera.lookAt(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT, (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) / 2 + BOUNDARY_Z_MIN);
             sunCamera.layers.set(1); // ONLY see the birds on layer 1
+            scene.add(stageCamera(sunCamera));
             
             sunDepthRenderTarget = new THREE.WebGLRenderTarget(512, 512, {
                 format: THREE.RGBAFormat,
@@ -10862,6 +10921,7 @@ ${DEBUG_DISTRACT ? `
             camera.position.y = CAMERA_Y;
             // Tilt the camera up
             camera.rotation.x = -CAMERA_ANGLE * Math.PI / 180;
+            scene.add(stageCamera(camera));
 
             // The canvas is multisampled only where the bird inspection can run: its white marker
             // is the one thing drawn onto the canvas as geometry. Everything else reaches it as a
@@ -11849,7 +11909,7 @@ ${DEBUG_DISTRACT ? `
                             if (!isFinite(id) || id >= maxB) continue;
                             const a = Math.min(1, Math.max(0, (act - id) / fw))
                                     * (id < rvC ? Math.min(1, Math.max(0, (rvE - id) / rvB)) : 1);
-                            v.set(buf[i*4], buf[i*4+1], buf[i*4+2]).project(camera);
+                            projectFlock(v.set(buf[i*4], buf[i*4+1], buf[i*4+2]), camera);
                             rec.set(id, { a: a, cut: i >= inst,
                                 off: Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z < -1 || v.z > 1 });
                         }
@@ -11988,7 +12048,7 @@ ${DEBUG_DISTRACT ? `
                     float alpha = clamp((uActiveBoids - spawnId) / max(1.0, uFadeWindow), 0.0, 1.0)
                                 * (spawnId < uRevealCount ? clamp((uRevealEdge - spawnId) / max(1.0, uRevealBand), 0.0, 1.0) : 1.0);
                     if (spawnId >= uMaxBoids || alpha < uMinAlpha) return;
-                    vec4 viewPos = viewMatrix * vec4(pos, 1.0);
+                    vec4 viewPos = modelViewMatrix * vec4(pos, 1.0);
                     vec4 clipPos = projectionMatrix * viewPos;
                     if (clipPos.w <= 0.0) return;
                     vec2 ndc = clipPos.xy / clipPos.w;
@@ -12141,6 +12201,7 @@ ${DEBUG_DISTRACT ? `
                 inspectPickPoints.layers.enableAll(); // visible whatever the main camera's layer mask
                 inspectPickScene = new THREE.Scene();
                 inspectPickScene.add(inspectPickPoints);
+                flockStage.add(inspectPickScene);
                 inspectPickTarget = new THREE.WebGLRenderTarget(2, 1, {
                     format: THREE.RGBAFormat,
                     type: THREE.FloatType,
@@ -12171,6 +12232,7 @@ ${DEBUG_DISTRACT ? `
 
                 inspectPanelCamera = new THREE.PerspectiveCamera(INSPECT_FOV, INSPECT_ASPECT, 0.5, 1500);
                 inspectPanelCamera.layers.set(1);
+                scene.add(stageCamera(inspectPanelCamera));
                 inspectCamUp.set(0, 1, 0).applyQuaternion(camera.quaternion); // main camera's world up
 
                 inspectPanelTarget = new THREE.WebGLRenderTarget(4, 3, {
@@ -12318,6 +12380,7 @@ ${DEBUG_DISTRACT ? `
             distractLocPoints.layers.enableAll();
             distractLocScene = new THREE.Scene();
             distractLocScene.add(distractLocPoints);
+            flockStage.add(distractLocScene);
             distractLocTarget = new THREE.WebGLRenderTarget(DISTRACT_MAX * 2, DISTRACT_HISTORY, {
                 format: THREE.RGBAFormat, type: THREE.FloatType,
                 minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
@@ -12524,7 +12587,7 @@ ${DEBUG_DISTRACT ? `
             }
             inspectPanelCamera.position.copy(inspectSmoothPos).addScaledVector(_inspectVec2, -inspectSmoothDist);
             inspectPanelCamera.up.copy(inspectCamUp);
-            inspectPanelCamera.lookAt(inspectSmoothPos);
+            aimInFlock(inspectPanelCamera, inspectSmoothPos);
 
             // 4. Keep the two inspection materials in step with the live tunables (the
             //    animate loop already syncs the per-frame textures and counts).
@@ -12563,7 +12626,7 @@ ${DEBUG_DISTRACT ? `
                 cssW / vw, cssH / vh);
             cu.uPanelPx.value.set(cssW, cssH);
             cu.tBirds.value = inspectPanelTarget.texture;
-            _inspectVec1.copy(inspectSmoothPos).project(camera);
+            projectFlock(_inspectVec1.copy(inspectSmoothPos), camera);
             cu.uBgCenter.value.set(_inspectVec1.x * 0.5 + 0.5, _inspectVec1.y * 0.5 + 0.5);
             // Crop extent: a fixed on-screen magnification (INSPECT_BG_ZOOM - see the note
             // there for why the FOV-matched crop was abandoned). The crop is panel-shaped in
@@ -13616,10 +13679,10 @@ ${DEBUG_DISTRACT ? `
             // 0. Render volumetric swarm shadows from sun's perspective
             if (SWARM_SHADOWS) {
                 // Update sun matrix
-                sunCamera.updateMatrixWorld();
-                sunCamera.matrixWorldInverse.copy(sunCamera.matrixWorld).invert();
+                // (the sun's view of the flock's space: its place in the stage, see flockStage)
+                sunCamera.updateMatrix();
                 const sunMatrix = _scratchSunMatrix
-                    .multiplyMatrices(sunCamera.projectionMatrix, sunCamera.matrixWorldInverse);
+                    .multiplyMatrices(sunCamera.projectionMatrix, _flockView.copy(sunCamera.matrix).invert());
 
                 // Update uSunMatrix for ALL materials that use it
                 // birdTrailMaterial is deliberately absent from both lists: it shares the
@@ -13738,7 +13801,7 @@ ${DEBUG_DISTRACT ? `
 
             // 5. Composite background and blurred birds to the screen
             if (BIRD_SHADOWS) {
-                const sunPos = _scratchSunProjected.copy(SUN_POSITION).project(camera);
+                const sunPos = projectFlock(_scratchSunProjected.copy(SUN_POSITION), camera);
                 // Shadow moves away from sun. Offset is in UV space (0 to 1)
                 // sunPos is in NDC (-1 to 1)
                 const shadowOffset = _scratchShadowOffset.set(sunPos.x * 0.0015, sunPos.y * 0.0015); // (sunPos.x * 0.015, sunPos.y * 0.015)
@@ -14024,6 +14087,7 @@ ${DEBUG_DISTRACT ? `
                 api.setQuality(scene3d.level, { samples: scene3d.samples });
             }
             sizeScene3d();
+            api.adopt(flockStage);          // the flock's stage is a node of the scene's tree (see flockStage)
             clearTimeout(waterRebuildTimer);
             disposeWaterReflector();
             syncSceneUniforms();
@@ -14201,10 +14265,10 @@ ${DEBUG_DISTRACT ? `
             // The sun's direction, from the scene's view space into the page's: the same place
             // on the screen through each lens.
             const lens = api.lens, p = camera.projectionMatrix.elements;
-            camera.updateMatrixWorld();
+            if (camera.matrixAutoUpdate) camera.updateMatrix();
             _s3Sun.set(light.sunView[0] * lens.x / p[0], light.sunView[1] * lens.y / p[5], light.sunView[2])
-                  .normalize().transformDirection(camera.matrixWorld);
-            scene3d.sunPos.setFromMatrixPosition(camera.matrixWorld).addScaledVector(_s3Sun, 2500);
+                  .normalize().transformDirection(camera.matrix);
+            scene3d.sunPos.setFromMatrixPosition(camera.matrix).addScaledVector(_s3Sun, 2500);
             material.uniforms.uLightPos.value = scene3d.sunPos;
         }
 
@@ -14212,39 +14276,47 @@ ${DEBUG_DISTRACT ? `
         // photo's). Where the scene's camera has been moved since, the page's camera makes the
         // same move in the flock's space, so the flock stays where it is in the scene's world
         // and is seen from the new place. null: the page's own camera again.
+        //
+        // One graph: the same numbers place the flock's stage in the scene's world. The
+        // scene's view space is the flock's, stretched: meters to a unit along the view, and
+        // across it by the two lenses' ratio, so a bird is on the same pixel through either
+        // lens. So the stage's matrix is (the scene's camera as it was built) x (that stretch)
+        // x (the page's own view matrix): it takes a point of the flock's space to its place
+        // in the scene, in meters. It does not change when the scene's camera is moved, since
+        // the page's camera then makes the same move inside the stage.
         const _s3Move = new THREE.Matrix4(), _s3Scale = new THREE.Matrix4(), _s3View = new THREE.Matrix4();
         function followScene3dCamera(api) {
-            const moved = api ? api.cameraMoved : null;
-            if (!moved) {
-                if (scene3d.slaved) {
-                    scene3d.slaved = false;
-                    camera.matrixAutoUpdate = true;
-                    camera.updateMatrix();
-                    camera.updateMatrixWorld(true);
-                    camera.updateProjectionMatrix();
-                }
-                return;
+            if (!api) {
+                // Out of the scene's tree: the stage is a tree of its own again, in the flock's space.
+                if (flockStage.parent) flockStage.removeFromParent();
+                flockStage.matrix.identity();
             }
-            scene3d.slaved = true;
-            // The page's own pose and lens, then the move, made in the flock's space: the
-            // scene's view space is the flock's, stretched (meters to a unit along the view,
-            // and across it by the two lenses' ratio).
-            camera.matrixAutoUpdate = true;
+            const moved = api ? api.cameraMoved : null;
+            if (scene3d.slaved || moved) {
+                // The page's own pose and lens.
+                camera.matrixAutoUpdate = true;
+                camera.updateProjectionMatrix();
+            }
+            scene3d.slaved = !!moved;
             camera.updateMatrix();
-            camera.updateProjectionMatrix();
-            const lens = api.lens, p = camera.projectionMatrix.elements, k = scene3dMeters();
-            _s3Scale.makeScale(k * p[0] / lens.x, k * p[5] / lens.y, k);
-            _s3View.copy(camera.matrix).invert();                               // the page's own view matrix
-            _s3Move.fromArray(moved.view).multiply(_s3Scale);                   // D S
-            _s3Scale.invert();
-            _s3View.premultiply(_s3Move).premultiply(_s3Scale);                 // S^-1 D S V
-            camera.matrixAutoUpdate = false;
-            camera.matrix.copy(_s3View).invert();
-            camera.matrixWorldNeedsUpdate = true;
-            camera.updateMatrixWorld(true);
-            p[0] *= moved.zoom;
-            p[5] *= moved.zoom;
-            camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+            if (api) {
+                const lens = api.lens, p = camera.projectionMatrix.elements, k = scene3dMeters();
+                _s3Scale.makeScale(k * p[0] / lens.x, k * p[5] / lens.y, k);
+                _s3View.copy(camera.matrix).invert();                               // the page's own view matrix
+                flockStage.matrix.fromArray(api.built.camera).multiply(_s3Scale).multiply(_s3View);
+                if (moved) {
+                    // The move, made in the flock's space.
+                    _s3Move.fromArray(moved.view).multiply(_s3Scale);               // D S
+                    _s3Scale.invert();
+                    _s3View.premultiply(_s3Move).premultiply(_s3Scale);             // S^-1 D S V
+                    camera.matrixAutoUpdate = false;
+                    camera.matrix.copy(_s3View).invert();
+                    p[0] *= moved.zoom;
+                    p[5] *= moved.zoom;
+                    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+                }
+            }
+            flockStage.updateMatrixWorld(true);     // the stage, the flock's scenes and their cameras
         }
 
         // The debug panel's SCENE row: the scene, why it is the one, and its 3D backdrop.
