@@ -298,9 +298,12 @@ The flock is in the scene, not laid over a picture of it. A frame is made in thi
    `SCENE3D_DEPTH_GLSL`): a bird is in front of what lies farther along its ray and behind what lies
    nearer, and the scene's own soft edges (the share of a pixel that is open sky or water) hide it to
    the true outline of a sail or a reed. The floating artwork is tested the same way.
-3. The flock is laid into the scene's light, and the scene finishes the frame (`finish()`): one lens
-   glare, tone curve, contrast, saturation, vignette and grain over both. The glare is taken from the
-   scene's own light, and what the scene sharpens after gathering its frames leaves the birds out.
+3. The flock is laid into the scene's light, and the scene finishes the frame (`finish()`): one tone
+   curve, contrast, saturation, vignette and grain over both. This last pass runs at the canvas's
+   size, so the birds go in as sharp as they are over the photo, whatever size the tier gives the
+   scene's picture. The lens glare is taken from the scene's own light and veils the scene's share
+   of a pixel only (`veil()`): laid over the birds too, it made dark birds look see-through against
+   bright clouds. What the scene sharpens after gathering its frames leaves the birds out.
 
 One space: the scene's `meters` in `SCENES` is how many meters of the scene a unit of the flock's space
 is, along the camera's rays. It moves the flock nearer or farther among the mills without changing its
@@ -323,9 +326,10 @@ the mills, reeds, clouds and ripples slow down with the birds, and on pause they
 `?timescale=` moves both alike. Only the film grain keeps flickering, as a camera's would.
 
 One set of effects, with nothing drawn twice: while the scene is on, the water plane and its
-reflections, the photo's sky mask, the composite's own blend over a finished picture and the birds'
-glow are off. The scene has the only sun, the only glare, the only tone curve and grain, and real
-water that mirrors the flock. The flight is untouched.
+reflections, the photo's sky mask and the composite's own blend over a finished picture are off. The
+scene has the only sun, the only tone curve and grain, and real water that mirrors the flock. A bird keeps the color it has over the photo: the scene's glare stays off it, and its own
+glow looking into the sun stands for the glare on it, scaled by the scene's glare setting. The flight
+is untouched.
 
 One engine: since 0.71.0 the page and the scene run on the same three.js (r188) and the same
 `THREE.WebGLRenderer`. The scene draws with the page's renderer, putting back the few settings it
@@ -341,7 +345,7 @@ the tier below. What the page and the scene both have, one of them decides:
 | Setting | Decided by | In force |
 | --- | --- | --- |
 | Edge smoothing | the tier's `aaSamples` | the birds and the 3D scene use the same sample count (1 is none) |
-| Backdrop softness | the tier's `bgBlur` | the 3D picture is sized as the photo's buffer was: 90% of the canvas on Medium, 95% on High, 100% on Ultra |
+| Backdrop softness | the tier's `bgBlur` | the 3D picture is sized as the photo's buffer was: 90% of the canvas on Medium, 95% on High, 100% on Ultra. The birds are laid in at the canvas's size, as over the photo |
 | Picture size | the 3D level (`pixelRatio` in the scene's `config.js`, through `pictureScale`) | the canvas's pixel ratio on a tier with a 3D level, in place of the tier's `dprCap`: the screen's ratio (2 at most) times 1, 1 and 1.5 for low, medium and high, three quarters of that on a phone, and no picture wider than 2560 |
 
 Left apart on purpose: the birds' `renderScale` and the scene's `drawScale` both draw smaller than the

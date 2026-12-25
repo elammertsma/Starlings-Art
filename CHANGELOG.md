@@ -31,6 +31,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - The iOS app loads the engine from `https://starlingsart.com/vendor/three.r188.js`, since
   three.js no longer publishes a script that defines a global `THREE` for a CDN to serve.
 
+### Fixed
+
+- Birds in the 3D scene looked see-through against bright clouds. Two things did it. On Medium
+  and High the birds were laid into the scene's picture at its softer size (90 and 95% of the
+  canvas) and enlarged with it; they now go in at the canvas's own size, as over the photo. And
+  the scene's lens glare was laid over the birds, which lifted dark birds in front of bright
+  clouds; it now veils the scene only, and a bird keeps the color it has over the photo, with its
+  own glow looking into the sun back on.
+
 ## [0.70.0] - 2026-12-23
 
 ### Added

@@ -48,7 +48,11 @@ commit both.
   gathered from the scene's depth: the soft edge of whatever stands in front. The alpha of the
   picture the host hands to `finish()` is the share of each pixel that is still the scene's own,
   so the sharpening after gathering leaves the host's drawing out.
-- The glare is always taken from the scene's own light, whatever the host drew in.
+- The glare is always taken from the scene's own light, whatever the host drew in. `veil()` hands
+  it to the host before `finish()`, so the host can keep it off what it draws in.
+- The finished picture can be larger than the scene's own (`view.out`, the host's canvas): the
+  final pass then runs at that size, over the scene's picture enlarged and the host's drawing as
+  sharp as the host made it.
 - No renderer of its own: it draws with the host's `THREE.WebGLRenderer` (`host.renderer`), on the
   host's three.js. Around each of its turns it sets what it needs and puts the host's settings back
   (`take()` and `give()` in `embed.js`), and what it hands the host (`hdr`, `depth`, `output`,

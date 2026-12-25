@@ -233,16 +233,23 @@ export async function create(host) {
   // that drawing smaller still, without making anything anew, and is the host's to lower when its
   // frame rate is short (setShare).
   // It is never larger than the host's own canvas (view.most canvas pixels to a CSS pixel).
+  // The finished picture (output) can be larger than the scene's own: a host that draws into the
+  // scene names its canvas's size (view.out), and the final pass then runs at that size, over the
+  // scene's picture enlarged in light and over the host's drawing as sharp as the host made it.
   const first = host.view || {};
-  const view = { cssW: first.width > 0 ? first.width : 2, cssH: first.height > 0 ? first.height : 2, dpr: first.dpr || 1, most: first.most > 0 ? first.most : Infinity, share: 1 };
+  const outSize = (o) => (o && o.width > 0 && o.height > 0 ? { w: Math.round(o.width), h: Math.round(o.height) } : null);
+  const view = { cssW: first.width > 0 ? first.width : 2, cssH: first.height > 0 ? first.height : 2, dpr: first.dpr || 1, most: first.most > 0 ? first.most : Infinity, share: 1, out: outSize(first.out) };
   let output = null; // the finished picture: display color in rgb, the share of open sky in alpha
   function layout(force) {
     const own = pictureScale(qualityName, { width: view.cssW, height: view.cssH, dpr: view.dpr, coarse: host.coarse });
     const scale = Math.min(own, view.most);
     const w = Math.max(2, Math.round(view.cssW * scale));
     const h = Math.max(2, Math.round(view.cssH * scale));
+    const ow = view.out ? Math.max(w, view.out.w) : w;
+    const oh = view.out ? Math.max(h, view.out.h) : h;
     if (!force && w === ctx.size.width && h === ctx.size.height && post.sceneTarget) {
       post.setShare(view.share);
+      if (output && (output.width !== ow || output.height !== oh)) output.setSize(ow, oh);
       return;
     }
     ctx.size.width = w;
@@ -250,10 +257,10 @@ export async function create(host) {
     post.setSize(w, h, ctx.quality.msaa, ctx.quality.drawScale);
     post.setShare(view.share);
     if (!output) {
-      output = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, depthBuffer: false, stencilBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+      output = new THREE.WebGLRenderTarget(ow, oh, { type: THREE.UnsignedByteType, depthBuffer: false, stencilBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
       output.texture.name = 'kinderdijk output';
     } else {
-      output.setSize(w, h);
+      output.setSize(ow, oh);
     }
     camera.aspect = view.cssW / view.cssH;
     for (const name of MODULE_ORDER) ctx.modules[name]?.resize?.(w, h);
@@ -452,6 +459,7 @@ export async function create(host) {
       sun: [u.uSunColor.value.r, u.uSunColor.value.g, u.uSunColor.value.b],
       ambient: u.uAmbient.value,
       haze: u.uHaze.value.x,
+      glare: params.has('light.glare') ? params.get('light.glare') : POST.glare,
     };
   };
   updateCamera();
@@ -473,13 +481,15 @@ export async function create(host) {
       return ok;
     },
     // The window in CSS pixels, the screen's pixel ratio, and how many pixels of the host's canvas
-    // go to a CSS pixel: the scene's picture is made no larger than that canvas.
-    resize(cssW, cssH, dpr, most) {
+    // go to a CSS pixel: the scene's picture is made no larger than that canvas. out: the size of
+    // the finished picture in pixels ({ width, height }, the host's canvas), where it is larger.
+    resize(cssW, cssH, dpr, most, out) {
       if (disposed || !(cssW > 0 && cssH > 0)) return;
       view.cssW = cssW;
       view.cssH = cssH;
       view.dpr = dpr || 1;
       view.most = most > 0 ? most : Infinity;
+      view.out = outSize(out);
       take();
       layout(false);
       give();
@@ -511,6 +521,17 @@ export async function create(host) {
       take();
       renderFrame(dt, time, true);
       give();
+    },
+    // The glare of the frame world() drew, worked out now and used by finish(): { texture (scene
+    // light, a small soft picture), keep }. The final pass makes light * keep + glare of every
+    // pixel. A host that wants a thing it draws in to keep its own color, unveiled, hands over
+    // (the light that grades to that color - glare) / keep for it. null: no glare in this frame.
+    veil() {
+      if (disposed || !post.held) return null;
+      take();
+      const v = post.veil();
+      give();
+      return v;
     },
     finish(texture) {
       if (disposed || !post.held) return;

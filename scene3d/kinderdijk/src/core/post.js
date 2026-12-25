@@ -92,7 +92,8 @@ void main() {
     // pixels next to it (a small dark shape on a bright sky would be sharpened to black).
     float own = uHost > 0.5 ? min(c4.a, min(min(n.a, s.a), min(e.a, w.a))) : 1.0;
     vec3 most = max(c, max(max(n.rgb, s.rgb), max(e.rgb, w.rgb)));
-    c = clamp(c + uSharp * own * (c - 0.25 * (n.rgb + s.rgb + e.rgb + w.rgb)), vec3(0.0), most * 1.05);
+    // A host's own pixels pass as they are: their light can be below zero (see veil() below).
+    if (own > 0.0) c = clamp(c + uSharp * own * (c - 0.25 * (n.rgb + s.rgb + e.rgb + w.rgb)), vec3(0.0), most * 1.05);
   } else if (uSoft > 0.01) {
     // A real lens and sensor never resolve single pixels: a small blur in scene light, so bright sky
     // eats a little into thin dark shapes.
@@ -314,16 +315,18 @@ export function createPost(renderer, params, more = {}) {
     held = null;
     // The glare is always that of the scene's own light: what a host drew in is veiled by it like
     // everything else, and does not dim it.
-    finishWith(picture || h.picture, h.opts, h.bloomOn, h.glare, picture ? 0 : temporal && sceneRT.depthTexture ? 1 : 0, picture ? 1 : 0, h.picture);
+    finishWith(picture || h.picture, h.opts, h.bloomOn, h.glare, picture ? 0 : temporal && sceneRT.depthTexture ? 1 : 0, picture ? 1 : 0, h.picture, h.veil);
     return true;
   }
 
-  function finishWith(picture, opts, bloomOn, glare, sky, host, lightSource = picture) {
-    const u = final.uniforms;
+  // The glare of a picture's light: bloom from its brightest parts and the lens's veil, a small
+  // soft picture in scene light, weighted as the final pass adds it.
+  function glareOf(lightSource, opts, bloomOn, glare) {
     if (bloomOn && opts.keepBloom && bloomTex) {
       // The glare of the frame before: it is a wide soft halo of a scene that hardly changes.
-      u.tBloom.value = bloomTex;
-    } else if (bloomOn) {
+      return bloomTex;
+    }
+    if (bloomOn) {
       bright.uniforms.tSrc.value = lightSource;
       bright.uniforms.uThreshold.value = params.get('light.bloomThreshold');
       bright.uniforms.uBloom.value = params.get('light.bloom');
@@ -342,12 +345,28 @@ export function createPost(renderer, params, more = {}) {
         pass(up, ups[i]);
         src = ups[i];
       }
-      u.tBloom.value = src.texture;
       bloomTex = src.texture;
-    } else {
-      u.tBloom.value = mips[0].texture;
-      bloomTex = null;
+      return bloomTex;
     }
+    bloomTex = null;
+    return mips[0].texture;
+  }
+
+  // The glare of the held picture, worked out now and kept for finish(): for a host that lays its
+  // own drawing into the picture and wants the glare to veil only the scene's share of a pixel.
+  // The final pass makes scene * keep + glare of every pixel, so the host hands over
+  // (what it wants graded - glare) / keep, which may be below zero where a dark shape stands in a
+  // bright veil. null: no glare in this frame.
+  function veil() {
+    if (!held) return null;
+    if (!held.veil) held.veil = glareOf(held.picture, held.opts, held.bloomOn, held.glare);
+    renderer.setRenderTarget(null);
+    return held.bloomOn ? { texture: held.veil, keep: 1 - held.glare * 2.3 } : null;
+  }
+
+  function finishWith(picture, opts, bloomOn, glare, sky, host, lightSource = picture, veiled = null) {
+    const u = final.uniforms;
+    u.tBloom.value = veiled || glareOf(lightSource, opts, bloomOn, glare);
     u.tScene.value = picture;
     u.uSky.value = sky;
     u.uHost.value = host;
@@ -370,5 +389,5 @@ export function createPost(renderer, params, more = {}) {
     ups = [];
   }
 
-  return { sharp, setSize, setShare, render, finish, get held() { return held; }, dispose, get temporal() { return temporal; }, get small() { return small; }, get sceneTarget() { return sceneRT; }, get bloomTexture() { return bloomTex; } };
+  return { sharp, setSize, setShare, render, finish, veil, get held() { return held; }, dispose, get temporal() { return temporal; }, get small() { return small; }, get sceneTarget() { return sceneRT; }, get bloomTexture() { return bloomTex; } };
 }
