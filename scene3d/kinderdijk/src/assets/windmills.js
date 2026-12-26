@@ -67,7 +67,8 @@ export async function create(ctx) {
   sailMap.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
   sailMap.needsUpdate = true;
   const uSailColor = { value: new THREE.Vector3(...SAILCLOTH) };
-  const uSailLight = { value: 0.5 };
+  const uSailLight = { value: 0.3 };
+  const uSailBright = { value: 0.5 }; // of the cloth's own surface; the light through it is apart from this
 
   for (const m of CONFIG.MILLS) {
     const f = CONFIG.millFrame(m);
@@ -93,7 +94,7 @@ export async function create(ctx) {
       sails: BLEED.map((c) => c * (va.bleed ?? 0)),
     };
     const material = (part, kind) =>
-      (mats[`${part}-${kind}`] ??= makeMaterial(ctx, part, kind, kind === 'sail' ? { map: sailMap } : hero ? maps[kind] : null, { uDetail, uHaze, uSag, uAir: { value: new THREE.Vector3(...light[part]) }, uSailColor, uSailLight, uMill, uMillShape }));
+      (mats[`${part}-${kind}`] ??= makeMaterial(ctx, part, kind, kind === 'sail' ? { map: sailMap } : hero ? maps[kind] : null, { uDetail, uHaze, uSag, uAir: { value: new THREE.Vector3(...light[part]) }, uSailColor, uSailLight, uSailBright, uMill, uMillShape }));
 
     // Collects builders by [part][material]. Lower-detail mills fold all but the sailcloth into one plain material.
     const parts = { body: {}, yard: {}, cap: {}, sails: {} };
@@ -209,7 +210,8 @@ export async function create(ctx) {
   define('brightness', 'Brightness', 'bright', { min: 0.2, max: 4, step: 0.01, value: 1 }, (k, v) => {
     for (const kind in k.mats) k.mats[kind].color.setScalar(v * BASE_TONE);
   });
-  params.define({ id: 'mills.sailLight', tab: 'Windmills', label: 'Light through the sails', min: 0, max: 3, step: 0.01, value: 0.5, onChange: (v) => (uSailLight.value = v) });
+  params.define({ id: 'mills.sailBrightness', tab: 'Windmills', label: 'Sail brightness', min: 0, max: 2, step: 0.01, value: 0.5, onChange: (v) => (uSailBright.value = v) });
+  params.define({ id: 'mills.sailLight', tab: 'Windmills', label: 'Light through the sails', min: 0, max: 3, step: 0.01, value: 0.3, onChange: (v) => (uSailLight.value = v) });
   define('detail', 'Detail', 'detail', { min: 0, max: 1, step: 0.01, value: 1 }, (k, v) => {
     k.uDetail.value = v;
     for (const kind in k.mats) if (k.mats[kind].normalMap) k.mats[kind].normalScale.setScalar(v);
@@ -265,6 +267,7 @@ function loadMaps(ctx) {
 const SAIL_PARS = `
 uniform vec3 uSailColor;
 uniform float uSailLight;
+uniform float uSailBright;
 uniform vec3 uMill;
 uniform vec4 uMillShape;
 vec4 kdSail;
@@ -340,7 +343,7 @@ function makeMaterial(ctx, part, kind, maps, own) {
         .replace('#include <map_fragment>', 'kdSail = texture2D(map, vMapUv, uGather > 0.5 ? -3.0 : 0.0);')
         // Bare wood keeps the blade's own color; cloth takes the sail's, at the mill's brightness.
         .replace('#include <color_fragment>', `#include <color_fragment>
-          diffuseColor.rgb = mix(diffuseColor.rgb, uSailColor * diffuse * 0.95, kdSail.g) * kdSail.r;
+          diffuseColor.rgb = mix(diffuseColor.rgb, uSailColor * diffuse * 0.95 * uSailBright, kdSail.g) * kdSail.r;
           diffuseColor.a = kdSail.a;`);
     }
     shader.fragmentShader = shader.fragmentShader

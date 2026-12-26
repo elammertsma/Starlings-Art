@@ -18,8 +18,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   miller sets it; the stock and the ends of the lattice stay bare. The sunset behind a sail shines
   through its cloth, the lattice shows as shadow in it, and a blade that passes in front of the
   mill goes dark, because the mill then stands between it and the sky.
-- "Light through the sails" on the 3D scene panel's windmills tab (`mills.sailLight`, 0 to 3,
-  0.5 as built): how strong that light is.
+- Two settings on the 3D scene panel's windmills tab: "Sail brightness" (`mills.sailBrightness`,
+  0 to 2, 0.5 as built), how bright the cloth itself is, and "Light through the sails"
+  (`mills.sailLight`, 0 to 3, 0.3 as built), how strongly the sunset shines through it.
 
 ### Changed
 

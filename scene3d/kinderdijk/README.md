@@ -81,4 +81,5 @@ commit both.
   is lit from behind by the sky behind it, and a mill's own body, taken as a round tower with a
   rounded cap, cuts that light off where it stands behind a blade (`kdMillBehind` in
   `src/assets/windmills.js`): the scene has no shadow maps. "Light through the sails"
-  (`mills.sailLight`) on the panel's windmills tab sets its strength.
+  (`mills.sailLight`) on the panel's windmills tab sets its strength, and "Sail brightness"
+  (`mills.sailBrightness`) how bright the cloth's own surface is, apart from that light.

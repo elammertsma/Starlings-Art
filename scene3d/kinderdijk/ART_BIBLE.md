@@ -534,7 +534,7 @@ ctx.params.get('water.rippleSize');
 | Water | water | `water.reflection`, `water.rippleSize`, `water.rippleSpeed`, `water.distortion`, `water.roughness`, `water.tint`, `water.depthDarkening` |
 | Terrain | terrain | `terrain.pathVisibility`, `terrain.groundColor`, `terrain.textureScale`, `terrain.wetness`, `terrain.treeLine` |
 | Foliage | vegetation | `foliage.reedDensity`, `foliage.grassDensity`, `foliage.shrubDensity`, `foliage.height`, `foliage.colorVariation`, `foliage.translucency`, `foliage.bend` |
-| Windmills | windmills | `mills.select` (All, Mill 1 to Mill 5), `mills.bladeSpeed`, `mills.bladeAngle`, `mills.capDirection`, `mills.brightness`, `mills.detail`, `mills.sailLight` |
+| Windmills | windmills | `mills.select` (All, Mill 1 to Mill 5), `mills.bladeSpeed`, `mills.bladeAngle`, `mills.capDirection`, `mills.brightness`, `mills.detail`, `mills.sailBrightness`, `mills.sailLight` |
 
 The core already defines the sky colors, glow, haze, sun, ambient light, final image, wind, bank
 height, camera and tools parameters (`defineCoreParams` in `src/main.js`).
