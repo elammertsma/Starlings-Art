@@ -9,6 +9,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-26
+
+### Changed
+
+- The Kinderdijk 3D scene is ready sooner, as a wallpaper and on the page, with the same picture to
+  the last bit. The scene starts to load and build in the first moment of the start, beside the page's own
+  shaders, where it waited for them. Its shaders are all started at once, each as soon as its part of
+  the scene exists, in the variant the first frame needs: fourteen of the largest used to be built twice,
+  the first time for nothing, and most of the rest one after the other in the first frame. The shape
+  of the land, asked for some hundred thousand times, costs less than half of what it did. On a software
+  renderer the scene is built after 5 s where it took 9, and the page is live after 11 s where it took 15.
+- A wallpaper whose address names a quality never calibrates: it starts with that quality, and with the
+  flock it names or the screen's own. The Android wallpaper names both and did not calibrate before
+  either. Battery saver and heat still cost it one quality and part of the flock.
+
+## [0.73.0] - 2026-12-26
+
+### Changed
+
+- Wallpapers draw the Kinderdijk 3D scene, on Medium, High and Ultra as the page does, where they
+  kept the photo on every quality: the Android live wallpaper, and a wallpaper on the web, whether a
+  page of its own or inside another site's page. One whose address names no quality and flock times
+  itself with the scene drawn, and stays on the photo where the device has no room for it. In battery
+  saver, or when the phone runs hot, the live wallpaper drops one quality as before, so one set on
+  Medium shows the photo then. TVs keep the photo.
+
 ## [0.72.0] - 2026-12-26
 
 ### Added
@@ -877,6 +903,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.73.0]: https://github.com/elammertsma/Starlings-Art/pull/121
 [0.72.0]: https://github.com/elammertsma/Starlings-Art/pull/120
 [0.71.0]: https://github.com/elammertsma/Starlings-Art/pull/119
 [0.70.0]: https://github.com/elammertsma/Starlings-Art/pull/118

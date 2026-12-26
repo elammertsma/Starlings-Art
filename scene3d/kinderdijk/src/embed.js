@@ -210,6 +210,10 @@ export async function create(host) {
       tex.anisotropy = opts.anisotropy ?? Math.min(8, renderer.capabilities.getMaxAnisotropy());
       return tex;
     },
+    // Full-screen passes whose shaders are to be built ahead (see buildShaders): the parts add
+    // { root, camera, mesh, materials } here, root being what they hand to the renderer, or
+    // { compile } with a function that does it.
+    passes: [],
     envDirty: true,
     envEpoch: 0,
     accumEpoch: 0,
@@ -335,21 +339,79 @@ export async function create(host) {
     take();
   };
 
+  // The shaders, ahead of the first frame. Each is started as soon as its part of the scene is
+  // there, so the driver works on all of them at once, on its own threads where it has them
+  // (KHR_parallel_shader_compile), while the next parts are still being built here. Left to the
+  // first frame they would be built one after the other, each with the host's frames held up.
+  // Programs are made, nothing is bound or drawn. For the first frame to find them they have to be
+  // the very ones it asks for: into a target (not the canvas), with the haze, with an environment
+  // map as large as the real one (assets/sky.js sets a stand-in) and with the ground's stored
+  // pictures (assets/terrain/groundMaterial.js).
+  const built = new Set(); // the materials whose shaders were started
+  function buildShaders() {
+    try {
+      ctx.refreshMaterials();
+      renderer.setRenderTarget(post.sceneTarget);
+      for (const m of renderer.compile(scene, camera)) built.add(m);
+      for (const { root, camera: cam, mesh, materials, compile } of [...ctx.passes.splice(0), ...post.passes()]) {
+        if (compile) {
+          compile();
+          continue;
+        }
+        const had = mesh.material;
+        for (const m of materials) {
+          if (built.has(m)) continue;
+          mesh.material = m;
+          renderer.compile(root, cam);
+          built.add(m);
+        }
+        mesh.material = had;
+      }
+    } catch (e) {
+      console.warn('Kinderdijk scene: shaders are built by the first frame instead', e);
+    }
+    renderer.setRenderTarget(null);
+  }
+  // One of a part's own, before its geometry is worked out: for the ground's, which takes longest.
+  ctx.buildShader = (material, geometry) => {
+    try {
+      applyHaze(material, shared);
+      renderer.setRenderTarget(post.sceneTarget);
+      renderer.compile(new THREE.Mesh(geometry, material), camera, scene);
+      built.add(material);
+    } catch (e) {
+      console.warn('Kinderdijk scene: a shader is built later instead', e);
+    }
+    renderer.setRenderTarget(null);
+  };
+  // Until all of them are done, the host drawing meanwhile. (Without the extension a program counts
+  // as ready at once, and the first frame waits for it.)
+  async function shadersReady() {
+    const waiting = new Set(built);
+    for (;;) {
+      for (const m of waiting) if (renderer.properties.get(m).currentProgram?.isReady() ?? true) waiting.delete(m);
+      if (!waiting.size) return;
+      await pause();
+    }
+  }
+
   ctx.mirrorNeed = createMirrorNeed(ctx);
   try {
     layout(true);
     updateCamera();
-    let built = 0;
-    progress(built, MODULE_ORDER.length + 1);
+    let done = 0;
+    progress(done, MODULE_ORDER.length + 1);
+    buildShaders();
     for (const name of MODULE_ORDER) {
       await pause();
       ctx.modules[name] = (await MODULES[name].create(ctx)) || {};
-      progress(++built, MODULE_ORDER.length + 1);
+      buildShaders();
+      progress(++done, MODULE_ORDER.length + 1);
     }
-    ctx.refreshMaterials();
     // The host's birds in the water's mirror image.
     flock = createFlockMirror(ctx);
     still = createStill(ctx);
+    buildShaders();
   } catch (e) {
     teardown();
     throw e;
@@ -439,22 +501,8 @@ export async function create(host) {
     give();
     await Promise.all(pendingTextures);
     if (disposed || cancelled()) throw new Error('Kinderdijk scene: the build was called off');
-    // The shaders of everything the main picture draws, built on the driver's own threads where it
-    // has them (KHR_parallel_shader_compile), while the host goes on drawing: the first frame
-    // below then finds them built, where building them there would hold the host's frames up
-    // for as long as it takes. Programs are made, nothing is bound or drawn, so the host's
-    // books stay right. The mirror image's and the passes' own shaders are still built by the
-    // first frame.
-    try {
-      take();
-      renderer.setRenderTarget(post.sceneTarget);
-      const ready = renderer.compileAsync(scene, camera);
-      renderer.setRenderTarget(null);
-      give();
-      await ready;
-    } catch (e) {
-      console.warn('Kinderdijk scene: shaders are built by the first frame instead', e);
-    }
+    take();
+    await shadersReady();
     await pause();
     renderFrame(0, 0); // builds what is left and fills the stored pictures, before the host shows anything
     progress(MODULE_ORDER.length + 1, MODULE_ORDER.length + 1);

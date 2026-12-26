@@ -13,6 +13,8 @@
 // camera stays within that room (and the sliders that move the land or the trees up and down
 // are at rest) the leaner mirror image is exact. Outside it, `lean` turns false and the things
 // set aside are drawn in the mirror image again.
+import { surelyDry } from './ground.js';
+
 const SLACK = 3; // meters around the crossing point that count as "open water there"
 const ROOM = { side: 2.2, up: 0.5 }; // how far the camera may be from the photo's position
 const WET = 0.05; // ground lower than this counts as water (the land's underside starts at 2 cm)
@@ -29,7 +31,7 @@ export function createMirrorNeed(ctx) {
     const key = (ix + 32768) * 65536 + (iz + 32768);
     let v = cells.get(key);
     if (v === undefined) {
-      v = ring.some(([dx, dz]) => ctx.groundHeight(ix + dx, iz + dz) < WET);
+      v = !surelyDry(ix, iz) && ring.some(([dx, dz]) => ctx.groundHeight(ix + dx, iz + dz) < WET);
       cells.set(key, v);
     }
     return v;

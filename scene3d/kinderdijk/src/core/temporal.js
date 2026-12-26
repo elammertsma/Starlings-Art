@@ -268,6 +268,7 @@ export function createTemporal(pass) {
   }
 
   return {
+    material,
     uniforms: u,
     setSize(w, h) {
       this.release();

@@ -2,6 +2,8 @@
 // along shorelines, coarse far away, out to the far plane. Neighboring cells differ by at most one
 // level and every cell is a fan around its center, so there are no cracks.
 
+import { createNumberMap } from '../../core/numberMap.js';
+
 const HALF = 16384; // half size of the root square, meters
 const MAX_LEVEL = 17; // 0.25 m cells
 const END_START = 2200; // beyond this the canal, ditch and basin close into a flat apron
@@ -25,7 +27,7 @@ export function buildGroundMesh(ctx) {
   // Heights on the 0.125 m lattice, cached: cells share most of their sample points.
   const UNIT = 0.125;
   const N = (2 * HALF) / UNIT + 1;
-  const cache = new Map();
+  const cache = createNumberMap(1 << 17);
   const H = (i, j) => {
     const k = j * N + i;
     let v = cache.get(k);
@@ -85,14 +87,15 @@ export function buildGroundMesh(ctx) {
 
   // --- Build the tree, then balance it so neighbors differ by one level at most.
   const key = (l, x, z) => (l * 262144 + x) * 262144 + z;
-  const nodes = new Map(); // key -> true for a leaf, false for a split node
+  const LEAF = 1, SPLIT = 0;
+  const nodes = createNumberMap(1 << 17); // key -> LEAF or SPLIT
   const leaves = [];
   (function grow(l, x, z) {
     if (l < MAX_LEVEL && wantsSplit(l, x, z)) {
-      nodes.set(key(l, x, z), false);
+      nodes.set(key(l, x, z), SPLIT);
       for (let k = 0; k < 4; k++) grow(l + 1, x * 2 + (k & 1), z * 2 + (k >> 1));
     } else {
-      nodes.set(key(l, x, z), true);
+      nodes.set(key(l, x, z), LEAF);
       leaves.push([l, x, z]);
     }
   })(0, 0, 0);
@@ -100,7 +103,7 @@ export function buildGroundMesh(ctx) {
   const queue = leaves.slice();
   while (queue.length) {
     const [l, x, z] = queue.pop();
-    if (nodes.get(key(l, x, z)) !== true) continue;
+    if (nodes.get(key(l, x, z)) !== LEAF) continue;
     const size = 2 ** l;
     for (const [dx, dz] of DIRS) {
       const nx = x + dx;
@@ -113,10 +116,10 @@ export function buildGroundMesh(ctx) {
       const pl = l - k;
       const px = nx >> k;
       const pz = nz >> k;
-      nodes.set(key(pl, px, pz), false);
+      nodes.set(key(pl, px, pz), SPLIT);
       for (let c = 0; c < 4; c++) {
         const child = [pl + 1, px * 2 + (c & 1), pz * 2 + (c >> 1)];
-        nodes.set(key(...child), true);
+        nodes.set(key(...child), LEAF);
         leaves.push(child);
         queue.push(child);
       }
@@ -127,7 +130,7 @@ export function buildGroundMesh(ctx) {
   // --- Vertices and triangles.
   const pos = [];
   const nor = [];
-  const ids = new Map();
+  const ids = createNumberMap(1 << 17);
   const vertex = (i, j, s) => {
     const k = j * N + i;
     let id = ids.get(k);
@@ -154,7 +157,7 @@ export function buildGroundMesh(ctx) {
   const parts = { mirrored: [], main: [], unmirrored: [] };
   leaves.sort((p, q) => q[0] - p[0]); // fine cells first, so shared vertices take the finer normal
   for (const [l, x, z] of leaves) {
-    if (nodes.get(key(l, x, z)) !== true) continue;
+    if (nodes.get(key(l, x, z)) !== LEAF) continue;
     const n = span(l);
     const s = n * UNIT;
     const i = x * n;
@@ -163,7 +166,7 @@ export function buildGroundMesh(ctx) {
     const finer = (dx, dz) => {
       const nx = x + dx;
       const nz = z + dz;
-      return nx >= 0 && nz >= 0 && nx < size && nz < size && nodes.get(key(l, nx, nz)) === false;
+      return nx >= 0 && nz >= 0 && nx < size && nz < size && nodes.get(key(l, nx, nz)) === SPLIT;
     };
     // Rim, counterclockwise seen from above (+Y toward the viewer, +X right, +Z down).
     const rim = [vertex(i, j, s)];
