@@ -41,13 +41,13 @@ export function makeSailImage({ width = 256, height = 2048, length = 11.9, wide 
   const v1 = 1 - SAIL.past / mPerV; // v of the tip
 
   // Value noise for dirt and weave, repeatable.
-  const N = 64;
+  const N = 64; // a power of two
   const grid = Float32Array.from({ length: N * N }, () => rnd());
   const noise = (x, y) => {
     const xi = floor(x), yi = floor(y), fx = x - xi, fy = y - yi;
-    const g = (i, j) => grid[(((j % N) + N) % N) * N + (((i % N) + N) % N)];
+    const x0 = xi & (N - 1), x1 = (xi + 1) & (N - 1), y0 = (yi & (N - 1)) * N, y1 = ((yi + 1) & (N - 1)) * N;
     const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-    return lerp(lerp(g(xi, yi), g(xi + 1, yi), sx), lerp(g(xi, yi + 1), g(xi + 1, yi + 1), sx), sy);
+    return lerp(lerp(grid[y0 + x0], grid[y0 + x1], sx), lerp(grid[y1 + x0], grid[y1 + x1], sx), sy);
   };
 
   // The grid. Three long laths (the outer one is the lattice's edge) and the cross bars, hand made:
@@ -77,9 +77,18 @@ export function makeSailImage({ width = 256, height = 2048, length = 11.9, wide 
   const tipEdge = (t) => tipR - 0.16 * sin(PI * t); // the tip end sags in between its two ties
   const seams = [0.31, 0.62].map((f) => f * clothU); // the cloth is sewn from three long widths
 
+  // The cloth's two ends, per column.
+  const ends = Array.from({ length: width }, (_, x) => {
+    const t = clamp((x + 0.5) / width / clothU, 0, 1);
+    return { hub: hubEdge(t), tip: tipEdge(t) };
+  });
+
   for (let y = 0; y < height; y++) {
     const v = (y + 0.5) / height;
     const m = (v - v0) * mPerV; // meters along the lattice
+    // Only the bars that reach this row, their shadow included.
+    const near = cross.filter((c) => (abs(v - c.v) - abs(c.tilt) * 0.5) * height < c.w * height * 0.95 + 3);
+    const scallop = 0.006 * outer * (0.5 + 0.5 * cos(v * height * (2 * PI) / (height / 16))); // ties every other bar
     for (let x = 0; x < width; x++) {
       const u = (x + 0.5) / width;
       // Wood: distance to the nearest lath and bar, in pixels, for a soft one pixel edge.
@@ -95,7 +104,7 @@ export function makeSailImage({ width = 256, height = 2048, length = 11.9, wide 
         // The lath that runs along the board's edge: the cloth's first tie line.
         behind = max(behind, 1 - smooth(1.5, 5, u * width));
       }
-      for (const c of cross) {
+      for (const c of near) {
         if (u > c.over) continue;
         const d = abs(v - (c.v + c.tilt * (u - 0.5))) * height;
         const half = (c.w * height) / 2;
@@ -104,15 +113,14 @@ export function makeSailImage({ width = 256, height = 2048, length = 11.9, wide 
       }
 
       // Cloth: inside its outline, with a soft one pixel edge.
-      const t = u / clothU;
-      const scallop = 0.006 * outer * (0.5 + 0.5 * cos(v * height * (2 * PI) / (height / 16))); // ties every other bar
+      const { hub, tip } = ends[x];
       const inU = clamp((clothU - scallop - u) * width + 0.5, 0, 1);
-      const inHub = clamp(((m - hubEdge(clamp(t, 0, 1))) / mPerV) * height + 0.5, 0, 1);
-      const inTip = clamp(((tipEdge(clamp(t, 0, 1)) - m) / mPerV) * height + 0.5, 0, 1);
+      const inHub = clamp(((m - hub) / mPerV) * height + 0.5, 0, 1);
+      const inTip = clamp(((tip - m) / mPerV) * height + 0.5, 0, 1);
       const cloth = inU * inHub * inTip;
 
       // How far inside the cloth's edge, in meters: the hem is a doubled strip all around.
-      const toEdge = min((clothU - scallop - u) * mPerU, u * mPerU + 0.03, m - hubEdge(clamp(t, 0, 1)), tipEdge(clamp(t, 0, 1)) - m);
+      const toEdge = min((clothU - scallop - u) * mPerU, u * mPerU + 0.03, m - hub, tip - m);
       const hem = 1 - smooth(0.035, 0.06, toEdge);
       let seam = 0;
       for (const s of seams) seam = max(seam, 1 - smooth(0.012, 0.028, abs(u - s) * mPerU));
@@ -121,7 +129,7 @@ export function makeSailImage({ width = 256, height = 2048, length = 11.9, wide 
       // wind has stretched it. Wood: the grain's unevenness.
       const weave = 0.985 + 0.03 * (noise(x * 0.9, y * 0.9) - 0.5) + 0.012 * (((x >> 1) + (y >> 1)) % 2);
       const stain = 0.86 + 0.14 * smooth(0.15, 0.75, noise(u * 5.5 + 3.1, v * 14 + 1.7) * 0.6 + noise(u * 1.9, v * 46) * 0.4);
-      const grime = 1 - 0.16 * (1 - smooth(0, 0.9, m - hubEdge(clamp(t, 0, 1)))) - 0.07 * (1 - smooth(0, 0.25, toEdge));
+      const grime = 1 - 0.16 * (1 - smooth(0, 0.9, m - hub)) - 0.07 * (1 - smooth(0, 0.25, toEdge));
       const hollow = 1 - 0.05 * behind;
       const clothShade = weave * stain * grime * hollow * (1 - 0.07 * seam) * (1 - 0.05 * hem);
       const woodShade = 0.8 + 0.4 * noise(u * 40 + 9, v * 300 + 5);

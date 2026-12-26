@@ -389,5 +389,8 @@ export function createPost(renderer, params, more = {}) {
     ups = [];
   }
 
-  return { sharp, setSize, setShare, render, finish, veil, get held() { return held; }, dispose, get temporal() { return temporal; }, get small() { return small; }, get sceneTarget() { return sceneRT; }, get bloomTexture() { return bloomTex; } };
+  // What is drawn full-screen on every frame, for its shaders to be built ahead (embed.js).
+  const passes = () => [{ root: quadScene, camera: quadCam, mesh: quad, materials: [bright, down, up, final, ...(temporal ? [temporal.material] : [])] }];
+
+  return { sharp, passes, setSize, setShare, render, finish, veil, get held() { return held; }, dispose, get temporal() { return temporal; }, get small() { return small; }, get sceneTarget() { return sceneRT; }, get bloomTexture() { return bloomTex; } };
 }

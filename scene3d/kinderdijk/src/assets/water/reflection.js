@@ -100,6 +100,8 @@ export function createReflection(ctx) {
   quadScene.add(quad);
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
+  ctx.passes?.push({ root: quadScene, camera: quadCam, mesh: quad, materials: [reduceFirst, reduce] });
+
   let target = null; // the mirrored scene
   let atlasA = null; // odd pyramid steps
   let atlasB = null; // even pyramid steps

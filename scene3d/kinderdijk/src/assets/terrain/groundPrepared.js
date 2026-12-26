@@ -60,7 +60,6 @@ export function createGroundPrepared(ctx, { uniforms, names, fieldsGlsl }) {
   const targets = [];
   const materials = [];
   let fieldTarget = null;
-  let fieldMat = null;
   let fieldKey = '';
 
   const draw = (material, target) => {
@@ -85,7 +84,14 @@ export function createGroundPrepared(ctx, { uniforms, names, fieldsGlsl }) {
 
   const packMat = mk(PACK_FRAG, { tN: { value: null }, tR: { value: null } });
   const meanMat = mk(MEAN_FRAG, { tA: { value: null } });
-  materials.push(packMat, meanMat);
+  const fieldMat = mk(fieldFrag(fieldsGlsl), {
+    uDikeX: uniforms.uDikeX,
+    uTexScale: uniforms.uTexScale,
+    uFieldBox: uniforms.uFieldBox,
+    uFieldSize: { value: new THREE.Vector2(FIELD_BOX.cols, FIELD_BOX.rows) },
+  });
+  materials.push(packMat, meanMat, fieldMat);
+  ctx.passes?.push({ root: quad, camera: cam, mesh: quad, materials });
 
   function pack() {
     const mat = packMat;
@@ -138,15 +144,6 @@ export function createGroundPrepared(ctx, { uniforms, names, fieldsGlsl }) {
   }
 
   function fields() {
-    if (!fieldMat) {
-      fieldMat = mk(fieldFrag(fieldsGlsl), {
-        uDikeX: uniforms.uDikeX,
-        uTexScale: uniforms.uTexScale,
-        uFieldBox: uniforms.uFieldBox,
-        uFieldSize: { value: new THREE.Vector2(FIELD_BOX.cols, FIELD_BOX.rows) },
-      });
-      materials.push(fieldMat);
-    }
     if (!fieldTarget) {
       fieldTarget = new THREE.WebGLRenderTarget(FIELD_BOX.cols, FIELD_BOX.rows, {
         type: THREE.HalfFloatType,

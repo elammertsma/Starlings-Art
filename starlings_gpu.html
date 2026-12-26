@@ -1357,7 +1357,8 @@
         // button runs it again (see recalibrate). The wallpaper probes too - it used to open on
         // the platform's default tier and the screen's whole flock, with no governor to thin it -
         // for a flock that takes two thirds of the device (see WALLPAPER_PROBE_LOAD), unless its
-        // URL names the tier and the flock, as the Android wallpaper's always do (the app's own).
+        // URL names the tier, as the Android wallpaper's always does (the app's own): that one flies
+        // what it was defined with (see deviceProbePlan).
         const DEVICE_PROBE_ENABLED = true; // false = the platform's default tier and the screen's flock, as before
         const DEVICE_PROBE = DEVICE_PROBE_ENABLED && STARLINGS_PARAMS.get('probe') !== '0';
         // Where the probe keeps what it found - the tier it picked, and per tier the pretty flock it
@@ -1395,7 +1396,7 @@
         function probesWith3d() {
             try {
                 if (!SCENE.scene3d || SCENE3D_PARAM === '0' || SCENE3D_PARAM === 'off') return false;
-                return SCENE3D_FORCED || !(WALLPAPER_MODE || IS_TV);
+                return SCENE3D_FORCED || !IS_TV;
             } catch (e) { return false; }   // asked before the scene is known (the tier's first read, below)
         }
         function deviceProbeKey() { return QUALITY_AUTO_STORAGE_KEY + (probesWith3d() ? '_3d' : ''); }
@@ -13863,10 +13864,11 @@ ${DEBUG_DISTRACT ? `
         // that tier is timed (runDeviceProbe). Either way the probe's frames draw it, so the
         // tier and the flock the probe settles on are what this device flies WITH the scene.
         // A later switch of tier or scene builds it between frames and fades it in over the
-        // photo (captureQualityFade). The photo simply stays where the 3D scene cannot be: in
-        // the wallpaper and on TV (unless the address asks for it with ?scene3d=), without
-        // WebGL 2, where its files are missing (the iOS app does not ship them), and in a run
-        // of lost contexts (see gpuLoss).
+        // photo (captureQualityFade). A wallpaper has it too, the phone's and one inside another
+        // site's page alike: on the tier in its address, or the one its own probe settles on.
+        // The photo simply stays where the 3D scene cannot be: on TV (unless the address asks
+        // for it with ?scene3d=), without WebGL 2, where its files are missing (the iOS app
+        // does not ship them), and in a run of lost contexts (see gpuLoss).
         //
         // One setting for both. The tier decides the 3D level and nothing else does: the
         // frame-rate governor works on the flock as it always has, and a device that cannot
@@ -13887,11 +13889,12 @@ ${DEBUG_DISTRACT ? `
         function wantsWaterReflector() { return Q.waterReflection && scene3d.state !== 'on'; }
 
         // The level the 3D backdrop should run at now, or null for the photo: the tier's.
-        function scene3dLevelWanted() {
-            if (!SCENE.scene3d || !Q.scene3d || !renderer) return null;
+        function scene3dLevelWanted() { return renderer ? scene3dLevelOfTier() : null; }
+        function scene3dLevelOfTier() {
+            if (!SCENE.scene3d || !Q.scene3d) return null;
             if (SCENE3D_PARAM === '0' || SCENE3D_PARAM === 'off' || scene3d.failed) return null;
             if (SCENE3D_FORCED) return SCENE3D_PARAM;
-            if (WALLPAPER_MODE || IS_TV) return null;
+            if (IS_TV) return null;
             if (gpuLoss && gpuLoss.n > 0) return null;      // in a run of lost contexts: nothing more to build
             return Q.scene3d;
         }
@@ -13952,8 +13955,14 @@ ${DEBUG_DISTRACT ? `
         function scene3dBusy() {
             return scene3d.state === 'loading' && performance.now() - scene3d.since < SCENE3D_WAIT_MS;
         }
-        // The start's step for it: begins the build where the tier has a 3D level, and holds
-        // the start, the bar filling with the build, until the scene is on.
+        // The start's first step: the build begins where the tier has a 3D level, and goes on
+        // under the page's own steps, a part a frame. Working out the scene's shapes keeps the
+        // main thread busy and compiling shaders mostly does not, so the two share the time.
+        function stepScene3dBegin() {
+            if (scene3d.state === 'off') syncScene3d();
+            return false;
+        }
+        // Its last: holds the start, the bar filling with the build, until the scene is on.
         function stepScene3dStart() {
             if (scene3d.state === 'off') syncScene3d();
             if (!scene3dBusy()) return false;
@@ -14048,6 +14057,13 @@ ${DEBUG_DISTRACT ? `
                     cancelled: () => !mine(),
                     onTeardown: (end) => { if (mine()) scene3d.abort = end; },
                 });
+            }).then((api) => {
+                // In a start, not before the photo's frame is drawn: the scene fades in from it.
+                const photoUp = () => {
+                    const step = mine() && startup && startup.steps[startup.i];
+                    return step && step[0] !== 'scene3d' ? nextFrame().then(photoUp) : api;
+                };
+                return photoUp();
             }).then((api) => {
                 if (!api) return;
                 if (!mine()) { api.dispose(); return; }
@@ -14751,8 +14767,13 @@ ${DEBUG_DISTRACT ? `
         // probe's to pick: a device's first run, with nothing chosen and nothing stored. The flock,
         // when it is the screen's pretty flock - an explicit ?birds=N is the visitor's call, and so
         // is a tier they chose - unless an earlier run already timed it on this tier.
+        // A wallpaper whose address names a tier was set up with it: it starts at once, with that
+        // tier and the flock named, or the screen's pretty flock (or what an earlier run found for
+        // it, see applyKnownFlock). Battery saver and heat arrive in the address too, and cost it a
+        // tier and birds as ever (see POWER_SAVE).
         function deviceProbePlan() {
             if (!DEVICE_PROBE) return null;
+            if (WALLPAPER_MODE && QUALITY_SOURCE === 'url') return null;
             const tier = QUALITY_SOURCE === 'default' && !!probeTopTier && probeTopTier !== 'low';
             const flock = PRETTY_MODE && URL_BIRD_COUNT === null;
             if (!tier && flock && knownFlock(prettyBirdsNow())) return null;
@@ -15403,6 +15424,7 @@ ${DEBUG_DISTRACT ? `
         // A weight can be a function, read when the start begins: the background build weighs
         // nothing where it cannot run.
         const STARTUP_STEPS = [
+            ['scene3dBegin', 0, () => stepScene3dBegin()],
             ['prebuild', () => prebuildAvailable() ? 10 : 0, (now) => stepPrebuild(now)],
             ['velocity', 4, () => buildStartupPrograms('velocity')],
             ['position', 1, () => buildStartupPrograms('position')],
@@ -15427,8 +15449,9 @@ ${DEBUG_DISTRACT ? `
             // above cannot reach, three's own for the photo, and is every other program's first
             // draw, which is when some drivers finish building one.
             ['frame',    2, (now) => { renderFrame(now, 0, null); return true; }],
-            // The 3D backdrop of the tier the page opens on, built behind the bar over the photo
-            // just drawn (see stepScene3dStart). The device probe's frames, next, draw it too.
+            // The 3D backdrop of the tier the page opens on, begun in the first step: what is left
+            // of its build is waited for here, behind the bar, over the photo just drawn (see
+            // stepScene3dStart). The device probe's frames, next, draw it too.
             ['scene3d',  () => scene3dLevelWanted() ? SCENE3D_START_WEIGHT : 0, () => stepScene3dStart()],
         ];
         // What a recalibration does first (see recalibrate): the flock fades out over the empty
@@ -15963,6 +15986,8 @@ ${DEBUG_DISTRACT ? `
         // for only if init() fails: a throwaway context on every load cost a context's creation.
         function boot() {
             try {
+                // The 3D scene's script, on its way while init() works.
+                if (scene3dLevelOfTier()) loadScene3dScript(SCENE.scene3d).catch(() => {});
                 init();
                 beginStartup('load');
                 animationFrameId = requestAnimationFrame(animate);

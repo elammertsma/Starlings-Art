@@ -347,6 +347,13 @@ export async function create(ctx) {
   const cubeCam = new THREE.CubeCamera(0.1, 10, cubeRT);
   const pmrem = new THREE.PMREMGenerator(renderer);
   let envRT = null;
+  // Until the first one is made, an empty stand-in of the same kind and size: a surface's shader is
+  // another one with an environment than without, and is built before there is anything to light it.
+  // Nothing is ever drawn with it: the real one is made at the start of the first frame.
+  const standIn = new THREE.CubeTexture();
+  standIn.isPMREMTexture = true;
+  standIn.mipmaps = [256, 128, 64, 32, 16, 8].map((size) => ({ width: size, height: size })); // as PMREMGenerator makes them of a 64 pixel cube
+  scene.environment = standIn;
   let lastEnvWall = -10;
   let lastEnvTime = null;
 
@@ -514,6 +521,11 @@ export async function create(ctx) {
     renderer.setRenderTarget(prevTarget);
   }
 
+  ctx.passes?.push(
+    { root: quadScene, camera: quadCam, mesh: quad, materials: cloudsOn ? [marchMat, resolveMat] : [] },
+    { root: envScene, camera: cubeCam.children[0], mesh: envMesh, materials: [envMat] },
+    { compile: () => pmrem.compileCubemapShader() },
+  );
   allocate();
   // Make sure every slider's start value has reached the uniforms.
   for (const def of params.list()) if (def.id.startsWith('clouds.') && def.onChange) def.onChange(def.value);
@@ -547,7 +559,7 @@ export async function create(ctx) {
     },
     dispose() {
       scene.remove(mesh);
-      if (scene.environment === envRT?.texture) scene.environment = null;
+      if (scene.environment === standIn || scene.environment === envRT?.texture) scene.environment = null;
       quadGeo.dispose();
       skyMat.dispose();
       envMat.dispose();

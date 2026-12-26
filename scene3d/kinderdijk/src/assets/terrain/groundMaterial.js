@@ -75,10 +75,12 @@ export function createGroundMaterial(ctx) {
   };
   material.customProgramCacheKey = () => 'kd-ground-11';
 
-  // Lookups and patterns made once at load (groundPrepared.js). Until prepare() has run, and for any
-  // part of it that fails, the shader takes the plain way: KD_PACKED and KD_FIELDS switch it over.
+  // Lookups and patterns made once at load (groundPrepared.js). For any part of it that fails the shader
+  // takes the plain way: KD_PACKED and KD_FIELDS are the other one. The shader is built, ahead of the first
+  // frame, for the case that all goes well.
   const prepared = createGroundPrepared(ctx, { uniforms, names: Object.keys(SETS), fieldsGlsl: FIELDS_GLSL });
   let made = null;
+  material.defines = { KD_PACKED: 1, KD_FIELDS: 1 };
   let wanted = true;
   const apply = () => {
     const defines = {};
@@ -98,7 +100,7 @@ export function createGroundMaterial(ctx) {
     // Call once a frame, before anything is drawn.
     prepare() {
       if (!made) {
-        if (!prepared.loaded) return;
+        if (!prepared.loaded) return apply();
         made = prepared.make();
         apply();
       }

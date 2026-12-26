@@ -223,7 +223,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
-| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also in the wallpaper and on TV, where it is otherwise off. See "The 3D backdrop" below. |
+| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also on TV, where it is otherwise off. See "The 3D backdrop" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
 | `?mp` | Start with the secret monogram revealed |
@@ -283,11 +283,20 @@ three.js r188, packed without the library (they use the page's `THREE`) into one
 and `sync-public.js` and the wallpaper plugin copy the folder beside the HTML.
 
 The scene is part of the start. Where the tier the page opens on has a 3D level, the page loads that
-script once the photo is up and builds the scene behind the loading bar, a part a frame; where the device
-probe climbs to such a tier, the scene is built there, before the tier is timed. Either way the probe's
+script at once and builds the scene from the start's first step on, a part a frame, beside the page's own
+steps: working out its shapes takes the main thread, compiling shaders mostly does not. It comes on once
+the photo's frame is drawn, and fades in from it. Where the device probe climbs to such a tier, the scene
+is built there, before the tier is timed. Either way the probe's
 frames draw it, so the tier and the flock the probe settles on are what the device flies with the scene.
 A scene with a 3D backdrop keeps a probe record of its own (`starlings_quality_auto_3d`), apart from the
 photo scenes'. A later switch of tier or scene builds it between frames and crossfades to it.
+
+The scene's shaders are started as soon as the material that needs them exists (`buildShaders()` in the
+scene's `embed.js`), all at once, and waited for before the first frame. three picks a shader's variant from
+the state it is asked in, so they are built into a target, with the haze applied, with a stand-in
+environment map as large as the real one and with the ground's stored pictures taken as made. A change to
+any of that has to keep the two in step, or the first frame quietly builds every one of them again.
+To check, count the `linkProgram` calls made inside a draw: only a few small one-off passes should be left.
 
 The flock is in the scene, not laid over a picture of it. A frame is made in this order
 (`beginScene3dFrame` and `finishScene3dFrame` in `starlings_gpu.html`):
@@ -369,8 +378,12 @@ the tier below. What the page and the scene both have, one of them decides:
 Left apart on purpose: the birds' `renderScale` and the scene's `drawScale` both draw smaller than the
 canvas, but the scene gathers several frames into a full picture and the birds cannot.
 
-It is off in the wallpaper, on TV and in the iOS app (which does not ship its files), without WebGL 2,
-and in a run of lost WebGL contexts. `?scene3d=` overrides, the debug panel's SCENE row shows the level
+Wallpapers draw it too (since 0.73.0), the Android live wallpaper and one inside another site's page
+alike, at the level of the tier in their address (which is then not calibrated, see below) or of the one
+their own probe settles on. In battery
+saver or heat the live wallpaper drops a tier (`?powersave`), so one set on Medium then shows the photo.
+It is off on TV and in the iOS app (which does not ship its files), without WebGL 2, and in a run of lost
+WebGL contexts. `?scene3d=` overrides, the debug panel's SCENE row shows the level
 in force, and `starlingsDebug.scene3d` has the rest. Under `?debug` a third button, beside the readouts
 and the tuning panel, opens the 3D scene's own settings panel while the scene is on: its tabs for sky,
 light, water, land, plants, mills, camera and quality, as on the scene's own page. What the tier decides
@@ -515,7 +528,9 @@ wallpaper's URL always has both. To see a first run again, clear the site's stor
 and reload.
 
 **The wallpaper.** With `?wallpaper` the page has no controls and no frame-rate governor: its flock is
-`?birds=N`, or the screen's pretty flock. A wallpaper whose URL names neither the tier nor the flock —
+`?birds=N`, or the screen's pretty flock. One whose URL names the tier, as the Android wallpaper's always
+does, is never probed: it starts with that tier, and with the flock named, the one an earlier probe of
+that tier found, or the pretty flock. A wallpaper whose URL names neither the tier nor the flock —
 a site's background, such as unleashing.tech's `?wallpaper=1` — is sized by the probe for **two thirds
 of the device**, a third left to the page around it:
 
@@ -534,7 +549,8 @@ of the device**, a third left to the page around it:
   clocks down whenever it rests and has not clocked up by then: an Adreno 740 timed that way came out
   at Low, a tier below the Medium that fitted. A step down compiles the new tier's flight shader in the
   background first;
-- what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`). In another
+- what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`, and with the 3D
+  backdrop `starlings_quality_auto_wallpaper_3d`). In another
   site's frame the browser keeps that per site, so each site's visitors are measured once.
 
 A wallpaper draws at its tier's `wallpaperFps` (Low 30, Medium 40, High 60, Ultra 120) in whole
