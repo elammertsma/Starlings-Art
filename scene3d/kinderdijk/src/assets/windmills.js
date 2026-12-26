@@ -67,7 +67,7 @@ export async function create(ctx) {
   sailMap.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
   sailMap.needsUpdate = true;
   const uSailColor = { value: new THREE.Vector3(...SAILCLOTH) };
-  const uSailLight = { value: 1 };
+  const uSailLight = { value: 0.33 };
 
   for (const m of CONFIG.MILLS) {
     const f = CONFIG.millFrame(m);
@@ -209,7 +209,7 @@ export async function create(ctx) {
   define('brightness', 'Brightness', 'bright', { min: 0.2, max: 4, step: 0.01, value: 1 }, (k, v) => {
     for (const kind in k.mats) k.mats[kind].color.setScalar(v * BASE_TONE);
   });
-  params.define({ id: 'mills.sailLight', tab: 'Windmills', label: 'Light through the sails', min: 0, max: 3, step: 0.01, value: 1, onChange: (v) => (uSailLight.value = v) });
+  params.define({ id: 'mills.sailLight', tab: 'Windmills', label: 'Light through the sails', min: 0, max: 3, step: 0.01, value: 0.33, onChange: (v) => (uSailLight.value = v) });
   define('detail', 'Detail', 'detail', { min: 0, max: 1, step: 0.01, value: 1 }, (k, v) => {
     k.uDetail.value = v;
     for (const kind in k.mats) if (k.mats[kind].normalMap) k.mats[kind].normalScale.setScalar(v);
