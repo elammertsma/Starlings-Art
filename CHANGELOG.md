@@ -13,11 +13,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ### Changed
 
-- The Android live wallpaper draws the Kinderdijk 3D scene, on Medium, High and Ultra as in the app,
-  where it kept the photo on every quality. So does a wallpaper opened as a page of its own on a
-  desktop. A wallpaper inside another site's page keeps the photo, as do TVs. In battery saver, or
-  when the phone runs hot, the wallpaper drops one quality as before, so one set on Medium shows the
-  photo then.
+- Wallpapers draw the Kinderdijk 3D scene, on Medium, High and Ultra as the page does, where they
+  kept the photo on every quality: the Android live wallpaper, and a wallpaper on the web, whether a
+  page of its own or inside another site's page. One whose address names no quality and flock times
+  itself with the scene drawn, and stays on the photo where the device has no room for it. In battery
+  saver, or when the phone runs hot, the live wallpaper drops one quality as before, so one set on
+  Medium shows the photo then. TVs keep the photo.
 
 ## [0.72.0] - 2026-12-26
 

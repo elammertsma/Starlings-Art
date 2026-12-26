@@ -223,7 +223,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
-| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also in a wallpaper inside another site's page and on TV, where it is otherwise off. See "The 3D backdrop" below. |
+| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also on TV, where it is otherwise off. See "The 3D backdrop" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
 | `?mp` | Start with the secret monogram revealed |
@@ -369,10 +369,11 @@ the tier below. What the page and the scene both have, one of them decides:
 Left apart on purpose: the birds' `renderScale` and the scene's `drawScale` both draw smaller than the
 canvas, but the scene gathers several frames into a full picture and the birds cannot.
 
-The live wallpaper draws it too (since 0.73.0), at the level of the tier in its address; under battery
-saver or heat the wallpaper drops a tier (`?powersave`), so one set on Medium then shows the photo. It is
-off in a wallpaper inside another site's page (an iframe, such as unleashing.tech's), on TV and in the
-iOS app (which does not ship its files), without WebGL 2, and in a run of lost WebGL contexts. `?scene3d=` overrides, the debug panel's SCENE row shows the level
+Wallpapers draw it too (since 0.73.0), the Android live wallpaper and one inside another site's page
+alike, at the level of the tier in their address or of the one their own probe settles on. In battery
+saver or heat the live wallpaper drops a tier (`?powersave`), so one set on Medium then shows the photo.
+It is off on TV and in the iOS app (which does not ship its files), without WebGL 2, and in a run of lost
+WebGL contexts. `?scene3d=` overrides, the debug panel's SCENE row shows the level
 in force, and `starlingsDebug.scene3d` has the rest. Under `?debug` a third button, beside the readouts
 and the tuning panel, opens the 3D scene's own settings panel while the scene is on: its tabs for sky,
 light, water, land, plants, mills, camera and quality, as on the scene's own page. What the tier decides
@@ -536,7 +537,8 @@ of the device**, a third left to the page around it:
   clocks down whenever it rests and has not clocked up by then: an Adreno 740 timed that way came out
   at Low, a tier below the Medium that fitted. A step down compiles the new tier's flight shader in the
   background first;
-- what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`). In another
+- what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`, and with the 3D
+  backdrop `starlings_quality_auto_wallpaper_3d`). In another
   site's frame the browser keeps that per site, so each site's visitors are measured once.
 
 A wallpaper draws at its tier's `wallpaperFps` (Low 30, Medium 40, High 60, Ultra 120) in whole
