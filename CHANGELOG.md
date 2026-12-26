@@ -9,6 +9,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-26
+
+### Changed
+
+- The Android live wallpaper draws the Kinderdijk 3D scene, on Medium, High and Ultra as in the app,
+  where it kept the photo on every quality. So does a wallpaper opened as a page of its own on a
+  desktop. A wallpaper inside another site's page keeps the photo, as do TVs. In battery saver, or
+  when the phone runs hot, the wallpaper drops one quality as before, so one set on Medium shows the
+  photo then.
+
 ## [0.72.0] - 2026-12-26
 
 ### Added
@@ -877,6 +887,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.73.0]: https://github.com/elammertsma/Starlings-Art/pull/121
 [0.72.0]: https://github.com/elammertsma/Starlings-Art/pull/120
 [0.71.0]: https://github.com/elammertsma/Starlings-Art/pull/119
 [0.70.0]: https://github.com/elammertsma/Starlings-Art/pull/118

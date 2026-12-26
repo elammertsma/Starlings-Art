@@ -1247,6 +1247,11 @@
 
         const STARLINGS_PARAMS = new URLSearchParams(location.search);
         const WALLPAPER_MODE = STARLINGS_PARAMS.has('wallpaper');
+        // A wallpaper inside another site's page (an iframe, as on unleashing.tech), where one that
+        // is a page of its own is a whole screen's: the Android live wallpaper, a desktop's.
+        const WALLPAPER_EMBEDDED = WALLPAPER_MODE && (() => {
+            try { return window.self !== window.top; } catch (e) { return true; }   // only a frame could throw
+        })();
         // The Android wallpaper engine appends ?powersave=1 while the system is in battery saver,
         // or while the device is thermally throttled badly enough for the user to feel it. It
         // costs one quality tier (see QUALITY below) and a share of the flock (see birdBudget),
@@ -1395,7 +1400,7 @@
         function probesWith3d() {
             try {
                 if (!SCENE.scene3d || SCENE3D_PARAM === '0' || SCENE3D_PARAM === 'off') return false;
-                return SCENE3D_FORCED || !(WALLPAPER_MODE || IS_TV);
+                return SCENE3D_FORCED || !(WALLPAPER_EMBEDDED || IS_TV);
             } catch (e) { return false; }   // asked before the scene is known (the tier's first read, below)
         }
         function deviceProbeKey() { return QUALITY_AUTO_STORAGE_KEY + (probesWith3d() ? '_3d' : ''); }
@@ -1879,9 +1884,6 @@
         // nothing on a 60 Hz screen): the page around it is drawn by the same GPU. One that is a
         // page of its own, as the Android wallpaper is, keeps its tier's rate. Both follow the
         // tier when the device probe steps it down (see refreshTierSettings).
-        const WALLPAPER_EMBEDDED = WALLPAPER_MODE && (() => {
-            try { return window.self !== window.top; } catch (e) { return true; }   // only a frame could throw
-        })();
         const WALLPAPER_EMBED_FPS = 60;
         function wallpaperFpsFor(tier) {
             const fps = QUALITY_MODES[tier].wallpaperFps;
@@ -13863,10 +13865,11 @@ ${DEBUG_DISTRACT ? `
         // that tier is timed (runDeviceProbe). Either way the probe's frames draw it, so the
         // tier and the flock the probe settles on are what this device flies WITH the scene.
         // A later switch of tier or scene builds it between frames and fades it in over the
-        // photo (captureQualityFade). The photo simply stays where the 3D scene cannot be: in
-        // the wallpaper and on TV (unless the address asks for it with ?scene3d=), without
-        // WebGL 2, where its files are missing (the iOS app does not ship them), and in a run
-        // of lost contexts (see gpuLoss).
+        // photo (captureQualityFade). The live wallpaper has it too, on the tier in its address.
+        // The photo simply stays where the 3D scene cannot be: in a wallpaper inside another
+        // site's page (WALLPAPER_EMBEDDED) and on TV (unless the address asks for it with
+        // ?scene3d=), without WebGL 2, where its files are missing (the iOS app does not ship
+        // them), and in a run of lost contexts (see gpuLoss).
         //
         // One setting for both. The tier decides the 3D level and nothing else does: the
         // frame-rate governor works on the flock as it always has, and a device that cannot
@@ -13891,7 +13894,7 @@ ${DEBUG_DISTRACT ? `
             if (!SCENE.scene3d || !Q.scene3d || !renderer) return null;
             if (SCENE3D_PARAM === '0' || SCENE3D_PARAM === 'off' || scene3d.failed) return null;
             if (SCENE3D_FORCED) return SCENE3D_PARAM;
-            if (WALLPAPER_MODE || IS_TV) return null;
+            if (WALLPAPER_EMBEDDED || IS_TV) return null;
             if (gpuLoss && gpuLoss.n > 0) return null;      // in a run of lost contexts: nothing more to build
             return Q.scene3d;
         }
