@@ -310,7 +310,8 @@ definition sets its place in the tab (core 0 to 19, clouds 20, water 30, plants 
   0.91 million at `low`. The frame rate on a real GPU has not been measured (section 12).
 - Textures: 1024 px at most, the nine sets above. Mills 3 to 5 use plain colors or a 256 px mip.
 - Levels of detail: mill 1 is the hero with every part modeled. Mill 2 is medium. Mills 3 to 5 keep
-  the silhouette and sail lattice but drop small parts. Plants thin out and simplify with distance.
+  the silhouette and sails but drop small parts. Since Starlings 0.72.0 a blade's lattice and
+  cloth sail are one textured rectangle on every mill (see the README). Plants thin out and simplify with distance.
 
 ### Frame time (added after delivery, when the page ran slowly on a phone)
 
@@ -533,7 +534,7 @@ ctx.params.get('water.rippleSize');
 | Water | water | `water.reflection`, `water.rippleSize`, `water.rippleSpeed`, `water.distortion`, `water.roughness`, `water.tint`, `water.depthDarkening` |
 | Terrain | terrain | `terrain.pathVisibility`, `terrain.groundColor`, `terrain.textureScale`, `terrain.wetness`, `terrain.treeLine` |
 | Foliage | vegetation | `foliage.reedDensity`, `foliage.grassDensity`, `foliage.shrubDensity`, `foliage.height`, `foliage.colorVariation`, `foliage.translucency`, `foliage.bend` |
-| Windmills | windmills | `mills.select` (All, Mill 1 to Mill 5), `mills.bladeSpeed`, `mills.bladeAngle`, `mills.capDirection`, `mills.brightness`, `mills.detail` |
+| Windmills | windmills | `mills.select` (All, Mill 1 to Mill 5), `mills.bladeSpeed`, `mills.bladeAngle`, `mills.capDirection`, `mills.brightness`, `mills.detail`, `mills.sailLight` |
 
 The core already defines the sky colors, glow, haze, sun, ambient light, final image, wind, bank
 height, camera and tools parameters (`defineCoreParams` in `src/main.js`).
