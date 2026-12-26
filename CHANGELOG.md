@@ -9,6 +9,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-26
+
+### Changed
+
+- The Kinderdijk 3D scene is ready sooner, as a wallpaper and on the page, with the same picture to
+  the last bit. The scene starts to load and build in the first moment of the start, beside the page's own
+  shaders, where it waited for them. Its shaders are all started at once, each as soon as its part of
+  the scene exists, in the variant the first frame needs: fourteen of the largest used to be built twice,
+  the first time for nothing, and most of the rest one after the other in the first frame. The shape
+  of the land, asked for some hundred thousand times, costs less than half of what it did. On a software
+  renderer the scene is built after 5 s where it took 9, and the page is live after 11 s where it took 15.
+- A wallpaper whose address names a quality never calibrates: it starts with that quality, and with the
+  flock it names or the screen's own. The Android wallpaper names both and did not calibrate before
+  either. Battery saver and heat still cost it one quality and part of the flock.
+
 ## [0.73.0] - 2026-12-26
 
 ### Changed

@@ -283,11 +283,20 @@ three.js r188, packed without the library (they use the page's `THREE`) into one
 and `sync-public.js` and the wallpaper plugin copy the folder beside the HTML.
 
 The scene is part of the start. Where the tier the page opens on has a 3D level, the page loads that
-script once the photo is up and builds the scene behind the loading bar, a part a frame; where the device
-probe climbs to such a tier, the scene is built there, before the tier is timed. Either way the probe's
+script at once and builds the scene from the start's first step on, a part a frame, beside the page's own
+steps: working out its shapes takes the main thread, compiling shaders mostly does not. It comes on once
+the photo's frame is drawn, and fades in from it. Where the device probe climbs to such a tier, the scene
+is built there, before the tier is timed. Either way the probe's
 frames draw it, so the tier and the flock the probe settles on are what the device flies with the scene.
 A scene with a 3D backdrop keeps a probe record of its own (`starlings_quality_auto_3d`), apart from the
 photo scenes'. A later switch of tier or scene builds it between frames and crossfades to it.
+
+The scene's shaders are started as soon as the material that needs them exists (`buildShaders()` in the
+scene's `embed.js`), all at once, and waited for before the first frame. three picks a shader's variant from
+the state it is asked in, so they are built into a target, with the haze applied, with a stand-in
+environment map as large as the real one and with the ground's stored pictures taken as made. A change to
+any of that has to keep the two in step, or the first frame quietly builds every one of them again.
+To check, count the `linkProgram` calls made inside a draw: only a few small one-off passes should be left.
 
 The flock is in the scene, not laid over a picture of it. A frame is made in this order
 (`beginScene3dFrame` and `finishScene3dFrame` in `starlings_gpu.html`):
@@ -370,7 +379,8 @@ Left apart on purpose: the birds' `renderScale` and the scene's `drawScale` both
 canvas, but the scene gathers several frames into a full picture and the birds cannot.
 
 Wallpapers draw it too (since 0.73.0), the Android live wallpaper and one inside another site's page
-alike, at the level of the tier in their address or of the one their own probe settles on. In battery
+alike, at the level of the tier in their address (which is then not calibrated, see below) or of the one
+their own probe settles on. In battery
 saver or heat the live wallpaper drops a tier (`?powersave`), so one set on Medium then shows the photo.
 It is off on TV and in the iOS app (which does not ship its files), without WebGL 2, and in a run of lost
 WebGL contexts. `?scene3d=` overrides, the debug panel's SCENE row shows the level
@@ -518,7 +528,9 @@ wallpaper's URL always has both. To see a first run again, clear the site's stor
 and reload.
 
 **The wallpaper.** With `?wallpaper` the page has no controls and no frame-rate governor: its flock is
-`?birds=N`, or the screen's pretty flock. A wallpaper whose URL names neither the tier nor the flock —
+`?birds=N`, or the screen's pretty flock. One whose URL names the tier, as the Android wallpaper's always
+does, is never probed: it starts with that tier, and with the flock named, the one an earlier probe of
+that tier found, or the pretty flock. A wallpaper whose URL names neither the tier nor the flock —
 a site's background, such as unleashing.tech's `?wallpaper=1` — is sized by the probe for **two thirds
 of the device**, a third left to the page around it:
 

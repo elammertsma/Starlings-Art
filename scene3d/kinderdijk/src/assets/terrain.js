@@ -38,6 +38,9 @@ export async function create(ctx) {
   };
 
   const ground = createGroundMaterial(ctx);
+  const plain = new THREE.PlaneGeometry(1, 1); // has what the ground's mesh has: positions and normals
+  ctx.buildShader?.(ground.material, plain);
+  plain.dispose();
   const groundUnmirrored = [];
   const groundGroup = new THREE.Group();
   groundGroup.name = 'ground';
