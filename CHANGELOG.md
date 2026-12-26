@@ -9,6 +9,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-26
+
+### Added
+
+- Cloth sails on the mills of the Kinderdijk 3D scene. Each blade carries an off-white sail from
+  beside its stock to just inside the outer lath, with a hooked end near the axle, the way a
+  miller sets it; the stock and the ends of the lattice stay bare. The sunset behind a sail shines
+  through its cloth, the lattice shows as shadow in it, and a blade that passes in front of the
+  mill goes dark, because the mill then stands between it and the sky.
+- Two settings on the 3D scene panel's windmills tab: "Sail brightness" (`mills.sailBrightness`,
+  0 to 2, 0.5 as built), how bright the cloth itself is, and "Light through the sails"
+  (`mills.sailLight`, 0 to 3, 0.3 as built), how strongly the sunset shines through it.
+
+### Changed
+
+- A blade's lattice and sail are one flat rectangle with an image on it, where the laths and cross
+  bars were modeled one by one. The image is drawn when the scene is built, so there is nothing
+  more to download. The half-furled cloth on the near mill and the torn strips on the second are
+  gone with the modeled lattice.
+
 ## [0.71.0] - 2026-12-25
 
 ### Changed
@@ -857,6 +877,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.72.0]: https://github.com/elammertsma/Starlings-Art/pull/120
 [0.71.0]: https://github.com/elammertsma/Starlings-Art/pull/119
 [0.70.0]: https://github.com/elammertsma/Starlings-Art/pull/118
 [0.69.0]: https://github.com/elammertsma/Starlings-Art/pull/115

@@ -2,6 +2,7 @@
 // Body: world axes. Cap and tail: local frame, +Z is the direction the sails face, y still from the ground.
 // Sails: hub frame of CONFIG.millFrame, blade 0 along +Y, lattice toward +X, front +Z.
 import * as THREE from 'three';
+import { SAIL } from './sailcloth.js';
 
 const { PI, sin, cos, min, max, abs, pow, round } = Math;
 const clamp = (x, a, b) => min(b, max(a, x));
@@ -474,15 +475,16 @@ export function buildCapFittings(paint, s, dx) {
 }
 
 // --- Sails --------------------------------------------------------------------
-// opt: bars, bar (bar width), lath (lath width), segs (length segments), detail level flags, and the outline
-// across the sail as [near the hub, at the tip] pairs: lead and board are the two edges of the solid
-// leading board (slim: a factor on lead for each blade, no two boards are cut alike), edge the outer edge of the lattice (m from the stock), twist in degrees.
-// veil: builder for a thin panel that stands for a lattice too fine to draw, or null.
+// opt: segs (length segments), detail level flags, and the outline across the sail as
+// [near the hub, at the tip] pairs: lead and board are the two edges of the solid leading board
+// (slim: a factor on lead for each blade, no two boards are cut alike), edge the outer edge of the
+// lattice (m from the stock), twist in degrees.
+// sail: builder for the rectangle that carries the lattice and the cloth as an image.
 const STOCK = [0.055, 0.043, 0.034];
 const BOARD = [0.05, 0.04, 0.032];
 const LATH = [0.19, 0.125, 0.09]; // close to the thatch, so the lattice hanging in front of the body hardly shows
-export function buildSails(wood, paint, veil, radius, opt) {
-  const { bars, bar, lath, segs, r0 = 2.05, lead, board, slim = [1, 1, 1, 1], edge: outer, twist, hero, mid, rnd } = opt;
+export function buildSails(wood, paint, sail, radius, opt) {
+  const { segs, r0 = 2.05, lead, board, slim = [1, 1, 1, 1], edge: outer, twist, hero, rnd } = opt;
   const f = (r) => clamp((r - r0) / (radius - r0), 0, 1);
   const b1 = (r) => lerp(...board, f(r));
   const edge = (r) => lerp(...outer, f(r));
@@ -509,8 +511,8 @@ export function buildSails(wood, paint, veil, radius, opt) {
     const q0 = V(cos(q), sin(q), 0);
     wood.beam([0, 0.5, 1].map((t) => V(-sin(q) * t * radius, cos(q) * t * radius, zOff)), (t) => [lerp(0.46, 0.24, t), lerp(0.36, 0.17, t)], q0);
 
-    // Leading board with the furled cloth lashed along it: planks on the front of the stock, solid from
-    // just outside the hub to the tip.
+    // Leading board: planks on the front of the stock, solid from just outside the hub to the tip. The
+    // sailcloth stops at its trailing edge, so the stock and the board stay bare.
     const nb = hero ? 3 : 1;
     const start = 1.85;
     for (let i = 0; i < nb; i++) {
@@ -522,60 +524,22 @@ export function buildSails(wood, paint, veil, radius, opt) {
       const to = radius + (hero ? (rnd() - 0.5) * 0.12 : 0);
       wood.beam(line(at, 0.215 - 0.022 * i, from, to, segs), (t) => [w(lerp(from, to, t)), 0.045], sides(from, to, segs));
     }
-    if (hero) {
-      // The rolled cloth: an uneven bulge along the trailing edge of the board.
-      const sag = rnd() * 6;
-      const n = segs * 2;
-      wood.color = BOARD.map((x) => x * 1.1);
-      wood.beam(line((r) => b1(r) - 0.03 + 0.035 * sin(r * 1.7 + sag), 0.2, start + 0.5, radius - 0.35, n), (t) => [0.17 + 0.05 * sin(t * 23 + sag), 0.12], sides(start + 0.5, radius - 0.35, n));
-    }
 
-    // Long laths, never quite straight on the hero.
-    wood.color = LATH;
-    for (let i = bars ? 1 : 3; i <= 3; i++) {
-      wood.detail = i === 3 ? 0.05 : 0.35;
-      const from = r0 - 0.05 + (hero ? (i === 3 ? 0.6 : 0) + rnd() * 0.35 : 0);
-      const wave = rnd() * 6;
-      const bow = hero ? 0.045 : 0;
-      const w = lath * (hero ? 0.85 + 0.4 * rnd() : 1);
-      wood.beam(line((r) => lerp(b1(r), edge(r), i / 3) + bow * sin(r * 0.9 + wave), -0.05, from, radius + 0.02, segs), [w, w * 0.6], sides(from, radius, segs));
-    }
-    // Cross bars. On the hero they are hand made and worn: uneven spacing and thickness, some sprung out of
-    // line, some broken off short, some mended with a second lath.
-    for (let i = 0; i < bars; i++) {
-      const last = i === 0 || i === bars - 1;
-      const wear = hero && !last ? rnd() : 1;
-      const r = lerp(r0 + 0.05, radius - 0.04, i / (bars - 1)) + (hero && !last ? (rnd() - 0.5) * 0.15 : 0);
-      wood.detail = 0.2 + 0.75 * (((i * 7) % bars) / bars);
-      const w = bar * (hero ? 0.65 + 0.7 * rnd() : 1);
-      const tilt = hero ? (rnd() - 0.5) * 0.11 : 0;
-      let over = edge(r) + (hero ? 0.02 + rnd() * 0.07 : 0.02) - (hero && i < 2 ? (2 - i) * 0.35 : 0);
-      if (wear < 0.05) over = lerp(b1(r), over, 0.66);
-      const sprung = wear > 0.05 && wear < 0.12 ? 0.14 * (rnd() < 0.5 ? -1 : 1) : 0;
-      const half = lerp(b1(r), over, 0.5);
-      const pts = sprung ? [T(0, r, 0), T(half, r + sprung, 0), T(over, r + tilt, 0)] : [T(0, r, 0), T(over, r + tilt, 0)];
-      wood.beam(pts, [w, w * 0.62], dirR);
-      if (wear > 0.12 && wear < 0.17) wood.beam([T(b1(r), r + 0.11, 0.03), T(lerp(b1(r), over, 0.4 + 0.5 * rnd()), r + 0.15, 0.03)], [w, w * 0.6], dirR);
-      // Tatters of cloth and wider slats make the lattice of the second mill patchy.
-      if (mid && rnd() < 0.3) {
-        const a = lerp(b1(r), edge(r), rnd() * 0.6);
-        wood.beam([T(a, r, 0.03), T(min(edge(r), a + 0.5 + 0.8 * rnd()), r, 0.03)], [bar * 1.7, bar * 0.6], dirR);
-      }
-    }
-    if (veil) {
-      veil.color = LATH;
-      veil.grid(1, segs, (i, j) => {
-        const r = lerp(r0, radius, j / segs);
-        return { p: T(i ? edge(r) : b1(r), r, -0.02), u: i, v: j, k: 1 };
-      });
-    }
-    // A worn paint ring where the bare stock leaves the hub, and the thin rope that holds the sailcloth.
+    // The lattice with the sailcloth spread on it: one rectangle a blade, drawn from an image of the
+    // laths, the cross bars and the cloth (see sailcloth.js), where every bar was a beam of its own.
+    // It follows the blade's twist; u runs from the board to past the outer lath, v from hub to tip.
+    sail.detail = 0;
+    sail.color = LATH;
+    const rows = max(8, segs * 2);
+    sail.grid(1, rows, (i, j) => {
+      const r = lerp(r0 + SAIL.from, radius + SAIL.past, j / rows);
+      return { p: T(i ? lerp(b1(r), edge(r), SAIL.over) : b1(r), r, 0), u: i, v: j / rows };
+    });
+    // A worn paint ring where the bare stock leaves the hub.
     if (paint) {
       paint.detail = 0.5;
       paint.color = [0.3, 0.26, 0.21];
       paint.beam([dirR.clone().multiplyScalar(1.72).setZ(zOff), dirR.clone().multiplyScalar(1.8).setZ(zOff)], [0.465, 0.37], q0);
-      paint.color = [0.4, 0.35, 0.29];
-      paint.pole(T(b0(6) + 0.02, 6.0, 0.27), T(b1(2.6), 2.6, 0.29), 0.018, 0.018, 4);
     }
   }
 

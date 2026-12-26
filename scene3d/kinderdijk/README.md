@@ -1,7 +1,7 @@
 # Kinderdijk 3D scene
 
 The Kinderdijk sunset as a real-time 3D scene: sky and volumetric clouds, water with a mirror
-image, land, five mills with turning sails, reeds, grass and bushes in the wind. Starlings draws it
+image, land, five mills with turning cloth sails, reeds, grass and bushes in the wind. Starlings draws it
 in place of the Kinderdijk photo on the Medium, High and Ultra quality settings (see "The 3D
 backdrop" in [`docs/commands.md`](../../docs/commands.md)).
 
@@ -71,3 +71,15 @@ commit both.
 - The host's birds are mirrored in the water (`setFlock`), from the host's picture of them.
 - `setting(id, value)` reads or sets one of the panel's settings from a script.
 - Textures are WebP.
+- The mills carry cloth sails (since Starlings 0.72.0). A blade's lattice and its sail are one
+  flat rectangle with one image on it, drawn by `src/assets/windmills/sailcloth.js` when the scene
+  is built and shared by all five mills: the laths and cross bars, and over them the cloth, from
+  beside the stock to just inside the outer lath, with a hooked end near the axle. The image's
+  four channels are the shade, where the cloth is, how much light the cloth lets through there
+  (less behind a bar, a seam or the hem) and what is covered at all (the rectangle is open between
+  the bars the cloth leaves bare). The stock and its leading board are still modeled. The cloth
+  is lit from behind by the sky behind it, and a mill's own body, taken as a round tower with a
+  rounded cap, cuts that light off where it stands behind a blade (`kdMillBehind` in
+  `src/assets/windmills.js`): the scene has no shadow maps. "Light through the sails"
+  (`mills.sailLight`) on the panel's windmills tab sets its strength, and "Sail brightness"
+  (`mills.sailBrightness`) how bright the cloth's own surface is, apart from that light.
