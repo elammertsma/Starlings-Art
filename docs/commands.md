@@ -229,6 +229,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
 | `?wallpaper`, `?powersave` | The page as a wallpaper: set by the Android wallpaper engine, or by a site that has the starlings as its background (unleashing.tech's iframe uses `?wallpaper=1`). On the web it shows `© Eric Lammertsma` bottom right, linking to starlingsart.com. The settings' copy button (above the balance) copies one with the view's quality, flock and speed. See "The wallpaper" below. `?powersave` is the engine's alone. |
+| `?cover=1`, `?load=N` | From the Android wallpaper engine alone: its last picture lies over the page while it loads, so the page starts with its whole flock (as `?instant=1`), and the number of this load, which the page gives back when it is live. See "The wallpaper" below. |
 
 ### Measuring on a device
 
@@ -530,7 +531,16 @@ and reload.
 **The wallpaper.** With `?wallpaper` the page has no controls and no frame-rate governor: its flock is
 `?birds=N`, or the screen's pretty flock. One whose URL names the tier, as the Android wallpaper's always
 does, is never probed: it starts with that tier, and with the flock named, the one an earlier probe of
-that tier found, or the pretty flock. A wallpaper whose URL names neither the tier nor the flock —
+that tier found, or the pretty flock.
+
+The Android engine lays the wallpaper's last picture over the page while it loads (since 0.76.0). It
+copies the window (`PixelCopy`) each time the wallpaper goes out of view, and before a reload for battery
+saver or heat, and writes a JPEG to the app's private `no_backup/wallpaper_pictures`, one for each set of
+scene, quality, flock and size, the newest four. The page calls `StarlingsHost.live(load)` once its whole
+flock is flying (under a picture, once it has flown `COVER_FLY_MS`), and the picture fades out over it. A page
+that never calls is shown after a minute. No picture is taken before that call.
+
+A wallpaper whose URL names neither the tier nor the flock —
 a site's background, such as unleashing.tech's `?wallpaper=1` — is sized by the probe for **two thirds
 of the device**, a third left to the page around it:
 

@@ -9,6 +9,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-27
+
+### Added
+
+- The Android wallpaper shows its last picture while it loads, where it showed the photo, an empty sky
+  and then a flock growing from 250 birds. It keeps a picture each time it goes out of view, and lays it
+  over the page after a long absence, a restart of the phone, or a change of battery saver or heat. The
+  page starts under it with the whole flock, flies it for three seconds, and the picture then fades out
+  over a second. The first load with new settings has no picture yet and looks as it did.
+
 ## [0.74.1] - 2026-12-27
 
 ### Changed
@@ -917,6 +927,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.76.0]: https://github.com/elammertsma/Starlings-Art/pull/125
 [0.74.1]: https://github.com/elammertsma/Starlings-Art/pull/122
 [0.74.0]: https://github.com/elammertsma/Starlings-Art/pull/121
 [0.73.0]: https://github.com/elammertsma/Starlings-Art/pull/121
