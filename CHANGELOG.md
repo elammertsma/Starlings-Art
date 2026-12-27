@@ -14,17 +14,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 ### Added
 
 - The Waddenzee has a 3D scene, drawn in place of its photo on Medium, High and Ultra, as Kinderdijk's
-  is: the sunset sky with moving clouds over a tidal flat of wet sand, a creek, a pool and glittering
-  puddles, with worm casts in the foreground. The water mirrors the sky and the birds that fly low
-  over it. Low keeps the photo. The sky is the Kinderdijk scene's own, with other values on the same
-  settings and no new sky code. The flat is one sheet of about ten thousand triangles drawn in one
-  call, with no mirror pass: it asks the sky directly what it looks like in the mirrored direction.
-  Each level draws at the same picture size and cloud settings as Kinderdijk's level of that name,
-  and draws far less: 5 to 7 draw calls and 10 thousand triangles at every level, against 95 to 151
-  calls and 106 to 396 thousand triangles. On a software renderer a frame takes 0.59, 0.61 and 0.72
-  of the time of Kinderdijk's at its three levels; it has not been timed on a phone. Its source is `scene3d/waddenzee/`, built by
-  `npm run build:scene3d` beside Kinderdijk's into `assets/scene3d/waddenzee3d.js` (183 KB, 81 KB
-  zipped, no textures to download). `?debug` opens its settings panel as it does Kinderdijk's.
+  is: the sunset sky with moving clouds over a tidal flat with a pool, a creek, wet sand that glints
+  and dry sand with clods and worm casts. Low keeps the photo. Standing water is a mirror of the low
+  sky with faint wind ripples, and of the birds that fly low over it. Sand mirrors the sky only where
+  it is wet, most beside the water, and not at all where it is dry. A sea haze stands on the horizon
+  over a thin strip of far shore. The sky is the Kinderdijk scene's own, with other values on the
+  same settings and no new sky code. The flat is one sheet of about ten thousand triangles drawn in
+  one call, with no mirror pass: it asks the sky directly what it looks like in the mirrored
+  direction. Each level draws at the same picture size and cloud settings as Kinderdijk's level of
+  that name, and draws far less: 6 to 8 draw calls and 10 thousand triangles at every level, against
+  95 to 151 calls and 106 to 396 thousand triangles. On a software renderer a frame takes 0.75, 0.75
+  and 0.87 of the time of Kinderdijk's at its three levels; it has not been timed on a phone. Its
+  source is `scene3d/waddenzee/`, built by `npm run build:scene3d` beside Kinderdijk's into
+  `assets/scene3d/waddenzee3d.js` (192 KB, 84 KB zipped, no textures to download). `?debug` opens
+  its settings panel as it does Kinderdijk's.
+- A red limit in the 3D scene's final pass ("Red limit" on the Lighting tab): the most that red may
+  stand out over green and blue. Reds above it are pressed toward it by raising green, and blue half
+  as far, so scarlet turns to coral without darkening. The Waddenzee scene sets it to 0.68, read off
+  its photo; the Kinderdijk scene leaves it off and its picture is unchanged.
+
 ## [0.76.0] - 2026-12-27
 
 ### Added
