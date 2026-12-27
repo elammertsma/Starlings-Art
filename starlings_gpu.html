@@ -2377,7 +2377,13 @@
         // larger than the flight box is tall, so a large flock starts more tightly packed than it
         // flies and spreads out over its first seconds. Moving the bird slider still grows and
         // shrinks the flock at its usual pace.
-        const INSTANT_FLOCK = STARLINGS_PARAMS.has('instant') && STARLINGS_PARAMS.get('instant') !== '0';
+        // ?cover=1, from the Android wallpaper: its last picture lies over the page while it loads,
+        // so nobody sees the flock begin. It starts whole too, and has COVER_FLY_MS to spread out
+        // before the page says it is live (see tellHostLive) and the picture fades out over it.
+        const COVERED_START = WALLPAPER_MODE && STARLINGS_PARAMS.get('cover') === '1';
+        const COVER_FLY_MS = 3000;
+        const INSTANT_FLOCK = COVERED_START ||
+            (STARLINGS_PARAMS.has('instant') && STARLINGS_PARAMS.get('instant') !== '0');
         // While it grows, a cold start is tuned as the flock it is growing into: the count-tuned
         // values (bird size, neighbor radii, speed, turbulence - see updateDynamicParameters) come
         // from its target, not from the birds it has so far, until it reaches that target and the
@@ -12823,7 +12829,7 @@ ${DEBUG_DISTRACT ? `
             p.set('birds', String(Math.round(userBirdCount)));
             if (speedMultiplier !== 1) p.set('speed', String(speedMultiplier)); // never paused
             if (secretMode) p.set('mp', '1');
-            const own = ['wallpaper', 'scene', 'quality', 'birds', 'speed', 'mp', 'wallpaperSupported', 'tv', 'powersave'];
+            const own = ['wallpaper', 'scene', 'quality', 'birds', 'speed', 'mp', 'wallpaperSupported', 'tv', 'powersave', 'cover', 'load'];
             for (const [k, v] of STARLINGS_PARAMS) if (!own.includes(k)) p.append(k, v);
             return url.href;
         }
@@ -13051,6 +13057,21 @@ ${DEBUG_DISTRACT ? `
         let startRevealEdge = REVEAL_DONE;
         let startRevealBand = 1.0;
         let startRevealClock = 0; // seconds of the reveal drawn so far
+        // The Android wallpaper engine is told once when the page is live: the whole flock flying,
+        // and under a picture (COVERED_START) for as long as it takes to spread out. The engine
+        // then takes the picture away, and from then on may keep a new one. ?load= is its number
+        // for this load, which goes back with it.
+        let hostToTell = WALLPAPER_MODE && window.StarlingsHost ? window.StarlingsHost : null;
+        let hostFlownMs = 0;
+        function tellHostLive(frameDelta) {
+            if (window.isMovingState) return;   // still growing
+            hostFlownMs += frameDelta;
+            if (hostFlownMs < (COVERED_START ? COVER_FLY_MS : 0)) return;
+            const host = hostToTell;
+            hostToTell = null;
+            try { host.live(parseInt(STARLINGS_PARAMS.get('load'), 10) || 0); }
+            catch (e) { console.warn('The wallpaper engine did not take the word that the page is live.', e); }
+        }
         let goLiveFadeMs = -1;    // >= 0 from a go-live to the next frame: how long its bar takes to go
         let predatorFactor = 0.0; // Faded version of predatorActive
         function animate(ts) {
@@ -13423,6 +13444,7 @@ ${DEBUG_DISTRACT ? `
                 const lead = flying ? Math.max(-PHYSICS_STEP, Math.min(PHYSICS_STEP,
                                                   physicsAccumulator + frameTs - now)) : 0;
                 renderFrame(now, frameDelta, null, lead * TIME_SCALE / (1000 / 60));
+                if (hostToTell && smoothActiveBoids > 0 && now >= birdFadeInAfter) tellHostLive(frameDelta);
                 // A quality switch's crossfade: the old tier's last frame, fading out over this one.
                 if (qualityFadeStart >= 0) drawQualityFade();
                 // A restart (the page hidden for hours - see resetSimulationState) goes live on the
