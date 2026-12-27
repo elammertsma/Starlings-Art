@@ -124,7 +124,7 @@ export async function create(host) {
   const camera = new THREE.PerspectiveCamera(CAMERA.fovY, FRAME.aspect, CAMERA.near, CAMERA.far);
   camera.rotation.order = 'YXZ';
 
-  const post = createPost(renderer, params, { skyMask: true });
+  const post = createPost(renderer, params, { skyMask: true, redLimit: 'light.redLimit' });
   // Pictures that are still being read in (the flat's layout): the first frame waits for them.
   const pending = [];
 
@@ -693,6 +693,7 @@ function defineCoreParams(ctx) {
   P({ id: 'light.exposure', tab: 'Lighting', group: 'Final image', label: 'Exposure', min: 0.1, max: 4, step: 0.01, value: POST.exposure });
   P({ id: 'light.contrast', tab: 'Lighting', group: 'Final image', label: 'Contrast', min: 0.5, max: 1.8, step: 0.01, value: POST.contrast });
   P({ id: 'light.saturation', tab: 'Lighting', group: 'Final image', label: 'Saturation', min: 0, max: 2, step: 0.01, value: POST.saturation });
+  P({ id: 'light.redLimit', tab: 'Lighting', group: 'Final image', label: 'Red limit (1 = none, lower = less red)', min: 0, max: 1, step: 0.01, value: POST.redLimit });
   P({ id: 'light.bloom', tab: 'Lighting', group: 'Final image', label: 'Bloom', min: 0, max: 1.5, step: 0.01, value: POST.bloom });
   P({ id: 'light.bloomThreshold', tab: 'Lighting', group: 'Final image', label: 'Bloom threshold', min: 0.1, max: 4, step: 0.01, value: POST.bloomThreshold });
   P({ id: 'light.glare', tab: 'Lighting', group: 'Final image', label: 'Lens glare', min: 0, max: 0.2, step: 0.002, value: POST.glare });

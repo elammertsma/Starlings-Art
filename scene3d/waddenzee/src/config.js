@@ -92,6 +92,7 @@ export const POST = {
   exposure: 1.2,
   contrast: 1.08,
   saturation: 1.14,
+  redLimit: 0.68, // the most red may stand out over green and blue (1 = no limit); see core/post.js
   bloom: 0,
   bloomThreshold: 0.6,
   glare: 0.03, // share of all light scattered into a soft halo by the lens
@@ -110,14 +111,13 @@ export const POST = {
 //   bicubic  the clouds are read smoothly in the middle of a pool's mirror image, as the sky itself reads them
 //   aniso    how sharp the sand's detail stays at a flat angle (anisotropic filtering, at most)
 //   detail   the size of the sand's stored pictures, pixels a side
-//   fine     a second, finer layer of ripple marks and grains close by
 //   wind     ruffled patches travel over the pools with the gusts
 //   stand    worm casts and shells stand up from the sand: how many steps toward the eye a pixel
 //            looks for one that hides it (0: they lie flat)
 export const QUALITY = {
-  low: { name: 'low', pixelRatio: 1.0, drawScale: 0.5, cloudScale: 0.2, cloudSteps: 28, cloudEvery: 4, cloudCell: 2, msaa: 2, msaaFull: 0, bloom: true, flat: { taps: 1, bicubic: false, aniso: 2, detail: 256, fine: false, wind: false, stand: 0 } },
-  medium: { name: 'medium', pixelRatio: 1.0, drawScale: 0.6, cloudScale: 0.35, cloudSteps: 48, cloudEvery: 2, cloudCell: 4, msaa: 2, msaaFull: 2, bloom: true, flat: { taps: 3, bicubic: false, aniso: 4, detail: 512, fine: true, wind: true, stand: 2 } },
-  high: { name: 'high', pixelRatio: 1.5, drawScale: 0.7, cloudScale: 0.5, cloudSteps: 72, cloudEvery: 1, cloudCell: 4, msaa: 2, msaaFull: 4, bloom: true, flat: { taps: 5, bicubic: true, aniso: 8, detail: 512, fine: true, wind: true, stand: 4 } },
+  low: { name: 'low', pixelRatio: 1.0, drawScale: 0.5, cloudScale: 0.2, cloudSteps: 28, cloudEvery: 4, cloudCell: 2, msaa: 2, msaaFull: 0, bloom: true, flat: { taps: 1, bicubic: false, aniso: 2, detail: 256, wind: false, stand: 2 } },
+  medium: { name: 'medium', pixelRatio: 1.0, drawScale: 0.6, cloudScale: 0.35, cloudSteps: 48, cloudEvery: 2, cloudCell: 4, msaa: 2, msaaFull: 2, bloom: true, flat: { taps: 3, bicubic: false, aniso: 4, detail: 512, wind: true, stand: 3 } },
+  high: { name: 'high', pixelRatio: 1.5, drawScale: 0.7, cloudScale: 0.5, cloudSteps: 72, cloudEvery: 1, cloudCell: 4, msaa: 2, msaaFull: 4, bloom: true, flat: { taps: 5, bicubic: true, aniso: 8, detail: 512, wind: true, stand: 4 } },
 };
 
 export const SEED = 20261227;

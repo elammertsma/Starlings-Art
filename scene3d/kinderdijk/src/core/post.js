@@ -56,6 +56,7 @@ uniform sampler2D tBloom;
 uniform float uExposure;
 uniform float uContrast;
 uniform float uSaturation;
+uniform float uRedLimit;
 uniform float uGlare;
 uniform float uHalo; // 1 when the bloom and glare image is in use
 uniform float uSharp; // how much of the detail that gathering frames softened is put back
@@ -147,6 +148,20 @@ void main() {
   c = clamp(c, 0.0, 1.0);
   // Linear to sRGB.
   c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+  if (uRedLimit < 0.999) {
+    // Red limit: the most that red may stand out over green and blue, as a share of the red itself
+    // (1: pure red is allowed, 0.6: red at most 2.5 times the stronger of the two). Colors well under
+    // the limit pass unchanged, and above its knee they are pressed toward it, so reds keep their
+    // order: the reddest stays the reddest. Red is left alone and green is raised, blue half as
+    // far, which turns scarlet toward orange and coral without darkening it or turning it pink.
+    float over = (c.r - max(c.g, c.b)) / max(c.r, 1e-4);
+    float knee = 0.6 * uRedLimit;
+    if (over > knee) {
+      float room = max(uRedLimit - knee, 1e-4);
+      float pressed = knee + room * (1.0 - exp(-(over - knee) / room));
+      c.gb = c.r - (c.r - c.gb) * vec2(pressed / over, 0.5 + 0.5 * pressed / over);
+    }
+  }
   // Film grain, nearly even over all tones (as measured in the photo's dark and bright sky): per
   // pixel, plus a coarser mottle a few pixels wide.
   float n = hash(gl_FragCoord.xy + uSeed * 91.7) + hash(gl_FragCoord.yx * 1.37 + uSeed * 13.1) - 1.0;
@@ -186,6 +201,7 @@ export function createPost(renderer, params, more = {}) {
     uExposure: { value: 1 },
     uContrast: { value: 1 },
     uSaturation: { value: 1 },
+    uRedLimit: { value: 1 },
     uGlare: { value: 0 },
     uHalo: { value: 0 },
     uSharp: { value: 0 },
@@ -267,6 +283,7 @@ export function createPost(renderer, params, more = {}) {
     u.uExposure.value = params.get('light.exposure');
     u.uContrast.value = params.get('light.contrast');
     u.uSaturation.value = params.get('light.saturation');
+    u.uRedLimit.value = more.redLimit ? params.get(more.redLimit) : 1;
     u.uVignette.value = params.get('light.vignette');
     u.uGrain.value = params.get('light.grain');
     u.uGrainColor.value = params.get('light.grainColor');

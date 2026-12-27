@@ -14,40 +14,51 @@
 // The far shore is a strip of land along the horizon, the one thing that stands above the flat.
 import LAYOUT_PNG from './flat/layout.png';
 import { bakeDetail } from './flat/detail.js';
-import { FLAT_VERT, flatFrag, SHORE_VERT, SHORE_FRAG } from './flat/shaders.js';
+import { FLAT_VERT, flatFrag, SHORE_VERT, SHORE_FRAG, VEIL_VERT, VEIL_FRAG } from './flat/shaders.js';
 
 const DEFAULTS = {
   level: 0.0, // m, against the map's own water's edge
   relief: 0.03, // m between the map's driest and wettest
-  film: 0.1, // the map's wetness from which sand shines (at 0.54 the water stands level with it)
-  filmRough: 0.1,
-  filmTilt: 0.03,
-  waterRough: 0.028,
-  glitter: 0.6,
-  glitterSize: 1.3, // pixels
-  filmGloss: 0.65,
-  flecks: 0.15,
+  reach: 0.017, // m over the water up to which sand stays wet
+  filmRough: 0.02,
+  filmGloss: 0.45,
+  waterRough: 0.006,
+  wetDark: 0.6, // soaked sand against dry
+  lightRelief: 0.5,
+  mottle: 0.25,
+  grain: 0.2,
+  shells: 0.5,
+  dimples: 0.004, // m
+  hollows: 0.007, // m
+  flecks: 0.12,
   fleckHeight: 0.008, // m
   outside: 0.18, // wetness where the map does not reach
-  farWet: 0.45, // how much of the map's wetness counts far off
+  farWet: 0.0, // far off: wetter than the map says
+  farPools: 0.55, // far off: broken up into pools and bars
   hummockSize: 3.2, // m, width of the hummock picture
   hummockHeight: 0.007, // m
   rippleSize: 1.5, // m, width of the ripple picture (18 marks)
-  rippleHeight: 0.005, // m
-  rippleFine: 0.004, // m, the finer layer
+  rippleHeight: 0.0012, // m
+  rippleFine: 0.001, // m, the finer layer
   rippleTurn: 32, // degrees
-  castSize: 1.0, // m, width of the lumps picture
-  castHeight: 0.028, // m
-  castDark: 0.22,
+  castSize: 2.4, // m, width of the lumps picture
+  castHeight: 0.05, // m
+  castDark: 0.2,
   casts: 1,
-  waveSize: 0.9, // m, width of the wave picture
-  waveSteep: 0.16,
-  drainedGloss: 0.12,
-  drainedRough: 0.4,
-  sand: [0.14, 0.165, 0.18],
+  waveSize: 0.6, // m, width of the wave picture
+  waveSteep: 0.06,
+  sand: [0.15, 0.122, 0.128],
   skyLight: 0.52,
-  shoreHeight: 4.5, // m
-  shoreColor: [0.05, 0.045, 0.06],
+  shoreHeight: 7, // m
+  tint: [0.86, 0.78, 0.9],
+  bed: [0.025, 0.025, 0.05],
+  glints: 0.6,
+  dampGloss: 0.32,
+  dampRough: 0.035,
+  veil: 0.6,
+  veilHeight: 200, // m, at the far shore's distance
+  veilColor: [0.2, 0.125, 0.15],
+  shoreColor: [0.06, 0.045, 0.06],
 };
 
 export async function create(ctx) {
@@ -123,8 +134,16 @@ export async function create(ctx) {
     uSand: { value: new THREE.Color() },
     uFleck: { value: new THREE.Vector2() },
     uFilm: { value: new THREE.Vector4() },
-    uSpark: { value: new THREE.Vector2() },
-    uFar: { value: 1 },
+    uFar: { value: new THREE.Vector2() },
+    uMottle: { value: new THREE.Vector4() },
+    uGlowDir: { value: new THREE.Vector3(0, 1, 0) },
+    uBed: { value: new THREE.Color() },
+    uVeil: { value: new THREE.Vector2() },
+    uVeilFar: { value: 2300 },
+    uVeilColor: { value: new THREE.Color() },
+    uGlints: { value: 0 },
+    uTint: { value: new THREE.Color() },
+    uDamp: { value: new THREE.Vector2() },
     uSkyLight: { value: new THREE.Color() },
     uShoreHeight: { value: DEFAULTS.shoreHeight },
     uShoreColor: { value: new THREE.Color(...DEFAULTS.shoreColor) },
@@ -132,7 +151,7 @@ export async function create(ctx) {
 
   const materials = new Map();
   function materialFor(q) {
-    const key = `${q.taps}|${q.bicubic}|${q.fine}|${q.wind}|${q.stand}`;
+    const key = `${q.taps}|${q.bicubic}|${q.wind}|${q.stand}`;
     let m = materials.get(key);
     if (!m) {
       m = new THREE.ShaderMaterial({ name: `waddenzee flat ${key}`, uniforms: u, vertexShader: FLAT_VERT, fragmentShader: flatFrag(q), toneMapped: false });
@@ -200,6 +219,29 @@ export async function create(ctx) {
   shore.frustumCulled = false;
   scene.add(shore);
 
+  // --- The sea haze --------------------------------------------------------------------
+  // A ring of veil just in front of the far shore, drawn over the sky and the shore. It writes no
+  // depth: to the host it is open sky, and the birds fly in front of it.
+  const VSEG = 96;
+  const veilPos = new Float32Array((VSEG + 1) * 2 * 3);
+  const veilIdx = [];
+  for (let i = 0; i <= VSEG; i++) {
+    const a = (i / VSEG) * Math.PI * 2;
+    const x = cam.position[0] + Math.sin(a) * u.uVeilFar.value;
+    const z = cam.position[2] + Math.cos(a) * u.uVeilFar.value;
+    veilPos.set([x, 0, z, x, 1, z], i * 6);
+    if (i < VSEG) veilIdx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
+  }
+  const veilGeo = new THREE.BufferGeometry();
+  veilGeo.setAttribute('position', new THREE.BufferAttribute(veilPos, 3));
+  veilGeo.setIndex(veilIdx);
+  const veilMat = new THREE.ShaderMaterial({ name: 'waddenzee sea haze', uniforms: u, vertexShader: VEIL_VERT, fragmentShader: VEIL_FRAG, side: THREE.DoubleSide, transparent: true, depthWrite: false, toneMapped: false });
+  const veilMesh = new THREE.Mesh(veilGeo, veilMat);
+  veilMesh.name = 'sea haze';
+  veilMesh.frustumCulled = false;
+  veilMesh.renderOrder = 5;
+  scene.add(veilMesh);
+
   // --- Settings -----------------------------------------------------------------------
   const T = (def) => params.define({ tab: 'Terrain', ...def });
   const W = (def) => params.define({ tab: 'Water', ...def });
@@ -209,22 +251,36 @@ export async function create(ctx) {
     u.uHummock.value.set(g('flat.hummockSize'), g('flat.hummockHeight'), 0, 0);
     u.uRipple.value.set(g('flat.rippleSize'), g('flat.rippleHeight'), g('flat.rippleFine'), g('flat.rippleTurn') * DEG);
     u.uLumps.value.set(g('flat.castSize'), g('flat.castHeight'), g('flat.castDark'), g('flat.casts'));
-    u.uWater.value.set(g('water.level'), g('flat.relief'), g('water.film'), g('flat.outside'));
-    u.uWave.value.set(g('water.waveSize'), g('water.waveSteep'), g('flat.drainedGloss'), g('flat.drainedRough'));
+    u.uWater.value.set(g('water.level'), g('flat.relief'), g('water.reach'), g('flat.outside'));
+    u.uWave.value.set(g('water.waveSize'), g('water.waveSteep'), g('flat.lightRelief'), g('flat.wetDark'));
     u.uSand.value.setRGB(...g('flat.sand'));
     u.uFleck.value.set(g('flat.flecks'), g('flat.fleckHeight'));
-    u.uFar.value = g('flat.farWet');
-    u.uSpark.value.set(g('water.glitter'), g('water.glitterSize'));
-    u.uFilm.value.set(g('water.filmRough'), g('water.filmGloss'), g('water.filmTilt'), g('water.rough'));
+    u.uFar.value.set(g('flat.farWet'), g('flat.farPools'));
+    u.uMottle.value.set(g('flat.mottle'), g('flat.grain'), g('flat.shells'), g('flat.hollows'));
+    u.uFilm.value.set(g('water.filmRough'), g('water.filmGloss'), g('flat.dimples'), g('water.rough'));
+    u.uBed.value.setRGB(...g('water.bed'));
+    u.uGlints.value = g('water.glints');
+    u.uTint.value.setRGB(...g('water.tint'));
+    u.uDamp.value.set(g('flat.dampGloss'), g('flat.dampRough'));
+    u.uVeil.value.set(g('flat.veil'), g('flat.veilHeight') / u.uVeilFar.value);
+    u.uVeilColor.value.setRGB(...g('flat.veilColor'));
     u.uShoreHeight.value = g('flat.shoreHeight');
     u.uShoreColor.value.setRGB(...g('flat.shoreColor'));
   };
   T({ id: 'flat.sand', group: 'Sand', label: 'Sand color (dry)', type: 'color', value: [...D.sand], onChange: sync });
   T({ id: 'flat.skyLight', group: 'Sand', label: 'Sky light on the sand', min: 0, max: 4, step: 0.01, value: D.skyLight });
-  T({ id: 'flat.drainedGloss', group: 'Sand', label: 'Sheen of drained sand', min: 0, max: 1, step: 0.01, value: D.drainedGloss, onChange: sync });
-  T({ id: 'flat.drainedRough', group: 'Sand', label: 'Roughness of drained sand', min: 0.01, max: 0.5, step: 0.005, value: D.drainedRough, onChange: sync });
+  T({ id: 'flat.wetDark', group: 'Sand', label: 'Soaked sand against dry (1 = as light)', min: 0.2, max: 1, step: 0.01, value: D.wetDark, onChange: sync });
+  T({ id: 'flat.lightRelief', group: 'Sand', label: 'Low light models the relief', min: 0, max: 1, step: 0.01, value: D.lightRelief, onChange: sync });
+  T({ id: 'flat.dampGloss', group: 'Sand', label: 'Shine of damp sand', min: 0, max: 0.6, step: 0.01, value: D.dampGloss, onChange: sync });
+  T({ id: 'flat.dampRough', group: 'Sand', label: 'Roughness of damp sand', min: 0.02, max: 0.35, step: 0.005, value: D.dampRough, onChange: sync });
+  T({ id: 'flat.mottle', group: 'Sand', label: 'Patches of lighter and darker sand', min: 0, max: 1.5, step: 0.01, value: D.mottle, onChange: sync });
+  T({ id: 'flat.grain', group: 'Sand', label: 'Grain', min: 0, max: 1.5, step: 0.01, value: D.grain, onChange: sync });
+  T({ id: 'flat.shells', group: 'Sand', label: 'Bits of shell', min: 0, max: 1, step: 0.01, value: D.shells, onChange: sync });
   T({ id: 'flat.relief', group: 'Lay of the land', label: 'Relief (banks to pools)', unit: 'm', min: 0.01, max: 0.2, step: 0.002, value: D.relief, onChange: sync });
-  T({ id: 'flat.farWet', group: 'Lay of the land', label: 'Wetness far off', min: 0, max: 1, step: 0.01, value: D.farWet, onChange: sync });
+  T({ id: 'flat.farWet', group: 'Lay of the land', label: 'Far off: wetter than the photo', min: -0.5, max: 0.5, step: 0.01, value: D.farWet, onChange: sync });
+  T({ id: 'flat.farPools', group: 'Lay of the land', label: 'Far off: pools and bars', min: 0, max: 1, step: 0.01, value: D.farPools, onChange: sync });
+  T({ id: 'flat.hollows', group: 'Lay of the land', label: 'Hollows that hold the last water: depth', unit: 'm', min: 0, max: 0.03, step: 0.0005, value: D.hollows, onChange: sync });
+  T({ id: 'flat.dimples', group: 'Lay of the land', label: 'Dimples a hand wide: height', unit: 'm', min: 0, max: 0.02, step: 0.0005, value: D.dimples, onChange: sync });
   T({ id: 'flat.outside', group: 'Lay of the land', label: 'Wetness beyond the photo', min: 0, max: 1, step: 0.01, value: D.outside, onChange: sync });
   T({ id: 'flat.hummockHeight', group: 'Lay of the land', label: 'Swells and puddles: height', unit: 'm', min: 0, max: 0.08, step: 0.001, value: D.hummockHeight, onChange: sync });
   T({ id: 'flat.hummockSize', group: 'Lay of the land', label: 'Swells and puddles: size', unit: 'm', min: 0.8, max: 12, step: 0.1, value: D.hummockSize, onChange: sync });
@@ -240,14 +296,17 @@ export async function create(ctx) {
   T({ id: 'flat.castDark', group: 'Worm casts and shells', label: 'Darkness (1 = as the sand)', min: 0.1, max: 1, step: 0.01, value: D.castDark, onChange: sync });
   T({ id: 'flat.shoreHeight', group: 'Far shore', label: 'Height', unit: 'm', min: 0, max: 40, step: 0.5, value: D.shoreHeight, onChange: sync });
   T({ id: 'flat.shoreColor', group: 'Far shore', label: 'Color', type: 'color', value: [...D.shoreColor], onChange: sync });
+  T({ id: 'flat.veil', group: 'Sea haze on the horizon', label: 'Thickness', min: 0, max: 1, step: 0.01, value: D.veil, onChange: sync });
+  T({ id: 'flat.veilHeight', group: 'Sea haze on the horizon', label: 'Height', unit: 'm', min: 10, max: 400, step: 5, value: D.veilHeight, onChange: sync });
+  T({ id: 'flat.veilColor', group: 'Sea haze on the horizon', label: 'Color', type: 'color', value: [...D.veilColor], onChange: sync });
+  W({ id: 'water.tint', group: 'Tide', label: 'Tint of the mirror image', type: 'color', value: [...D.tint], onChange: sync });
+  W({ id: 'water.bed', group: 'Tide', label: 'Light out of shallow water', type: 'color', value: [...D.bed], onChange: sync });
+  W({ id: 'water.glints', group: 'Tide', label: 'Glints on wet sand', min: 0, max: 1, step: 0.01, value: D.glints, onChange: sync });
   W({ id: 'water.level', group: 'Tide', label: 'Water level', unit: 'm', min: -0.05, max: 0.08, step: 0.001, value: D.level, onChange: sync });
-  W({ id: 'water.film', group: 'Tide', label: 'Sand shines from wetness', min: 0, max: 0.6, step: 0.01, value: D.film, onChange: sync });
-  W({ id: 'water.filmTilt', group: 'Tide', label: 'Thin water lies uneven', min: 0, max: 0.4, step: 0.005, value: D.filmTilt, onChange: sync });
-  W({ id: 'water.glitter', group: 'Tide', label: 'Glitter of half-drained sand', min: 0, max: 1, step: 0.01, value: D.glitter, onChange: sync });
-  W({ id: 'water.glitterSize', group: 'Tide', label: 'Glitter: size', unit: 'px', min: 1, max: 8, step: 0.1, value: D.glitterSize, onChange: sync });
-  W({ id: 'water.rough', group: 'Wind ripples', label: 'Wrinkles too small to see', min: 0, max: 0.3, step: 0.005, value: D.waterRough, onChange: sync });
-  W({ id: 'water.filmRough', group: 'Tide', label: 'Roughness of wet sand', min: 0.01, max: 0.5, step: 0.005, value: D.filmRough, onChange: sync });
-  W({ id: 'water.filmGloss', group: 'Tide', label: 'Mirror of wet sand', min: 0, max: 1, step: 0.01, value: D.filmGloss, onChange: sync });
+  W({ id: 'water.reach', group: 'Tide', label: 'Sand stays wet up to this height over the water', unit: 'm', min: 0.001, max: 0.04, step: 0.001, value: D.reach, onChange: sync });
+  W({ id: 'water.filmGloss', group: 'Tide', label: 'Mirror of soaked sand', min: 0, max: 1, step: 0.01, value: D.filmGloss, onChange: sync });
+  W({ id: 'water.filmRough', group: 'Tide', label: 'Roughness of wet sand', min: 0.005, max: 0.3, step: 0.005, value: D.filmRough, onChange: sync });
+  W({ id: 'water.rough', group: 'Wind ripples', label: 'Wrinkles too small to see', min: 0, max: 0.1, step: 0.001, value: D.waterRough, onChange: sync });
   W({ id: 'water.waveSteep', group: 'Wind ripples', label: 'Steepness', min: 0, max: 0.4, step: 0.005, value: D.waveSteep, onChange: sync });
   W({ id: 'water.waveSize', group: 'Wind ripples', label: 'Size', unit: 'm', min: 0.2, max: 4, step: 0.02, value: D.waveSize, onChange: sync });
   sync();
@@ -266,6 +325,10 @@ export async function create(ctx) {
       const o = shared.uSkyHorizon.value;
       const f = shared.uFillLight.value;
       const k = shared.uAmbient.value * g('flat.skyLight');
+      // The bright sky stands low over the horizon where the sun went down.
+      const sun = shared.uSunDir.value;
+      const flatLen = Math.hypot(sun.x, sun.z) || 1;
+      u.uGlowDir.value.set((sun.x / flatLen) * 0.9903, 0.1392, (sun.z / flatLen) * 0.9903);
       u.uSkyLight.value.setRGB((f.r + z.r + 0.3 * m.r + 0.2 * o.r) * k, (f.g + z.g + 0.3 * m.g + 0.2 * o.g) * k, (f.b + z.b + 0.3 * m.b + 0.2 * o.b) * k);
     },
     prerender() {
@@ -278,7 +341,9 @@ export async function create(ctx) {
       bake();
     },
     dispose() {
-      scene.remove(mesh, shore);
+      scene.remove(mesh, shore, veilMesh);
+      veilGeo.dispose();
+      veilMat.dispose();
       geometry.dispose();
       shoreGeo.dispose();
       shoreMat.dispose();
