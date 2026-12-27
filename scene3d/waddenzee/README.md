@@ -32,11 +32,12 @@ the scene, which is most of why it costs less than Kinderdijk.
 The layout map says how wet each place is, in the photo's own perspective (sideways over forward,
 eye height over forward), so the pool and the sandbanks lie where the photo has them. Wetness is
 read as height over the water, and the small relief (swells, dimples, ripple marks, clods) is added
-to it. What lies under the water level is standing water: a mirror of the low sky, tilted a little
-by faint wind ripples, with a clean edge one pixel wide. What lies above it is sand, lit by the sky
-and by the glow low ahead, which puts the near side of every clod in shade. Sand mirrors the sky
-only as far as it is wet: soaked sand at the water's edge nearly as the water does, damp sand
-farther off a little, dry sand not at all. A few things are drawn as the photo shows them and not
+to it. Water and sand are one surface with one measure, how wet it is: under the water level
+and at its edge it is soaked, a finger's width higher it is dry. Soaked, it is a mirror of the low
+sky, tilted a little by faint wind ripples, with the bed's own light under it. As it dries the
+mirror fades, the sand's own color comes up and its relief shows, lit by the sky and by the glow low
+ahead, which puts the near side of every clod in shade. So there is no shoreline to draw: sand
+beside the water mirrors as the water does, damp sand farther off a little, dry sand not at all. A few things are drawn as the photo shows them and not
 left to the map, which is too blurred for them: the creek is a line, the wet margins carry glints a
 pixel wide, and far off the water is broken into thin bars. Those are laid out in the map's space,
 or per pixel, so they keep their size in the picture at any distance.
@@ -61,8 +62,8 @@ gusts on the pools (medium and high), and how many steps a pixel looks for a sta
 (2, 3, 4). The sand's detail itself is the same at every level.
 
 The whole scene is 6 to 8 draw calls and about ten thousand triangles at every level. On a software
-renderer at 800 x 450 a frame took 88, 125 and 259 ms at low, medium and high, against 118, 166 and
-297 ms for Kinderdijk. That only compares the cost of filling pixels; it is not timed on a phone.
+renderer at 800 x 450 a frame took 85, 136 and 285 ms at low, medium and high, against 120, 185 and
+337 ms for Kinderdijk. That only compares the cost of filling pixels; it is not timed on a phone.
 
 ## Building
 

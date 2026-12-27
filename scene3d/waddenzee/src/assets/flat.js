@@ -19,10 +19,9 @@ import { FLAT_VERT, flatFrag, SHORE_VERT, SHORE_FRAG, VEIL_VERT, VEIL_FRAG } fro
 const DEFAULTS = {
   level: 0.0, // m, against the map's own water's edge
   relief: 0.03, // m between the map's driest and wettest
-  reach: 0.017, // m over the water up to which sand stays wet
-  filmRough: 0.02,
-  filmGloss: 0.45,
-  waterRough: 0.006,
+  reach: 0.024, // m over the water up to which sand stays wet
+  filmRough: 0.012,
+  filmGloss: 1.0,
   wetDark: 0.6, // soaked sand against dry
   lightRelief: 0.5,
   mottle: 0.25,
@@ -257,7 +256,7 @@ export async function create(ctx) {
     u.uFleck.value.set(g('flat.flecks'), g('flat.fleckHeight'));
     u.uFar.value.set(g('flat.farWet'), g('flat.farPools'));
     u.uMottle.value.set(g('flat.mottle'), g('flat.grain'), g('flat.shells'), g('flat.hollows'));
-    u.uFilm.value.set(g('water.filmRough'), g('water.filmGloss'), g('flat.dimples'), g('water.rough'));
+    u.uFilm.value.set(g('water.filmRough'), g('water.filmGloss'), g('flat.dimples'), 0);
     u.uBed.value.setRGB(...g('water.bed'));
     u.uGlints.value = g('water.glints');
     u.uTint.value.setRGB(...g('water.tint'));
@@ -304,9 +303,8 @@ export async function create(ctx) {
   W({ id: 'water.glints', group: 'Tide', label: 'Glints on wet sand', min: 0, max: 1, step: 0.01, value: D.glints, onChange: sync });
   W({ id: 'water.level', group: 'Tide', label: 'Water level', unit: 'm', min: -0.05, max: 0.08, step: 0.001, value: D.level, onChange: sync });
   W({ id: 'water.reach', group: 'Tide', label: 'Sand stays wet up to this height over the water', unit: 'm', min: 0.001, max: 0.04, step: 0.001, value: D.reach, onChange: sync });
-  W({ id: 'water.filmGloss', group: 'Tide', label: 'Mirror of soaked sand', min: 0, max: 1, step: 0.01, value: D.filmGloss, onChange: sync });
-  W({ id: 'water.filmRough', group: 'Tide', label: 'Roughness of wet sand', min: 0.005, max: 0.3, step: 0.005, value: D.filmRough, onChange: sync });
-  W({ id: 'water.rough', group: 'Wind ripples', label: 'Wrinkles too small to see', min: 0, max: 0.1, step: 0.001, value: D.waterRough, onChange: sync });
+  W({ id: 'water.filmGloss', group: 'Tide', label: 'Mirror of soaked sand (1 = as the water)', min: 0, max: 1, step: 0.01, value: D.filmGloss, onChange: sync });
+  W({ id: 'water.filmRough', group: 'Tide', label: 'Roughness of water and soaked sand', min: 0.002, max: 0.3, step: 0.005, value: D.filmRough, onChange: sync });
   W({ id: 'water.waveSteep', group: 'Wind ripples', label: 'Steepness', min: 0, max: 0.4, step: 0.005, value: D.waveSteep, onChange: sync });
   W({ id: 'water.waveSize', group: 'Wind ripples', label: 'Size', unit: 'm', min: 0.2, max: 4, step: 0.02, value: D.waveSize, onChange: sync });
   sync();

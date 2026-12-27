@@ -65,8 +65,10 @@ vec4 wzCloudsSmooth(vec2 uv) {
 export function flatFrag(opts) {
   const EDGE = '0.6';
   const taps = TAPS[opts.taps] || TAPS[1];
+  // The middle tap of a still pool is read smoothly where the level asks for it.
+  const middle = (taps.length - 1) / 2;
   const sandTaps = taps
-    .map(([t, w]) => `  wzFacet(slopeWet, ${t.toFixed(2)} * sigma, ${w.toFixed(2)}, V, Vh, base, gloss, 0.0, sum, wsum);`)
+    .map(([t, w], i) => `  wzFacet(slopeWet, ${t.toFixed(2)} * sigma, ${w.toFixed(2)}, V, Vh, base, gloss, ${opts.bicubic && i === middle ? 'step(0.9, soak)' : '0.0'}, sum, wsum);`)
     .join('\n');
   return /* glsl */ `
 #include <kd_shared_pars>
@@ -95,7 +97,7 @@ uniform vec4 uHummock;       // x: width of the hummock picture (m), y: height o
 uniform vec3 uSand;          // the sand's own color, dry
 uniform vec2 uFleck;         // x: how many flecks stand out of the wet (0..1), y: how high (m)
 uniform vec2 uFar;           // far off: x: wetter than the map says by this much, y: how strongly it breaks up into pools and bars
-uniform vec4 uFilm;          // x: roughness of wet sand (slope), y: how well soaked sand mirrors, z: height of the hand-wide dimples (m), w: wrinkles of standing water too small to see (slope)
+uniform vec4 uFilm;          // x: roughness of water and soaked sand (slope), y: how well soaked sand mirrors (1: as the water), z: height of the hand-wide dimples (m)
 uniform vec4 uMottle;        // the sand's color: x: patchiness, y: grain, z: bits of shell; w: depth of the hollows that hold the last water (m)
 uniform vec3 uGlowDir;       // toward the bright sky low over the horizon
 uniform vec3 uBed;           // the light that comes back out of shallow water: its bed under the sky overhead
@@ -217,9 +219,6 @@ void main() {
   wet = min(wet, mix(0.5, 1.0, max(smoothstep(2.5, 8.0, creekOff), 1.0 - creekEnd)));
   wet = max(wet, (1.0 - smoothstep(0.6, 1.0, creekOff)) * creekEnd * 0.95);
 
-  // How large a pixel is on the ground against one ripple mark: marks no longer told apart leave
-  // the water's edge as wide as they are high.
-  float told = 1.0 - smoothstep(0.25, 1.2, footprint / (uRipple.x / ${KINDS.ripple.crests.toFixed(1)}));
 
   // Marks are strongest on sand that drains last, and fade under standing water and on the high banks.
   float markAmt = (0.35 + 0.65 * smoothstep(0.08, 0.45, wet)) * (1.0 - 0.85 * smoothstep(0.6, 0.8, wet)) * (0.55 + 0.9 * slow.b);
@@ -266,10 +265,6 @@ void main() {
   vec2 slope = uAxes.zw * sG.x + uAxes.xy * sG.y;
   float var = varA + varB;
 
-  // Water covers what lies below its level, to a clean edge: one pixel wide, or as wide as the
-  // marks too small for this pixel are high (then part of the pixel is hollows under water).
-  float aw = 1.0 * fwidth(h) + 0.5 * hR * (1.0 - told) + 0.0002;
-  float water = smoothstep(0.0, 1.0, 0.5 - h / aw);
   // Where a cast lies. Higher levels also look for casts that stand between the eye and this bit
   // of sand: seen this low, a mound a finger high hides a hand's width of the sand behind it, and
   // that is most of what is seen of it.
@@ -297,7 +292,7 @@ ${opts.stand ? `
   vec2 cellG = floor(gl_FragCoord.xy);
   float dice = fract(sin(dot(cellG, vec2(12.9898, 78.233))) * 43758.5453);
   float glintZone = smoothstep(0.15, 0.6, max(wetS, 0.9 * smoothstep(0.1, 0.45, wet))) * smoothstep(0.25, 0.7, Gs.b) * (1.0 - onCast) * inPicture;
-  water = max(water, step(1.0 - 0.35 * uGlints * glintZone, dice) * mix(0.15, ${opts.taps > 1 ? '0.9' : '0.55'}, fract(dice * 37.0)));
+  wetS = max(wetS, step(1.0 - 0.35 * uGlints * glintZone, dice) * mix(0.4, ${opts.taps > 1 ? '0.95' : '0.75'}, fract(dice * 37.0)));
 
   // Wind ripples on standing water: faint, the water is a mirror.
   vec2 drift = uWindDir * (uTime * 0.05 * uWindSpeed / 3.0);
@@ -315,12 +310,6 @@ ${opts.wind ? `
   // that small beat against the pixel grid.
   float rippleSeen = 1.0 - smoothstep(0.2, 1.0, footprint / (uWave.x / 9.0));
   vec2 wv = (w1 + w2) * ruffle * rippleSeen;
-  // Ripples too small for this pixel still tilt its mirror: what the picture's smaller copies lost.
-  float lost = mix(W1.a + W2.a, max(W1.a - dot(w1, w1), 0.0) + max(W2.a - dot(w2, w2), 0.0), rippleSeen);
-  float sigmaW = min(sqrt(ruffle * ruffle * lost + uFilm.w * uFilm.w), 0.02);
-  // Seen this low, the facets that tilt toward the eye fill most of the view: the mean of what is
-  // seen tilts by this much.
-  float tiltW = sigmaW * sigmaW / (grazing + 0.8 * sigmaW);
 
   // The sand's own color. Wet sand is darker than dry, a cast darker still. It is patchy at every
   // size, from the slow unevenness down to grains, and strewn with pale bits of shell; all of that
@@ -345,23 +334,22 @@ ${opts.wind ? `
   // higher in the sky, and none at all on the driest banks.
   // The hollows between the swells stay damp longest.
   float damp = max(smoothstep(0.1, 0.5, wet), 0.45 * (1.0 - smoothstep(0.2, 0.45, Hm.b))) * (1.0 - 0.8 * onCast);
-  float gloss = max(uFilm.y * wetS * sqrt(wetS), uDamp.x * damp);
-  // The film lies level over the sand's small relief: only a part of its slopes shows in the mirror.
-  float sigma = min(sqrt(0.06 * var * detail * detail + pow(mix(uDamp.y, uFilm.x, wetS), 2.0)), 0.35);
-  vec2 slopeWet = slope * 0.25 * (1.0 - 0.8 * wetS);
+  // At the water's edge the film is the water's own surface: soaked sand there mirrors as fully as
+  // the pool beside it, with the same ripples and the same light from below, so no shoreline shows.
+  // From there the mirror fades out with height over the water, through damp, to dry.
+  float soak = wetS * wetS;
+  float gloss = max(uFilm.y * soak, uDamp.x * damp);
+  base = mix(base, uBed, soak);
+  // The film lies level over the sand's small relief: little of its slopes shows in the mirror, and
+  // its roughness is the film's own, whatever the sand under it is like.
+  float sigma = mix(uDamp.y, uFilm.x, wetS);
+  vec2 slopeWet = mix(slope * 0.12 * (1.0 - wetS), wv, soak);
   vec3 sum = vec3(0.0);
   float wsum = 0.0;
 ${sandTaps}
   vec3 col = sum / max(wsum, 1e-5);
-  // Standing water: level but for the wind, a mirror of the low sky.
-  if (water > 0.003) {
-    sum = vec3(0.0);
-    wsum = 0.0;
-    wzFacet(wv, tiltW, 1.0, V, Vh, uBed, 1.0, 1.0, sum, wsum);
-    col = mix(col, sum / max(wsum, 1e-5), water);
-  }
-  vec2 slopeSeen = mix(slopeWet, wv, water);
-  float mirror = mix(gloss, 1.0, water);
+  vec2 slopeSeen = slopeWet;
+  float mirror = gloss;
 
   // The host's birds, mirrored where the surface mirrors.
   if (uFlock.x > 0.5 && mirror > 0.02) {
