@@ -14033,6 +14033,12 @@ ${DEBUG_DISTRACT ? `
                 const instanceStep = drawableBoids < 2000 ? 250 : 1000;
                 const targetInstanceCount = Math.ceil(drawableBoids / instanceStep) * instanceStep + 2 * instanceStep;
                 birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
+                // The trail's ghosts are the same instances: one for each bird drawn, and none
+                // for a texel that holds no bird. It drew MAX_BIRDS of them whatever the flock
+                // (40,000 on a phone flying 1,900), every one through the vertex shader to be
+                // thrown away there: a third of a phone's frame on High (the speed test's
+                // "without motion trail", 3.3 of 9.4 ms on an Adreno 740).
+                if (birdTrailMesh) birdTrailMesh.geometry.instanceCount = birdMesh.geometry.instanceCount;
 
                 // Bird inspection: absorb last frame's tracking readback, resolve any
                 // pending tap into a selection, and aim the zoom panel's camera.
