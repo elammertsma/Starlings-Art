@@ -226,14 +226,15 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also on TV, where it is otherwise off. See "The 3D backdrop" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
+| `?speedtest` | With `?debug`: open the panel and run the speed test once the flock is flying, as its Speed test button does. See "Measuring on a device" below. |
 | `?mp` | Start with the secret monogram revealed |
 | `?tv=1` | Preview the Android TV D-pad controls in a desktop browser |
 | `?wallpaper`, `?powersave` | The page as a wallpaper: set by the Android wallpaper engine, or by a site that has the starlings as its background (unleashing.tech's iframe uses `?wallpaper=1`). On the web it shows `© Eric Lammertsma` bottom right, linking to starlingsart.com. The settings' copy button (above the balance) copies one with the view's quality, flock and speed. See "The wallpaper" below. `?powersave` is the engine's alone. |
 
 ### Measuring on a device
 
-Two parts of the `?debug` panel say how a device is doing, and Copy picks both up, so a phone can
-report without a console:
+Three parts of the `?debug` panel say how a device is doing, and Copy picks all of them up, so a phone
+can report without a console:
 
 - **PACING** sums up the last whole ten seconds by the frames' own stamps: the frames a second as
   drawn, the usual time between two, the share of frames that took a quarter longer or shorter, the
@@ -243,6 +244,35 @@ report without a console:
   the PROFILE row. The flock stutters while it runs. On a GPU every pass it reads back costs far
   more than the pass itself (ten times the frame on a Galaxy S23+), so use it to set one build or
   one setting beside another, not to read off what a frame costs.
+
+- **Speed test** (the button beside Profile) says what each part of the frame costs on the device: the
+  birds' parts and, where the 3D backdrop is on, the scene's. It times the whole frame, then the same
+  frame with one part left out or made another way at a time, and writes the SPEED TEST row: milliseconds
+  a frame for each, and in brackets the change against the whole frame. The parts: no birds at all, the
+  flock held still (no flight), no sorting, no wing poses, the birds not drawn, the simplest and the
+  fullest bird shape, no motion trail, no bird blur, the swarm's shadows drawn every frame and not at
+  all, the birds left out of the scene's water; then the scene's plants (none, every plant whole, the
+  level below's distances), mills, ground, water, mirror image, still parts, clouds (held, every second
+  frame), glare, edge smoothing and drawing size; and last half the flock, which splits the frame into a
+  fixed cost and a cost for every 1,000 birds. A part that does not exist on the tier is left out.
+  Frames are drawn one straight after the other into a buffer the size of the canvas, and the clock is
+  read when the GPU has finished them, so a number is not held to the screen's refresh rate: a part that
+  costs 1 ms shows as 1 ms on a phone that has frames to spare. A device does not keep one speed under
+  such a load (a Galaxy S23+ ran the first 14 seconds 1.6 times faster than everything after them), so
+  the test first runs the whole frame flat out, for 20 seconds at least and until its time holds still,
+  and times nothing before that. Then each part is timed for a second or more, with the whole frame
+  timed again straight after it, and is set against the whole frames either side. Where those two lie
+  far apart the device changed speed in between: the part is timed again, and marked with a `?` if it
+  still does. The report says how the speed settled, the range of the whole frame over the run, and
+  what the same whole frame differs by from one timing to the next; a change smaller than that says
+  nothing. The picture stands still and changes while it runs, one and a half to three minutes on a
+  phone. It waits for the flock to stop growing first. One flight step goes with each frame, as at 60
+  frames a second; the wallpaper draws fewer frames a second on the lower tiers and so carries more
+  steps a frame. The numbers are for setting parts beside each other: in the loop a frame waits for the
+  screen and the GPU may clock lower still. The half flock's parked birds come back sitting on other
+  birds and fly apart again within seconds.
+  `starlingsDebug.speedTest()` runs it from a console and resolves to the numbers, and
+  `starlingsDebug.speedTestResult` keeps the last. Run it per tier: `?debug&speedtest&instant=1&quality=high`.
 
 `?instant=1` skips the twenty seconds a large flock takes to grow.
 

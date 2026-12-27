@@ -740,6 +740,88 @@ export async function create(host) {
     stats() {
       return { time, calls: drawn.calls, triangles: drawn.triangles, size: { ...ctx.size }, quality: qualityName, share: view.share, programs: renderer.info.programs?.length ?? 0 };
     },
+    // For a host's speed test: the scene with one part left out, or made another way, at a time.
+    // A list of { name, apply }; apply() makes the change and returns the function that undoes it,
+    // or null where the change is nothing at this level (it is then not worth timing). The host
+    // draws and times the frames, and lets some pass first: what is stored of the picture is made
+    // anew after a change (the still parts take some twelve frames).
+    // Leaving the plants out uncovers ground that then has to be shaded, so that line can cost more
+    // than it seems to save.
+    speedSteps() {
+      if (disposed) return [];
+      const m = ctx.modules;
+      const fresh = () => {
+        ctx.lookEpoch++;
+        ctx.invalidate();
+      };
+      const hide = (obj) => {
+        if (!obj || !obj.visible) return null;
+        obj.visible = false;
+        return () => (obj.visible = true);
+      };
+      const mute = (mod, fn) => {
+        if (!mod || !mod[fn]) return null;
+        const was = mod[fn];
+        mod[fn] = () => {};
+        return () => (mod[fn] = was);
+      };
+      const set = (key, value) => {
+        const was = ctx.quality[key];
+        if (was === value) return null;
+        ctx.quality[key] = value;
+        return () => (ctx.quality[key] = was);
+      };
+      const both = (...undo) => (undo.some(Boolean) ? () => undo.forEach((f) => f && f()) : null);
+      const relaid = (undo) => {
+        if (!undo) return null;
+        take();
+        layout(true);
+        give();
+        return () => {
+          undo();
+          take();
+          layout(true);
+          give();
+        };
+      };
+      const share = (k) => () => {
+        if (ctx.quality.drawScale === null || view.share !== 1) return null;
+        post.setShare(k);
+        return () => post.setShare(view.share);
+      };
+      const below = QUALITY_NAMES[QUALITY_NAMES.indexOf(qualityName) - 1];
+      const steps = [
+        ['without plants', () => hide(m.vegetation?.group)],
+        // Plants without distance levels (assets/vegetation/lod.js): what those levels are worth.
+        ['every plant whole', () => (m.vegetation?.useLevels?.(false) ? () => m.vegetation.useLevels(true) : null)],
+        // The level below's distances: plants drawn simpler, and gathered into clumps, from nearer by.
+        [`plants simpler from nearer by (as at ${below})`, () => (below && m.vegetation?.tryLevels ? m.vegetation.tryLevels(QUALITY[below].lod) : null)],
+        ['without mills', () => hide(m.windmills?.group)],
+        ['without ground', () => hide(m.terrain?.ground)],
+        ['without water', () => both(hide(m.water?.mesh), mute(m.water, 'prerender'))],
+        ['water mirror image held', () => mute(m.water, 'prerender')],
+        // The land and the mills' bodies drawn anew in every frame (core/still.js): what painting them once is worth.
+        ['still parts drawn every frame', () => set('still', false)],
+        ['clouds held', () => mute(m.sky, 'prerender')],
+        ['clouds worked out every second frame', () => ((ctx.quality.cloudEvery || 1) === 1 ? set('cloudEvery', 2) : null)],
+        ['without glare', () => set('bloom', false)],
+        ['scene without edge smoothing', () => relaid(ctx.quality.msaa ? set('msaa', 0) : null)],
+        ['scene drawn at 70% size', share(0.7)],
+        ['scene drawn at 50% size', share(0.5)],
+      ];
+      return steps.map(([name, change]) => ({
+        name,
+        apply() {
+          const undo = change();
+          if (!undo) return null;
+          fresh();
+          return () => {
+            undo();
+            fresh();
+          };
+        },
+      }));
+    },
     dispose: teardown,
   };
   return api;
