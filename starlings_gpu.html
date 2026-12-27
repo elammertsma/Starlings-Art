@@ -13022,12 +13022,26 @@ ${DEBUG_DISTRACT ? `
         // refresh rate does not cap them, where a count of frames a second reads the same 120
         // for every part a fast phone has to spare. It is not the Profile button's way either:
         // nothing is read back inside a frame, so the parts add up to about the frame.
-        // A part's number is the middle one of a few windows of frames. The first frames after a
-        // change are drawn and not timed: shaders are built, and the scene paints its stored
-        // pictures anew. The first of them goes to the screen, so what is being timed can be
-        // seen. A phone warms up over a run like this and slows down, so the whole frame is
-        // timed again every few parts, and each part is set against the whole frames timed
-        // before and after it.
+        // A timing is the middle one of its windows of frames, a second's worth or more. The
+        // first frames after a change are drawn and not timed: shaders are built, and the scene
+        // paints its stored pictures anew. The first of them goes to the screen, so what is
+        // being timed can be seen.
+        //
+        // A device does not keep one speed under a load like this. A Galaxy S23+ (Adreno 740)
+        // ran the first 14 seconds of a run 1.6 times faster than everything after them, on
+        // High and on Ultra alike (the whole frame from 9.4 to 14.8 ms, and from 21.5 to 35):
+        // its GPU clocked down under the sustained load, and the slow state is the one that
+        // lasts. A run that timed parts on both sides of that set them against the wrong
+        // whole frame. So three things: the test first runs the whole frame flat out, for 20
+        // seconds at least and until its time holds still, and times nothing before that; the
+        // whole frame is timed again after every single part, and a part is set against the
+        // two whole frames either side of it; and where those two lie far apart, the device
+        // changed speed in between, and the part is timed again (and marked with a ? if it
+        // still does). What the same whole frame differs by from one timing to the next is in
+        // the report: a change smaller than that says nothing.
+        // The numbers are for setting parts beside each other. A frame in the loop waits for
+        // the screen, the GPU idles in between and may clock lower still, so a frame there can
+        // cost more than its number here.
         //
         // The flock is left as it flies, at the count it has, with two exceptions: while a part
         // is timed its targets and clocks stand still (the flight costs the same), and the last
@@ -13042,12 +13056,19 @@ ${DEBUG_DISTRACT ? `
         // scene's water.
         const speedOff = { flight: false, sort: false, pose: false, shadowMaps: false, shadowsEachFrame: false,
                            birdDraw: false, trail: false, blur: false, mirror: false };
-        const SPEED_TEST_WINDOWS = 5;           // timed windows a part; its number is the middle one
-        const SPEED_TEST_WINDOW_FRAMES = 8;     // frames a window
+        const SPEED_TEST_WINDOW_FRAMES = 8;     // frames a window: a multiple of every "every Nth frame" in a frame (2 and 4)
         const SPEED_TEST_WINDOW_MAX_MS = 400;   // a window ends early where the frames are this slow (a software renderer)
+        const SPEED_TEST_MIN_WINDOWS = 5;       // a timing is at least this many windows ...
+        const SPEED_TEST_TIMED_MS = 1000;       // ... over at least this long; its number is the middle window's
+        const SPEED_TEST_MAX_WINDOWS = 40;      // ... and this many at most
         const SPEED_TEST_WARM_FRAMES = 6;       // frames drawn untimed after a change
-        const SPEED_TEST_WARM_FRAMES_3D = 16;   // ... with the 3D scene, which paints its still parts over some twelve
-        const SPEED_TEST_WHOLE_EVERY = 5;       // the whole frame is timed again after this many parts
+        const SPEED_TEST_WARM_FRAMES_3D = 24;   // ... with the 3D scene, which paints its still parts anew over twelve (core/still.js)
+        const SPEED_TEST_SETTLE_MIN_MS = 20000; // flat out for this long before anything is timed (see above) ...
+        const SPEED_TEST_SETTLE_MAX_MS = 60000; // ... and until the whole frame holds still, for this long at most
+        const SPEED_TEST_SETTLE_SPAN_MS = 5000; // still: the last span of this length ...
+        const SPEED_TEST_STEADY = 0.05;         // ... within this share of the span before it
+        const SPEED_TEST_UNSTEADY = 0.06;       // whole frames either side of a part further apart than this: the part is timed again
+        const SPEED_TEST_RETRIES = 2;           // ... this many times at most
         const SPEED_TEST_WAIT_MS = 30000;       // how long it waits for the flock to stop growing before it starts anyway
         let speedTestRun = null;                // the test waiting or running
         let speedTestLast = null;               // what the last one found (starlingsDebug.speedTestResult)
@@ -13117,17 +13138,21 @@ ${DEBUG_DISTRACT ? `
 
         // Starts one, and resolves to what it found (see speedTestFinish), or to { error }.
         // It waits for the flock to be live and to have stopped growing first. opts, for tests:
-        // windows, frames and warm, in place of the numbers above, and show: true to put each
-        // part's last frame on the screen too, once it is timed (the row then says "measured").
+        // windows, ms, frames, warm and settle (ms; 0 for none) in place of the numbers above, and
+        // show: true to put each part's last frame on the screen too, once it is timed (the row
+        // then says "measured").
         function startSpeedTest(opts) {
             if (speedTestRun) return speedTestRun.promise;
             const o = opts || {};
             const whole = (v, d) => Number.isFinite(v) && v >= 1 ? Math.round(v) : d;
+            const span = (v, d) => Number.isFinite(v) && v >= 0 ? v : d;
             const run = { phase: 'wait', asked: performance.now(), resolve: null, promise: null,
-                          windows: whole(o.windows, SPEED_TEST_WINDOWS), frames: whole(o.frames, SPEED_TEST_WINDOW_FRAMES),
-                          warm: Number.isFinite(o.warm) && o.warm >= 0 ? Math.round(o.warm) : null,
-                          show: !!o.show, list: null, i: 0, undo: null, target: null, key: '', carry: 0, left: 0, timed: [],
-                          rows: [], birds: 0, t0: 0, error: null };
+                          windows: whole(o.windows, SPEED_TEST_MIN_WINDOWS), frames: whole(o.frames, SPEED_TEST_WINDOW_FRAMES),
+                          timedMs: span(o.ms, SPEED_TEST_TIMED_MS), settleMs: span(o.settle, SPEED_TEST_SETTLE_MIN_MS),
+                          warm: Number.isFinite(o.warm) && o.warm >= 0 ? Math.round(o.warm) : null, show: !!o.show,
+                          parts: null, k: -1, cur: null, pending: null, undo: null, target: null, key: '', carry: 0,
+                          left: 0, timed: [], timedFrom: 0, settle: [], settleFrom: 0, settled: null, shownAt: 0,
+                          wholes: [], rows: [], birds: 0, t0: 0 };
             run.promise = new Promise((resolve) => { run.resolve = resolve; });
             speedTestRun = run;
             speedTestSay('waiting for the flock');
@@ -13157,6 +13182,46 @@ ${DEBUG_DISTRACT ? `
             renderer.getContext().flush();
         }
 
+        // A window of frames, drawn one straight after the other, then the wait for the GPU to
+        // have finished them (see deviceProbeSync). { frames, ms a frame }.
+        function speedTestWindow(run, most) {
+            const from = performance.now();
+            let frames = 0;
+            while (frames < most) {
+                speedTestFrame(run, run.target);
+                frames++;
+                if (performance.now() - from > SPEED_TEST_WINDOW_MAX_MS) break;
+            }
+            deviceProbeSync(run.target);
+            return { frames, ms: (performance.now() - from) / frames };
+        }
+
+        const speedTestMiddle = (list) => { const v = list.slice().sort((a, b) => a - b); return v.length ? v[v.length >> 1] : 0; };
+
+        // The next thing to time: the whole frame (part null), or a part with its change made.
+        // Its first frame goes to the screen, and the frames after it are drawn untimed.
+        function speedTestBegin(run, part, tries) {
+            run.cur = { part, tries: tries || 0 };
+            run.undo = part ? part.apply() : null;
+            if (part && !run.undo) return false;    // nothing to leave out here (no swarm shadows on this tier, say)
+            speedTestSay(`measuring ${Math.max(1, Math.min(run.k + 1, run.parts.length))} of ${run.parts.length}: ` +
+                (part ? part.name + (tries ? ' (again: the device changed speed)' : '') : 'whole frame'));
+            speedTestFrame(run, null);
+            run.left = run.warm;
+            run.timed = [];
+            run.timedFrom = 0;
+            run.phase = run.left > 0 ? 'warm' : 'time';
+            return true;
+        }
+
+        // The part after the one just done, or the end. Parts with nothing to change are passed over.
+        function speedTestNextPart(run) {
+            for (run.k++; run.k < run.parts.length; run.k++) {
+                if (speedTestBegin(run, run.parts[run.k], 0)) return;
+            }
+            speedTestFinish(null);
+        }
+
         // Called by animate() for every frame while a test is on. False: it is still waiting to
         // start, and the frame is the loop's own. True: the frame was the test's.
         function speedTestTick(now) {
@@ -13175,18 +13240,11 @@ ${DEBUG_DISTRACT ? `
                     run.lod = birdLodLevel;
                     run.in3d = scene3d.state === 'on';
                     if (run.warm === null) run.warm = run.in3d ? SPEED_TEST_WARM_FRAMES_3D : SPEED_TEST_WARM_FRAMES;
-                    // The whole frame first, then again after every few parts and before the last step.
-                    const parts = speedTestSteps();
-                    run.list = [{ whole: true }];
-                    parts.forEach((p, k) => {
-                        run.list.push(p);
-                        if ((k + 1) % SPEED_TEST_WHOLE_EVERY === 0 && k + 1 < parts.length) run.list.push({ whole: true });
-                    });
-                    run.list.push({ whole: true });
-                    run.list.push({ group: 'Birds', name: 'half the birds', half: true,
-                                    apply: () => speedTestHalfFlock(run.birds) });
-                    run.t0 = performance.now();
-                    run.phase = 'apply';
+                    run.parts = speedTestSteps();
+                    run.parts.push({ group: 'Birds', name: 'half the birds', half: true,
+                                     apply: () => speedTestHalfFlock(run.birds) });
+                    run.t0 = run.settleFrom = performance.now();
+                    run.phase = 'settle';
                 } catch (e) {
                     speedTestFinish(e);
                     return false;
@@ -13195,58 +13253,69 @@ ${DEBUG_DISTRACT ? `
             try {
                 if (!gpuInitialized || !birdMesh) throw new Error('the graphics context was lost');
                 if (run.key !== speedTestKey()) throw new Error('the quality, the scene or the window changed during the test; run it again');
-                if (run.phase === 'apply') {
-                    // The next part worth timing: the change made, and its first frame on the screen.
-                    for (;;) {
-                        if (run.i >= run.list.length) { speedTestFinish(null); return true; }
-                        const step = run.list[run.i];
-                        if (step.whole) break;
-                        run.undo = step.apply();
-                        if (run.undo) break;
-                        run.i++;                // nothing to leave out here (no swarm shadows on this tier, say)
+                if (run.phase === 'settle') {
+                    // The whole frame, flat out, until the device has made up its mind about its
+                    // speed: for settleMs at least, then until the last span of windows is within
+                    // SPEED_TEST_STEADY of the span before it (or SPEED_TEST_SETTLE_MAX_MS is up).
+                    const t = performance.now(), ran = t - run.settleFrom;
+                    const span = (from, to) => speedTestMiddle(run.settle.filter(w => w.at >= from && w.at < to).map(w => w.ms));
+                    const last = span(ran - SPEED_TEST_SETTLE_SPAN_MS, Infinity);
+                    const before = span(ran - 2 * SPEED_TEST_SETTLE_SPAN_MS, ran - SPEED_TEST_SETTLE_SPAN_MS);
+                    const steady = before > 0 && Math.abs(last - before) <= SPEED_TEST_STEADY * before;
+                    if (ran >= run.settleMs && (steady || run.settleMs === 0 || ran >= Math.max(run.settleMs, SPEED_TEST_SETTLE_MAX_MS))) {
+                        if (run.settle.length) {
+                            run.settled = { seconds: ran / 1000, steady, toMs: last || run.settle[run.settle.length - 1].ms,
+                                            fromMs: span(0, 2000) || run.settle[0].ms };
+                        }
+                        speedTestBegin(run, null, 0);
+                        return true;
                     }
-                    const step = run.list[run.i];
-                    speedTestSay(`measuring ${run.i + 1} of ${run.list.length}: ${step.whole ? 'whole frame' : step.name}`);
-                    speedTestFrame(run, null);
-                    run.left = run.warm;
-                    run.timed = [];
-                    run.phase = run.left > 0 ? 'warm' : 'time';
+                    if (t - run.shownAt > 1000) {       // a frame on the screen now and then, and how far it is
+                        run.shownAt = t;
+                        speedTestSay(`running flat out until the device's speed settles: ${Math.round(ran / 1000)} s` +
+                            (last ? `, whole frame ${last.toFixed(1)} ms` : ''));
+                        speedTestFrame(run, null);
+                    }
+                    run.settle.push({ at: performance.now() - run.settleFrom, ms: speedTestWindow(run, run.frames).ms });
                     return true;
                 }
-                // A window of frames, drawn one straight after the other, then the wait for the
-                // GPU to have finished them (see deviceProbeSync).
-                const from = performance.now();
-                let frames = 0;
-                const most = run.phase === 'warm' ? Math.min(run.left, run.frames) : run.frames;
-                while (frames < most) {
-                    speedTestFrame(run, run.target);
-                    frames++;
-                    if (performance.now() - from > SPEED_TEST_WINDOW_MAX_MS) break;
-                }
-                deviceProbeSync(run.target);
-                const ms = (performance.now() - from) / frames;
                 if (run.phase === 'warm') {
-                    run.left -= frames;
+                    run.left -= speedTestWindow(run, Math.min(run.left, run.frames)).frames;
                     if (run.left <= 0) run.phase = 'time';
                     return true;
                 }
-                run.timed.push(ms);
-                if (run.timed.length < run.windows) return true;
-                const step = run.list[run.i];
-                const sorted = run.timed.slice().sort((a, b) => a - b);
-                run.rows.push({ whole: !!step.whole, half: !!step.half, group: step.group || '', name: step.name || 'whole frame',
-                                ms: sorted[sorted.length >> 1], windows: run.timed });
+                // Timed: windows until there are enough of them and they span long enough.
+                if (!run.timedFrom) run.timedFrom = performance.now();
+                run.timed.push(speedTestWindow(run, run.frames).ms);
+                if (run.timed.length < SPEED_TEST_MAX_WINDOWS &&
+                    (run.timed.length < run.windows || performance.now() - run.timedFrom < run.timedMs)) return true;
+                const ms = speedTestMiddle(run.timed), cur = run.cur;
                 if (run.show) {
                     speedTestFrame(run, null);
-                    speedTestSay(`measured ${run.i + 1} of ${run.list.length}: ${step.whole ? 'whole frame' : step.name}`);
+                    speedTestSay(`measured ${Math.min(run.k + 1, run.parts.length)} of ${run.parts.length}: ${cur.part ? cur.part.name : 'whole frame'}`);
                 }
-                if (run.undo) {
+                if (cur.part) {
+                    // A part: put back, and the whole frame is timed again straight after it.
                     const undo = run.undo;
                     run.undo = null;
                     undo();
+                    run.pending = { part: cur.part, tries: cur.tries, ms, before: run.wholes[run.wholes.length - 1] };
+                    speedTestBegin(run, null, 0);
+                    return true;
                 }
-                run.i++;
-                run.phase = 'apply';
+                // The whole frame: it closes the part timed before it, which is set against the
+                // whole frames either side. Where those two are far apart the device changed
+                // speed meanwhile, and the part is timed again, a few times at most.
+                run.wholes.push(ms);
+                const p = run.pending;
+                run.pending = null;
+                if (p) {
+                    const unsteady = Math.abs(ms - p.before) > SPEED_TEST_UNSTEADY * Math.min(ms, p.before);
+                    if (unsteady && p.tries < SPEED_TEST_RETRIES && speedTestBegin(run, p.part, p.tries + 1)) return true;
+                    run.rows.push({ group: p.part.group, name: p.part.name, half: !!p.part.half, ms: p.ms,
+                                    against: (p.before + ms) / 2, unsteady, tries: p.tries });
+                }
+                speedTestNextPart(run);
             } catch (e) {
                 speedTestFinish(e);
             }
@@ -13286,25 +13355,20 @@ ${DEBUG_DISTRACT ? `
         }
 
         // What a run found: each part's milliseconds a frame, and the change against the whole
-        // frame as timed around it (the mean of the whole frames before and after: the device
-        // warms up over a run). The last step splits the whole frame into a fixed cost and a
-        // cost for each bird, from the whole flock and half of it. text is the report, a line
-        // for the device, one for the whole frame, one for the birds and one for the scene.
+        // frame as timed just before and just after it (their mean). noiseMs is how far two
+        // timings of the same whole frame, one after the other, usually lie apart: a change
+        // smaller than that says nothing. The last step splits the whole frame into a fixed
+        // cost and a cost for each bird, from the whole flock and half of it. text is the
+        // report: a line for the device, what the numbers are, how the device's speed settled,
+        // the whole frame, the birds, the half flock, the scene.
         function speedTestResult(run) {
             const round = (v) => Math.round(v * 100) / 100;
-            const rows = run.rows;
-            const wholes = rows.filter(r => r.whole).map(r => r.ms);
-            const sortedWholes = wholes.slice().sort((a, b) => a - b);
-            const wholeMs = sortedWholes[sortedWholes.length >> 1];
-            const parts = [];
-            rows.forEach((r, k) => {
-                if (r.whole) return;
-                let before = null, after = null;
-                for (let j = k - 1; j >= 0 && before === null; j--) if (rows[j].whole) before = rows[j].ms;
-                for (let j = k + 1; j < rows.length && after === null; j++) if (rows[j].whole) after = rows[j].ms;
-                const ref = before !== null && after !== null ? (before + after) / 2 : before !== null ? before : after !== null ? after : wholeMs;
-                parts.push({ group: r.group, name: r.name, ms: round(r.ms), against: round(ref), change: round(r.ms - ref), half: r.half });
-            });
+            const wholes = run.wholes;
+            const wholeMs = speedTestMiddle(wholes);
+            const gaps = wholes.slice(1).map((w, i) => Math.abs(w - wholes[i]));
+            const noiseMs = speedTestMiddle(gaps);
+            const parts = run.rows.map(r => ({ group: r.group, name: r.name, ms: round(r.ms), against: round(r.against),
+                                               change: round(r.ms - r.against), half: r.half, unsteady: r.unsteady, tries: r.tries }));
             const half = parts.find(p => p.half);
             let fixedMs = null, perThousandMs = null;
             if (half && run.birds >= 2) {
@@ -13317,27 +13381,32 @@ ${DEBUG_DISTRACT ? `
             const f = (v) => v.toFixed(v < 10 ? 2 : 1);
             const signed = (v) => (v > 0 ? '+' : v < 0 ? '\u2212' : '') + f(Math.abs(v));
             const line = (group) => parts.filter(p => p.group === group && !p.half)
-                .map(p => `${p.name} ${f(p.ms)} (${signed(p.change)})`).join(', ');
+                .map(p => `${p.name} ${f(p.ms)} (${signed(p.change)}${p.unsteady ? '?' : ''})`).join(', ');
             const stats = run.in3d && scene3d.api ? scene3d.api.stats() : null;
+            const s = run.settled;
             const lines = [
                 `Starlings speed test, ${appVersionLabel() || 'unknown build'}, ${QUALITY_MODES[QUALITY].label}` +
                     (WALLPAPER_MODE ? ' wallpaper' : '') + `, ` +
                     (run.in3d ? `3D scene ${scene3d.level}` + (stats ? ` ${stats.size.width}x${stats.size.height}` : '') : 'photo') +
                     `, canvas ${size.x}x${size.y}, ${n(run.birds)} birds (shape ${BIRD_LOD_MESHES[run.lod - 1].name}), ` +
                     `${gpuRendererName() || 'GPU unknown'}`,
-                `Milliseconds a frame, not held to the screen's rate, one flight step a frame. In brackets: the change against the whole frame.`,
-                `Whole frame ${f(wholeMs)} (${Math.round(1000 / wholeMs)} a second)` +
-                    (wholes.length > 1 ? `, over the run ${wholes.map(f).join(', ')}` : ''),
+                `Milliseconds a frame, not held to the screen's rate, one flight step a frame. In brackets: the change against ` +
+                    `the whole frame timed just before and after. A ? marks a part timed while the device changed speed.`,
             ];
+            if (s) lines.push(`Ran flat out for ${Math.round(s.seconds)} s first: the whole frame went from ${f(s.fromMs)} to ${f(s.toMs)}` +
+                (s.steady ? ' and held.' : ' and had not settled.'));
+            lines.push(`Whole frame ${f(wholeMs)} (${Math.round(1000 / wholeMs)} a second), between ${f(Math.min(...wholes))} and ` +
+                `${f(Math.max(...wholes))} over the run; timed twice in a row it differs by about ${f(noiseMs)}.`);
             if (line('Birds')) lines.push('Birds: ' + line('Birds'));
-            if (half) lines.push(`Half the birds ${f(half.ms)} (${signed(half.change)})` +
+            if (half) lines.push(`Half the birds ${f(half.ms)} (${signed(half.change)}${half.unsteady ? '?' : ''})` +
                 (fixedMs !== null && perThousandMs > 0 ? `: about ${f(Math.max(0, fixedMs))} fixed and ${f(perThousandMs)} for every 1,000 birds` : ''));
             if (line('Scene')) lines.push('Scene: ' + line('Scene'));
             lines.push(`Took ${Math.round((performance.now() - run.t0) / 1000)} s.`);
             return { build: appVersionLabel(), tier: QUALITY, wallpaper: WALLPAPER_MODE, scene3d: run.in3d ? scene3d.level : null,
                      canvas: [size.x, size.y], birds: run.birds, lod: BIRD_LOD_MESHES[run.lod - 1].name,
-                     renderer: gpuRendererName(), wholeMs: round(wholeMs), wholes: wholes.map(round), parts,
-                     fixedMs, perThousandMs, seconds: round((performance.now() - run.t0) / 1000),
+                     renderer: gpuRendererName(), wholeMs: round(wholeMs), wholes: wholes.map(round), noiseMs: round(noiseMs),
+                     settled: s ? { seconds: round(s.seconds), fromMs: round(s.fromMs), toMs: round(s.toMs), steady: s.steady } : null,
+                     parts, fixedMs, perThousandMs, seconds: round((performance.now() - run.t0) / 1000),
                      text: lines.join('\n') };
         }
 

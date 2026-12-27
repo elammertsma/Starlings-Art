@@ -20,7 +20,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   plants, mills, ground, water, clouds, glare, edge smoothing and drawing size, and half the flock.
   The SPEED TEST row lists milliseconds a frame for each and the change against the whole frame, and
   Copy picks it up. The numbers are not held to the screen's refresh rate, so parts can be told apart
-  on a phone that has frames to spare. `?speedtest` with `?debug` runs it once the flock is flying.
+  on a phone that has frames to spare. A phone slows down under a sustained load, so the test runs
+  flat out until its speed has settled before it times anything, and times the whole frame again
+  beside every part. `?speedtest` with `?debug` runs it once the flock is flying.
+
+### Fixed
+
+- The motion trail on High and Ultra drew a ghost for every bird the device could ever fly, 40,000
+  on a phone, whatever the flock: all but the flock's own were worked out and thrown away, a third of
+  a phone's frame on High with 1,900 birds (found by the speed test). It draws as many as there are
+  birds drawn. The picture is the same to the last bit.
 
 ## [0.74.1] - 2026-12-27
 

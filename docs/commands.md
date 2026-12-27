@@ -257,12 +257,20 @@ can report without a console:
   fixed cost and a cost for every 1,000 birds. A part that does not exist on the tier is left out.
   Frames are drawn one straight after the other into a buffer the size of the canvas, and the clock is
   read when the GPU has finished them, so a number is not held to the screen's refresh rate: a part that
-  costs 1 ms shows as 1 ms on a phone that has frames to spare. The picture stands still and changes
-  while it runs, half a minute or so on a phone, and the whole frame is timed again every few parts,
-  because a phone warms up and slows down over a run ("over the run" lists them). It waits for the
-  flock to stop growing first. One flight step goes with each frame, as at 60 frames a second; the
-  wallpaper draws fewer frames a second on the lower tiers and so carries more steps a frame. The half
-  flock's parked birds come back sitting on other birds and fly apart again within seconds.
+  costs 1 ms shows as 1 ms on a phone that has frames to spare. A device does not keep one speed under
+  such a load (a Galaxy S23+ ran the first 14 seconds 1.6 times faster than everything after them), so
+  the test first runs the whole frame flat out, for 20 seconds at least and until its time holds still,
+  and times nothing before that. Then each part is timed for a second or more, with the whole frame
+  timed again straight after it, and is set against the whole frames either side. Where those two lie
+  far apart the device changed speed in between: the part is timed again, and marked with a `?` if it
+  still does. The report says how the speed settled, the range of the whole frame over the run, and
+  what the same whole frame differs by from one timing to the next; a change smaller than that says
+  nothing. The picture stands still and changes while it runs, one and a half to three minutes on a
+  phone. It waits for the flock to stop growing first. One flight step goes with each frame, as at 60
+  frames a second; the wallpaper draws fewer frames a second on the lower tiers and so carries more
+  steps a frame. The numbers are for setting parts beside each other: in the loop a frame waits for the
+  screen and the GPU may clock lower still. The half flock's parked birds come back sitting on other
+  birds and fly apart again within seconds.
   `starlingsDebug.speedTest()` runs it from a console and resolves to the numbers, and
   `starlingsDebug.speedTestResult` keeps the last. Run it per tier: `?debug&speedtest&instant=1&quality=high`.
 
