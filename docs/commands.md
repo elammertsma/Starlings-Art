@@ -222,7 +222,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
-| `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
+| `?scene=kinderdijk\|waddenzee` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
 | `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also on TV, where it is otherwise off. See "The 3D backdrop" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
@@ -271,7 +271,7 @@ can report without a console:
 ### Scenes
 
 The backdrop photo and everything tuned to it is a scene: an entry in `SCENES` in `starlings_gpu.html`
-(Waddenzee, the default, and Kinderdijk). Each holds the water plane the reflections are drawn on, the
+(Kinderdijk, the default, and Waddenzee). Each holds the water plane the reflections are drawn on, the
 reflection's blur and the mask that keeps it to the bright water, the sky mask that hides the flock
 behind dark shapes above the horizon (or none — Waddenzee has nothing standing there), and the birds'
 sun, ambient, glow and fog. The birds fly the same in every scene: nothing in a scene reaches the flight
@@ -279,7 +279,7 @@ shaders, and the horizon, camera and flight box are shared, so every photo must 
 0.8125 of the way down.
 
 A load opens on the scene the first script in `<head>` chooses: `?scene=` first, then the device's stored
-choice (`localStorage` `starlings_scene`), then `DEFAULT_SCENE`, Waddenzee. The settings' top row lists the
+choice (`localStorage` `starlings_scene`), then `DEFAULT_SCENE`, Kinderdijk. The settings' top row lists the
 scenes in `SCENES` order (not in the wallpaper, nor on TV, whose remote cannot reach it); picking one switches it on the running page, the
 flock flying on: the new photo downloads and decodes while the old scene stays up, then the old frame
 crossfades out over the new scene (the quality switch's crossfade). The scene's light and masks reach the
@@ -590,8 +590,8 @@ screen's refresh rate (`refreshFps`) and the one the probe timed (`screenFps`).
 On the web a wallpaper shows a small `© Eric Lammertsma` in the bottom-right corner, where the info icon
 would be, linking to starlingsart.com; the Android live wallpaper, a `file://` page, does not. The
 page's settings carry a copy button above the balance (web only — the app has its own live wallpaper
-button), which copies this view's address as a wallpaper's: `?wallpaper=1` with the quality, the flock
-and the speed it is flying (`?quality=`, `?birds=`, and `?speed=` unless it is 1), `?mp=1` if the
+button), which copies this view's address as a wallpaper's: `?wallpaper=1` with the scene, the quality, the flock
+and the speed it is flying (`?scene=`, `?quality=`, `?birds=`, and `?speed=` unless it is 1), `?mp=1` if the
 monogram is out, and whatever else the address carries, such as `?timescale=` — so the probe sizes
 nothing and the wallpaper flies what the page did. For a desktop wallpaper app or another site's
 background.
