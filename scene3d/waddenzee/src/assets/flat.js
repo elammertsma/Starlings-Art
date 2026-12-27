@@ -18,42 +18,43 @@ import { bakeDetail } from './flat/detail.js';
 import { FLAT_VERT, flatFrag, SHORE_VERT, SHORE_FRAG, VEIL_VERT, VEIL_FRAG } from './flat/shaders.js';
 
 const DEFAULTS = {
-  level: 0.0, // how much the grain under wet sand's film scatters its mirror image (slope)
-  reach: 0.6, // how strongly the sand's grain breaks up the shine of wet sand (0: an even shine)
-  filmRough: 0.012,
-  filmGloss: 1.0,
-  wetDark: 0.6, // soaked sand against dry
+  level: 0.04, // how much the grain under wet sand's film scatters its mirror image (slope)
+  reach: 0.7, // how strongly the sand's grain breaks up the shine of wet sand (0: an even shine)
+  filmRough: 0.007,
+  filmGloss: 0.67,
+  wetDark: 0.2, // soaked sand against dry
   lightRelief: 0.5,
-  mottle: 0.25,
+  mottle: 0.4,
   grain: 0.2,
   shells: 0.0,
   dimples: 0.004, // m
-  hollows: 0.008, // m
   flecks: 0.12,
-  fleckHeight: 0.008, // m
   outside: 0.18, // wetness where the map does not reach
   farWet: 0.0, // far off: wetter than the map says
   farPools: 0.5, // far off: broken up into pools and bars
   hummockSize: 3.2, // m, width of the hummock picture
-  hummockHeight: 0.007, // m
-  rippleSize: 1.5, // m, width of the ripple picture (18 marks)
-  rippleHeight: 0.002, // m
+  hummockHeight: 0.037, // m
+  rippleSize: 4, // m, width of the ripple picture (18 marks)
+  rippleHeight: 0.005, // m
   rippleFine: 0.001, // m, the finer layer
   rippleTurn: 32, // degrees
-  castSize: 0.8, // m, nine clods side by side
+  treadSize: 0.13, // m, width of a footprint-sized hollow
+  tread: 0.01, // m, its depth
+  puddles: 0.85, // how sharply wet sand breaks up into film in its hollows and sand between them
+  castSize: 1.1, // m, nine clods side by side
   castHeight: 0.03, // m
   castDark: 0.28,
   casts: 1,
-  waveSize: 0.6, // m, width of the wave picture
-  waveSteep: 0.06,
+  waveSize: 1.34, // m, width of the wave picture
+  waveSteep: 0.045,
   sand: [0.175, 0.14, 0.132],
   skyLight: 0.52,
-  shoreHeight: 7, // m
+  shoreHeight: 0, // m
   tint: [0.86, 0.78, 0.9],
-  bed: [0.025, 0.025, 0.05],
-  dampGloss: 0.22,
-  dampRough: 0.035,
-  veil: 0.6,
+  bed: [0.02833333333333332, 0, 0.05],
+  dampGloss: 0.35,
+  dampRough: 0.045,
+  veil: 0.72,
   veilHeight: 200, // m, at the far shore's distance
   veilColor: [0.18, 0.125, 0.155],
   shoreColor: [0.06, 0.045, 0.06],
@@ -134,6 +135,7 @@ export async function create(ctx) {
     uFilm: { value: new THREE.Vector4() },
     uFar: { value: new THREE.Vector2() },
     uMottle: { value: new THREE.Vector4() },
+    uTread: { value: new THREE.Vector4() },
     uGlowDir: { value: new THREE.Vector3(0, 1, 0) },
     uBed: { value: new THREE.Color() },
     uVeil: { value: new THREE.Vector2() },
@@ -251,9 +253,10 @@ export async function create(ctx) {
     u.uWater.value.set(g('water.level'), 0, g('water.reach'), g('flat.outside'));
     u.uWave.value.set(g('water.waveSize'), g('water.waveSteep'), g('flat.lightRelief'), g('flat.wetDark'));
     u.uSand.value.setRGB(...g('flat.sand'));
-    u.uFleck.value.set(g('flat.flecks'), g('flat.fleckHeight'));
+    u.uFleck.value.set(g('flat.flecks'), 0);
+    u.uTread.value.set(g('flat.treadSize'), g('flat.tread'), g('flat.puddles'), 0);
     u.uFar.value.set(g('flat.farWet'), g('flat.farPools'));
-    u.uMottle.value.set(g('flat.mottle'), g('flat.grain'), g('flat.shells'), g('flat.hollows'));
+    u.uMottle.value.set(g('flat.mottle'), g('flat.grain'), g('flat.shells'), 0);
     u.uFilm.value.set(g('water.filmRough'), g('water.filmGloss'), g('flat.dimples'), 0);
     u.uBed.value.setRGB(...g('water.bed'));
     u.uTint.value.setRGB(...g('water.tint'));
@@ -274,11 +277,13 @@ export async function create(ctx) {
   T({ id: 'flat.shells', group: 'Sand', label: 'Bits of shell', min: 0, max: 1, step: 0.01, value: D.shells, onChange: sync });
   T({ id: 'flat.farWet', group: 'Lay of the land', label: 'Far off: wetter than the photo', min: -0.5, max: 0.5, step: 0.01, value: D.farWet, onChange: sync });
   T({ id: 'flat.farPools', group: 'Lay of the land', label: 'Far off: pools and bars', min: 0, max: 1, step: 0.01, value: D.farPools, onChange: sync });
-  T({ id: 'flat.hollows', group: 'Lay of the land', label: 'Hollows that hold the last water: depth', unit: 'm', min: 0, max: 0.03, step: 0.0005, value: D.hollows, onChange: sync });
   T({ id: 'flat.dimples', group: 'Lay of the land', label: 'Dimples a hand wide: height', unit: 'm', min: 0, max: 0.02, step: 0.0005, value: D.dimples, onChange: sync });
   T({ id: 'flat.outside', group: 'Lay of the land', label: 'Wetness beyond the photo', min: 0, max: 1, step: 0.01, value: D.outside, onChange: sync });
   T({ id: 'flat.hummockHeight', group: 'Lay of the land', label: 'Swells and puddles: height', unit: 'm', min: 0, max: 0.08, step: 0.001, value: D.hummockHeight, onChange: sync });
   T({ id: 'flat.hummockSize', group: 'Lay of the land', label: 'Swells and puddles: size', unit: 'm', min: 0.8, max: 12, step: 0.1, value: D.hummockSize, onChange: sync });
+  T({ id: 'flat.tread', group: 'Trodden sand', label: 'Footprints and scuffs: depth', unit: 'm', min: 0, max: 0.06, step: 0.001, value: D.tread, onChange: sync });
+  T({ id: 'flat.treadSize', group: 'Trodden sand', label: 'Footprints: width', unit: 'm', min: 0.05, max: 0.4, step: 0.005, value: D.treadSize, onChange: sync });
+  T({ id: 'flat.puddles', group: 'Trodden sand', label: 'Wet sand: film in the hollows, sand between (0 = an even sheen)', min: 0, max: 1, step: 0.01, value: D.puddles, onChange: sync });
   T({ id: 'flat.rippleHeight', group: 'Ripple marks', label: 'Height', unit: 'm', min: 0, max: 0.04, step: 0.0005, value: D.rippleHeight, onChange: sync });
   T({ id: 'flat.rippleSize', group: 'Ripple marks', label: 'Size (18 marks)', unit: 'm', min: 0.5, max: 4, step: 0.02, value: D.rippleSize, onChange: sync });
   T({ id: 'flat.rippleFine', group: 'Ripple marks', label: 'Fine layer height', unit: 'm', min: 0, max: 0.015, step: 0.0005, value: D.rippleFine, onChange: sync });
@@ -287,7 +292,6 @@ export async function create(ctx) {
   T({ id: 'flat.castHeight', group: 'Worm casts and shells', label: 'Height', unit: 'm', min: 0, max: 0.08, step: 0.001, value: D.castHeight, onChange: sync });
   T({ id: 'flat.castSize', group: 'Worm casts and shells', label: 'Size (nine clods side by side)', unit: 'm', min: 0.3, max: 4, step: 0.02, value: D.castSize, onChange: sync });
   T({ id: 'flat.flecks', group: 'Worm casts and shells', label: 'Flecks far off', min: 0, max: 1, step: 0.01, value: D.flecks, onChange: sync });
-  T({ id: 'flat.fleckHeight', group: 'Worm casts and shells', label: 'Flecks: height', unit: 'm', min: 0, max: 0.06, step: 0.001, value: D.fleckHeight, onChange: sync });
   T({ id: 'flat.castDark', group: 'Worm casts and shells', label: 'Darkness (1 = as the sand)', min: 0.1, max: 1, step: 0.01, value: D.castDark, onChange: sync });
   T({ id: 'flat.shoreHeight', group: 'Far shore', label: 'Height', unit: 'm', min: 0, max: 40, step: 0.5, value: D.shoreHeight, onChange: sync });
   T({ id: 'flat.shoreColor', group: 'Far shore', label: 'Color', type: 'color', value: [...D.shoreColor], onChange: sync });

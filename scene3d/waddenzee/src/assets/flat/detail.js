@@ -163,7 +163,7 @@ export function bakeDetail(ctx, size, anisotropy) {
   const prev = renderer.getRenderTarget();
   const out = {};
   for (const name of Object.keys(KINDS)) {
-    const n = name === 'wave' || name === 'hummock' || name === 'grain' ? Math.min(size, 256) : size;
+    const n = name === 'wave' || name === 'hummock' ? Math.min(size, 256) : size;
     const rt = new THREE.WebGLRenderTarget(n, n, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy, colorSpace: THREE.NoColorSpace });
     rt.texture.name = `waddenzee ${name}`;
     const material = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: KINDS[name].frag, uniforms: { uTexel: { value: 1 / n } }, depthTest: false, depthWrite: false, toneMapped: false });

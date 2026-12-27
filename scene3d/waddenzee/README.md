@@ -40,13 +40,24 @@ says where the photo glitters; there the sand's grain shows more in its shine.
 
 Water and sand are one surface with one measure, how wet it is. Over the map's edge value it is open
 water: a mirror of the low sky, tilted a little by faint wind ripples, with the bed's own light
-under it. Under it the sand has a film that mirrors a share of the sky, the square of its wetness:
-whole at the water's edge, so no shoreline shows, half-shiny a little farther off, nothing where
-it is dry. As the share falls the mirror turns cooler and greyer and shows less of the clouds'
-shapes (a rough mirror draws on more of the sky), the sand's own color comes up and its relief
-shows, lit by the sky and by the glow low ahead. The sand's grain breaks the shine up a little, and
-clods stand dry out of it. Nothing is dealt out per pixel: single bright pixels read as specks on
-a phone, where the low level draws at half size.
+under it. Under it the sand mirrors a share of the sky, the square of its wetness. That share is
+not spread evenly: wet sand is a film of water in its hollows with sand standing between them. So
+the share is how high the film stands in the sand's small relief, and that much of the sand is film,
+in the shapes of its hollows. At the water's edge only the tops stand out, which makes the shore
+ragged, with islets; farther off the film breaks up into speckle; sand that is all but dry has none,
+because a last few full hollows would be single bright specks. Sand without film is damp: a faint,
+rough shine with the low sky's brightness and less of its color (the glow's yellow on mauve sand
+would come out green), strongest on the floors of the hollows.
+
+That small relief is trodden sand: hollows the size of a footprint and scuffs half that, as on a
+beach after a day of walkers. Close by they lie on the ground as they are, lit by the glow low
+ahead. Far off, where a pixel covers more ground than one is long, grit stands in for them: blots
+in two sizes that keep their size in the picture, and thin level streaks toward the horizon.
+
+The map's cells are many pixels wide in the picture. It is read as the smooth curve through them
+(four blended lookups), because read straight its cells show as blocks wherever something is cut
+off at a level of it. Nothing is dealt out per pixel: single bright pixels read as specks on a
+phone, where the low level draws at half size.
 
 A few things are drawn and not left to the map, which is too coarse for them. The creek is a line
 with wet sand beside it. Far off the water is long thin strips, and what they mirror is the haze on
@@ -70,8 +81,8 @@ pictures (256 or 512), how sharp they stay at a flat angle (anisotropic filterin
 and gusts on the pools (medium and high). The sand's detail itself is the same at every level.
 
 The whole scene is 6 to 8 draw calls and about ten thousand triangles at every level. On a software
-renderer at 800 x 450 a frame took 84, 118 and 208 ms at low, medium and high, against 123, 185 and
-330 ms for Kinderdijk. That only compares the cost of filling pixels; it is not timed on a phone.
+renderer at 800 x 450 a frame took about 82, 112 and 224 ms at low, medium and high, against about
+110, 176 and 307 ms for Kinderdijk. That only compares the cost of filling pixels; it is not timed on a phone.
 
 ## Building
 
@@ -89,4 +100,5 @@ In thirteen passes, each reviewed by a separate critic that saw only the photo a
 values came from two searches over the sky's settings against the photo (mean color of each band of
 sky, how much brightness varies within a band, how streaky it is) and hand tuning after each review.
 The horizon glow and the clouds were then set by hand in the settings panel on a phone, by the
-project's owner; `config.js` holds those values.
+project's owner, and so were the sand's and the water's; `config.js` and `assets/flat.js` hold
+those values.
