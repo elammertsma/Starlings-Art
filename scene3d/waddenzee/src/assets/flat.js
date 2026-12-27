@@ -28,31 +28,31 @@ const DEFAULTS = {
   grain: 0.2,
   shells: 0.5,
   dimples: 0.004, // m
-  hollows: 0.007, // m
+  hollows: 0.005, // m
   flecks: 0.12,
   fleckHeight: 0.008, // m
   outside: 0.18, // wetness where the map does not reach
   farWet: 0.0, // far off: wetter than the map says
-  farPools: 0.3, // far off: broken up into pools and bars
+  farPools: 0.8, // far off: broken up into pools and bars
   hummockSize: 3.2, // m, width of the hummock picture
   hummockHeight: 0.007, // m
   rippleSize: 1.5, // m, width of the ripple picture (18 marks)
   rippleHeight: 0.0012, // m
   rippleFine: 0.001, // m, the finer layer
   rippleTurn: 32, // degrees
-  castSize: 2.4, // m, width of the lumps picture
-  castHeight: 0.05, // m
-  castDark: 0.2,
+  castSize: 1.1, // m, nine clods side by side
+  castHeight: 0.03, // m
+  castDark: 0.1,
   casts: 1,
   waveSize: 0.6, // m, width of the wave picture
   waveSteep: 0.06,
-  sand: [0.15, 0.122, 0.128],
+  sand: [0.155, 0.142, 0.14],
   skyLight: 0.52,
   shoreHeight: 7, // m
   tint: [0.86, 0.78, 0.9],
   bed: [0.025, 0.025, 0.05],
-  glints: 0.6,
-  dampGloss: 0.32,
+  glints: 1.0,
+  dampGloss: 0.22,
   dampRough: 0.035,
   veil: 0.6,
   veilHeight: 200, // m, at the far shore's distance
@@ -289,7 +289,7 @@ export async function create(ctx) {
   T({ id: 'flat.rippleTurn', group: 'Ripple marks', label: 'Turned by', unit: 'deg', min: -90, max: 90, step: 1, value: D.rippleTurn, onChange: sync });
   T({ id: 'flat.casts', group: 'Worm casts and shells', label: 'Amount', min: 0, max: 1, step: 0.01, value: D.casts, onChange: sync });
   T({ id: 'flat.castHeight', group: 'Worm casts and shells', label: 'Height', unit: 'm', min: 0, max: 0.08, step: 0.001, value: D.castHeight, onChange: sync });
-  T({ id: 'flat.castSize', group: 'Worm casts and shells', label: 'Size', unit: 'm', min: 0.4, max: 4, step: 0.02, value: D.castSize, onChange: sync });
+  T({ id: 'flat.castSize', group: 'Worm casts and shells', label: 'Size (nine clods side by side)', unit: 'm', min: 0.3, max: 4, step: 0.02, value: D.castSize, onChange: sync });
   T({ id: 'flat.flecks', group: 'Worm casts and shells', label: 'Flecks far off', min: 0, max: 1, step: 0.01, value: D.flecks, onChange: sync });
   T({ id: 'flat.fleckHeight', group: 'Worm casts and shells', label: 'Flecks: height', unit: 'm', min: 0, max: 0.06, step: 0.001, value: D.fleckHeight, onChange: sync });
   T({ id: 'flat.castDark', group: 'Worm casts and shells', label: 'Darkness (1 = as the sand)', min: 0.1, max: 1, step: 0.01, value: D.castDark, onChange: sync });

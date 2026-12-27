@@ -188,7 +188,7 @@ void main() {
   float cr = cos(uRipple.w), sr = sin(uRipple.w);
   vec2 gr = vec2(cr * g.x - sr * g.y, sr * g.x + cr * g.y);
   vec2 uvA = gr / uRipple.x;
-  vec2 uvB = g / uLumps.x;
+  vec2 uvB = g / 2.4;
   vec4 A = texture2D(tRipple, uvA);
   vec4 B = texture2D(tLumps, uvB);
   // The swells, and the same picture read at other sizes: much larger as a slow unevenness many
@@ -209,13 +209,17 @@ void main() {
   vec2 fuv = vec2(g.x / fwd, uCam0.y / fwd);
   float farK = 1.0 - smoothstep(0.01, 0.028, fuv.y);
   vec4 Hf = texture2D(tHummock, fuv * vec2(1.2, 40.0) + 0.17);
-  wet = clamp(wet + farK * uFar.x, 0.0, 1.0) * (1.0 - farK * uFar.y * (1.0 - smoothstep(0.35, 0.6, Hf.b)));
+  // What the map holds of it is a blur; the strips themselves are thinner than its cells. So far
+  // off the map only says how wet it is on the whole, and the strips are drawn: long, thin, and
+  // none of them much brighter than the next.
+  float strips = mix(0.1, 0.52, smoothstep(0.35, 0.7, Hf.b));
+  wet = mix(wet, clamp(strips + 0.5 * (wet - 0.35) + uFar.x, 0.0, 0.59), farK * uFar.y);
   // The creek: one narrow channel that runs in from the left, where the photo has it. The map's
   // blur would smear it over the sand beside it, so it is drawn as a line, and the sand along it
   // is wet but not under water.
   float creekQ = fuv.x < -0.4686 ? mix(0.0612, 0.0904, (fuv.x + 0.4686) / -0.2358) : mix(0.0612, 0.0451, (fuv.x + 0.4686) / 0.3073);
   creekQ += (slow.b - 0.5) * 0.002 + fuv.y * (0.02 * sin(fuv.x * 43.0) + 0.012 * sin(fuv.x * 101.0 + 1.3));
-  float creekWide = 0.036 * (0.25 + 1.5 * smoothstep(0.15, 0.85, Hm.b));
+  float creekWide = 0.024 * (0.3 + 1.4 * smoothstep(0.15, 0.85, Hm.b));
   float creekOff = abs(fuv.y - creekQ) / (creekWide * fuv.y);
   float creekEnd = smoothstep(-0.17, -0.23, fuv.x);
   wet = min(wet, mix(0.42, 1.0, max(smoothstep(2.5, 8.0, creekOff), 1.0 - creekEnd)));
@@ -226,12 +230,12 @@ void main() {
   float markAmt = (0.35 + 0.65 * smoothstep(0.08, 0.45, wet)) * (1.0 - 0.85 * smoothstep(0.6, 0.8, wet)) * (0.55 + 0.9 * slow.b);
   float hR = uRipple.y * markAmt;
   // Casts and shells lie on drained sand, thickest in patches.
-  float castAmt = uLumps.w * (1.0 - smoothstep(0.35, 0.75, wet)) * (0.5 + 0.5 * smoothstep(0.2, 0.55, 1.0 - slow.b)) * (1.0 - smoothstep(14.0, 32.0, fwd));
+  float castAmt = uLumps.w * (1.0 - smoothstep(0.45, 0.62, wet)) * (0.6 + 0.4 * smoothstep(0.2, 0.55, 1.0 - slow.b)) * (1.0 - smoothstep(9.0, 22.0, fwd));
   float hL = uLumps.y * castAmt;
   vec2 sA = (A.rg * 2.0 - 1.0) * (${KINDS.ripple.k.toFixed(1)} * hR / uRipple.x);
-  vec2 sB = (B.rg * 2.0 - 1.0) * (${KINDS.lumps.k.toFixed(1)} * hL / uLumps.x);
+  vec2 sB = (B.rg * 2.0 - 1.0) * (${KINDS.lumps.k.toFixed(1)} * hL / 2.4);
   float varA = max(A.a - dot(A.rg * 2.0 - 1.0, A.rg * 2.0 - 1.0), 0.0) * pow(${KINDS.ripple.k.toFixed(1)} * hR / uRipple.x, 2.0);
-  float varB = max(B.a - dot(B.rg * 2.0 - 1.0, B.rg * 2.0 - 1.0), 0.0) * pow(${KINDS.lumps.k.toFixed(1)} * hL / uLumps.x, 2.0);
+  float varB = max(B.a - dot(B.rg * 2.0 - 1.0, B.rg * 2.0 - 1.0), 0.0) * pow(${KINDS.lumps.k.toFixed(1)} * hL / 2.4, 2.0);
   // The swells stand out most where the sand is neither bank nor pool: there their hollows are puddles.
   float hH = uHummock.y * (0.5 + 0.5 * smoothstep(0.05, 0.4, wet));
   vec2 sH = (Hm.rg * 2.0 - 1.0) * (${KINDS.hummock.k.toFixed(1)} * hH / uHummock.x);
@@ -250,12 +254,14 @@ void main() {
   // And for the grit of the flat, the puddles and lumps a few pixels wide that make wet sand glitter.
   vec4 Gs = texture2D(tGrain, fuv * vec2(4.4, 8.8));
   float inPicture = smoothstep(1.0, 4.0, fwd);
-  float hollow = ((P.b - 0.5) * 0.45 + (Gs.b - 0.5) * 0.8) * inPicture;
+  // Beside the water they are full or dry, which makes its shore ragged; farther up the sand is
+  // evenly damp and they hardly show.
+  float hollow = ((P.b - 0.5) * 0.45 + (Gs.b - 0.5) * 0.8) * inPicture * mix(0.25, 1.0, smoothstep(0.3, 0.55, wet));
   // The map's wetness as height over the water (m). At ${EDGE} of it the water stands level with the
   // sand: the hollows of the small relief fill before that and its crests drown after, and a pool's
   // floor falls away a third faster.
   float over = ${EDGE} - wet;
-  float h = (over > 0.0 ? over : 1.3 * over) * uWater.y + (Hm.b - 0.5) * hH + (Hd.b - 0.5) * hD + (A.b - 0.42) * hR + (B.b - 0.08) * hL + fleck * uFleck.y + hollow * uMottle.w - uWater.x;
+  float h = (over > 0.0 ? over : 1.3 * over) * uWater.y + (Hm.b - 0.5) * hH + (Hd.b - 0.5) * hD + (A.b - 0.42) * hR + fleck * uFleck.y + hollow * uMottle.w - uWater.x;
   // A second, finer layer of marks close by.
   float near = 1.0 - smoothstep(4.0, 14.0, dist);
   vec4 A2 = texture2D(tRipple, vec2(gr.y, -gr.x) / (uRipple.x * 0.31) + 0.53);
@@ -267,24 +273,23 @@ void main() {
   vec2 slope = uAxes.zw * sG.x + uAxes.xy * sG.y;
   float var = varA + varB;
 
-  // Where a cast lies. Higher levels also look for casts that stand between the eye and this bit
-  // of sand: seen this low, a mound a finger high hides a hand's width of the sand behind it, and
-  // that is most of what is seen of it.
-  // Smaller clods lie between them, many more of them.
-  vec4 B2 = texture2D(tLumps, g.yx / (uLumps.x * 0.37) + 0.41);
-  float castSeen = max(smoothstep(0.12, 0.4, B.b), 0.85 * smoothstep(0.2, 0.5, B2.b));
-${opts.stand ? `
-  if (hL > 0.001) {
-    vec2 toward = vec2(dot(Vh, uAxes.zw), dot(Vh, uAxes.xy)) / uLumps.x;
-    vec2 ddx = dFdx(uvB), ddy = dFdy(uvB);
-    float reach = min(hL / grazing, 0.5);
-    for (int i = 1; i <= ${opts.stand}; i++) {
-      float t = reach * float(i) / ${opts.stand.toFixed(1)};
-      float hb = textureGrad(tLumps, uvB + toward * t, ddx, ddy).b * hL;
-      castSeen = max(castSeen, smoothstep(0.0, 0.3 * hL, hb - t * grazing));
-    }
-  }` : ''}
+  // Clods and casts. Seen this low, what shows of one is its side, not the ground it covers: it
+  // stands a hand high and hides a stride of sand behind it. So they are laid out where a cell is as
+  // wide as a clod and as long as the sand one hides (a share of its distance, which is how far it
+  // reaches up the picture), and each fills its cell as it would the view. They lie fixed on the
+  // ground and grow toward the eye as anything does. Two sizes, the small ones many more.
+  float along = log(fwd);
+  // No two are the same shape: the swells' small picture bends each out of round.
+  vec2 bend = (Hd.rg - 0.5) * 0.07;
+  vec4 C1 = texture2D(tLumps, vec2(g.x / uLumps.x, along * 1.1) + 0.13 + bend);
+  vec4 C2 = texture2D(tLumps, vec2(g.x / (uLumps.x * 0.45) + 0.57, along * 2.5 + 0.29) + bend * 1.6);
+  vec4 C3 = texture2D(tLumps, vec2(g.x / (uLumps.x * 0.7) + 0.31, along * 1.6 + 0.77) - bend.yx * 1.3);
+  float clodH = max(max(C1.b, C3.b), 0.7 * C2.b);
+  float castSeen = max(max(smoothstep(0.08, 0.2, C1.b), smoothstep(0.08, 0.2, C3.b)), smoothstep(0.12, 0.26, C2.b));
+  // Its top, toward the far side, catches the glow.
+  float rim = castSeen * (1.0 - castSeen) * 4.0 * castAmt * smoothstep(0.1, 0.5, max(max(1.0 - 2.0 * C1.g, 1.0 - 2.0 * C3.g), 1.0 - 2.0 * C2.g));
   float onCast = max(castSeen * castAmt, fleck);
+  h += (clodH - 0.06) * hL;
   // How wet the sand is: soaked at the water's edge, dry a finger's width above it. What stands
   // up out of it (a cast, a shell) drains first.
   float wetS = (1.0 - smoothstep(0.0, uWater.z, h)) * (1.0 - 0.8 * onCast);
@@ -292,12 +297,16 @@ ${opts.stand ? `
   // like the pools. Seen this low each is a dash a pixel high, and they come in drifts, where the
   // map says the photo glitters. A dash is as wide in the picture at any distance.
   float drift = texture2D(tGrain, fuv * vec2(2.2, 14.0) + 0.37).b;
-  float many = 0.9 * uGlints * smoothstep(0.12, 0.75, glitter) * (1.0 - onCast) * inPicture * (0.25 + 0.75 * smoothstep(0.25, 0.6, drift));
+  float many = uGlints * glitter * (1.0 - onCast) * inPicture * (0.35 + 0.65 * drift) * smoothstep(0.012, 0.03, fuv.y);
   float row = floor(gl_FragCoord.y);
-  vec2 cellG = vec2(floor(fuv.x * 900.0 + 7.3 * fract(row * 0.618)), row);
+  vec2 cellG = vec2(floor(fuv.x * 1400.0 + 7.3 * fract(row * 0.618)), row);
   float dice = fract(sin(dot(cellG, vec2(12.9898, 78.233))) * 43758.5453);
-  float glint = step(1.0 - many, dice);
-  wetS = max(wetS, glint * mix(0.8, 1.0, fract(dice * 37.0)));
+  // Most are smaller than a pixel and light it only in part.
+  float glint = smoothstep(1.0 - 0.85 * many, 1.0 - 0.3 * many, dice);
+  glint *= glint;
+  // The creek runs, and its ripples catch the same light.
+  glint = max(glint, 0.5 * (1.0 - smoothstep(0.3, 0.9, creekOff)) * creekEnd);
+  wetS = max(wetS, glint);
 
   // Wind ripples on standing water: faint, the water is a mirror.
   vec2 blown = uWindDir * (uTime * 0.05 * uWindSpeed / 3.0);
@@ -325,7 +334,7 @@ ${opts.wind ? `
   float patches = (slow.b - 0.5) * 0.8 + (Gr2.b - 0.5) * 0.4 + (Hm.b - 0.5) * 0.8 + (Hd.b - 0.5) * 0.4 + hollow * 0.3;
   float mottle = max(1.0 + uMottle.x * detail * patches, 0.3) * (1.0 + uMottle.y * detail * (Gr.b - 0.5));
   float shell = smoothstep(0.62, 0.85, texture2D(tLumps, g.yx / 0.71 + 0.23).b) * uMottle.z * (1.0 - 0.6 * wetS) * (1.0 - onCast);
-  vec3 albedo = uSand * mix(1.0, uWave.w, wetS) * mix(1.0, uLumps.z, onCast) * mottle;
+  vec3 albedo = uSand * mix(1.0, uWave.w, wetS) * mix(1.0, uLumps.z, onCast) * mottle * (1.0 + 1.2 * rim);
   albedo = mix(albedo, vec3(0.42, 0.38, 0.34), shell);
   // Its light: the whole sky, and the bright sky low ahead, which models the relief. A slope that
   // faces the glow is lit, the near side of every mark and cast lies in its own shade.
@@ -338,7 +347,7 @@ ${opts.wind ? `
   // Farther from the water the sand is only damp: a faint, rough shine that takes its color from
   // higher in the sky, and none at all on the driest banks.
   // The hollows between the swells stay damp longest.
-  float damp = max(smoothstep(0.1, 0.5, wet), 0.45 * (1.0 - smoothstep(0.2, 0.45, Hm.b)) * smoothstep(0.03, 0.25, wet)) * (1.0 - 0.8 * onCast);
+  float damp = max(smoothstep(0.1, 0.5, wet), 0.25 * (1.0 - smoothstep(0.2, 0.45, Hm.b)) * smoothstep(0.03, 0.25, wet)) * (1.0 - 0.8 * onCast);
   // At the water's edge the film is the water's own surface: soaked sand there mirrors as fully as
   // the pool beside it, with the same ripples and the same light from below, so no shoreline shows.
   // From there the mirror fades out with height over the water, through damp, to dry.
@@ -354,7 +363,7 @@ ${opts.wind ? `
 ${sandTaps}
   vec3 col = sum / max(wsum, 1e-5);
   // A glint is the brightest the sky has to give: the facet that catches the glow.
-  col *= 1.0 + 0.35 * glint;
+  col *= 1.0 + vec3(0.15, 0.05, -0.25) * glint;
   vec2 slopeSeen = slopeWet;
   float mirror = gloss;
 

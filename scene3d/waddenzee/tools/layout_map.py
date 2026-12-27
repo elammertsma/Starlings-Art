@@ -6,7 +6,7 @@
 #   green  how much the sand glitters: how many puddles too small to tell apart lie there
 # The photo's brightness is taken apart for that. Wet sand in it is a dim, even mirror with
 # sparkles on it; averaged, the sparkles make it look as bright as a pool, which it is not. So the
-# mirror is read from the darker part of every neighbourhood (what lies between the sparkles), set
+# mirror is read from the middle of every neighbourhood (between the sparkles and the dark clods), set
 # against the brightness of open water, and the sparkles are counted separately.
 # python3 layout_map.py photo.webp out.png [preview.png]
 import sys, math
@@ -46,7 +46,7 @@ ground = luma[y0:]
 # What lies between the sparkles. Far off everything is a streak a pixel or two high: the
 # neighbourhood is one row there, and grows to five rows up close.
 rows = np.arange(ground.shape[0]) + y0 - HOR
-base = np.where((rows < 45)[:, None], pct(ground, 1, 21, 25), np.where((rows < 100)[:, None], pct(ground, 3, 21, 15), pct(ground, 5, 21, 15)))
+base = np.where((rows < 45)[:, None], pct(ground, 1, 21, 30), np.where((rows < 100)[:, None], pct(ground, 3, 21, 35), pct(ground, 5, 21, 35)))
 whole = (WATER_FAR + (WATER - WATER_FAR) * np.clip(rows / 60.0, 0, 1))[:, None]
 gloss = np.clip((lin(base) - lin(DRY)) / (lin(whole) - lin(DRY)), 0, 1.5)
 # Open water is not always bright (it mirrors dark cloud as well), but it is smooth, which wet sand
@@ -60,7 +60,9 @@ gloss = np.maximum(gloss, ramp(base, 0.34, 0.40) * (1 - ramp(rough, 0.016, 0.03)
 spark = np.maximum(ground - blur(ground, 1.5, 2.5) - 0.02, 0)
 pool = (blur(gloss, 1.0, 3.0) >= 0.9).astype(np.float32)
 rim = np.clip(blur(pool, 2.5, 5.0) * 4, 0, 1)
-glit = blur(spark * (1 - rim), 2.0, 9.0) / 0.035
+glit = blur(spark * (1 - rim), 2.0, 9.0) / 0.017
+# Far off the bright streaks are water, not glitter.
+glit *= ramp(rows, 30, 60)[:, None]
 
 s = (np.arange(COLS) + 0.5) / COLS * 2 * S_MAX - S_MAX
 q = (np.arange(ROWS) + 0.5) / ROWS * Q_MAX
@@ -75,6 +77,10 @@ def sample(a, px, py):
     return (a[yy, x0] * (1 - fx) + a[yy, x0 + 1] * fx) * (1 - fy) + (a[yy + 1, x0] * (1 - fx) + a[yy + 1, x0 + 1] * fx) * fy
 # The map's cells are five photo pixels wide: average over that before reading.
 G = sample(blur(gloss, 0.7, 2.2), px, py)
+# Wet sand's sheen has no outlines: it is read wide, and only open water keeps its shape. Beside
+# the water that leaves the sand as wet as the water, thinning out from there.
+wide = sample(blur(np.clip(gloss, 0, 1), 2.5, 9.0), px, py)
+G = np.where(G >= 0.97, G, np.minimum(wide, 0.96))
 K = sample(glit, px, py)
 # The shader turns red into a mirror as smoothstep(red / EDGE) squared: store what gives the photo's.
 t = np.sqrt(np.clip(G, 0, 1) ** SHEEN)
