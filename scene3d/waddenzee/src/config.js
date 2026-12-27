@@ -53,10 +53,10 @@ export const ATMOSPHERE = {
   zenith: [0.045, 0.04, 0.09],
   mid: [0.6, 0.25, 0.15],
   horizon: [0.5, 0.22, 0.08],
-  glow: [1.2, 0.85, 0.4],
-  glowStrength: 0.3,
-  glowWidthDeg: 35,
-  glowHeightDeg: 9,
+  glow: [1.1607843137254903, 0.8, 0.17254901960784313],
+  glowStrength: 0.67,
+  glowWidthDeg: 26,
+  glowHeightDeg: 5.5,
   hazeDensity: 0.00012, // per meter at ground level, at the haze setting's 1
   haze: 1.0, // the haze setting
   hazeTint: [0.75, 0.62, 0.75], // the haze tint setting: dusk over the far flat
@@ -65,22 +65,23 @@ export const ATMOSPHERE = {
 
 // The cloud settings of the sky (the ids of its sliders, see assets/sky.js of the Kinderdijk scene),
 // where this scene's value is not that sky's own start value.
-// Found by a search over those settings for the sky that comes closest to the photo's in the color
-// of each band from top to horizon, in how much brightness varies within a band, and in how streaky
-// it is (the clouds' own places are the Kinderdijk sky's and cannot be moved).
+// First found by a search over those settings for the sky that comes closest to the photo's in the
+// color of each band from top to horizon, then set by hand in the settings panel on a phone
+// (2026-12-27), together with the horizon glow above.
 export const SKY_LOOK = {
-  'clouds.coverage': 0.78,
-  'clouds.density': 1.3,
-  'clouds.scale': 0.8,
+  'clouds.coverage': 0.77,
+  'clouds.density': 1.39,
+  'clouds.scale': 1.27,
   'clouds.softness': 0.2,
-  'clouds.height': 2100,
-  'clouds.thickness': 1500,
-  'clouds.wisps': 1.2,
-  'clouds.wispy': 0.6,
-  'clouds.farClear': 0.4,
+  'clouds.height': 2210,
+  'clouds.thickness': 1610,
+  'clouds.wisps': 1.25,
+  'clouds.wispy': 0.64,
+  'clouds.farClear': 0.1,
+  'clouds.evolve': 4,
   'clouds.underside': 1.6,
-  'clouds.bandCore': 1.5,
-  'clouds.leftBank': 1,
+  'clouds.leftBank': 0.5,
+  'clouds.rightSoft': 1,
 };
 
 // Light that does not come from the visible sunset sky: the cool twilight sky overhead and behind the camera.

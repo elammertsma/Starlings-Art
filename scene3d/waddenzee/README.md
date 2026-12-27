@@ -88,3 +88,5 @@ The output is committed. After changing anything under `src/`, or anything this 
 In thirteen passes, each reviewed by a separate critic that saw only the photo and the render. The sky
 values came from two searches over the sky's settings against the photo (mean color of each band of
 sky, how much brightness varies within a band, how streaky it is) and hand tuning after each review.
+The horizon glow and the clouds were then set by hand in the settings panel on a phone, by the
+project's owner; `config.js` holds those values.

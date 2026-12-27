@@ -28,7 +28,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   95 to 151 calls and 106 to 396 thousand triangles. On a software renderer a frame takes 0.68, 0.64
   and 0.63 of the time of Kinderdijk's at its three levels; it has not been timed on a phone. Its
   source is `scene3d/waddenzee/`, built by `npm run build:scene3d` beside Kinderdijk's into
-  `assets/scene3d/waddenzee3d.js` (233 KB, 110 KB zipped, no textures to download). `?debug` opens
+  `assets/scene3d/waddenzee3d.js` (235 KB, 111 KB zipped, no textures to download). `?debug` opens
   its settings panel as it does Kinderdijk's.
 - A red limit in the 3D scene's final pass ("Red limit" on the Lighting tab): the most that red may
   stand out over green and blue. Reds above it are pressed toward it by raising green, and blue half
@@ -36,7 +36,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   its photo; the Kinderdijk scene leaves it off and its picture is unchanged.
 - Two sky settings in the 3D scenes, on the Sky tab: "Wispiness" (0 keeps banks of cloud, 1 draws
   them out into long thin streaks) and "Fewer clouds toward the horizon". The Waddenzee scene sets
-  them to 0.6 and 0.4; the Kinderdijk scene leaves both at 0 and its picture is unchanged.
+  them to 0.64 and 0.1; the Kinderdijk scene leaves both at 0 and its picture is unchanged.
+
+### Changed
+
+- In the 3D scenes' settings panel (`?debug`), a color opens straight on three sliders, hue,
+  saturation and brightness, standing at the color as it is, under its row. Before, it opened the
+  browser's own color picker, which on a phone starts on a grid of swatches. Opening the sliders
+  changes nothing until one is moved.
 
 ## [0.76.0] - 2026-12-27
 

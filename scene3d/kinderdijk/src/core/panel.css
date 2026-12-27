@@ -240,7 +240,50 @@
 }
 .kd-color {
   width: 52px;
-  padding: 2px;
+  padding: 3px;
+  cursor: pointer;
+}
+.kd-color-chip {
+  display: block;
+  width: 100%;
+  height: 26px;
+  border-radius: 5px;
+}
+/* The color's three sliders, under its row. */
+.kd-hsb {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto 1fr 38px;
+  align-items: center;
+  gap: 0 10px;
+  padding: 2px 0 4px 10px;
+}
+.kd-hsb[hidden] {
+  display: none;
+}
+.kd-hsb .kd-label {
+  font-size: 12px;
+  color: var(--kd-ink-dim);
+}
+.kd-hsb .kd-value {
+  text-align: right;
+}
+.kd-hsb .kd-range::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--kd-track, var(--kd-line));
+}
+.kd-hsb .kd-range::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--kd-track, var(--kd-line));
+}
+.kd-hsb .kd-range::-webkit-slider-thumb {
+  margin-top: -5px;
+  background: #fff;
+}
+.kd-hsb .kd-range::-moz-range-thumb {
+  background: #fff;
 }
 .kd-check {
   width: 22px;
