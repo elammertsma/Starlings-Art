@@ -22,30 +22,30 @@ const DEFAULTS = {
   film: 0.1, // the map's wetness from which sand shines (at 0.54 the water stands level with it)
   filmRough: 0.1,
   filmTilt: 0.03,
-  waterRough: 0.015,
-  glitter: 1,
-  glitterSize: 0.9, // pixels
+  waterRough: 0.028,
+  glitter: 0.6,
+  glitterSize: 1.3, // pixels
   filmGloss: 0.65,
   flecks: 0.15,
   fleckHeight: 0.008, // m
   outside: 0.18, // wetness where the map does not reach
   farWet: 0.45, // how much of the map's wetness counts far off
   hummockSize: 3.2, // m, width of the hummock picture
-  hummockHeight: 0.011, // m
+  hummockHeight: 0.007, // m
   rippleSize: 1.5, // m, width of the ripple picture (18 marks)
   rippleHeight: 0.005, // m
   rippleFine: 0.004, // m, the finer layer
   rippleTurn: 32, // degrees
   castSize: 1.0, // m, width of the lumps picture
   castHeight: 0.028, // m
-  castDark: 0.3,
+  castDark: 0.22,
   casts: 1,
   waveSize: 0.9, // m, width of the wave picture
   waveSteep: 0.16,
   drainedGloss: 0.12,
   drainedRough: 0.4,
   sand: [0.14, 0.165, 0.18],
-  skyLight: 0.65,
+  skyLight: 0.52,
   shoreHeight: 4.5, // m
   shoreColor: [0.05, 0.045, 0.06],
 };

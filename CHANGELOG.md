@@ -9,6 +9,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-27
+
+### Added
+
+- The Waddenzee has a 3D scene, drawn in place of its photo on Medium, High and Ultra, as Kinderdijk's
+  is: the sunset sky with moving clouds over a tidal flat of wet sand, a creek, a pool and glittering
+  puddles, with worm casts in the foreground. The water mirrors the sky and the birds that fly low
+  over it. Low keeps the photo. The sky is the Kinderdijk scene's own, with other values on the same
+  settings and no new sky code. The flat is one sheet of about ten thousand triangles drawn in one
+  call, with no mirror pass: it asks the sky directly what it looks like in the mirrored direction.
+  Each level draws at the same picture size and cloud settings as Kinderdijk's level of that name,
+  and draws far less: 5 to 7 draw calls and 10 thousand triangles at every level, against 95 to 151
+  calls and 106 to 396 thousand triangles. On a software renderer a frame takes 0.59, 0.61 and 0.72
+  of the time of Kinderdijk's at its three levels; it has not been timed on a phone. Its source is `scene3d/waddenzee/`, built by
+  `npm run build:scene3d` beside Kinderdijk's into `assets/scene3d/waddenzee3d.js` (183 KB, 81 KB
+  zipped, no textures to download). `?debug` opens its settings panel as it does Kinderdijk's.
+
 ## [0.74.1] - 2026-12-27
 
 ### Changed
@@ -917,6 +934,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.77.0]: https://github.com/elammertsma/Starlings-Art/pull/PRNUMBER
 [0.74.1]: https://github.com/elammertsma/Starlings-Art/pull/122
 [0.74.0]: https://github.com/elammertsma/Starlings-Art/pull/121
 [0.73.0]: https://github.com/elammertsma/Starlings-Art/pull/121

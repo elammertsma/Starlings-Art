@@ -18,9 +18,10 @@
 - `starlings_gpu.html` in the repo root is the entire simulation and the only
   file to edit. The copies under `public/` and the platform wrappers are
   generated — never edit them by hand.
-- The one exception is the Kinderdijk 3D backdrop: its source is `scene3d/kinderdijk/src/`, packed
-  into `assets/scene3d/kinderdijk3d.js` by `npm run build:scene3d`. Edit the source, rebuild, and
-  commit both. See "The 3D backdrop" in `docs/commands.md`.
+- The one exception is the 3D backdrops: their source is `scene3d/kinderdijk/src/` and
+  `scene3d/waddenzee/src/`, packed into `assets/scene3d/kinderdijk3d.js` and
+  `assets/scene3d/waddenzee3d.js` by `npm run build:scene3d`. The Waddenzee scene imports parts of
+  Kinderdijk's, so a change there rebuilds both. Edit the source, rebuild, and commit both. See "The 3D backdrop" in `docs/commands.md`.
 - The engine is three.js r188 for the simulation and the 3D scene alike: `assets/vendor/three.r188.js`,
   packed from the `three` dev dependency by `npm run build:three`. Generated and committed; never
   edit it by hand.

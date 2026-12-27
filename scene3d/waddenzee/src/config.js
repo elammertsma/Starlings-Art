@@ -29,8 +29,8 @@ export function cameraForward(yawDeg = CAMERA.yawDeg, pitchDeg = CAMERA.pitchDeg
 export const SUN = {
   azimuthDeg: 27.15, // left of -Z, same convention as the camera yaw
   elevationDeg: -2.65,
-  color: [0.7, 0.22, 0.16], // linear: coral, the last light under the cloud
-  intensity: 0.85,
+  color: [0.68, 0.25, 0.22], // linear: coral, the last light under the cloud
+  intensity: 1.0,
 };
 
 export function sunDirection(azimuthDeg = SUN.azimuthDeg, elevationDeg = SUN.elevationDeg) {
@@ -50,15 +50,15 @@ export const WIND = {
 
 // Clear-sky and haze colors, linear RGB before exposure: the sky's own settings, at this scene's values.
 export const ATMOSPHERE = {
-  zenith: [0.03, 0.027, 0.055],
-  mid: [0.75, 0.27, 0.18],
-  horizon: [0.42, 0.26, 0.12],
+  zenith: [0.045, 0.04, 0.09],
+  mid: [0.6, 0.25, 0.15],
+  horizon: [0.5, 0.22, 0.08],
   glow: [1.2, 0.85, 0.4],
   glowStrength: 0.3,
-  glowWidthDeg: 22,
-  glowHeightDeg: 14,
+  glowWidthDeg: 35,
+  glowHeightDeg: 9,
   hazeDensity: 0.00012, // per meter at ground level, at the haze setting's 1
-  haze: 1.6, // the haze setting
+  haze: 1.0, // the haze setting
   hazeTint: [0.75, 0.62, 0.75], // the haze tint setting: dusk over the far flat
   hazeHeight: 40, // meters, scale height of the haze layer
 };
@@ -69,21 +69,21 @@ export const ATMOSPHERE = {
 // of each band from top to horizon, in how much brightness varies within a band, and in how streaky
 // it is (the clouds' own places are the Kinderdijk sky's and cannot be moved).
 export const SKY_LOOK = {
-  'clouds.coverage': 0.72,
-  'clouds.density': 1.6,
+  'clouds.coverage': 0.78,
+  'clouds.density': 1.3,
   'clouds.scale': 0.8,
   'clouds.softness': 0.2,
   'clouds.height': 2100,
   'clouds.thickness': 1500,
   'clouds.wisps': 1.2,
-  'clouds.underside': 1.3,
+  'clouds.underside': 1.6,
   'clouds.bandCore': 1.5,
   'clouds.leftBank': 1,
 };
 
 // Light that does not come from the visible sunset sky: the cool twilight sky overhead and behind the camera.
 export const LIGHT = {
-  ambient: 1.2, // the sky light setting
+  ambient: 1.45, // the sky light setting
   fill: 0.18,
   fillColor: [0.8, 0.9, 1.0],
 };
@@ -91,7 +91,7 @@ export const LIGHT = {
 export const POST = {
   exposure: 1.2,
   contrast: 1.08,
-  saturation: 1.22,
+  saturation: 1.14,
   bloom: 0,
   bloomThreshold: 0.6,
   glare: 0.03, // share of all light scattered into a soft halo by the lens
@@ -107,7 +107,7 @@ export const POST = {
 // config.js explains each number), so the sky, which is most of this picture, costs what it costs
 // there. What this scene adds per level is the flat:
 //   taps     how many directions of sky a rough wet surface mirrors (1: a single, sharper image)
-//   bicubic  the clouds are read smoothly in still water, as the sky itself reads them
+//   bicubic  the clouds are read smoothly in the middle of a pool's mirror image, as the sky itself reads them
 //   aniso    how sharp the sand's detail stays at a flat angle (anisotropic filtering, at most)
 //   detail   the size of the sand's stored pictures, pixels a side
 //   fine     a second, finer layer of ripple marks and grains close by
@@ -115,9 +115,9 @@ export const POST = {
 //   stand    worm casts and shells stand up from the sand: how many steps toward the eye a pixel
 //            looks for one that hides it (0: they lie flat)
 export const QUALITY = {
-  low: { name: 'low', pixelRatio: 1.0, drawScale: 0.5, cloudScale: 0.2, cloudSteps: 28, cloudEvery: 4, cloudCell: 2, msaa: 2, msaaFull: 0, bloom: true, flat: { taps: 1, bicubic: false, aniso: 4, detail: 256, fine: false, wind: false, stand: 0 } },
-  medium: { name: 'medium', pixelRatio: 1.0, drawScale: 0.6, cloudScale: 0.35, cloudSteps: 48, cloudEvery: 2, cloudCell: 4, msaa: 2, msaaFull: 2, bloom: true, flat: { taps: 3, bicubic: false, aniso: 8, detail: 512, fine: true, wind: true, stand: 2 } },
-  high: { name: 'high', pixelRatio: 1.5, drawScale: 0.7, cloudScale: 0.5, cloudSteps: 72, cloudEvery: 1, cloudCell: 4, msaa: 2, msaaFull: 4, bloom: true, flat: { taps: 5, bicubic: true, aniso: 16, detail: 512, fine: true, wind: true, stand: 4 } },
+  low: { name: 'low', pixelRatio: 1.0, drawScale: 0.5, cloudScale: 0.2, cloudSteps: 28, cloudEvery: 4, cloudCell: 2, msaa: 2, msaaFull: 0, bloom: true, flat: { taps: 1, bicubic: false, aniso: 2, detail: 256, fine: false, wind: false, stand: 0 } },
+  medium: { name: 'medium', pixelRatio: 1.0, drawScale: 0.6, cloudScale: 0.35, cloudSteps: 48, cloudEvery: 2, cloudCell: 4, msaa: 2, msaaFull: 2, bloom: true, flat: { taps: 3, bicubic: false, aniso: 4, detail: 512, fine: true, wind: true, stand: 2 } },
+  high: { name: 'high', pixelRatio: 1.5, drawScale: 0.7, cloudScale: 0.5, cloudSteps: 72, cloudEvery: 1, cloudCell: 4, msaa: 2, msaaFull: 4, bloom: true, flat: { taps: 5, bicubic: true, aniso: 8, detail: 512, fine: true, wind: true, stand: 4 } },
 };
 
 export const SEED = 20261227;

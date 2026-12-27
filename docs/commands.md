@@ -76,7 +76,7 @@ architectures at once. For an `arm64-v8a` `xxhdpi` device the payload breaks dow
 | React Native + Hermes native libs | 4.2 / 13.4 MB | `libreactnative.so` alone is 6.4 MB installed; stored uncompressed |
 | `classes.dex` | 2.2 / 5.3 MB | shrunk by R8 — see below |
 | `assets/` (HTML, `vendor/`, photos, icons, JS bundle) | 2.1 / 3.8 MB | the whole simulation |
-| `assets/scene3d/` (since 0.70.0, not in the measurement above) | about 3.2 / 4.0 MB | the Kinderdijk 3D backdrop: its script (0.3 MB, 0.1 MB zipped, since 0.71.0, when it stopped carrying a three.js of its own) and 27 textures (2.9 MB of WebP) |
+| `assets/scene3d/` (since 0.70.0, not in the measurement above) | about 3.2 / 4.0 MB | the 3D backdrops. Kinderdijk: its script (0.3 MB, 0.1 MB zipped, since 0.71.0, when it stopped carrying a three.js of its own) and 27 textures (2.9 MB of WebP). Waddenzee (since 0.77.0): its script alone (0.2 MB, 0.08 MB zipped); it draws its own textures |
 | icons, splash, resources | 1.2 / 1.9 MB | |
 
 That is about 9.7 MB to download and 24 MB installed. The simulation is the *small* part; the
@@ -223,7 +223,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
 | `?scene=kinderdijk\|waddenzee` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
-| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also on TV, where it is otherwise off. See "The 3D backdrop" below. |
+| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of the scene. `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also on TV, where it is otherwise off. See "The 3D backdrop" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
 | `?mp` | Start with the secret monogram revealed |
@@ -274,13 +274,22 @@ its `SCENES` entry, its photo in the `<head>` script's `SCENE_PHOTOS`, a 64 × 3
 `htmlSource.ios.ts` (Android copies every photo beside the HTML itself).
 
 **The 3D backdrop.** A scene can also name a real 3D scene of the same view (`scene3d` in its `SCENES`
-entry; Kinderdijk has one). The tier picks what is drawn (`scene3d` in `QUALITY_MODES`): Low keeps the
-photo, and Medium, High and Ultra draw the 3D scene at its own low, medium and high levels. The 3D scene
-has its own source under [`scene3d/kinderdijk/`](../scene3d/kinderdijk/README.md): ES modules on
-three.js r188, packed without the library (they use the page's `THREE`) into one script by `npm run build:scene3d`
+entry; Kinderdijk and Waddenzee each have one). The tier picks what is drawn (`scene3d` in `QUALITY_MODES`): Low keeps the
+photo, and Medium, High and Ultra draw the 3D scene at its own low, medium and high levels. Each 3D scene
+has its own source, under [`scene3d/kinderdijk/`](../scene3d/kinderdijk/README.md) and
+[`scene3d/waddenzee/`](../scene3d/waddenzee/README.md): ES modules on
+three.js r188, packed without the library (they use the page's `THREE`) into one script each by `npm run build:scene3d`
 (`scripts/build-scene3d.js`, also run before every web and Android build) as
-`assets/scene3d/kinderdijk3d.js`, with its textures in `assets/scene3d/kinderdijk/`. Both are committed,
+`assets/scene3d/kinderdijk3d.js`, with its textures in `assets/scene3d/kinderdijk/`, and
+`assets/scene3d/waddenzee3d.js`, which has no textures to fetch. All are committed,
 and `sync-public.js` and the wallpaper plugin copy the folder beside the HTML.
+
+The Waddenzee scene is built on Kinderdijk's: it imports that scene's sky, light, settings panel and final
+image chain unchanged, so a change to those is a change to both, and both scripts are rebuilt. Its sky is
+Kinderdijk's with other values on the same settings. It draws less (one level sheet for the whole flat, no
+mirror pass, no plants or mills) at the same picture sizes and cloud settings per level. On a software
+renderer a frame takes 0.59, 0.61 and 0.72 of Kinderdijk's time at the three levels; neither is timed on a
+phone side by side yet.
 
 The scene is part of the start. Where the tier the page opens on has a 3D level, the page loads that
 script at once and builds the scene from the start's first step on, a part a frame, beside the page's own

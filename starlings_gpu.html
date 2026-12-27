@@ -1227,8 +1227,8 @@
          bottom of <body>, not in <head>, so the backdrop photo paints before this ~750 KB of JS runs.
          It is preloaded in <head>, so by the time the parser reaches this tag the bytes are
          already cached. It executes before the inline simulation script below (which references
-         THREE at the top level), and the Kinderdijk 3D scene (assets/scene3d/kinderdijk3d.js)
-         runs on this same copy. -->
+         THREE at the top level), and the 3D scenes (assets/scene3d/kinderdijk3d.js and
+         waddenzee3d.js) run on this same copy. -->
     <script src="vendor/three.r188.js"></script>
 
     <script>

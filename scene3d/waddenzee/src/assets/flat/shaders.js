@@ -37,7 +37,7 @@ const TAPS = {
 };
 
 const BICUBIC = /* glsl */ `
-vec4 wzClouds(vec2 uv) {
+vec4 wzCloudsSmooth(vec2 uv) {
   vec2 res = uCloudTex.xy;
   vec2 st = uv * res - 0.5;
   vec2 f = fract(st);
@@ -57,7 +57,7 @@ vec4 wzClouds(vec2 uv) {
 }`;
 
 const BILINEAR = /* glsl */ `
-vec4 wzClouds(vec2 uv) {
+vec4 wzCloudsSmooth(vec2 uv) {
   return texture2D(tClouds, uv);
 }`;
 
@@ -66,7 +66,7 @@ export function flatFrag(opts) {
   const EDGE = '0.54';
   const taps = TAPS[opts.taps] || TAPS[1];
   const tapCode = taps
-    .map(([t, w]) => `  wzFacet(slope, ${t.toFixed(2)} * sigma, ${w.toFixed(2)}, V, Vh, base, gloss, sum, wsum);`)
+    .map(([t, w]) => `  wzFacet(slope, ${t.toFixed(2)} * sigma, ${w.toFixed(2)}, V, Vh, base, gloss, 0.0, sum, wsum);`)
     .join('\n');
   return /* glsl */ `
 #include <kd_shared_pars>
@@ -105,7 +105,9 @@ ${opts.bicubic ? BICUBIC : BILINEAR}
 
 // The sky in direction d: clear sky, and the clouds where the main view's picture of them reaches.
 // Beyond its edges the cloud at the edge carries on: a mirror image should not end in open sky.
-vec3 wzSky(vec3 d) {
+// 'smoothly' reads the cloud picture with a smooth curve between its pixels, as the sky itself
+// does: for the one image a still pool shows sharp. Rough surfaces blur it anyway.
+vec3 wzSky(vec3 d, float smoothly) {
   d.y = max(d.y, 0.003);
   d = normalize(d);
   vec3 col = kdAtmosphere(d);
@@ -113,7 +115,10 @@ vec3 wzSky(vec3 d) {
     vec4 c = uMainVP * vec4(d, 0.0);
     if (c.w > 1e-4) {
       vec2 hp = 0.5 / uCloudTex.xy;
-      vec4 cl = wzClouds(clamp(c.xy / c.w * 0.5 + 0.5, hp, 1.0 - hp));
+      vec2 uv = clamp(c.xy / c.w * 0.5 + 0.5, hp, 1.0 - hp);
+      vec4 cl;
+      if (smoothly > 0.5) cl = wzCloudsSmooth(uv);
+      else cl = texture2D(tClouds, uv);
       col = col * cl.a + cl.rgb;
     }
   }
@@ -123,7 +128,7 @@ vec3 wzSky(vec3 d) {
 // One set of facets of the surface: those whose slope along the line of sight differs by 'tilt' from
 // the pixel's mean (toward the eye when positive). They count by how many there are (w) and by how
 // much of the view they fill, which is nothing for a facet that faces away.
-void wzFacet(vec2 slope, float tilt, float w, vec3 V, vec2 Vh, vec3 base, float gloss, inout vec3 sum, inout float wsum) {
+void wzFacet(vec2 slope, float tilt, float w, vec3 V, vec2 Vh, vec3 base, float gloss, float smoothly, inout vec3 sum, inout float wsum) {
   vec2 s = slope - Vh * tilt;
   // A facet that faces away from the eye is hidden by the one in front of it: that one is seen.
   float along = dot(s, Vh);
@@ -132,7 +137,7 @@ void wzFacet(vec2 slope, float tilt, float w, vec3 V, vec2 Vh, vec3 base, float 
   float nv = max(dot(n, V), 0.0);
   float seen = w * max(V.y - dot(s, V.xz), 0.02 * V.y);
   float f = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
-  vec3 refl = wzSky(reflect(-V, n));
+  vec3 refl = wzSky(reflect(-V, n), smoothly);
   sum += seen * mix(base * (0.55 + 0.45 * n.y), refl, f * gloss);
   wsum += seen;
 }
@@ -236,10 +241,10 @@ ${opts.fine ? `
   float lvl = log2(max(max(fw.x, fw.y), 1e-7) * uSpark.y / 6.0);
   float l0 = floor(lvl);
   // Far off, where the flat is seen all but edge on, they draw out into streaks.
-  vec2 guv = fuv * vec2(mix(0.06, 0.16, smoothstep(0.0, 0.035, fuv.y)), 1.0) / (exp2(l0) * 256.0);
+  vec2 guv = fuv * vec2(mix(0.07, 0.3, smoothstep(0.0, 0.035, fuv.y)), 1.0) / (exp2(l0) * 256.0);
   float chance = mix(textureLod(tGrain, guv, 0.0).b, textureLod(tGrain, guv * 0.5 + 0.37, 0.0).b, smoothstep(0.2, 0.8, lvl - l0));
   float glitter = uSpark.x * smoothstep(1.2, 3.5, fwd);
-  water = mix(water, smoothstep(chance - 0.06, chance + 0.06, water * 1.2 - 0.1), glitter);
+  water = mix(water, smoothstep(chance - 0.22, chance + 0.22, water * 1.3 - 0.15), glitter);
   float wetness = ${EDGE} - h / uWater.y;
   // Where a cast lies. Higher levels also look for casts that stand between the eye and this bit
   // of sand: seen this low, a mound a finger high hides a hand's width of the sand behind it, and
@@ -270,9 +275,12 @@ ${opts.wind ? `
   ruffle *= 0.25 + 1.5 * smoothstep(0.75, 1.5, kdWindStrength(vWorld.xz * 6.0) / max(uWindSpeed / 3.0, 0.05));` : ''}
   // The thinner the water, the less the wind moves it.
   ruffle *= 0.25 + 0.75 * smoothstep(0.0, 0.3, -over);
-  vec2 wv = (w1 + w2) * ruffle;
+  // Ripples no longer told apart in this pixel are left to its roughness: drawn anyway, lines
+  // that small beat against the pixel grid.
+  float rippleSeen = 1.0 - smoothstep(0.2, 1.0, footprint / (uWave.x / 9.0));
+  vec2 wv = (w1 + w2) * ruffle * rippleSeen;
   // Ripples too small for this pixel still tilt its mirror: what the picture's smaller copies lost.
-  float lost = max(W1.a - dot(w1, w1), 0.0) + max(W2.a - dot(w2, w2), 0.0);
+  float lost = mix(W1.a + W2.a, max(W1.a - dot(w1, w1), 0.0) + max(W2.a - dot(w2, w2), 0.0), rippleSeen);
   // Water this shallow is never a true mirror: the lightest air wrinkles it, and thin water over
   // marks most of all.
   float sigmaW = sqrt(ruffle * ruffle * lost + uFilm.w * uFilm.w);
@@ -286,8 +294,11 @@ ${opts.wind ? `
   float damp = clamp(wetness * 2.5 + 0.4, 0.0, 1.0);
   vec3 sand = uSand * mix(1.0, 0.55, damp) * mix(1.0, uLumps.z, onCast) * (0.85 + 0.3 * slow.b) * (0.82 + 0.36 * Hm.b);
   vec3 base = sand * uSkyLight;
-  float gloss = mix(uWave.z, uFilm.y, shine) * (1.0 - 0.85 * onCast);
-  float rough = mix(uWave.w, uFilm.x, shine);
+  // Seen all but edge on, far off, only the tops of the sand's small relief show, and they lie
+  // level and wet: the far flat is smoother and shinier to the eye than the same sand close by.
+  float edgeOn = 1.0 - smoothstep(0.004, 0.035, grazing);
+  float gloss = mix(mix(uWave.z, uFilm.y, shine), uFilm.y, 0.9 * edgeOn) * (1.0 - 0.85 * onCast);
+  float rough = mix(uWave.w, uFilm.x, shine) * (1.0 - 0.75 * edgeOn);
   float sigma = min(sqrt(var + rough * rough), 0.45);
 
   // The sand, and the water lying on it: level but for the wind, a mirror of the low sky, with the
@@ -299,10 +310,10 @@ ${tapCode}
   sum = vec3(0.0);
   wsum = 0.0;
 ${opts.taps >= 3 ? `
-  wzFacet(wv, -0.9 * sigmaW, 0.27, V, Vh, base * 0.55, 1.0, sum, wsum);
-  wzFacet(wv, 0.2 * sigmaW, 0.46, V, Vh, base * 0.55, 1.0, sum, wsum);
-  wzFacet(wv, 1.3 * sigmaW, 0.27, V, Vh, base * 0.55, 1.0, sum, wsum);` : `
-  wzFacet(wv, tiltW, 1.0, V, Vh, base * 0.55, 1.0, sum, wsum);`}
+  wzFacet(wv, -0.9 * sigmaW, 0.27, V, Vh, base * 0.55, 1.0, 0.0, sum, wsum);
+  wzFacet(wv, 0.2 * sigmaW, 0.46, V, Vh, base * 0.55, 1.0, 1.0, sum, wsum);
+  wzFacet(wv, 1.3 * sigmaW, 0.27, V, Vh, base * 0.55, 1.0, 0.0, sum, wsum);` : `
+  wzFacet(wv, tiltW, 1.0, V, Vh, base * 0.55, 1.0, 0.0, sum, wsum);`}
   col = mix(col, sum / max(wsum, 1e-5), water);
   slope = mix(slope, wv, water);
   gloss = mix(gloss, 1.0, water);
