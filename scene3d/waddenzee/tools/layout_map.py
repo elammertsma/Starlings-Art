@@ -19,7 +19,8 @@ S_MAX = 0.70; Q_MAX = 0.135; COLS = 384; ROWS = 144
 EDGE = 0.6      # red at the water's edge (the shader's EDGE)
 DRY = 0.15      # the photo's brightness of dry sand
 WATER = 0.50    # of open water up close
-SHEEN = 0.7     # under 1 lifts the faint sheen of damp sand against the photo's own
+SAND_MOST = 0.8  # the largest share of wet sand that mirrors
+SHEEN = 1.0     # under 1 lifts the faint sheen of damp sand against the photo's own
 WATER_FAR = 0.42  # and near the horizon, where the sky it mirrors is dimmer
 
 im = Image.open(sys.argv[1]).convert('RGB')
@@ -47,6 +48,9 @@ ground = luma[y0:]
 # neighbourhood is one row there, and grows to five rows up close.
 rows = np.arange(ground.shape[0]) + y0 - HOR
 base = np.where((rows < 45)[:, None], pct(ground, 1, 21, 30), np.where((rows < 100)[:, None], pct(ground, 3, 21, 35), pct(ground, 5, 21, 35)))
+# What share of the sand mirrors: its sparkles count, they are the hollows that hold water. So this
+# is read from the photo's brightness as it is, evened out a little.
+mean = blur(ground, 1.5, 6.0)
 whole = (WATER_FAR + (WATER - WATER_FAR) * np.clip(rows / 60.0, 0, 1))[:, None]
 gloss = np.clip((lin(base) - lin(DRY)) / (lin(whole) - lin(DRY)), 0, 1.5)
 # Open water is not always bright (it mirrors dark cloud as well), but it is smooth, which wet sand
@@ -77,17 +81,15 @@ def sample(a, px, py):
     return (a[yy, x0] * (1 - fx) + a[yy, x0 + 1] * fx) * (1 - fy) + (a[yy + 1, x0] * (1 - fx) + a[yy + 1, x0 + 1] * fx) * fy
 # The map's cells are five photo pixels wide: average over that before reading.
 G = sample(blur(gloss, 0.7, 2.2), px, py)
-# Wet sand's sheen has no outlines: it is read wide, and only open water keeps its shape. Beside
-# the water that leaves the sand as wet as the water, thinning out from there.
-wide = sample(blur(np.clip(gloss, 0, 1), 2.5, 9.0), px, py)
-G = np.where(G >= 0.97, G, np.minimum(wide, 0.96))
+share = sample(blur(np.clip((lin(mean) - lin(DRY)) / (lin(whole) - lin(DRY)), 0, 1), 3.0, 12.0), px, py)
 K = sample(glit, px, py)
 # The shader turns red into a mirror as smoothstep(red / EDGE) squared: store what gives the photo's.
-t = np.sqrt(np.clip(G, 0, 1) ** SHEEN)
-m = 0.5 - np.sin(np.arcsin(1 - 2 * t) / 3)  # inverse of smoothstep
+# The shader reads red / EDGE, squared, as the share of the sand that mirrors. Sand never mirrors
+# whole: that is water.
 water = (G >= 0.97).astype(np.float32)
 deep = np.clip((blur(water, 2.0, 4.0) - 0.5) * 2, 0, 1) * water
-red = EDGE * m + (1 - EDGE) * deep
+m = np.sqrt(np.clip(share, 0, 1) ** SHEEN * SAND_MOST)
+red = np.where(water > 0, EDGE + 0.02 + (1 - EDGE - 0.02) * deep, np.minimum(EDGE * m, EDGE - 0.03))
 out = np.stack([red, np.clip(K, 0, 1), np.zeros_like(red)], axis=2)
 out = (np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)
 Image.fromarray(out, 'RGB').save(sys.argv[2], optimize=True)

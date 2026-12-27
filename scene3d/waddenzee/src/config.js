@@ -76,6 +76,8 @@ export const SKY_LOOK = {
   'clouds.height': 2100,
   'clouds.thickness': 1500,
   'clouds.wisps': 1.2,
+  'clouds.wispy': 0.6,
+  'clouds.farClear': 0.6,
   'clouds.underside': 1.6,
   'clouds.bandCore': 1.5,
   'clouds.leftBank': 1,

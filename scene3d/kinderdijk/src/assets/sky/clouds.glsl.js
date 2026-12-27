@@ -338,7 +338,11 @@ float kdCloudDensity(vec3 p, float alt, float dist, out vec4 shape, out vec4 sky
   float detail = uCloudB.y;
   // Masses. One lookup serves both decks, each reads its own channel.
   vec2 r = vec2(dot(w, KD_ROLL), dot(w, KD_ROLL_X));
-  vec3 pb = vec3(r.x * 0.042, alt * 0.075 + 0.37 + uCloudC.z * 0.3, r.y * 0.075) * fq;
+  // Wispiness (uCloudG.z, 0 as tuned): the masses are drawn out along the rolls and narrower across
+  // them, the billows count for less and are drawn out too, and the ramp from clear air to cloud is
+  // wider and starts later: long thin streaks with soft ends in place of banks of round cloud.
+  float wisp = uCloudG.z;
+  vec3 pb = vec3(r.x * 0.042 * (1.0 - 0.5 * wisp), alt * 0.075 + 0.37 + uCloudC.z * 0.3, r.y * 0.075 * (1.0 + 0.7 * wisp)) * fq;
   vec4 big = texture(tCloudNoise, pb);
   // Each deck is placed in the frame as if it were flat, at the height of its underside, by where
   // the sample really is, not by where its texture came from. The masses push that place around,
@@ -352,6 +356,8 @@ float kdCloudDensity(vec3 p, float alt, float dist, out vec4 shape, out vec4 sky
   kdLayout(fr, low, Z, E, sky, tune);
   ember = tune.y;
   float cov = clamp(Z.x + uCloudA.z, 0.0, 1.2);
+  // Fewer clouds toward the horizon (uCloudG.w, 0 as tuned): cover thins out with distance.
+  cov *= 1.0 - uCloudG.w * smoothstep(10.0, 40.0, dist);
   if (cov <= 0.002) return 0.0;
 
   // Patches of the loose cloud, and the sheet's far streaks, float at different heights, so that they overlap as layers.
@@ -367,7 +373,8 @@ float kdCloudDensity(vec3 p, float alt, float dist, out vec4 shape, out vec4 sky
   // The ramp's width in noise units. On the bank at the left it is twice as wide, around
   // the same middle, so the ramp starts earlier there.
   float rampW = max(uCloudB.z * E.y, 0.02);
-  float thr = thr0 + (1.0 - prof) * 0.45 - 0.5 * rampW * tune.z;
+  rampW *= 1.0 + 1.2 * wisp;
+  float thr = thr0 + (1.0 - prof) * 0.45 - 0.5 * rampW * tune.z + 0.06 * wisp;
   rampW *= 1.0 + tune.z;
   // Low clouds right of the glow (correction): their small marbling is toned down, in the shape
   // and in the light, and their rims fade out over a wider ramp, so the orange scraps read as soft
@@ -380,7 +387,7 @@ float kdCloudDensity(vec3 p, float alt, float dist, out vec4 shape, out vec4 sky
   // the billows tear the loose layers into rags and fray the sheet's edge, and the mottle counts
   // more as well. Far away the masses show most, as level streaks.
   float wB = mix(low ? 1.0 - 0.3 * sky.x : mix(1.0, 1.2, sky.y), 0.6, E.x);
-  float wM = mix(low ? mix(0.7, 1.0, sky.x) : mix(0.5, 0.8, max(sky.x, 0.4 * sky.y)), 1.0, E.x) * (1.0 - 0.75 * smoothstep(16.0, 40.0, dist)) * detail;
+  float wM = mix(low ? mix(0.7, 1.0, sky.x) : mix(0.5, 0.8, max(sky.x, 0.4 * sky.y)), 1.0, E.x) * (1.0 - 0.75 * smoothstep(16.0, 40.0, dist)) * detail * (1.0 - 0.65 * wisp);
   float wF = (0.24 + 0.12 * sky.x) * (1.0 - 0.7 * tune.z) * (1.0 - 0.6 * fine3) * detail;
   float wG = 0.1 * (1.0 - 0.8 * tune.z) * (1.0 - 0.8 * fine3) * detail;
   float mass = low ? big.r : big.g;
@@ -402,7 +409,7 @@ float kdCloudDensity(vec3 p, float alt, float dist, out vec4 shape, out vec4 sky
   // Loose cloud out in the open, and all far cloud, is drawn out along the rolls: its billows and
   // its mottle are more than twice as long as wide there.
   float soft = max(sky.x, sky.y);
-  float along = low ? mix(1.0, 0.42, soft) : 1.0;
+  float along = (low ? mix(1.0, 0.42, soft) : 1.0) * (1.0 - 0.55 * wisp);
   vec2 bs = vec2(0.25 * along, low ? 0.29 : 0.25);
   vec3 pm = vec3(q.x * bs.x, alt * 0.4 + (low ? 0.0 : 0.31) + uCloudC.z * 0.5, q.y * bs.y) * fq;
   vec4 mid = texture(tCloudNoise, pm);
