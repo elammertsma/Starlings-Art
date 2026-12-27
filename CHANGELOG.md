@@ -9,6 +9,139 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.74.1] - 2026-12-27
+
+### Changed
+
+- Kinderdijk is the default scene, and the first in the settings' list, above Waddenzee. A load that
+  names no scene opens on it: a first visit, and a wallpaper whose address has no `scene`, on another
+  site's page as well, which then draws the 3D scene where the device has room for it. A scene picked in
+  the settings is still kept, and so is `?scene=waddenzee`.
+
+### Fixed
+
+- The copy button for a wallpaper's address puts the scene on screen in it. A scene picked in the
+  settings was left out, and the wallpaper opened on the default one.
+
+## [0.74.0] - 2026-12-26
+
+### Changed
+
+- The Kinderdijk 3D scene is ready sooner, as a wallpaper and on the page, with the same picture to
+  the last bit. The scene starts to load and build in the first moment of the start, beside the page's own
+  shaders, where it waited for them. Its shaders are all started at once, each as soon as its part of
+  the scene exists, in the variant the first frame needs: fourteen of the largest used to be built twice,
+  the first time for nothing, and most of the rest one after the other in the first frame. The shape
+  of the land, asked for some hundred thousand times, costs less than half of what it did. On a software
+  renderer the scene is built after 5 s where it took 9, and the page is live after 11 s where it took 15.
+- A wallpaper whose address names a quality never calibrates: it starts with that quality, and with the
+  flock it names or the screen's own. The Android wallpaper names both and did not calibrate before
+  either. Battery saver and heat still cost it one quality and part of the flock.
+
+## [0.73.0] - 2026-12-26
+
+### Changed
+
+- Wallpapers draw the Kinderdijk 3D scene, on Medium, High and Ultra as the page does, where they
+  kept the photo on every quality: the Android live wallpaper, and a wallpaper on the web, whether a
+  page of its own or inside another site's page. One whose address names no quality and flock times
+  itself with the scene drawn, and stays on the photo where the device has no room for it. In battery
+  saver, or when the phone runs hot, the live wallpaper drops one quality as before, so one set on
+  Medium shows the photo then. TVs keep the photo.
+
+## [0.72.0] - 2026-12-26
+
+### Added
+
+- Cloth sails on the mills of the Kinderdijk 3D scene. Each blade carries an off-white sail from
+  beside its stock to just inside the outer lath, with a hooked end near the axle, the way a
+  miller sets it; the stock and the ends of the lattice stay bare. The sunset behind a sail shines
+  through its cloth, the lattice shows as shadow in it, and a blade that passes in front of the
+  mill goes dark, because the mill then stands between it and the sky.
+- Two settings on the 3D scene panel's windmills tab: "Sail brightness" (`mills.sailBrightness`,
+  0 to 2, 0.5 as built), how bright the cloth itself is, and "Light through the sails"
+  (`mills.sailLight`, 0 to 3, 0.3 as built), how strongly the sunset shines through it.
+
+### Changed
+
+- A blade's lattice and sail are one flat rectangle with an image on it, where the laths and cross
+  bars were modeled one by one. The image is drawn when the scene is built, so there is nothing
+  more to download. The half-furled cloth on the near mill and the torn strips on the second are
+  gone with the modeled lattice.
+
+## [0.71.0] - 2026-12-25
+
+### Changed
+
+- One engine. All of Starlings moved from three.js r128 to r188, the release the Kinderdijk 3D
+  scene was written on, and the scene now runs on the page's own three.js and its own renderer.
+  Before, the page carried two copies of three.js that took turns on one WebGL context and passed
+  pictures across as raw handles. The flight is untouched: on the same starting flock the new
+  build's flock state is identical to the old one's, bit for bit, on every tier.
+- The engine is one file, `vendor/three.r188.js` (765 KB, 194 KB zipped), packed from the `three`
+  dev dependency by `npm run build:three`. It replaces `three.min.js`, `Reflector.js` and
+  `GPUComputationRenderer.js`, and `npm run vendor`, which downloaded them, is gone. The 3D
+  scene's script no longer holds a three.js of its own: 341 KB where it was 1.1 MB. Together the
+  two scripts are about 150 KB less to download than the three were.
+- One scene graph. With the 3D backdrop on, the flock, its trail, the floating artwork and the
+  cameras that draw them are a node of the 3D scene's own tree, placed in the scene's world, where
+  they were a separate tree that only shared the scene's depth and light. The picture is the same,
+  pixel for pixel, on Medium, High and Ultra, and so is the page over a photo.
+- Depth buffers of the bird, reflection and shadow passes are 24 bits where they were 16 (r188's
+  default). It is the one difference in the picture: where two birds overlap closely, a few
+  pixels differ by a few shades.
+- The page needs WebGL 2 (r188 dropped WebGL 1). Every device the flock simulation could run on
+  already had it.
+- The iOS app loads the engine from `https://starlingsart.com/vendor/three.r188.js`, since
+  three.js no longer publishes a script that defines a global `THREE` for a CDN to serve.
+
+### Fixed
+
+- Birds in the 3D scene looked see-through against bright clouds. Two things did it. On Medium
+  and High the birds were laid into the scene's picture at its softer size (90 and 95% of the
+  canvas) and enlarged with it; they now go in at the canvas's own size, as over the photo. And
+  the scene's lens glare was laid over the birds, which lifted dark birds in front of bright
+  clouds; it now veils the scene only, and a bird keeps the color it has over the photo, with its
+  own glow looking into the sun back on.
+
+## [0.70.0] - 2026-12-23
+
+### Added
+
+- Kinderdijk as a real 3D scene. On Medium, High and Ultra the Kinderdijk photo is replaced by a
+  live 3D scene of the same view, at its own low, medium and high levels: moving clouds, turning
+  sails, swaying reeds and real water. Low keeps the photo, and so does Waddenzee on every tier.
+  The scene is built behind the loading bar, before the flock appears. Its camera follows the
+  photo's framing, so the flock is where it was, and the birds fly exactly as before.
+- The device probe times each tier with its 3D scene drawn, so the tier and the flock it settles
+  on are what the device flies with the scene. A scene with a 3D backdrop keeps a probe result of
+  its own, apart from the photo scenes.
+- With the 3D scene on, the flock flies in the scene, not over a picture of it. Each bird is
+  tested against the scene's depth, so it passes behind the near mill, its sails, the trees and
+  the reeds, and in front of the mills farther off. The scene's `meters` in `SCENES` places the
+  flock among them.
+- One light and one set of effects for both: the scene's sun, sky light and haze light the birds,
+  and the scene's lens glare, tone curve, vignette and grain run once, over the scene and the
+  flock together. The birds keep the colors they have over the photo. The water plane, its
+  reflection, the photo's sky mask and the birds' glow are switched off meanwhile, and the flock
+  is mirrored in the scene's own water.
+- One clock for both: the speed setting slows the scene's mills, reeds, clouds and ripples with
+  the birds, and pause stops them.
+- The bird zoom panel and the floating artwork work in the 3D scene.
+- One quality setting decides the flock and the 3D scene together. The birds and the scene share
+  the tier's edge smoothing and backdrop softness, and the canvas takes the 3D level's picture
+  size, so the flock is as sharp as the scene behind it.
+- `?debug` has a third button while the 3D scene is on: the scene's own settings panel, with tabs
+  for sky, light, water, land, plants, mills, camera and quality. Moving the scene's camera or sun
+  there moves the flock's with it.
+- `?scene3d=0` keeps the photo; `?scene3d=low|medium|high` picks the level whatever the tier. `npm run build:scene3d`
+  packs the scene (`scene3d/kinderdijk/src`) into `assets/scene3d/kinderdijk3d.js`.
+
+### Changed
+
+- The Android app and the site carry the 3D scene's script and textures, about 4 MB more. The
+  3D scene is off in the live wallpaper, on TV and in the iOS app.
+
 ## [0.69.0] - 2026-12-16
 
 ### Changed
@@ -784,6 +917,12 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.74.1]: https://github.com/elammertsma/Starlings-Art/pull/122
+[0.74.0]: https://github.com/elammertsma/Starlings-Art/pull/121
+[0.73.0]: https://github.com/elammertsma/Starlings-Art/pull/121
+[0.72.0]: https://github.com/elammertsma/Starlings-Art/pull/120
+[0.71.0]: https://github.com/elammertsma/Starlings-Art/pull/119
+[0.70.0]: https://github.com/elammertsma/Starlings-Art/pull/118
 [0.69.0]: https://github.com/elammertsma/Starlings-Art/pull/115
 [0.68.8]: https://github.com/elammertsma/Starlings-Art/pull/113
 [0.68.5]: https://github.com/elammertsma/Starlings-Art/pull/109

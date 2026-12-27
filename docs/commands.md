@@ -76,6 +76,7 @@ architectures at once. For an `arm64-v8a` `xxhdpi` device the payload breaks dow
 | React Native + Hermes native libs | 4.2 / 13.4 MB | `libreactnative.so` alone is 6.4 MB installed; stored uncompressed |
 | `classes.dex` | 2.2 / 5.3 MB | shrunk by R8 — see below |
 | `assets/` (HTML, `vendor/`, photos, icons, JS bundle) | 2.1 / 3.8 MB | the whole simulation |
+| `assets/scene3d/` (since 0.70.0, not in the measurement above) | about 3.2 / 4.0 MB | the Kinderdijk 3D backdrop: its script (0.3 MB, 0.1 MB zipped, since 0.71.0, when it stopped carrying a three.js of its own) and 27 textures (2.9 MB of WebP) |
 | icons, splash, resources | 1.2 / 1.9 MB | |
 
 That is about 9.7 MB to download and 24 MB installed. The simulation is the *small* part; the
@@ -94,8 +95,8 @@ React Native runtime dominates. Three things keep it from getting worse:
   and the README. Android must never `require()` the HTML or the photo; it already ships
   them via the plugin, and Metro would happily bundle a second copy.
 
-Further levers, in rough order of payoff: swap `vendor/three.min.js` (603 KB) for a
-tree-shaken build, or enable
+Further levers, in rough order of payoff: trim `vendor/three.r188.js` (765 KB, 194 KB zipped: the whole library, since the page uses it
+as a global and nothing can be shaken out), or enable
 `enableShrinkResourcesInReleaseBuilds` (small win here — the app has few Android
 resources — and it can strip resources that are only looked up by name, so verify before
 shipping).
@@ -126,15 +127,17 @@ These are wired through [`app.config.js`](../app.config.js) into `versionName`/`
 
 | Command | Description |
 |---|---|
-| `npm run vendor` | Download the JS libraries (Three.js, Reflector, GPUComputationRenderer) into `assets/vendor/` |
+| `npm run build:three` | Pack three.js r188 and its GPUComputationRenderer add-on (the `three` dev dependency) into `assets/vendor/three.r188.js`, one classic script that defines the global `THREE` |
 | `npm run build:css` | Recompile `assets/vendor/tailwind.css` from the classes used in the HTML |
 
 > The HTML loads its libraries from local `vendor/<file>` paths on **all** platforms — no third-party CDNs on web or Android — which removes the cross-origin download waterfall and the in-browser Tailwind compile from page load. `assets/vendor/` is committed so builds are reproducible:
 > - **Web:** `scripts/sync-public.js` copies `assets/vendor/` → `public/vendor/`, and `build:web` carries it into `dist/`.
 > - **Android:** the live-wallpaper plugin stages `assets/vendor/` into the app's Android assets at prebuild (the release app has no `INTERNET` permission). A CDN→vendor URL rewrite remains as a backstop only.
-> - **iOS:** `vendor/tailwind.css` is bundled and unpacked beside the HTML; the JS libraries load from their CDNs (Metro can't bundle `.js` as copyable assets).
+> - **iOS:** `vendor/tailwind.css` is bundled and unpacked beside the HTML; the engine loads from `https://starlingsart.com/vendor/three.r188.js` (Metro can't bundle `.js` as copyable assets, and three.js no longer publishes a script that defines a global, so there is no CDN copy to point at).
 >
-> Run `npm run vendor` **once** (and re-run if the library list changes). `build:css` runs automatically before `build:web` and `prebuild:android`; run it by hand only if you change Tailwind classes and want to preview without a full build.
+> One engine: the simulation and the Kinderdijk 3D scene both run on that one `THREE`. three.js ships as ES modules only, and the Android app loads its page from `file://`, where modules do not load, so `scripts/build-three.js` packs the library into a classic script. The file is committed and the build is deterministic. Its name carries the release, because the website caches scripts for a year: for a new three.js release, change the dev dependency, the release in `scripts/build-three.js`, and the name in `starlings_gpu.html`, `htmlSource.ios.ts` and `THIRD-PARTY-NOTICES.md`.
+>
+> `build:three` and `build:css` run automatically before `build:web` and `prebuild:android`; run it by hand only if you change Tailwind classes and want to preview without a full build.
 
 ---
 
@@ -219,7 +222,8 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
 | `?quality=low\|high\|ultra` | Force a rendering tier |
-| `?scene=waddenzee\|kinderdijk` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
+| `?scene=kinderdijk\|waddenzee` | Show this backdrop scene, over the one picked in the settings. An unknown name is ignored. See "Scenes" below. |
+| `?scene3d=0\|low\|medium\|high` | The 3D backdrop of a scene that has one (Kinderdijk). `0` keeps the photo on every tier. A level draws the 3D scene at that level on every tier that has one (Medium and up), whatever level the tier names, also on TV, where it is otherwise off. See "The 3D backdrop" below. |
 | `?probe=0` | Skip the device probe: open on the platform's default tier (or the one picked with the quality buttons), whatever the device. See below. |
 | `?instant=1` | For measuring: a start goes live with the whole flock flying and drawn, instead of 250 birds that fade in and grow. A large flock starts more tightly packed than it flies, and spreads out over its first seconds. The bird slider still grows and shrinks the flock at its usual pace. |
 | `?mp` | Start with the secret monogram revealed |
@@ -245,7 +249,7 @@ report without a console:
 ### Scenes
 
 The backdrop photo and everything tuned to it is a scene: an entry in `SCENES` in `starlings_gpu.html`
-(Waddenzee, the default, and Kinderdijk). Each holds the water plane the reflections are drawn on, the
+(Kinderdijk, the default, and Waddenzee). Each holds the water plane the reflections are drawn on, the
 reflection's blur and the mask that keeps it to the bright water, the sky mask that hides the flock
 behind dark shapes above the horizon (or none — Waddenzee has nothing standing there), and the birds'
 sun, ambient, glow and fog. The birds fly the same in every scene: nothing in a scene reaches the flight
@@ -253,7 +257,7 @@ shaders, and the horizon, camera and flight box are shared, so every photo must 
 0.8125 of the way down.
 
 A load opens on the scene the first script in `<head>` chooses: `?scene=` first, then the device's stored
-choice (`localStorage` `starlings_scene`), then `DEFAULT_SCENE`, Waddenzee. The settings' top row lists the
+choice (`localStorage` `starlings_scene`), then `DEFAULT_SCENE`, Kinderdijk. The settings' top row lists the
 scenes in `SCENES` order (not in the wallpaper, nor on TV, whose remote cannot reach it); picking one switches it on the running page, the
 flock flying on: the new photo downloads and decodes while the old scene stays up, then the old frame
 crossfades out over the new scene (the quality switch's crossfade). The scene's light and masks reach the
@@ -268,6 +272,124 @@ does what the list does. Adding a scene means
 its `SCENES` entry, its photo in the `<head>` script's `SCENE_PHOTOS`, a 64 × 36 placeholder in the
 `#backdrop` CSS, and shipping the photo: `MASTER_FILES` in `scripts/sync-public.js` and
 `htmlSource.ios.ts` (Android copies every photo beside the HTML itself).
+
+**The 3D backdrop.** A scene can also name a real 3D scene of the same view (`scene3d` in its `SCENES`
+entry; Kinderdijk has one). The tier picks what is drawn (`scene3d` in `QUALITY_MODES`): Low keeps the
+photo, and Medium, High and Ultra draw the 3D scene at its own low, medium and high levels. The 3D scene
+has its own source under [`scene3d/kinderdijk/`](../scene3d/kinderdijk/README.md): ES modules on
+three.js r188, packed without the library (they use the page's `THREE`) into one script by `npm run build:scene3d`
+(`scripts/build-scene3d.js`, also run before every web and Android build) as
+`assets/scene3d/kinderdijk3d.js`, with its textures in `assets/scene3d/kinderdijk/`. Both are committed,
+and `sync-public.js` and the wallpaper plugin copy the folder beside the HTML.
+
+The scene is part of the start. Where the tier the page opens on has a 3D level, the page loads that
+script at once and builds the scene from the start's first step on, a part a frame, beside the page's own
+steps: working out its shapes takes the main thread, compiling shaders mostly does not. It comes on once
+the photo's frame is drawn, and fades in from it. Where the device probe climbs to such a tier, the scene
+is built there, before the tier is timed. Either way the probe's
+frames draw it, so the tier and the flock the probe settles on are what the device flies with the scene.
+A scene with a 3D backdrop keeps a probe record of its own (`starlings_quality_auto_3d`), apart from the
+photo scenes'. A later switch of tier or scene builds it between frames and crossfades to it.
+
+The scene's shaders are started as soon as the material that needs them exists (`buildShaders()` in the
+scene's `embed.js`), all at once, and waited for before the first frame. three picks a shader's variant from
+the state it is asked in, so they are built into a target, with the haze applied, with a stand-in
+environment map as large as the real one and with the ground's stored pictures taken as made. A change to
+any of that has to keep the two in step, or the first frame quietly builds every one of them again.
+To check, count the `linkProgram` calls made inside a draw: only a few small one-off passes should be left.
+
+The flock is in the scene, not laid over a picture of it. A frame is made in this order
+(`beginScene3dFrame` and `finishScene3dFrame` in `starlings_gpu.html`):
+
+1. The scene draws itself and stops before its lens glare and final grade (`world()`). Its picture is
+   still light, and its depth is kept.
+2. The flock is drawn as ever, with each bird tested against the scene's depth (`s3Visible` in
+   `SCENE3D_DEPTH_GLSL`): a bird is in front of what lies farther along its ray and behind what lies
+   nearer, and the scene's own soft edges (the share of a pixel that is open sky or water) hide it to
+   the true outline of a sail or a reed. The floating artwork is tested the same way.
+3. The flock is laid into the scene's light, and the scene finishes the frame (`finish()`): one tone
+   curve, contrast, saturation, vignette and grain over both. This last pass runs at the canvas's
+   size, so the birds go in as sharp as they are over the photo, whatever size the tier gives the
+   scene's picture. The lens glare is taken from the scene's own light and veils the scene's share
+   of a pixel only (`veil()`): laid over the birds too, it made dark birds look see-through against
+   bright clouds. What the scene sharpens after gathering its frames leaves the birds out.
+
+One space: the scene's `meters` in `SCENES` is how many meters of the scene a unit of the flock's space
+is, along the camera's rays. It moves the flock nearer or farther among the mills without changing its
+size or place on the screen. At Kinderdijk's 1.5 the flock flies from about 130 m to over a kilometer
+out: always behind the near mill (100 m) and in among the four behind it (230 to 785 m).
+`starlingsDebug.tuneScene({ scene3d: { meters: 4 } })` tries another.
+
+One light: the scene's sun, sky light and haze light the birds (`lightFlockByScene3d`). The sun's
+direction is the scene's; its color, the sky light and the haze are the values `SCENES` tuned against
+the photo, scaled by how far the scene's own have moved from the scene as built. So with the scene as
+built the birds look as they do over the photo, and a change to the scene's sun changes them too.
+
+One camera: the scene's camera was solved from the photo and follows the photo's cover fit, so the
+flock and everything placed against the photo stay where they were. Where the scene's camera is moved
+(its settings panel), the page's camera makes the same move in the flock's space
+(`followScene3dCamera`).
+
+One clock: the scene's time runs at the flock's speed setting (`scene3dClockRate`). On 0.5x and 0.1x
+the mills, reeds, clouds and ripples slow down with the birds, and on pause they stand still;
+`?timescale=` moves both alike. Only the film grain keeps flickering, as a camera's would.
+
+One set of effects, with nothing drawn twice: while the scene is on, the water plane and its
+reflections, the photo's sky mask and the composite's own blend over a finished picture are off. The
+scene has the only sun, the only tone curve and grain, and real water that mirrors the flock. A bird keeps the color it has over the photo: the scene's glare stays off it, and its own
+glow looking into the sun stands for the glare on it, scaled by the scene's glare setting. The flight
+is untouched.
+
+One engine: since 0.71.0 the page and the scene run on the same three.js (r188) and the same
+`THREE.WebGLRenderer`. The scene draws with the page's renderer, putting back the few settings it
+changes (`take()` and `give()` in `embed.js`), and its pictures and depth reach the birds' shaders as
+ordinary textures.
+
+One scene graph: everything the flock's passes draw (the page's scene with the birds, their trail and
+the floating artwork, the two small scenes that read the flock back, and the cameras that look at
+them) hangs from one node, the flock's stage (`flockStage`). With the 3D backdrop on, that node is a
+child of the 3D scene's own tree (`adopt()`), placed so that the page's camera stands where the
+scene's does and a unit of the flock's space is `meters` of the scene along the camera's rays
+(`followScene3dCamera`). Every bird then has a place in the scene's world, and the cameras' world
+matrices are the scene's. The stage is marked invisible, which keeps the scene's own cameras (its
+view, its mirror image, its stored still parts, its shadows) from drawing it; the flock's passes draw
+their part of the tree as the root they hand to `renderer.render()`. The birds keep a pass of their
+own on purpose: the scene builds its picture from several smaller frames, and a moving bird drawn in
+those would smear. Three rules follow for code in the page, and the comment at `flockStage` gives
+them: shaders take a point of the flock's space to the view with `modelViewMatrix`, not `viewMatrix`;
+script reads a camera's place from `camera.matrix` and projects with `projectFlock()`, not from
+`camera.matrixWorld` or with `Vector3.project()`; and a camera of the stage is made one with
+`stageCamera()` and aimed with `aimInFlock()`. Over a photo the stage is a tree of its own at the
+identity, and the page draws exactly what it drew before.
+
+Not shared yet: the water mirrors the flock of the frame before, the birds cast no shadow on the
+scene, and the swarm's own shadow maps keep their own sun direction.
+
+One setting decides both. The tier names the 3D level and nothing else changes it: the frame-rate
+governor works on the flock as it always has, and a device that cannot hold a tier's 3D level belongs on
+the tier below. What the page and the scene both have, one of them decides:
+
+| Setting | Decided by | In force |
+| --- | --- | --- |
+| Edge smoothing | the tier's `aaSamples` | the birds and the 3D scene use the same sample count (1 is none) |
+| Backdrop softness | the tier's `bgBlur` | the 3D picture is sized as the photo's buffer was: 90% of the canvas on Medium, 95% on High, 100% on Ultra. The birds are laid in at the canvas's size, as over the photo |
+| Picture size | the 3D level (`pixelRatio` in the scene's `config.js`, through `pictureScale`) | the canvas's pixel ratio on a tier with a 3D level, in place of the tier's `dprCap`: the screen's ratio (2 at most) times 1, 1 and 1.5 for low, medium and high, three quarters of that on a phone, and no picture wider than 2560 |
+
+Left apart on purpose: the birds' `renderScale` and the scene's `drawScale` both draw smaller than the
+canvas, but the scene gathers several frames into a full picture and the birds cannot.
+
+Wallpapers draw it too (since 0.73.0), the Android live wallpaper and one inside another site's page
+alike, at the level of the tier in their address (which is then not calibrated, see below) or of the one
+their own probe settles on. In battery
+saver or heat the live wallpaper drops a tier (`?powersave`), so one set on Medium then shows the photo.
+It is off on TV and in the iOS app (which does not ship its files), without WebGL 2, and in a run of lost
+WebGL contexts. `?scene3d=` overrides, the debug panel's SCENE row shows the level
+in force, and `starlingsDebug.scene3d` has the rest. Under `?debug` a third button, beside the readouts
+and the tuning panel, opens the 3D scene's own settings panel while the scene is on: its tabs for sky,
+light, water, land, plants, mills, camera and quality, as on the scene's own page. What the tier decides
+(the level, the picture's size, the edge smoothing) is not in it. `starlingsDebug.scene3dPanel(true)`
+opens it from the console, and `starlingsDebug.scene3dSetting('cam.yaw', 30)` reads or sets one of its
+settings by id.
 
 **Tuning one.** Under `?debug`, the palette button beside the debug panel's opens a slider for each of
 the scene's values, applied as they move through the same uniforms a switch uses; the blur rebuilds the
@@ -406,7 +528,9 @@ wallpaper's URL always has both. To see a first run again, clear the site's stor
 and reload.
 
 **The wallpaper.** With `?wallpaper` the page has no controls and no frame-rate governor: its flock is
-`?birds=N`, or the screen's pretty flock. A wallpaper whose URL names neither the tier nor the flock —
+`?birds=N`, or the screen's pretty flock. One whose URL names the tier, as the Android wallpaper's always
+does, is never probed: it starts with that tier, and with the flock named, the one an earlier probe of
+that tier found, or the pretty flock. A wallpaper whose URL names neither the tier nor the flock —
 a site's background, such as unleashing.tech's `?wallpaper=1` — is sized by the probe for **two thirds
 of the device**, a third left to the page around it:
 
@@ -425,7 +549,8 @@ of the device**, a third left to the page around it:
   clocks down whenever it rests and has not clocked up by then: an Adreno 740 timed that way came out
   at Low, a tier below the Medium that fitted. A step down compiles the new tier's flight shader in the
   background first;
-- what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`). In another
+- what it finds is stored apart from the page's (`starlings_quality_auto_wallpaper`, and with the 3D
+  backdrop `starlings_quality_auto_wallpaper_3d`). In another
   site's frame the browser keeps that per site, so each site's visitors are measured once.
 
 A wallpaper draws at its tier's `wallpaperFps` (Low 30, Medium 40, High 60, Ultra 120) in whole
@@ -443,8 +568,8 @@ screen's refresh rate (`refreshFps`) and the one the probe timed (`screenFps`).
 On the web a wallpaper shows a small `© Eric Lammertsma` in the bottom-right corner, where the info icon
 would be, linking to starlingsart.com; the Android live wallpaper, a `file://` page, does not. The
 page's settings carry a copy button above the balance (web only — the app has its own live wallpaper
-button), which copies this view's address as a wallpaper's: `?wallpaper=1` with the quality, the flock
-and the speed it is flying (`?quality=`, `?birds=`, and `?speed=` unless it is 1), `?mp=1` if the
+button), which copies this view's address as a wallpaper's: `?wallpaper=1` with the scene, the quality, the flock
+and the speed it is flying (`?scene=`, `?quality=`, `?birds=`, and `?speed=` unless it is 1), `?mp=1` if the
 monogram is out, and whatever else the address carries, such as `?timescale=` — so the probe sizes
 nothing and the wallpaper flies what the page did. For a desktop wallpaper app or another site's
 background.

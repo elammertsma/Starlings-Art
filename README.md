@@ -95,7 +95,7 @@ The simulation is kept in **one place**: the root files `starlings_gpu.html` and
 
 - **Web** serves them from `public/`: the HTML, the scene photos, the `images/` icons and the vendored `vendor/` libraries. [`scripts/sync-public.js`](scripts/sync-public.js) generates that folder before every web build, and `npm run build:web` then assembles `dist/` from `public/`, with the simulation as `index.html`.
 - **Android** copies them, including the `vendor/` libraries, into the app's Android assets at prebuild through the [`withLiveWallpaper`](plugins/withLiveWallpaper.js) plugin, so the app and the live wallpaper run without network access. The HTML already points at the local `vendor/` copies, so it loads them straight from the bundled assets (see [Vendor scripts](docs/commands.md)).
-- **iOS** bundles the master copy with `require()`, unpacks it to a cache folder and stamps the version into it at runtime. The precompiled `vendor/tailwind.css` is bundled with it, and the JavaScript libraries load from their CDNs.
+- **iOS** bundles the master copy with `require()`, unpacks it to a cache folder and stamps the version into it at runtime. The precompiled `vendor/tailwind.css` is bundled with it, and the engine (`vendor/three.r188.js`) loads from the website.
 
 The Android and iOS paths have to stay strictly separate, and that's what [`htmlSource.ios.ts`](htmlSource.ios.ts) and [`htmlSource.android.ts`](htmlSource.android.ts) are for. Metro resolves `require()` **statically**, so every asset `require()` it can reach from the entry point gets copied into *every* platform's build, including Android, which already ships its own copy through the plugin. When the iOS requires were in a shared module, every Android build carried a second copy of the photo, the HTML, the icons and the CSS: 4.2 MB of dead weight. **Every asset `require()` belongs in `htmlSource.ios.ts`**, and `htmlSource.android.ts` has to stay free of them.
 
@@ -121,11 +121,13 @@ The full command reference is in **[`docs/commands.md`](docs/commands.md)**: dev
 | `npm run deploy:android` | Builds a standalone debug APK and installs it over ADB |
 | `npm run build:android` | Builds a signed release `.aab` for the Play Store (from `main` only) |
 | `npm run build:css` | Recompiles `vendor/tailwind.css` from the classes used in the HTML (runs automatically before web and Android builds) |
-| `npm run vendor` | Downloads the JavaScript libraries (Three.js and others) into `assets/vendor/` for offline builds |
+| `npm run build:three` | Packs three.js r188 and its GPUComputationRenderer into `assets/vendor/three.r188.js`, the one engine the simulation and the 3D scene share (runs automatically before web and Android builds) |
 
 ### Make it your own
 
 I built the simulation to be played with. Open `starlings_gpu.html` and look at the **configuration block at the top of the script (around lines 197 to 363)**. Dozens of named, commented constants control everything: how tightly the birds pack, how hard they bank, how fast the attractors wander, how much turbulence there is, how hard the boundaries push, the color of the light, the blur of the reflections and a lot more. Change a value, reload and watch the flock change its personality. It's the fastest way to learn how these forces work together, and how thin the line is between a graceful murmuration and a swarm of angry bees.
+
+Kinderdijk also exists as a real 3D scene (sky, clouds, water, mills, reeds, all moving), drawn in place of its photo on the Medium, High and Ultra quality settings. The flock flies inside it: behind the near mill and in among the far ones, lit by the scene's sun and under the same lens glare and grain. Its source is in [`scene3d/kinderdijk/`](scene3d/kinderdijk/README.md); see "The 3D backdrop" in [`docs/commands.md`](docs/commands.md).
 
 **One caveat:** adding a new scene is hard. Swapping the image is easy, but the simulation was built around the Kinderdijk photo and a lot of it is tuned to that photo: the lighting, the water and its reflections, and the masks that decide where birds can be drawn over it. Each scene keeps those values in one entry of `SCENES` in `starlings_gpu.html` (Kinderdijk and Waddenzee so far). With `?debug` in the URL, a tuning panel lets you move every one of those values live and copy the result as a new entry. It'll still take a lot of tinkering and testing. The horizon, camera and flight box are shared by every scene, so a new photo needs its horizon in the same place as these two. See "Scenes" in [`docs/commands.md`](docs/commands.md).
 
@@ -258,6 +260,6 @@ One warm directional light far behind the scene plays the sun. The birds get sof
 
 ## Tech stack
 
-React Native, Expo, `react-native-webview`, Three.js (r128), WebGL, GLSL and GPU computing, Firebase Hosting for the website, and an Android live wallpaper service.
+React Native, Expo, `react-native-webview`, Three.js (r188), WebGL, GLSL and GPU computing, Firebase Hosting for the website, and an Android live wallpaper service.
 
 There's no backend and the app makes no network calls while it runs.
