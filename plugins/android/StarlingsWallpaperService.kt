@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.app.Presentation
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Build
@@ -12,12 +14,18 @@ import android.os.Looper
 import android.os.PowerManager
 import android.service.wallpaper.WallpaperService
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.ImageView
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 
 /**
  * Live wallpaper that renders the WebGL murmuration ([starlings_gpu.html]).
@@ -48,6 +56,15 @@ import java.util.concurrent.CopyOnWriteArrayList
  * documented as process-global, and the wallpaper shares its process with the app's own WebView,
  * so pausing timers the moment the user opens Starlings would freeze the app they just opened.
  *
+ * ## Its last picture, while it loads
+ *
+ * The page takes seconds to load, and does so again after a long absence, a change of battery
+ * saver and every restart of the phone. So the wallpaper keeps a picture of what it last showed
+ * ([keepPicture], each time it goes out of view), and lays it over the page while the page loads
+ * ([showCover]). The page starts under it with its whole flock (`?cover=1`), says when that is
+ * flying ([PageHost]), and the picture fades out over it. A picture is only ever shown for the
+ * settings and the size it was taken with, so new settings load as they always did.
+ *
  * Targets Android 10+ (API 29); the chooser button is hidden on older devices.
  */
 class StarlingsWallpaperService : WallpaperService() {
@@ -59,6 +76,18 @@ class StarlingsWallpaperService : WallpaperService() {
         private var virtualDisplay: VirtualDisplay? = null
         private var presentation: Presentation? = null
         private var webView: WebView? = null
+
+        /** The last picture, over the page while it loads; null when there is none to show. */
+        private var cover: ImageView? = null
+
+        /** Which load of the page is the current one: a page's word counts only for its own. */
+        private var loadId = 0
+
+        /** Whether the current page has said that its whole flock is flying. See [PageHost]. */
+        private var pageLive = false
+
+        /** What the loaded page shows, as the name of its picture. See [pictureName]. */
+        private var loadedPicture = ""
 
         /** Last size the system reported for our surface, built or not. */
         private var lastWidth = 0
@@ -89,9 +118,10 @@ class StarlingsWallpaperService : WallpaperService() {
             val birds = prefs.getInt(KEY_BIRDS, 0)
             if (pendingReload || birds <= 0) {
                 pendingReload = false
-                web.loadUrl(buildUrl())
+                loadPage()
             } else {
                 web.evaluateJavascript(jsSetBirdCount(birds), null)
+                loadedPicture = pictureName()
             }
         }
 
@@ -109,6 +139,9 @@ class StarlingsWallpaperService : WallpaperService() {
         }
 
         private val idleTeardown = Runnable { tearDown() }
+
+        /** A page that never says it is live is shown as it is. */
+        private val coverTimeout = Runnable { fadeCover() }
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
@@ -205,6 +238,8 @@ class StarlingsWallpaperService : WallpaperService() {
         /** Going out of view: stop the simulation, then take away anything that could drive it. */
         private fun hide() {
             hiddenSince = System.currentTimeMillis()
+            // First, while the window still holds the last frame it drew.
+            keepPicture()
             webView?.let { web ->
                 // Order matters. The page has to be told while it is still able to run the script,
                 // and it is the only one of these three that stops the simulation's own work
@@ -261,6 +296,7 @@ class StarlingsWallpaperService : WallpaperService() {
                 settings.allowFileAccessFromFileURLs = true
                 settings.allowUniversalAccessFromFileURLs = true
                 setBackgroundColor(0xFF000000.toInt())
+                addJavascriptInterface(PageHost(), "StarlingsHost")
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
                         // A document can finish loading after the engine has gone hidden (a first
@@ -275,21 +311,126 @@ class StarlingsWallpaperService : WallpaperService() {
             webView = web
 
             val pres = Presentation(this@StarlingsWallpaperService, display.display).apply {
-                setContentView(web)
+                // The page, with room above it for its last picture (see showCover).
+                setContentView(FrameLayout(context).apply { addView(web) })
             }
             presentation = pres
+            // A fresh build already reads the current prefs, so any quality or scene change is now
+            // applied. Loaded before the window shows, so that its first frame has the picture.
+            pendingReload = false
+            loadPage()
             try {
                 pres.show()
             } catch (e: Exception) {
                 // BadTokenException etc. on unsupported configurations — fail quietly,
                 // the wallpaper simply won't render rather than crashing the host.
                 tearDown()
+            }
+        }
+
+        /** Loads the page for the current prefs, behind the last picture of them if there is one. */
+        private fun loadPage() {
+            val web = webView ?: return
+            loadId++
+            pageLive = false
+            loadedPicture = pictureName()
+            web.loadUrl(buildUrl(showCover()))
+        }
+
+        /**
+         * What the page calls as `StarlingsHost.live(load)`, once per load, when its whole flock is
+         * flying. It comes in on a thread of the WebView's own. A page that was replaced meanwhile
+         * names an older load, and is not listened to.
+         */
+        private inner class PageHost {
+            @JavascriptInterface
+            fun live(load: Int) {
+                mainHandler.post {
+                    if (load == loadId && webView != null) {
+                        pageLive = true
+                        fadeCover()
+                    }
+                }
+            }
+        }
+
+        /**
+         * The name of the picture of the current settings at the current size. Anything that
+         * changes what the wallpaper looks like is in it, except battery saver: that comes and
+         * goes by itself, and the page fades in over the picture either way.
+         */
+        private fun pictureName(): String {
+            val settings = "${sceneName()}-${prefs.getString(KEY_QUALITY, null) ?: "auto"}" +
+                "-${prefs.getInt(KEY_BIRDS, 0)}-${builtWidth}x$builtHeight"
+            return settings.replace(NOT_IN_A_FILE_NAME, "_") + ".jpg"
+        }
+
+        /**
+         * Keeps what the wallpaper shows as its last picture. Copied from the window rather than
+         * asked of the page: the window has the finished frame already, photo, scene and birds in
+         * one, where the page would have to draw it once more. Not before the page is live, when
+         * the frame is half a start or the old picture itself. [then] runs once the copy is
+         * taken, or at once where there is nothing to copy.
+         */
+        private fun keepPicture(then: (() -> Unit)? = null) {
+            val window = presentation?.window
+            if (!pageLive || window == null || builtWidth <= 0 || builtHeight <= 0) {
+                then?.invoke()
                 return
             }
+            val picture = Bitmap.createBitmap(builtWidth, builtHeight, Bitmap.Config.ARGB_8888)
+            val file = File(pictureDir(), loadedPicture)
+            try {
+                PixelCopy.request(window, picture, { result ->
+                    if (result == PixelCopy.SUCCESS) {
+                        lastPicture = file.name to picture
+                        pictureWriter.execute { writePicture(picture, file) }
+                    }
+                    then?.invoke()
+                }, mainHandler)
+            } catch (e: IllegalArgumentException) {
+                // The window has not drawn anything yet, or no longer has a surface.
+                then?.invoke()
+            }
+        }
 
-            // A fresh build already reads the current prefs, so any quality or scene change is now applied.
-            pendingReload = false
-            web.loadUrl(buildUrl())
+        private fun pictureDir() = File(noBackupFilesDir, "wallpaper_pictures")
+
+        /**
+         * Lays the last picture of the current settings over the page. True if there is one, or if
+         * one is there already (a second reload before the first was done).
+         */
+        private fun showCover(): Boolean {
+            mainHandler.removeCallbacks(coverTimeout)
+            removeCover()
+            val holder = webView?.parent as? FrameLayout ?: return false
+            val file = File(pictureDir(), loadedPicture)
+            // The one in memory is on its way to the file, which may not be there yet.
+            val picture = lastPicture?.takeIf { it.first == file.name }?.second
+                ?: BitmapFactory.decodeFile(file.path) ?: return false
+            cover = ImageView(holder.context).apply {
+                scaleType = ImageView.ScaleType.FIT_XY
+                setImageBitmap(picture)
+            }
+            holder.addView(cover)
+            mainHandler.postDelayed(coverTimeout, COVER_TIMEOUT_MS)
+            return true
+        }
+
+        /** Fades the picture out over the page, which is flying under it by now. */
+        private fun fadeCover() {
+            mainHandler.removeCallbacks(coverTimeout)
+            val view = cover ?: return
+            view.animate().alpha(0f).setDuration(COVER_FADE_MS).withEndAction {
+                if (cover === view) removeCover()
+            }
+        }
+
+        private fun removeCover() {
+            val view = cover ?: return
+            cover = null
+            view.animate().cancel()
+            (view.parent as? ViewGroup)?.removeView(view)
         }
 
         /**
@@ -338,31 +479,41 @@ class StarlingsWallpaperService : WallpaperService() {
          */
         private fun reloadIfPowerStateChanged() {
             if (!isVisible) return
-            val web = webView ?: return
-            if (powerSaveActive() == loadedPowerSave) return
-            web.loadUrl(buildUrl())
+            if (webView == null || powerSaveActive() == loadedPowerSave) return
+            // What is on screen now is the picture to load behind.
+            keepPicture {
+                if (isVisible && powerSaveActive() != loadedPowerSave) loadPage()
+            }
         }
+
+        /**
+         * The scene the wallpaper shows. No scene pref - a wallpaper set before scenes existed -
+         * stays on the Kinderdijk it was set with ([SCENE_BEFORE_SCENES]), not the page's default.
+         */
+        private fun sceneName() = prefs.getString(KEY_SCENE, null) ?: SCENE_BEFORE_SCENES
 
         /**
          * Asset URL for the current bird-count + quality + speed + scene prefs, and the power state
          * it is built for - which it records in [loadedPowerSave], so a later change can be spotted.
-         * The scene goes in only as a plain name; the page ignores one it does not know. No scene
-         * pref - a wallpaper set before scenes existed - stays on the Kinderdijk it was set with
-         * ([SCENE_BEFORE_SCENES]), not the page's default.
+         * The scene goes in only as a plain name; the page ignores one it does not know. [covered]
+         * is whether the last picture lies over the page while it loads (see [showCover]), and
+         * the load's number is what the page names in its answer (see [PageHost]).
          */
-        private fun buildUrl(): String {
+        private fun buildUrl(covered: Boolean): String {
             val birds = prefs.getInt(KEY_BIRDS, 0)
             val quality = prefs.getString(KEY_QUALITY, null)
             val speed = prefs.getFloat(KEY_SPEED, 0f)
-            val scene = prefs.getString(KEY_SCENE, null) ?: SCENE_BEFORE_SCENES
+            val scene = sceneName()
             val birdsParam = if (birds > 0) "&birds=$birds" else ""
             val qualityParam = if (!quality.isNullOrEmpty()) "&quality=$quality" else ""
             val speedParam = if (speed > 0f) "&speed=$speed" else ""
             val sceneParam = if (SCENE_NAME.matches(scene)) "&scene=$scene" else ""
             loadedPowerSave = powerSaveActive()
             val powerSaveParam = if (loadedPowerSave) "&powersave=1" else ""
+            val coverParam = if (covered) "&cover=1" else ""
             return "file:///android_asset/starlings_gpu.html" +
-                "?wallpaper=1$birdsParam$qualityParam$speedParam$sceneParam$powerSaveParam"
+                "?wallpaper=1$birdsParam$qualityParam$speedParam$sceneParam$powerSaveParam" +
+                "$coverParam&load=$loadId"
         }
 
         // Guarded so they are harmless on a document that has not defined them yet (about:blank
@@ -375,6 +526,9 @@ class StarlingsWallpaperService : WallpaperService() {
 
         private fun tearDown() {
             mainHandler.removeCallbacks(idleTeardown)
+            mainHandler.removeCallbacks(coverTimeout)
+            removeCover()
+            pageLive = false
             presentation?.dismiss()
             presentation = null
             webView?.let { web ->
@@ -404,9 +558,47 @@ class StarlingsWallpaperService : WallpaperService() {
         const val KEY_SCENE = "scene"
         private const val SCENE_BEFORE_SCENES = "kinderdijk"
         private val SCENE_NAME = Regex("[a-z0-9_-]+")
+        private val NOT_IN_A_FILE_NAME = Regex("[^A-Za-z0-9_-]")
 
         /** Every engine alive in this process. See [StarlingsEngine.evictSurplusPipelines]. */
         private val engines = CopyOnWriteArrayList<StarlingsEngine>()
+
+        /**
+         * The picture on its way to its file, by the file's name: a reload right after it was taken
+         * reads it here. Dropped once it is written, so none stays in memory.
+         */
+        @Volatile
+        private var lastPicture: Pair<String, Bitmap>? = null
+
+        /** Compressing a full screen takes tens of milliseconds, and the disk its own time. */
+        private val pictureWriter by lazy { Executors.newSingleThreadExecutor() }
+
+        /** How many pictures are kept: portrait and landscape of the last two settings. */
+        private const val MAX_PICTURES = 4
+
+        /** How long the picture takes to fade out over the live page. */
+        private const val COVER_FADE_MS = 1000L
+
+        /** The longest the picture stays over a page that never says it is live. */
+        private const val COVER_TIMEOUT_MS = 60_000L
+
+        private fun writePicture(picture: Bitmap, file: File) {
+            try {
+                val dir = file.parentFile ?: return
+                dir.mkdirs()
+                // Written beside it and moved into place, so a process that dies half way
+                // leaves the picture before it, not a torn one.
+                val part = File(dir, "${file.name}.part")
+                part.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                part.renameTo(file)
+                dir.listFiles().orEmpty().sortedByDescending { it.lastModified() }
+                    .drop(MAX_PICTURES).forEach { it.delete() }
+            } catch (e: Exception) {
+                // No room on the disk: the next load shows an older picture, or none.
+            } finally {
+                if (lastPicture?.second === picture) lastPicture = null
+            }
+        }
 
         /**
          * How long an engine may sit hidden before its pipeline is destroyed outright.
