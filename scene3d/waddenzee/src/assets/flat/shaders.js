@@ -81,6 +81,7 @@ uniform sampler2D tRipple;
 uniform sampler2D tLumps;
 uniform sampler2D tWave;
 uniform sampler2D tGrain;
+uniform sampler2D tStreak;
 uniform sampler2D tClouds;   // the sky module's picture of the clouds for the main view
 uniform vec3 uCloudTex;      // xy: its size, z: 1 when there are clouds to read
 uniform mat4 uMainVP;        // the main camera's view-projection, as the clouds were worked out
@@ -95,8 +96,8 @@ uniform vec4 uWater;         // x: how much the grain under wet sand's film scat
 uniform vec4 uWave;          // x: width of the wave picture (m), y: steepness of the wind ripples, z: how strongly the low light models the sand, w: how dark soaked sand is against dry
 uniform vec4 uHummock;       // x: width of the hummock picture (m), y: height of the swells (m)
 uniform vec3 uSand;          // the sand's own color, dry
-uniform vec2 uFleck;         // x: how many flecks stand out of the wet (0..1)
-uniform vec4 uTread;         // trodden sand: x: width of a footprint-sized hollow (m), y: its depth (m), z: how sharply wet sand breaks up into film and sand (0: an even sheen)
+uniform vec2 uFleck;         // x: how many flecks stand out of the wet (0..1), y: one drawn pixel, as a slope of the line of sight
+uniform vec4 uTread;         // trodden sand: x: width of a footprint-sized hollow (m), y: its depth (m), z: how sharply wet sand breaks up into film and sand (0: an even sheen), w: how many times wider than high a hollow is seen
 uniform vec2 uFar;           // far off: x: wetter than the map says by this much, y: how strongly it breaks up into pools and bars
 uniform vec4 uFilm;          // x: roughness of water and soaked sand (slope), y: how well soaked sand mirrors (1: as the water), z: height of the hand-wide dimples (m)
 uniform vec4 uMottle;        // the sand's color: x: patchiness, y: grain, z: bits of shell
@@ -162,12 +163,12 @@ vec3 wzSky(vec3 d, float smoothly) {
   col = mix(col, uVeilColor, uVeil.x * veil * veil);
   // What mirrors the very lowest of it is water far off, seen through that same haze: it shows the
   // haze and none of the shapes of the clouds.
-  col = mix(col, uVeilColor, 0.8 * (1.0 - smoothstep(0.015, 0.045, d.y)));
+  col = mix(col, uVeilColor, 0.4 * (1.0 - smoothstep(0.015, 0.045, d.y)));
   // Water this shallow gives the sky back a little dimmer and warmer than it is.
   // Sand that is only damp is a rough mirror: what it gives back is drawn from much more of the
   // sky than the strip low over the horizon, so it has that strip's brightness and less of its
   // color. Left as it is, the yellow of the glow on mauve sand comes out green.
-  col = mix(col, dot(col, vec3(0.3, 0.55, 0.15)) * vec3(1.15, 0.85, 1.1), wzSatin);
+  col = mix(col, dot(col, vec3(0.3, 0.55, 0.15)) * vec3(1.2, 0.87, 0.93), wzSatin);
   return col * uTint;
 }
 
@@ -289,26 +290,45 @@ void main() {
   // Beside the water they are full or dry, which makes its shore ragged; farther up the sand is
   // evenly damp and they hardly show.
   float hollow = ((P.b - 0.5) * 0.45 + (Gs.b - 0.5) * 0.8) * inPicture * mix(0.25, 1.0, smoothstep(0.3, 0.55, wet));
-  // Trodden sand: hollows the size of a footprint and scuffs half that, pressed in by a day of
-  // walkers, with the sand they threw up between them. Close by they lie on the ground as they
-  // are. Far off, where a pixel covers more ground than one is long, the flat's grit stands in for
-  // them (Gs above): blots that keep their size in the picture.
+  // Trodden sand: hollows and scuffs pressed in by a day of walkers, with the sand they threw up
+  // between them. Their height, 0 the floor of a hollow and 1 the top of what stands between,
+  // says where a film of water lies on wet sand and where the sand is damp.
+  // Seen from this low, a hollow is a level streak: many times wider in the picture than it is
+  // high (uTread.w times). So the hollows are laid out where a cell is that shape at any distance:
+  // across, in meters on the ground; away, in shares of the distance. They lie fixed on the ground
+  // and grow toward the eye. They come in four sizes, each half the one before, and a size counts
+  // only where it is drawn a few pixels high: anything smaller than the picture's own pixels shows
+  // as loose pixels, not as sand. So the nearer the sand, and the more pixels a level draws, the
+  // finer its detail. Beyond where the largest can be drawn, streaks a few pixels high stand in
+  // for them, laid out in the picture's own space.
+  float pixel = uFleck.y; // one drawn pixel, as a slope of the line of sight
+  float lf = log(fwd);
+  vec4 reach = vec4(0.05, 0.025, 0.0125, 0.00625); // how long a hollow of each size is, as a share of its distance
+  vec4 across = reach * (uTread.w * uCam0.y); // and how wide (m)
+  vec4 high = reach * (uCam0.y / (pixel * fwd)); // how many pixels high each is drawn
+  // The finest that can be drawn carries the picture; the larger ones under it only gather it
+  // into patches.
+  // (A streak of the picture is about two of its cells high, so a layer counts from where a cell
+  // is most of a pixel.)
+  vec4 can = smoothstep(0.4, 0.8, high);
+  vec4 wS = can * (1.0 - 0.92 * vec4(can.yzw, 0.0));
+  float wF = 1.0 - can.x;
+  // The streak picture holds 16 cells across and 128 up.
+  float S0 = texture2D(tStreak, vec2(g.x / (across.x * 16.0), lf / (reach.x * 128.0)) + 0.21).b;
+  float S1 = texture2D(tStreak, vec2(g.x / (across.y * 16.0) + 0.37, lf / (reach.y * 128.0) + 0.61)).b;
+  float S2 = texture2D(tStreak, vec2(g.x / (across.z * 16.0) + 0.83, lf / (reach.z * 128.0) + 0.19)).b;
+  float S3 = texture2D(tStreak, vec2(g.x / (across.w * 16.0) + 0.11, lf / (reach.w * 128.0) + 0.47)).b;
+  float SF = texture2D(tStreak, fuv / (vec2(uTread.w * 16.0, 128.0) * pixel) + 0.43).b;
+  float wAll = wS.x + wS.y + wS.z + wS.w + wF;
+  float treadH = (wS.x * S0 + wS.y * S1 + wS.z * S2 + wS.w * S3 + wF * SF) / wAll;
+  // Layers added lie mostly near the middle: spread them evenly again, as many under any level as it says.
+  treadH = clamp((treadH - 0.5) * 1.15 * wAll / sqrt(dot(wS, wS) + wF * wF) + 0.5, 0.0, 1.0);
+  // Close by the footprints also shape the sand, for the low light to model. Standing water has
+  // smoothed them away.
   float treadSeen = 1.0 - smoothstep(0.3, 1.0, footprint / uTread.x);
   vec4 T1 = texture2D(tGrain, g / (uTread.x * 42.0) + 0.21);
-  vec4 T2 = texture2D(tGrain, vec2(g.x + 0.6 * g.y, g.y - 0.6 * g.x) / (uTread.x * 19.0) + 0.67);
-  // The height of that small relief, 0 the floor of a hollow, 1 the top of what stands between.
-  // The grit comes in two sizes, and far off, where all is seen edge on, as thin level streaks.
-  float gritH = 0.45 * Gs.b + 0.55 * texture2D(tGrain, fuv * vec2(10.3, 23.0) + 0.57).b;
-  gritH = mix(gritH, texture2D(tGrain, fuv * vec2(3.1, 20.0) + 0.43).b, farK);
-  // In the wet band beyond the first few strides the photo's speckle is finer than a footprint:
-  // there the grit says where the film lies, and the footprints only shape the sand.
-  float treadH = mix(gritH, 0.6 * T1.b + 0.4 * T2.b, treadSeen * (1.0 - smoothstep(3.8, 5.2, fwd)));
-  // Two layers added lie mostly near the middle: spread them evenly again, as many under any level as it says.
-  treadH = clamp((treadH - 0.5) * 1.7 + 0.5, 0.0, 1.0);
-  // Standing water has smoothed it away.
   float hT = uTread.y * treadSeen * (1.0 - smoothstep(${EDGE} - 0.1, ${EDGE} + 0.02, wet));
-  vec2 t2 = T2.rg * 2.0 - 1.0;
-  vec2 sT = (T1.rg * 2.0 - 1.0) * (${KINDS.grain.k.toFixed(1)} * 0.6 * hT / (uTread.x * 42.0)) + vec2(t2.x - 0.6 * t2.y, 0.6 * t2.x + t2.y) * (${KINDS.grain.k.toFixed(1)} * 0.4 * hT / (uTread.x * 19.0));
+  vec2 sT = (T1.rg * 2.0 - 1.0) * (${KINDS.grain.k.toFixed(1)} * hT / (uTread.x * 42.0));
   // How far the map's wetness is from the water's edge: under 0 is open water, deeper inward.
   float over = ${EDGE} - wet;
   // A second, finer layer of marks close by.
@@ -353,7 +373,7 @@ void main() {
   float pooled = smoothstep(${EDGE} - 0.03, ${EDGE} + 0.015, wet + (0.5 - treadH) * 0.06 * uTread.z);
   float even = clamp(share * (1.0 + 2.0 * uWater.z * grit * (1.0 - share)), 0.0, 1.0);
   // The edge of the film is as soft as a pixel is wide in that relief: no stair steps.
-  float soft = clamp(1.5 * fwidth(treadH), 0.05, 0.4);
+  float soft = clamp(1.5 * fwidth(treadH), 0.1, 0.4);
   float film = smoothstep(-soft, soft, even * (0.75 + 0.25 * even) * (1.0 + 2.0 * soft) - soft - treadH);
   // Sand that is all but dry has no film left: a last few full hollows would be single bright
   // specks, which read as faults in the picture, not as water.
@@ -385,7 +405,7 @@ ${opts.wind ? `
   float dark = max(wetS, smoothstep(0.0, 0.6, share) * (1.0 - onCast));
   vec4 Gr = texture2D(tGrain, g / 0.43);
   vec4 Gr2 = texture2D(tGrain, g.yx / 2.9 + 0.19);
-  float patches = (slow.b - 0.5) * 0.8 + (Gr2.b - 0.5) * 0.4 + (Hm.b - 0.5) * 0.8 + (Hd.b - 0.5) * 0.4 + hollow * 0.3 + (treadH - 0.5) * 0.35 * min(uTread.y / 0.01, 1.5);
+  float patches = (slow.b - 0.5) * 0.8 + (Gr2.b - 0.5) * 0.4 + (Hm.b - 0.5) * 0.8 + (Hd.b - 0.5) * 0.4 + hollow * 0.3 + (treadH - 0.5) * 0.9 * min(uTread.y / 0.01, 1.5);
   float mottle = max(1.0 + uMottle.x * detail * patches, 0.3) * (1.0 + uMottle.y * detail * (Gr.b - 0.5));
   float shell = smoothstep(0.62, 0.85, texture2D(tLumps, g.yx / 0.71 + 0.23).b) * uMottle.z * (1.0 - 0.6 * wetS) * (1.0 - onCast);
   vec3 albedo = uSand * mix(1.0, uWave.w, dark) * mix(1.0, uLumps.z, onCast) * mottle * (1.0 + 2.0 * rim);
@@ -417,7 +437,7 @@ ${opts.wind ? `
   // sky holds together in it, only its light and color. That is what tells wet sand from water,
   // which lies level. At the water's edge, where the grain drowns, the two are the same.
   vec2 slopeWet = mix(slope * 0.3 * (1.0 - wetS) + (Gs.rg - 0.5) * (uWater.x * (1.0 - share * share)), wv, pooled);
-  wzSatin = 0.7 * (1.0 - max(share, wetS));
+  wzSatin = 0.7 * (1.0 - wetS);
   wzClear = mix(0.45, 1.0, max(share, wetS));
   vec3 sum = vec3(0.0);
   float wsum = 0.0;

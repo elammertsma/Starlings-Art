@@ -5,6 +5,7 @@
 //           that fork and fade in patches,
 //   lumps   what lies on the sand: worm casts (coiled mounds), shells and pebbles, in loose groups,
 //   wave    the small wind ripples on standing water,
+//   streak  level dashes many times wider than high: the sand's hollows as seen from this low,
 //   grain   blots a few pixels wide, no two alike: which of the puddles too small to draw one by
 //           one are full (its blue only; see the glitter in flat/shaders.js).
 // Each picture holds, per pixel: its slope across and along (red, green; KIND.k slopes of the
@@ -143,6 +144,33 @@ float height(vec2 uv) {
   return clamp((n - 0.5) * 2.6 + 0.5, 0.0, 1.0);
 }`;
 
+// Streaks: what the sand's hollows look like from a hand over it, level dashes many times wider
+// than high. A picture of its own, so that it is read at about its own size both ways; a round
+// blot stretched that far in the lookup shows its pixels as bars.
+const STREAK = /* glsl */ `
+#define SLOPE_K (1.0 / 40.0)
+${COMMON}
+// Value noise that repeats after 'period' cells, another count each way.
+float pnoise2(vec2 p, vec2 period) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash1(mod(i, period));
+  float b = hash1(mod(i + vec2(1.0, 0.0), period));
+  float c = hash1(mod(i + vec2(0.0, 1.0), period));
+  float d = hash1(mod(i + vec2(1.0, 1.0), period));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float height(vec2 uv) {
+  // Bent a little, so that no streak is ruled.
+  vec2 w = uv + vec2(0.02, 0.004) * (vec2(pnoise(uv * 8.0, 8.0), pnoise(uv * 8.0 + 4.1, 8.0)) - 0.5);
+  float n = pnoise2(w * vec2(16.0, 128.0), vec2(16.0, 128.0));
+  // A finer layer where the picture has the pixels for it.
+  if (uTexel < 0.003) n = 0.65 * n + 0.35 * pnoise2(w * vec2(24.0, 192.0) + 3.7, vec2(24.0, 192.0));
+  // Spread evenly over 0..1: as many streaks under any level as that level says.
+  return clamp((n - 0.5) * 2.4 + 0.5, 0.0, 1.0);
+}`;
+
 // k: the slope that is stored as 1, in heights of the picture per width of the picture.
 export const KINDS = {
   hummock: { frag: HUMMOCK, k: 24 },
@@ -150,9 +178,10 @@ export const KINDS = {
   lumps: { frag: LUMPS, k: 60 },
   wave: { frag: WAVE, k: 40 },
   grain: { frag: GRAIN, k: 40 },
+  streak: { frag: STREAK, k: 40 },
 };
 
-// Draws the pictures, each `size` pixels a side (the smooth ones 256 at most). Returns { hummock, ripple, lumps, wave, grain, dispose }.
+// Draws the pictures, each `size` pixels a side (the smooth ones 256 at most). Returns { hummock, ripple, lumps, wave, grain, streak, dispose }.
 export function bakeDetail(ctx, size, anisotropy) {
   const { THREE, renderer } = ctx;
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);
@@ -163,7 +192,8 @@ export function bakeDetail(ctx, size, anisotropy) {
   const prev = renderer.getRenderTarget();
   const out = {};
   for (const name of Object.keys(KINDS)) {
-    const n = name === 'wave' || name === 'hummock' ? Math.min(size, 256) : size;
+    // (The streaks are 128 to the picture's height: they need all of 512 on every level.)
+    const n = name === 'wave' || name === 'hummock' ? Math.min(size, 256) : name === 'streak' ? 512 : size;
     const rt = new THREE.WebGLRenderTarget(n, n, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy, colorSpace: THREE.NoColorSpace });
     rt.texture.name = `waddenzee ${name}`;
     const material = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: KINDS[name].frag, uniforms: { uTexel: { value: 1 / n } }, depthTest: false, depthWrite: false, toneMapped: false });

@@ -49,10 +49,19 @@ because a last few full hollows would be single bright specks. Sand without film
 rough shine with the low sky's brightness and less of its color (the glow's yellow on mauve sand
 would come out green), strongest on the floors of the hollows.
 
-That small relief is trodden sand: hollows the size of a footprint and scuffs half that, as on a
-beach after a day of walkers. Close by they lie on the ground as they are, lit by the glow low
-ahead. Far off, where a pixel covers more ground than one is long, grit stands in for them: blots
-in two sizes that keep their size in the picture, and thin level streaks toward the horizon.
+That small relief is trodden sand: hollows and scuffs, as on a beach after a day of walkers. The
+camera stands 0.35 m over the sand, so a hollow is seen as a level streak, many times wider in the
+picture than it is high ("Streakiness", ten times). The hollows come from a streak picture of
+their own, laid out where a cell keeps that shape at any distance: across in meters on the
+ground, away in shares of the distance. They come in four sizes, each half the one before. Close
+by, footprint-sized hollows also shape the sand for the glow low ahead to model.
+
+A size counts only where the level draws it most of a pixel high. Detail smaller than the pixels a
+level really draws shows as loose pixels when the phone enlarges the picture, not as sand: the
+low level draws about 185 pixels across a phone's screen each frame, the high level about 390. So
+the sand is as fine as each level can show it smoothly: finer on a higher level, and finer close
+by. Beyond where the largest size can be drawn, streaks a pixel high in the picture's own space
+stand in. The edge of the film is as soft as a pixel is wide in that relief.
 
 The map's cells are many pixels wide in the picture. It is read as the smooth curve through them
 (four blended lookups), because read straight its cells show as blocks wherever something is cut
@@ -77,12 +86,13 @@ Waddenzee photo has it.
 All three draw the picture at the same sizes and with the same cloud settings as the Kinderdijk
 level of the same name. The flat adds, per level: how many directions of sky rough wet sand
 mirrors (1, 3, 5), smoother reading of the clouds in still water (high), the size of the relief
-pictures (256 or 512), how sharp they stay at a flat angle (anisotropic filtering of 2, 4, 8),
-and gusts on the pools (medium and high). The sand's detail itself is the same at every level.
+pictures (256 or 512; the streaks' is 512 on every level), how sharp they stay at a flat angle
+(anisotropic filtering of 2, 4, 8), and gusts on the pools (medium and high). The sand's detail is
+sized by the pixels a level draws, so a higher level shows finer streaks.
 
 The whole scene is 6 to 8 draw calls and about ten thousand triangles at every level. On a software
-renderer at 800 x 450 a frame took about 82, 112 and 224 ms at low, medium and high, against about
-110, 176 and 307 ms for Kinderdijk. That only compares the cost of filling pixels; it is not timed on a phone.
+renderer at 800 x 450 a frame took about 75, 116 and 203 ms at low, medium and high, against about
+97, 154 and 301 ms for Kinderdijk. That only compares the cost of filling pixels; it is not timed on a phone.
 
 ## Building
 

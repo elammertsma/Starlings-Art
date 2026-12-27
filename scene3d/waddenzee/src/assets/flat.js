@@ -40,6 +40,7 @@ const DEFAULTS = {
   rippleTurn: 32, // degrees
   treadSize: 0.13, // m, width of a footprint-sized hollow
   tread: 0.01, // m, its depth
+  streak: 10, // how many times wider than high a hollow of the sand is seen from this low
   puddles: 0.85, // how sharply wet sand breaks up into film in its hollows and sand between them
   castSize: 1.1, // m, nine clods side by side
   castHeight: 0.03, // m
@@ -103,6 +104,7 @@ export async function create(ctx) {
     u.tLumps.value = detail.lumps.texture;
     u.tWave.value = detail.wave.texture;
     u.tGrain.value = detail.grain.texture;
+    u.tStreak.value = detail.streak.texture;
   }
 
   // --- The sheet ------------------------------------------------------------------
@@ -116,6 +118,7 @@ export async function create(ctx) {
     tLumps: { value: null },
     tWave: { value: null },
     tGrain: { value: null },
+    tStreak: { value: null },
     // The sky module's own uniform objects: its picture of the clouds, and the view it was made for.
     tClouds: skyU ? skyU.tClouds : { value: null },
     uCloudTex: skyU ? skyU.uCloudTex : { value: new THREE.Vector3(8, 8, 0) },
@@ -253,8 +256,8 @@ export async function create(ctx) {
     u.uWater.value.set(g('water.level'), 0, g('water.reach'), g('flat.outside'));
     u.uWave.value.set(g('water.waveSize'), g('water.waveSteep'), g('flat.lightRelief'), g('flat.wetDark'));
     u.uSand.value.setRGB(...g('flat.sand'));
-    u.uFleck.value.set(g('flat.flecks'), 0);
-    u.uTread.value.set(g('flat.treadSize'), g('flat.tread'), g('flat.puddles'), 0);
+    u.uFleck.value.x = g('flat.flecks');
+    u.uTread.value.set(g('flat.treadSize'), g('flat.tread'), g('flat.puddles'), g('flat.streak'));
     u.uFar.value.set(g('flat.farWet'), g('flat.farPools'));
     u.uMottle.value.set(g('flat.mottle'), g('flat.grain'), g('flat.shells'), 0);
     u.uFilm.value.set(g('water.filmRough'), g('water.filmGloss'), g('flat.dimples'), 0);
@@ -284,6 +287,7 @@ export async function create(ctx) {
   T({ id: 'flat.tread', group: 'Trodden sand', label: 'Footprints and scuffs: depth', unit: 'm', min: 0, max: 0.06, step: 0.001, value: D.tread, onChange: sync });
   T({ id: 'flat.treadSize', group: 'Trodden sand', label: 'Footprints: width', unit: 'm', min: 0.05, max: 0.4, step: 0.005, value: D.treadSize, onChange: sync });
   T({ id: 'flat.puddles', group: 'Trodden sand', label: 'Wet sand: film in the hollows, sand between (0 = an even sheen)', min: 0, max: 1, step: 0.01, value: D.puddles, onChange: sync });
+  T({ id: 'flat.streak', group: 'Trodden sand', label: 'Streakiness: how many times wider than high a hollow is seen', min: 2, max: 30, step: 0.5, value: D.streak, onChange: sync });
   T({ id: 'flat.rippleHeight', group: 'Ripple marks', label: 'Height', unit: 'm', min: 0, max: 0.04, step: 0.0005, value: D.rippleHeight, onChange: sync });
   T({ id: 'flat.rippleSize', group: 'Ripple marks', label: 'Size (18 marks)', unit: 'm', min: 0.5, max: 4, step: 0.02, value: D.rippleSize, onChange: sync });
   T({ id: 'flat.rippleFine', group: 'Ripple marks', label: 'Fine layer height', unit: 'm', min: 0, max: 0.015, step: 0.0005, value: D.rippleFine, onChange: sync });
@@ -315,6 +319,11 @@ export async function create(ctx) {
       u.uFlock.value.x = texture ? 1 : 0;
     },
     update() {
+      // One drawn pixel, as a slope of the line of sight: the sand's detail is sized by it, so that
+      // none is smaller than the pixels a level really draws (a level that draws small and enlarges
+      // has larger ones, and coarser sand).
+      const drawn = Math.max(2, ctx.size.height * (ctx.quality.drawScale ?? 1));
+      u.uFleck.value.y = 2 / (ctx.camera.projectionMatrix.elements[5] * drawn);
       // The light of the whole sky on the flat, from the sky's own colors: mostly the lit cloud
       // deck overhead and the bright sky low down, and a little of the cool fill from behind.
       const z = shared.uSkyZenith.value;
