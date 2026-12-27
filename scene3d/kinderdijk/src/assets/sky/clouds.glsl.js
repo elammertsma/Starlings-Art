@@ -373,7 +373,7 @@ float kdCloudDensity(vec3 p, float alt, float dist, out vec4 shape, out vec4 sky
   // The ramp's width in noise units. On the bank at the left it is twice as wide, around
   // the same middle, so the ramp starts earlier there.
   float rampW = max(uCloudB.z * E.y, 0.02);
-  rampW *= 1.0 + 1.2 * wisp;
+  rampW *= 1.0 + 0.5 * wisp;
   float thr = thr0 + (1.0 - prof) * 0.45 - 0.5 * rampW * tune.z + 0.06 * wisp;
   rampW *= 1.0 + tune.z;
   // Low clouds right of the glow (correction): their small marbling is toned down, in the shape

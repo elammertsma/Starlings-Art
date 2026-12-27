@@ -317,9 +317,10 @@ and `sync-public.js` and the wallpaper plugin copy the folder beside the HTML.
 
 The Waddenzee scene is built on Kinderdijk's: it imports that scene's sky, light, settings panel and final
 image chain unchanged, so a change to those is a change to both, and both scripts are rebuilt. Its sky is
-Kinderdijk's with other values on the same settings. It draws less (one level sheet for the whole flat, no
+Kinderdijk's with other values on the same settings (two of them, wispiness and fewer clouds toward the
+horizon, were added for it and are off for Kinderdijk). It draws less (one level sheet for the whole flat, no
 mirror pass, no plants or mills) at the same picture sizes and cloud settings per level. On a software
-renderer a frame takes 0.66, 0.59 and 0.58 of Kinderdijk's time at the three levels; neither is timed on a
+renderer a frame takes 0.68, 0.64 and 0.63 of Kinderdijk's time at the three levels; neither is timed on a
 phone side by side yet.
 
 The scene is part of the start. Where the tier the page opens on has a 3D level, the page loads that

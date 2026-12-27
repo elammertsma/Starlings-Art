@@ -29,30 +29,33 @@ the sky module already draws for the main view. The birds are mirrored from the 
 them, read in the mirrored direction. So the whole ground is one draw call with no second view of
 the scene, which is most of why it costs less than Kinderdijk.
 
-The layout map holds two things for each place, in the photo's own perspective (sideways over
-forward, eye height over forward): how wet it is and how much it glitters. Both are read off the
-photo (`tools/layout_map.py`). Wet sand in the photo is a dim, even mirror with sparkles on it, and
-averaged the sparkles make it as bright as a pool, which it is not. So the tool takes the photo
-apart: the mirror is read from between the sparkles and set against the brightness of open water;
-open water is what is bright and smooth; the sparkles are counted on their own. Wet sand's sheen is
-read wide, so it has no outlines, and only open water keeps its shape.
+The layout map holds, for each place in the photo's own perspective (sideways over forward, eye
+height over forward), how wet it is. That is read off the photo (`tools/layout_map.py`). Open water
+is what is bright and smooth in the photo and large: the pool. Everything else is sand, and how wet
+it is follows the photo's brightness there, taken almost as it is, so the pale wet bands of the
+photo lie where the photo has them. Around the pool the sand is as wet as the water and dries out
+over a band about as high in the picture as the pool, less where the photo shows a dark bank
+beside the water. Sand never comes to the water's full shine away from that edge. A second value
+says where the photo glitters; there the sand's grain shows more in its shine.
 
-Wetness is read as height over the water, and the small relief (swells, dimples, ripple marks,
-clods) is added to it. Water and sand are one surface with one measure, how wet it is: under the
-water level and at its edge it is soaked, a finger's width higher it is dry. Soaked, it is a mirror
-of the low sky, tilted a little by faint wind ripples, with the bed's own light under it. As it
-dries the mirror fades and turns cooler and greyer (a rough mirror draws on more of the sky), the
-sand's own color comes up and its relief shows, lit by the sky and by the glow low ahead. So there
-is no shoreline to draw: sand beside the water mirrors as the water does, damp sand farther off a
-little, dry sand not at all.
+Water and sand are one surface with one measure, how wet it is. Over the map's edge value it is open
+water: a mirror of the low sky, tilted a little by faint wind ripples, with the bed's own light
+under it. Under it the sand has a film that mirrors a share of the sky, the square of its wetness:
+whole at the water's edge, so no shoreline shows, half-shiny a little farther off, nothing where
+it is dry. As the share falls the mirror turns cooler and greyer and shows less of the clouds'
+shapes (a rough mirror draws on more of the sky), the sand's own color comes up and its relief
+shows, lit by the sky and by the glow low ahead. The sand's grain breaks the shine up a little, and
+clods stand dry out of it. Nothing is dealt out per pixel: single bright pixels read as specks on
+a phone, where the low level draws at half size.
 
-A few things are drawn and not left to the map, which is too coarse for them. The creek is a line.
-Glitter is dealt out per pixel, a dash a pixel high, where the map says the photo glitters. Far off
-the water is long thin strips, and what they mirror is the haze on the horizon, not the shapes of
-the clouds. Clods and worm casts are laid out as they are seen from this low: a cell as wide as a
-clod and as long as the sand one hides, which is a share of its distance, so each fills its cell as
-it fills the view and grows toward the eye. A veil of sea haze stands on the horizon in front of the
-far shore; it writes no depth, so to the page it is open sky and the birds fly in front of it.
+A few things are drawn and not left to the map, which is too coarse for them. The creek is a line
+with wet sand beside it. Far off the water is long thin strips, and what they mirror is the haze on
+the horizon, not the shapes of the clouds. Clods and worm casts are laid out as they are seen from
+this low: a cell as wide as a clod and as long as the sand one hides, which is a share of its
+distance, so each fills its cell as it fills the view and grows toward the eye. Ripple marks too
+small for a pixel to tell apart are left out, because drawn anyway they beat against the pixel grid
+and show as scales on wet sand. A veil of sea haze stands on the horizon in front of the far shore;
+it writes no depth, so to the page it is open sky and the birds fly in front of it.
 
 The camera stands 0.35 m over the sand. Its direction and lens are Kinderdijk's, because the clouds
 of that sky are laid out in that camera's view; only its pitch differs, to put the horizon where the
@@ -67,8 +70,8 @@ pictures (256 or 512), how sharp they stay at a flat angle (anisotropic filterin
 and gusts on the pools (medium and high). The sand's detail itself is the same at every level.
 
 The whole scene is 6 to 8 draw calls and about ten thousand triangles at every level. On a software
-renderer at 800 x 450 a frame took 79, 109 and 194 ms at low, medium and high, against 120, 186 and
-337 ms for Kinderdijk. That only compares the cost of filling pixels; it is not timed on a phone.
+renderer at 800 x 450 a frame took 84, 118 and 208 ms at low, medium and high, against 123, 185 and
+330 ms for Kinderdijk. That only compares the cost of filling pixels; it is not timed on a phone.
 
 ## Building
 
@@ -82,6 +85,6 @@ The output is committed. After changing anything under `src/`, or anything this 
 
 ## How it was made
 
-In eleven passes, each reviewed by a separate critic that saw only the photo and the render. The sky
+In thirteen passes, each reviewed by a separate critic that saw only the photo and the render. The sky
 values came from two searches over the sky's settings against the photo (mean color of each band of
 sky, how much brightness varies within a band, how streaky it is) and hand tuning after each review.

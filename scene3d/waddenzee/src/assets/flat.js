@@ -10,16 +10,16 @@
 //   - five small repeating pictures of relief, drawn when the scene is built (flat/detail.js):
 //     gentle swells whose hollows are puddles, ripple marks, worm casts and shells, and wind
 //     ripples for the water.
-//   - the water level: whatever stands lower than it is under water.
+//   The map's wetness decides everything: over its edge value it is open water, under it wet sand
+//   whose shine fades with the wetness until the sand is matte.
 // The far shore is a strip of land along the horizon, the one thing that stands above the flat.
 import LAYOUT_PNG from './flat/layout.png';
 import { bakeDetail } from './flat/detail.js';
 import { FLAT_VERT, flatFrag, SHORE_VERT, SHORE_FRAG, VEIL_VERT, VEIL_FRAG } from './flat/shaders.js';
 
 const DEFAULTS = {
-  level: 0.03, // how steep the ripple marks under wet sand's film are (slope)
-  relief: 0.03, // m between the map's driest and wettest
-  reach: 1.0, // how strongly the ripple marks decide which sand mirrors (0: an even, dim mirror)
+  level: 0.0, // how much the grain under wet sand's film scatters its mirror image (slope)
+  reach: 0.6, // how strongly the sand's grain breaks up the shine of wet sand (0: an even shine)
   filmRough: 0.012,
   filmGloss: 1.0,
   wetDark: 0.6, // soaked sand against dry
@@ -40,13 +40,13 @@ const DEFAULTS = {
   rippleHeight: 0.002, // m
   rippleFine: 0.001, // m, the finer layer
   rippleTurn: 32, // degrees
-  castSize: 1.1, // m, nine clods side by side
+  castSize: 0.8, // m, nine clods side by side
   castHeight: 0.03, // m
-  castDark: 0.25,
+  castDark: 0.28,
   casts: 1,
   waveSize: 0.6, // m, width of the wave picture
   waveSteep: 0.06,
-  sand: [0.17, 0.142, 0.13],
+  sand: [0.175, 0.14, 0.132],
   skyLight: 0.52,
   shoreHeight: 7, // m
   tint: [0.86, 0.78, 0.9],
@@ -139,7 +139,6 @@ export async function create(ctx) {
     uVeil: { value: new THREE.Vector2() },
     uVeilFar: { value: 2300 },
     uVeilColor: { value: new THREE.Color() },
-    uGlints: { value: 0 },
     uTint: { value: new THREE.Color() },
     uDamp: { value: new THREE.Vector2() },
     uSkyLight: { value: new THREE.Color() },
@@ -249,7 +248,7 @@ export async function create(ctx) {
     u.uHummock.value.set(g('flat.hummockSize'), g('flat.hummockHeight'), 0, 0);
     u.uRipple.value.set(g('flat.rippleSize'), g('flat.rippleHeight'), g('flat.rippleFine'), g('flat.rippleTurn') * DEG);
     u.uLumps.value.set(g('flat.castSize'), g('flat.castHeight'), g('flat.castDark'), g('flat.casts'));
-    u.uWater.value.set(g('water.level'), g('flat.relief'), g('water.reach'), g('flat.outside'));
+    u.uWater.value.set(g('water.level'), 0, g('water.reach'), g('flat.outside'));
     u.uWave.value.set(g('water.waveSize'), g('water.waveSteep'), g('flat.lightRelief'), g('flat.wetDark'));
     u.uSand.value.setRGB(...g('flat.sand'));
     u.uFleck.value.set(g('flat.flecks'), g('flat.fleckHeight'));
@@ -257,7 +256,6 @@ export async function create(ctx) {
     u.uMottle.value.set(g('flat.mottle'), g('flat.grain'), g('flat.shells'), g('flat.hollows'));
     u.uFilm.value.set(g('water.filmRough'), g('water.filmGloss'), g('flat.dimples'), 0);
     u.uBed.value.setRGB(...g('water.bed'));
-    u.uGlints.value = 0;
     u.uTint.value.setRGB(...g('water.tint'));
     u.uDamp.value.set(g('flat.dampGloss'), g('flat.dampRough'));
     u.uVeil.value.set(g('flat.veil'), g('flat.veilHeight') / u.uVeilFar.value);
@@ -274,7 +272,6 @@ export async function create(ctx) {
   T({ id: 'flat.mottle', group: 'Sand', label: 'Patches of lighter and darker sand', min: 0, max: 1.5, step: 0.01, value: D.mottle, onChange: sync });
   T({ id: 'flat.grain', group: 'Sand', label: 'Grain', min: 0, max: 1.5, step: 0.01, value: D.grain, onChange: sync });
   T({ id: 'flat.shells', group: 'Sand', label: 'Bits of shell', min: 0, max: 1, step: 0.01, value: D.shells, onChange: sync });
-  T({ id: 'flat.relief', group: 'Lay of the land', label: 'Relief (banks to pools)', unit: 'm', min: 0.01, max: 0.2, step: 0.002, value: D.relief, onChange: sync });
   T({ id: 'flat.farWet', group: 'Lay of the land', label: 'Far off: wetter than the photo', min: -0.5, max: 0.5, step: 0.01, value: D.farWet, onChange: sync });
   T({ id: 'flat.farPools', group: 'Lay of the land', label: 'Far off: pools and bars', min: 0, max: 1, step: 0.01, value: D.farPools, onChange: sync });
   T({ id: 'flat.hollows', group: 'Lay of the land', label: 'Hollows that hold the last water: depth', unit: 'm', min: 0, max: 0.03, step: 0.0005, value: D.hollows, onChange: sync });
@@ -299,8 +296,8 @@ export async function create(ctx) {
   T({ id: 'flat.veilColor', group: 'Sea haze on the horizon', label: 'Color', type: 'color', value: [...D.veilColor], onChange: sync });
   W({ id: 'water.tint', group: 'Tide', label: 'Tint of the mirror image', type: 'color', value: [...D.tint], onChange: sync });
   W({ id: 'water.bed', group: 'Tide', label: 'Light out of shallow water', type: 'color', value: [...D.bed], onChange: sync });
-  W({ id: 'water.level', group: 'Tide', label: 'Wet sand: steepness of its ripple marks', min: 0, max: 0.3, step: 0.005, value: D.level, onChange: sync });
-  W({ id: 'water.reach', group: 'Tide', label: 'Wet sand: streaks of mirror (0 = an even, dim mirror)', min: 0, max: 1.5, step: 0.05, value: D.reach, onChange: sync });
+  W({ id: 'water.level', group: 'Tide', label: 'Wet sand: how much its grain scatters the mirror image', min: 0, max: 0.4, step: 0.005, value: D.level, onChange: sync });
+  W({ id: 'water.reach', group: 'Tide', label: 'Wet sand: grain in its shine (0 = an even shine)', min: 0, max: 1.5, step: 0.05, value: D.reach, onChange: sync });
   W({ id: 'water.filmGloss', group: 'Tide', label: 'Mirror of soaked sand (1 = as the water)', min: 0, max: 1, step: 0.01, value: D.filmGloss, onChange: sync });
   W({ id: 'water.filmRough', group: 'Tide', label: 'Roughness of water and soaked sand', min: 0.002, max: 0.3, step: 0.005, value: D.filmRough, onChange: sync });
   W({ id: 'water.waveSteep', group: 'Wind ripples', label: 'Steepness', min: 0, max: 0.4, step: 0.005, value: D.waveSteep, onChange: sync });

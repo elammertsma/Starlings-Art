@@ -91,7 +91,7 @@ uniform vec3 uCam0;          // the camera the scene was built with: its place
 uniform vec4 uAxes;          // xy: its forward on the ground (x, z), zw: its right
 uniform vec4 uRipple;        // x: width of the ripple picture (m), y: height of the marks (m), z: of the finer layer, w: how far the picture is turned (radians)
 uniform vec4 uLumps;         // x: width of the lumps picture (m), y: height of a cast (m), z: how dark a cast is, w: how many (0..1)
-uniform vec4 uWater;         // x: water level against the map's own (m), y: relief of the map (m), z: how high over the water sand stays wet (m), w: wetness outside the map
+uniform vec4 uWater;         // x: how much the grain under wet sand's film scatters its mirror image, z: how much the grain breaks up its shine, w: wetness outside the map
 uniform vec4 uWave;          // x: width of the wave picture (m), y: steepness of the wind ripples, z: how strongly the low light models the sand, w: how dark soaked sand is against dry
 uniform vec4 uHummock;       // x: width of the hummock picture (m), y: height of the swells (m)
 uniform vec3 uSand;          // the sand's own color, dry
@@ -105,7 +105,6 @@ uniform vec2 uVeil;          // the sea haze on the horizon: x: how thick, y: ho
 uniform vec3 uVeilColor;     // its color, as light
 uniform vec2 uDamp;          // damp sand: x: how much it shines, y: how rough (slope)
 uniform vec3 uTint;          // what water and wet sand take out of the sky they mirror
-uniform float uGlints;       // how many puddles too small to draw glint on wet sand (0..1)
 uniform vec3 uSkyLight;      // light of the whole sky on a level surface, over pi
 varying vec3 vWorld;
 varying vec3 vView;
@@ -218,7 +217,7 @@ void main() {
   vec2 fuv = vec2(g.x / fwd, uCam0.y / fwd);
   float farK = 1.0 - smoothstep(0.01, 0.028, fuv.y);
   vec4 Hf = texture2D(tHummock, fuv * vec2(0.8, 75.0) + 0.17);
-  wet = mix(wet, clamp(wet + uFar.x, 0.0, 0.57) * mix(1.0, smoothstep(0.3, 0.7, Hf.b), uFar.y), farK);
+  wet = mix(wet, clamp(wet + uFar.x, 0.0, 0.45) * mix(1.0, smoothstep(0.3, 0.7, Hf.b), uFar.y), farK);
   // The creek: one narrow channel that runs in from the left, where the photo has it. The map's
   // blur would smear it over the sand beside it, so it is drawn as a line, and the sand along it
   // is wet but not under water.
@@ -228,7 +227,10 @@ void main() {
   float creekOff = abs(fuv.y - creekQ) / (creekWide * fuv.y);
   float creekEnd = smoothstep(-0.17, -0.23, fuv.x);
   // What the map holds of the creek is a smear beside it: only the line counts.
-  wet = min(wet, mix(0.3, 1.0, max(smoothstep(2.0, 9.0, abs(fuv.y - creekQ) / (0.036 * fuv.y)), 1.0 - creekEnd)));
+  float creekFar = abs(fuv.y - creekQ) / (0.036 * fuv.y);
+  wet = min(wet, mix(0.3, 1.0, max(smoothstep(2.0, 9.0, creekFar), 1.0 - creekEnd)));
+  // Its banks are as wet as it is, and dry out upward and downward as the pool's do.
+  wet = max(wet, ${EDGE} * 0.98 * (1.0 - smoothstep(0.3, 4.5, creekFar)) * creekEnd);
   wet = max(wet, (1.0 - smoothstep(0.3, 1.0, creekOff)) * creekEnd * 0.585);
 
 
@@ -263,17 +265,16 @@ void main() {
   // Beside the water they are full or dry, which makes its shore ragged; farther up the sand is
   // evenly damp and they hardly show.
   float hollow = ((P.b - 0.5) * 0.45 + (Gs.b - 0.5) * 0.8) * inPicture * mix(0.25, 1.0, smoothstep(0.3, 0.55, wet));
-  // The map's wetness as height over the water (m). At ${EDGE} of it the water stands level with the
-  // sand: the hollows of the small relief fill before that and its crests drown after, and a pool's
-  // floor falls away a third faster.
+  // How far the map's wetness is from the water's edge: under 0 is open water, deeper inward.
   float over = ${EDGE} - wet;
-  float h = (over > 0.0 ? over : 1.3 * over) * uWater.y + (Hm.b - 0.5) * hH + (Hd.b - 0.5) * hD + (A.b - 0.42) * hR + fleck * uFleck.y + hollow * uMottle.w - uWater.x;
   // A second, finer layer of marks close by.
   float near = 1.0 - smoothstep(4.0, 14.0, dist);
   vec4 A2 = texture2D(tRipple, vec2(gr.y, -gr.x) / (uRipple.x * 0.31) + 0.53);
   float hF = uRipple.z * near * (0.4 + 0.6 * markAmt);
   sA += (A2.gr * vec2(-1.0, 1.0) * 2.0 - vec2(-1.0, 1.0)) * (${KINDS.ripple.k.toFixed(1)} * hF / (uRipple.x * 0.31));
-  h += (A2.b - 0.42) * hF;
+  // Marks too small for this pixel to tell apart are left out: drawn anyway, lines that small beat
+  // against the pixel grid, and on wet sand that shows as scales.
+  sA *= 1.0 - smoothstep(0.2, 0.8, footprint / (uRipple.x / ${KINDS.ripple.crests.toFixed(1)}));
   // The slopes are in the pictures' own axes: turn them to the world's (x, z).
   vec2 sG = vec2(cr * sA.x + sr * sA.y, -sr * sA.x + cr * sA.y) + 0.35 * sB + sH + sD; // right, forward
   vec2 slope = uAxes.zw * sG.x + uAxes.xy * sG.y;
@@ -286,31 +287,27 @@ void main() {
   float along = log(fwd);
   // No two are the same shape: the swells' small picture bends each out of round.
   vec2 bend = (Hd.rg - 0.5) * 0.1;
-  vec4 C1 = texture2D(tLumps, vec2(g.x / (uLumps.x * 1.5), along * 0.75) + 0.13 + bend);
+  vec4 C1 = texture2D(tLumps, vec2(g.x / (uLumps.x * 1.5), along * 0.75) + 0.13 + bend, -0.7);
   vec4 C2 = texture2D(tLumps, vec2(g.x / (uLumps.x * 0.38) + 0.57, along * 2.9 + 0.29) + bend * 1.6);
   vec4 C3 = texture2D(tLumps, vec2(g.x / (uLumps.x * 0.75) + 0.31, along * 1.5 + 0.77) - bend.yx * 1.3);
   float clodH = max(max(C1.b, C3.b), 0.7 * C2.b);
-  float castSeen = max(max(smoothstep(0.08, 0.2, C1.b), smoothstep(0.08, 0.2, C3.b)), smoothstep(0.12, 0.26, C2.b));
+  float castSeen = max(max(smoothstep(0.09, 0.2, C1.b), smoothstep(0.09, 0.2, C3.b)), smoothstep(0.13, 0.25, C2.b));
   // Its top, toward the far side, catches the glow.
   float rim = castSeen * (1.0 - castSeen) * 4.0 * castAmt * smoothstep(0.1, 0.5, max(max(1.0 - 2.0 * C1.g, 1.0 - 2.0 * C3.g), 1.0 - 2.0 * C2.g));
   float onCast = max(castSeen * castAmt, fleck);
-  h += (clodH - 0.06) * hL;
-  // How wet the sand is: soaked at the water's edge, dry a finger's width above it. What stands
-  // up out of it (a cast, a shell) drains first.
-  // How wet the sand is. Under the water's edge it is water. Above it, sand that mirrors is not a
-  // dim mirror: it is sand whose hollows hold water, each a whole mirror, between crests that are
-  // only damp. The map says what share of it mirrors; which parts do is the relief's say, the
-  // streaks of the ripple marks most of all. They are laid out in the map's own space, so a streak
-  // is a few pixels high at any distance, as in the photo, and no single pixel stands alone.
-  float ph = fuv.y * 250.0 + 1.3 * P.b + 0.6 * P.r + 3.0 * slow.b;
-  float seen = 1.0 - smoothstep(0.25, 0.5, fwidth(ph));
-  float streak = 0.36 * sin(6.2832 * ph) + 0.14 * sin(6.2832 * (2.7 * ph + 3.0 * P.a));
-  float lie = clamp(0.5 + (streak * seen + 0.3 * (P.b - 0.5)) * uWater.z, 0.0, 1.0);
+  // How wet the sand is. Under the water's edge it is water. Beside it the sand is as wet as the
+  // water and mirrors as much, and from there it dries: the map says how much of its shine is left.
+  // Wet sand is still sand. Its grain breaks the shine up (more where the photo glitters), faint
+  // level streaks of its ripple marks run through it, and what stands up out of it is dry.
   float share = clamp(wet / ${EDGE}, 0.0, 1.0);
   share *= share;
-  float wetS = smoothstep(-0.35, 0.35, share * 1.12 - lie) * (1.0 - 0.9 * onCast);
-  float pooled = smoothstep(${EDGE} - 0.07, ${EDGE} + 0.015, wet);
-  wetS = max(wetS, smoothstep(${EDGE} - 0.015, ${EDGE} + 0.015, wet));
+  float ph = fuv.y * 250.0 + 0.5 * slow.b + 0.25 * P.b;
+  float seen = 1.0 - smoothstep(0.25, 0.5, fwidth(ph));
+  float grit = (Gs.b - 0.5) * (0.5 + 0.7 * min(glitter, 1.0)) + 0.12 * sin(6.2832 * ph) * seen;
+  float pooled = smoothstep(${EDGE} - 0.03, ${EDGE} + 0.015, wet);
+  // At the water's edge nothing breaks it: the film there is the water's own surface.
+  float wetS = clamp(share * (1.0 + 2.0 * uWater.z * grit * (1.0 - share)) , 0.0, 1.0) * (1.0 - 0.9 * onCast);
+  wetS = max(wetS, pooled);
 
   // Wind ripples on standing water: faint, the water is a mirror.
   vec2 blown = uWindDir * (uTime * 0.05 * uWindSpeed / 3.0);
@@ -339,7 +336,7 @@ ${opts.wind ? `
   float patches = (slow.b - 0.5) * 0.8 + (Gr2.b - 0.5) * 0.4 + (Hm.b - 0.5) * 0.8 + (Hd.b - 0.5) * 0.4 + hollow * 0.3;
   float mottle = max(1.0 + uMottle.x * detail * patches, 0.3) * (1.0 + uMottle.y * detail * (Gr.b - 0.5));
   float shell = smoothstep(0.62, 0.85, texture2D(tLumps, g.yx / 0.71 + 0.23).b) * uMottle.z * (1.0 - 0.6 * wetS) * (1.0 - onCast);
-  vec3 albedo = uSand * mix(1.0, uWave.w, dark) * mix(1.0, uLumps.z, onCast) * mottle * (1.0 + 1.0 * rim);
+  vec3 albedo = uSand * mix(1.0, uWave.w, dark) * mix(1.0, uLumps.z, onCast) * mottle * (1.0 + 2.0 * rim);
   albedo = mix(albedo, vec3(0.42, 0.38, 0.34), shell);
   // Its light: the whole sky, and the bright sky low ahead, which models the relief. A slope that
   // faces the glow is lit, the near side of every mark and cast lies in its own shade.
@@ -362,12 +359,12 @@ ${opts.wind ? `
   // The film lies level over the sand's small relief: little of its slopes shows in the mirror, and
   // its roughness is the film's own, whatever the sand under it is like.
   float sigma = mix(uDamp.y, uFilm.x, wetS);
-  // The film on sand lies over its ripple marks: the side of each that faces the eye mirrors the
-  // dark sky high up, the side that faces away the bright sky low down. That banding is what tells
-  // wet sand from water, which lies level. Where the marks drown at the water's edge it fades out.
-  vec2 slopeWet = mix(slope * 0.3 * (1.0 - wetS) + Vh * (uWater.x * (0.35 + 0.65 * min(glitter, 1.0)) * cos(6.2832 * ph) * seen), wv, pooled);
-  wzSatin = 1.0 - soak;
-  wzClear = mix(0.12, 1.0, pooled);
+  // The film on sand lies over its grain, which tilts every bit of it another way: no image of the
+  // sky holds together in it, only its light and color. That is what tells wet sand from water,
+  // which lies level. At the water's edge, where the grain drowns, the two are the same.
+  vec2 slopeWet = mix(slope * 0.3 * (1.0 - wetS) + (Gs.rg - 0.5) * (uWater.x * (1.0 - share * share)), wv, pooled);
+  wzSatin = 0.3 * (1.0 - share);
+  wzClear = mix(0.45, 1.0, share);
   vec3 sum = vec3(0.0);
   float wsum = 0.0;
 ${sandTaps}

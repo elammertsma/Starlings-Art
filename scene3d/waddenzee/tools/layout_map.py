@@ -1,13 +1,11 @@
 # Builds the tidal flat's layout map from the Waddenzee photo: for every direction on the ground
 # (s = sideways / forward, q = eye height / forward distance) what the flat is like there, read off
 # the photo below its horizon.
-#   red    how wet: 0 dry sand, rising with how much of the low sky the sand mirrors in the photo,
-#          EDGE where the mirror is whole (the water's edge), over that open water, deeper inward
-#   green  how much the sand glitters: how many puddles too small to tell apart lie there
-# The photo's brightness is taken apart for that. Wet sand in it is a dim, even mirror with
-# sparkles on it; averaged, the sparkles make it look as bright as a pool, which it is not. So the
-# mirror is read from the middle of every neighbourhood (between the sparkles and the dark clods), set
-# against the brightness of open water, and the sparkles are counted separately.
+#   red    how wet: 0 dry sand, rising with the share of the low sky the sand mirrors, EDGE where
+#          the mirror is whole (the water's edge), over that open water, deeper inward
+#   green  how broken the sand's shine is: where the photo glitters, the grain shows more in it
+# Open water is what is bright, smooth and large in the photo: the pool. The rest is sand, as wet as
+# the photo's brightness says there, and as wet as the water in a halo around the pool.
 # python3 layout_map.py photo.webp out.png [preview.png]
 import sys, math
 import numpy as np
@@ -19,7 +17,8 @@ S_MAX = 0.70; Q_MAX = 0.135; COLS = 384; ROWS = 144
 EDGE = 0.6      # red at the water's edge (the shader's EDGE)
 DRY = 0.15      # the photo's brightness of dry sand
 WATER = 0.50    # of open water up close
-SAND_MOST = 0.8  # the largest share of wet sand that mirrors
+SAND_MOST = 0.75  # the largest share of wet sand that mirrors, away from open water
+HALO = (28.0, 90.0)  # how far the water's wetness reaches into the sand beside it (photo pixels: up, across)
 SHEEN = 1.0     # under 1 lifts the faint sheen of damp sand against the photo's own
 WATER_FAR = 0.42  # and near the horizon, where the sky it mirrors is dimmer
 
@@ -81,15 +80,37 @@ def sample(a, px, py):
     return (a[yy, x0] * (1 - fx) + a[yy, x0 + 1] * fx) * (1 - fy) + (a[yy + 1, x0] * (1 - fx) + a[yy + 1, x0 + 1] * fx) * fy
 # The map's cells are five photo pixels wide: average over that before reading.
 G = sample(blur(gloss, 0.7, 2.2), px, py)
-share = sample(blur(np.clip((lin(mean) - lin(DRY)) / (lin(whole) - lin(DRY)), 0, 1), 3.0, 12.0), px, py)
+share = sample(blur(np.clip((lin(mean) - lin(DRY)) / (lin(whole) - lin(DRY)), 0, 1), 1.2, 4.0), px, py)
 K = sample(glit, px, py)
 # The shader turns red into a mirror as smoothstep(red / EDGE) squared: store what gives the photo's.
 # The shader reads red / EDGE, squared, as the share of the sand that mirrors. Sand never mirrors
 # whole: that is water.
-water = (G >= 0.97).astype(np.float32)
+# Open water is the pool; a bright speck of a few pixels is a sparkle, not a pool.
+water = ((G >= 0.97) & (sample(blur(pool, 4.0, 14.0), px, py) > 0.7)).astype(np.float32)
+# Only the pool: a small smooth patch among the sand reads as a flat disc, and is left as wet sand.
+def largest(mask):
+    lab = np.zeros(mask.shape, np.int32); sizes = [0]
+    for y, x in zip(*np.nonzero(mask)):
+        if lab[y, x]: continue
+        n = len(sizes); lab[y, x] = n; stack = [(y, x)]; c = 0
+        while stack:
+            cy, cx = stack.pop(); c += 1
+            for ny, nx in ((cy + 1, cx), (cy - 1, cx), (cy, cx + 1), (cy, cx - 1)):
+                if 0 <= ny < mask.shape[0] and 0 <= nx < mask.shape[1] and mask[ny, nx] and not lab[ny, nx]:
+                    lab[ny, nx] = n; stack.append((ny, nx))
+        sizes.append(c)
+    keep = np.array(sizes) >= 0.01 * mask.size
+    return keep[lab].astype(np.float32)
+water = largest(water > 0)
 deep = np.clip((blur(water, 2.0, 4.0) - 0.5) * 2, 0, 1) * water
-m = np.sqrt(np.clip(share, 0, 1) ** SHEEN * SAND_MOST)
-red = np.where(water > 0, EDGE + 0.02 + (1 - EDGE - 0.02) * deep, np.minimum(EDGE * m, EDGE - 0.03))
+# Sand beside open water is as wet as the water, and dries out with distance from it over a band
+# about as high in the picture as the pool: a halo around the water. Elsewhere it is as wet as
+# the photo's brightness says, which never comes to as much.
+halo = sample(np.clip(2.2 * blur(pool, HALO[0], HALO[1]), 0, 1), px, py)
+# Where the photo's sand is dark right beside the water (a bank that stands higher), less of it.
+halo *= np.clip(blur(share, 1.5, 3.0) * 2.5, 0.4, 1.0)
+m = np.sqrt(np.maximum(halo, np.clip(share, 0, 1) ** SHEEN * SAND_MOST))
+red = np.where(water > 0, EDGE + 0.02 + (1 - EDGE - 0.02) * deep, np.minimum(EDGE * m, EDGE - 0.005))
 out = np.stack([red, np.clip(K, 0, 1), np.zeros_like(red)], axis=2)
 out = (np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)
 Image.fromarray(out, 'RGB').save(sys.argv[2], optimize=True)
