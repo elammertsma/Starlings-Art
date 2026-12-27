@@ -9,6 +9,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-27
+
+### Added
+
+- A speed test for a device, in the `?debug` panel beside Profile: what each part of a frame costs
+  there, the birds' and the Kinderdijk 3D scene's. It times the whole frame and then the same frame
+  with one part left out, or made another way, at a time: the flight, the sort, the wing poses, the
+  birds' drawing, shape, trail, blur and shadows, their image in the scene's water, the scene's
+  plants, mills, ground, water, clouds, glare, edge smoothing and drawing size, and half the flock.
+  The SPEED TEST row lists milliseconds a frame for each and the change against the whole frame, and
+  Copy picks it up. The numbers are not held to the screen's refresh rate, so parts can be told apart
+  on a phone that has frames to spare. `?speedtest` with `?debug` runs it once the flock is flying.
+
 ## [0.74.0] - 2026-12-26
 
 ### Changed
@@ -903,6 +916,8 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.75.0]: https://github.com/elammertsma/Starlings-Art/pull/122
+[0.74.0]: https://github.com/elammertsma/Starlings-Art/pull/121
 [0.73.0]: https://github.com/elammertsma/Starlings-Art/pull/121
 [0.72.0]: https://github.com/elammertsma/Starlings-Art/pull/120
 [0.71.0]: https://github.com/elammertsma/Starlings-Art/pull/119
