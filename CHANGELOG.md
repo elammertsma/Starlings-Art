@@ -18,6 +18,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   site's page as well, which then draws the 3D scene where the device has room for it. A scene picked in
   the settings is still kept, and so is `?scene=waddenzee`.
 
+### Fixed
+
+- The copy button for a wallpaper's address puts the scene on screen in it. A scene picked in the
+  settings was left out, and the wallpaper opened on the default one.
+
 ## [0.74.0] - 2026-12-26
 
 ### Changed

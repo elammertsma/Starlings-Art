@@ -568,8 +568,8 @@ screen's refresh rate (`refreshFps`) and the one the probe timed (`screenFps`).
 On the web a wallpaper shows a small `© Eric Lammertsma` in the bottom-right corner, where the info icon
 would be, linking to starlingsart.com; the Android live wallpaper, a `file://` page, does not. The
 page's settings carry a copy button above the balance (web only — the app has its own live wallpaper
-button), which copies this view's address as a wallpaper's: `?wallpaper=1` with the quality, the flock
-and the speed it is flying (`?quality=`, `?birds=`, and `?speed=` unless it is 1), `?mp=1` if the
+button), which copies this view's address as a wallpaper's: `?wallpaper=1` with the scene, the quality, the flock
+and the speed it is flying (`?scene=`, `?quality=`, `?birds=`, and `?speed=` unless it is 1), `?mp=1` if the
 monogram is out, and whatever else the address carries, such as `?timescale=` — so the probe sizes
 nothing and the wallpaper flies what the page did. For a desktop wallpaper app or another site's
 background.

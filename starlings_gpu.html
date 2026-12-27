@@ -12809,7 +12809,7 @@ ${DEBUG_DISTRACT ? `
             return `${appVersionLabel() || 'unknown build'}, probe v${DEVICE_PROBE_VERSION}`;
         }
         // This view's address as a wallpaper's, for the button above the balance: ?wallpaper=1
-        // with the tier, the flock and the speed it is flying - what the app hands its live
+        // with the scene, the tier, the flock and the speed it is flying - what the app hands its live
         // wallpaper - and the secret if it is out, so neither a probe nor the screen's pretty
         // flock changes them; then whatever else the address carries (?timescale=, ?blur=, ...),
         // less what only the app's own wrappers pass. At the site's root, not a dialog's deep link
@@ -12818,11 +12818,12 @@ ${DEBUG_DISTRACT ? `
             const url = new URL(location.origin + location.pathname.replace(/\/(about|privacy)\/?$/, '/'));
             const p = url.searchParams;
             p.set('wallpaper', '1');
+            p.set('scene', SCENE_ID);   // a wallpaper does not see the scene picked in the settings
             p.set('quality', QUALITY);
             p.set('birds', String(Math.round(userBirdCount)));
             if (speedMultiplier !== 1) p.set('speed', String(speedMultiplier)); // never paused
             if (secretMode) p.set('mp', '1');
-            const own = ['wallpaper', 'quality', 'birds', 'speed', 'mp', 'wallpaperSupported', 'tv', 'powersave'];
+            const own = ['wallpaper', 'scene', 'quality', 'birds', 'speed', 'mp', 'wallpaperSupported', 'tv', 'powersave'];
             for (const [k, v] of STARLINGS_PARAMS) if (!own.includes(k)) p.append(k, v);
             return url.href;
         }
