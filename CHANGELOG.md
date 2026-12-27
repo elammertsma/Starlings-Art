@@ -19,6 +19,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   page starts under it with the whole flock, flies it for three seconds, and the picture then fades out
   over a second. The first load with new settings has no picture yet and looks as it did.
 
+## [0.75.0] - 2026-12-27
+
+### Added
+
+- A speed test for a device, in the `?debug` panel beside Profile: what each part of a frame costs
+  there, the birds' and the Kinderdijk 3D scene's. It times the whole frame and then the same frame
+  with one part left out, or made another way, at a time: the flight, the sort, the wing poses, the
+  birds' drawing, shape, trail, blur and shadows, their image in the scene's water, the scene's
+  plants, mills, ground, water, clouds, glare, edge smoothing and drawing size, and half the flock.
+  The SPEED TEST row lists milliseconds a frame for each and the change against the whole frame, and
+  Copy picks it up. The numbers are not held to the screen's refresh rate, so parts can be told apart
+  on a phone that has frames to spare. A phone slows down under a sustained load, so the test runs
+  flat out until its speed has settled before it times anything, and times the whole frame again
+  beside every part. `?speedtest` with `?debug` runs it once the flock is flying.
+
+### Fixed
+
+- The motion trail on High and Ultra drew a ghost for every bird the device could ever fly, 40,000
+  on a phone, whatever the flock: all but the flock's own were worked out and thrown away, a third of
+  a phone's frame on High with 1,900 birds (found by the speed test). It draws as many as there are
+  birds drawn. The picture is the same to the last bit.
+
 ## [0.74.1] - 2026-12-27
 
 ### Changed
@@ -928,6 +950,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
 [0.76.0]: https://github.com/elammertsma/Starlings-Art/pull/125
+[0.75.0]: https://github.com/elammertsma/Starlings-Art/pull/123
 [0.74.1]: https://github.com/elammertsma/Starlings-Art/pull/122
 [0.74.0]: https://github.com/elammertsma/Starlings-Art/pull/121
 [0.73.0]: https://github.com/elammertsma/Starlings-Art/pull/121

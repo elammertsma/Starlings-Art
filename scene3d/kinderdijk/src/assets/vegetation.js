@@ -1196,6 +1196,19 @@ export async function create(ctx) {
       relayLevels();
       return true;
     },
+    // For the speed test: other distances for the levels (a level's `lod` from config.js), until the
+    // function this returns is called. null where they are the ones in use.
+    tryLevels(other) {
+      const was = lod;
+      const next = cloneLod(other);
+      if (JSON.stringify(next) === JSON.stringify(was)) return null;
+      lod = next;
+      relayLevels();
+      return () => {
+        lod = was;
+        relayLevels();
+      };
+    },
     // For tests: what is drawn at which level.
     levels: () => ({
       lod,
