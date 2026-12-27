@@ -61,7 +61,7 @@ vec4 wzCloudsSmooth(vec2 uv) {
   return texture2D(tClouds, uv);
 }`;
 
-// opts: { taps: 1 | 3 | 5, bicubic, wind, stand: 0 | 2 | 4 }
+// opts: { taps: 1 | 3 | 5, bicubic, wind }
 export function flatFrag(opts) {
   const EDGE = '0.6';
   const taps = TAPS[opts.taps] || TAPS[1];
@@ -116,6 +116,7 @@ ${opts.bicubic ? BICUBIC : BILINEAR}
 // Beyond its edges the cloud at the edge carries on: a mirror image should not end in open sky.
 // 'smoothly' reads the cloud picture with a smooth curve between its pixels, as the sky itself
 // does: for the one image a still pool shows sharp. Rough surfaces blur it anyway.
+float wzSatin; // 1 on sand that is only damp, 0 on water: see wzSky
 vec3 wzSky(vec3 d, float smoothly) {
   d.y = max(d.y, 0.003);
   d = normalize(d);
@@ -135,8 +136,13 @@ vec3 wzSky(vec3 d, float smoothly) {
   // (see VEIL_FRAG), and the farthest water mirrors those.
   float veil = max(1.0 - d.y / uVeil.y, 0.0);
   col = mix(col, uVeilColor, uVeil.x * veil * veil);
+  // What mirrors the very lowest of it is water far off, seen through that same haze: it shows the
+  // haze and none of the shapes of the clouds.
+  col = mix(col, uVeilColor, 0.8 * (1.0 - smoothstep(0.015, 0.045, d.y)));
   // Water this shallow gives the sky back a little dimmer and warmer than it is.
-  return col * uTint;
+  // Sand that is only damp is a rough mirror: what it gives back is drawn from much more of the
+  // sky than the strip low over the horizon, and so cooler and greyer than what a pool shows.
+  return col * uTint * mix(vec3(1.0), vec3(0.74, 0.96, 1.22), wzSatin);
 }
 
 // One set of facets of the surface: those whose slope along the line of sight differs by 'tilt' from
@@ -208,11 +214,11 @@ void main() {
   // picture, and lie fixed on the ground all the same.
   vec2 fuv = vec2(g.x / fwd, uCam0.y / fwd);
   float farK = 1.0 - smoothstep(0.01, 0.028, fuv.y);
-  vec4 Hf = texture2D(tHummock, fuv * vec2(1.2, 40.0) + 0.17);
+  vec4 Hf = texture2D(tHummock, fuv * vec2(0.8, 75.0) + 0.17);
   // What the map holds of it is a blur; the strips themselves are thinner than its cells. So far
   // off the map only says how wet it is on the whole, and the strips are drawn: long, thin, and
   // none of them much brighter than the next.
-  float strips = mix(0.1, 0.52, smoothstep(0.35, 0.7, Hf.b));
+  float strips = mix(0.08, 0.5, smoothstep(0.44, 0.56, Hf.b));
   wet = mix(wet, clamp(strips + 0.5 * (wet - 0.35) + uFar.x, 0.0, 0.59), farK * uFar.y);
   // The creek: one narrow channel that runs in from the left, where the photo has it. The map's
   // blur would smear it over the sand beside it, so it is drawn as a line, and the sand along it
@@ -222,7 +228,8 @@ void main() {
   float creekWide = 0.024 * (0.3 + 1.4 * smoothstep(0.15, 0.85, Hm.b));
   float creekOff = abs(fuv.y - creekQ) / (creekWide * fuv.y);
   float creekEnd = smoothstep(-0.17, -0.23, fuv.x);
-  wet = min(wet, mix(0.42, 1.0, max(smoothstep(2.5, 8.0, creekOff), 1.0 - creekEnd)));
+  // What the map holds of the creek is a smear beside it: only the line counts.
+  wet = min(wet, mix(0.3, 1.0, max(smoothstep(2.0, 9.0, abs(fuv.y - creekQ) / (0.036 * fuv.y)), 1.0 - creekEnd)));
   wet = max(wet, (1.0 - smoothstep(0.6, 1.0, creekOff)) * creekEnd * 0.95);
 
 
@@ -230,7 +237,7 @@ void main() {
   float markAmt = (0.35 + 0.65 * smoothstep(0.08, 0.45, wet)) * (1.0 - 0.85 * smoothstep(0.6, 0.8, wet)) * (0.55 + 0.9 * slow.b);
   float hR = uRipple.y * markAmt;
   // Casts and shells lie on drained sand, thickest in patches.
-  float castAmt = uLumps.w * (1.0 - smoothstep(0.45, 0.62, wet)) * (0.6 + 0.4 * smoothstep(0.2, 0.55, 1.0 - slow.b)) * (1.0 - smoothstep(9.0, 22.0, fwd));
+  float castAmt = uLumps.w * (1.0 - 0.6 * smoothstep(0.22, 0.42, wet)) * (1.0 - smoothstep(0.5, 0.6, wet)) * (0.6 + 0.4 * smoothstep(0.2, 0.55, 1.0 - slow.b)) * (1.0 - smoothstep(4.6, 7.0, fwd));
   float hL = uLumps.y * castAmt;
   vec2 sA = (A.rg * 2.0 - 1.0) * (${KINDS.ripple.k.toFixed(1)} * hR / uRipple.x);
   vec2 sB = (B.rg * 2.0 - 1.0) * (${KINDS.lumps.k.toFixed(1)} * hL / 2.4);
@@ -271,7 +278,6 @@ void main() {
   // The slopes are in the pictures' own axes: turn them to the world's (x, z).
   vec2 sG = vec2(cr * sA.x + sr * sA.y, -sr * sA.x + cr * sA.y) + 0.35 * sB + sH + sD; // right, forward
   vec2 slope = uAxes.zw * sG.x + uAxes.xy * sG.y;
-  float var = varA + varB;
 
   // Clods and casts. Seen this low, what shows of one is its side, not the ground it covers: it
   // stands a hand high and hides a stride of sand behind it. So they are laid out where a cell is as
@@ -280,10 +286,10 @@ void main() {
   // ground and grow toward the eye as anything does. Two sizes, the small ones many more.
   float along = log(fwd);
   // No two are the same shape: the swells' small picture bends each out of round.
-  vec2 bend = (Hd.rg - 0.5) * 0.07;
-  vec4 C1 = texture2D(tLumps, vec2(g.x / uLumps.x, along * 1.1) + 0.13 + bend);
-  vec4 C2 = texture2D(tLumps, vec2(g.x / (uLumps.x * 0.45) + 0.57, along * 2.5 + 0.29) + bend * 1.6);
-  vec4 C3 = texture2D(tLumps, vec2(g.x / (uLumps.x * 0.7) + 0.31, along * 1.6 + 0.77) - bend.yx * 1.3);
+  vec2 bend = (Hd.rg - 0.5) * 0.1;
+  vec4 C1 = texture2D(tLumps, vec2(g.x / (uLumps.x * 1.5), along * 0.75) + 0.13 + bend);
+  vec4 C2 = texture2D(tLumps, vec2(g.x / (uLumps.x * 0.38) + 0.57, along * 2.9 + 0.29) + bend * 1.6);
+  vec4 C3 = texture2D(tLumps, vec2(g.x / (uLumps.x * 0.75) + 0.31, along * 1.5 + 0.77) - bend.yx * 1.3);
   float clodH = max(max(C1.b, C3.b), 0.7 * C2.b);
   float castSeen = max(max(smoothstep(0.08, 0.2, C1.b), smoothstep(0.08, 0.2, C3.b)), smoothstep(0.12, 0.26, C2.b));
   // Its top, toward the far side, catches the glow.
@@ -297,15 +303,15 @@ void main() {
   // like the pools. Seen this low each is a dash a pixel high, and they come in drifts, where the
   // map says the photo glitters. A dash is as wide in the picture at any distance.
   float drift = texture2D(tGrain, fuv * vec2(2.2, 14.0) + 0.37).b;
-  float many = uGlints * glitter * (1.0 - onCast) * inPicture * (0.35 + 0.65 * drift) * smoothstep(0.012, 0.03, fuv.y);
+  float many = uGlints * smoothstep(0.2, 0.9, glitter) * (1.0 - onCast) * inPicture * (0.5 + 0.5 * drift) * smoothstep(0.012, 0.03, fuv.y) * (1.0 - smoothstep(0.075, 0.1, fuv.y));
   float row = floor(gl_FragCoord.y);
   vec2 cellG = vec2(floor(fuv.x * 1400.0 + 7.3 * fract(row * 0.618)), row);
   float dice = fract(sin(dot(cellG, vec2(12.9898, 78.233))) * 43758.5453);
   // Most are smaller than a pixel and light it only in part.
-  float glint = smoothstep(1.0 - 0.85 * many, 1.0 - 0.3 * many, dice);
-  glint *= glint;
+  float glint = smoothstep(1.0 - many, 1.0, dice);
   // The creek runs, and its ripples catch the same light.
-  glint = max(glint, 0.5 * (1.0 - smoothstep(0.3, 0.9, creekOff)) * creekEnd);
+  float creek = (1.0 - smoothstep(0.3, 0.9, creekOff)) * creekEnd;
+  glint = max(glint, 0.5 * creek);
   wetS = max(wetS, glint);
 
   // Wind ripples on standing water: faint, the water is a mirror.
@@ -334,7 +340,7 @@ ${opts.wind ? `
   float patches = (slow.b - 0.5) * 0.8 + (Gr2.b - 0.5) * 0.4 + (Hm.b - 0.5) * 0.8 + (Hd.b - 0.5) * 0.4 + hollow * 0.3;
   float mottle = max(1.0 + uMottle.x * detail * patches, 0.3) * (1.0 + uMottle.y * detail * (Gr.b - 0.5));
   float shell = smoothstep(0.62, 0.85, texture2D(tLumps, g.yx / 0.71 + 0.23).b) * uMottle.z * (1.0 - 0.6 * wetS) * (1.0 - onCast);
-  vec3 albedo = uSand * mix(1.0, uWave.w, wetS) * mix(1.0, uLumps.z, onCast) * mottle * (1.0 + 1.2 * rim);
+  vec3 albedo = uSand * mix(1.0, uWave.w, wetS) * mix(1.0, uLumps.z, onCast) * mottle * (1.0 + 1.0 * rim);
   albedo = mix(albedo, vec3(0.42, 0.38, 0.34), shell);
   // Its light: the whole sky, and the bright sky low ahead, which models the relief. A slope that
   // faces the glow is lit, the near side of every mark and cast lies in its own shade.
@@ -357,13 +363,14 @@ ${opts.wind ? `
   // The film lies level over the sand's small relief: little of its slopes shows in the mirror, and
   // its roughness is the film's own, whatever the sand under it is like.
   float sigma = mix(uDamp.y, uFilm.x, wetS);
-  vec2 slopeWet = mix(slope * 0.12 * (1.0 - wetS), wv, soak);
+  vec2 slopeWet = mix(slope * 0.3 * (1.0 - wetS), wv, soak);
+  wzSatin = 1.0 - soak;
   vec3 sum = vec3(0.0);
   float wsum = 0.0;
 ${sandTaps}
   vec3 col = sum / max(wsum, 1e-5);
   // A glint is the brightest the sky has to give: the facet that catches the glow.
-  col *= 1.0 + vec3(0.15, 0.05, -0.25) * glint;
+  col *= 1.0 + vec3(0.12) * glint + vec3(0.25, 0.3, 0.35) * creek;
   vec2 slopeSeen = slopeWet;
   float mirror = gloss;
 
@@ -386,7 +393,7 @@ ${sandTaps}
 
   col = kdApplyHaze(col, vView, viewMatrix);
   // The farthest of the flat dissolves in the sea haze that stands on the horizon.
-  col = mix(col, uVeilColor, uVeil.x * (0.5 * smoothstep(20.0, 300.0, fwd) + 0.5 * smoothstep(60.0, 1500.0, fwd)));
+  col = mix(col, uVeilColor, uVeil.x * (0.5 * smoothstep(8.0, 60.0, fwd) + 0.5 * smoothstep(30.0, 400.0, fwd)));
   gl_FragColor = vec4(col, 1.0);
 }`;
 }

@@ -2,10 +2,10 @@
 //
 // One level sheet at the height of standing water, shaded per pixel (flat/shaders.js). What lies
 // where comes from three things:
-//   - the layout map (flat/layout.png): how wet the flat is in every direction from the photo's
-//     camera, read off the Waddenzee photo's own brightness below its horizon (tools/layout_map.py),
-//     so the pool, the creek, the sandbanks and the far streaks of water lie where the photo has
-//     them. It is the map of a place, fixed in the world: a camera that is moved sees it from
+//   - the layout map (flat/layout.png): what the flat is like in every direction from the photo's
+//     camera, read off the Waddenzee photo below its horizon (tools/layout_map.py): how wet it is
+//     (how much of the sky the sand mirrors there, up to open water) and how much it glitters, so
+//     the pool, the wet sand around it and the glitter lie where the photo has them. It is the map of a place, fixed in the world: a camera that is moved sees it from
 //     elsewhere.
 //   - five small repeating pictures of relief, drawn when the scene is built (flat/detail.js):
 //     gentle swells whose hollows are puddles, ripple marks, worm casts and shells, and wind
@@ -28,7 +28,7 @@ const DEFAULTS = {
   grain: 0.2,
   shells: 0.5,
   dimples: 0.004, // m
-  hollows: 0.005, // m
+  hollows: 0.008, // m
   flecks: 0.12,
   fleckHeight: 0.008, // m
   outside: 0.18, // wetness where the map does not reach
@@ -37,16 +37,16 @@ const DEFAULTS = {
   hummockSize: 3.2, // m, width of the hummock picture
   hummockHeight: 0.007, // m
   rippleSize: 1.5, // m, width of the ripple picture (18 marks)
-  rippleHeight: 0.0012, // m
+  rippleHeight: 0.002, // m
   rippleFine: 0.001, // m, the finer layer
   rippleTurn: 32, // degrees
   castSize: 1.1, // m, nine clods side by side
   castHeight: 0.03, // m
-  castDark: 0.1,
+  castDark: 0.15,
   casts: 1,
   waveSize: 0.6, // m, width of the wave picture
   waveSteep: 0.06,
-  sand: [0.155, 0.142, 0.14],
+  sand: [0.16, 0.14, 0.132],
   skyLight: 0.52,
   shoreHeight: 7, // m
   tint: [0.86, 0.78, 0.9],
@@ -56,7 +56,7 @@ const DEFAULTS = {
   dampRough: 0.035,
   veil: 0.6,
   veilHeight: 200, // m, at the far shore's distance
-  veilColor: [0.2, 0.125, 0.15],
+  veilColor: [0.18, 0.125, 0.155],
   shoreColor: [0.06, 0.045, 0.06],
 };
 
@@ -150,7 +150,7 @@ export async function create(ctx) {
 
   const materials = new Map();
   function materialFor(q) {
-    const key = `${q.taps}|${q.bicubic}|${q.wind}|${q.stand}`;
+    const key = `${q.taps}|${q.bicubic}|${q.wind}`;
     let m = materials.get(key);
     if (!m) {
       m = new THREE.ShaderMaterial({ name: `waddenzee flat ${key}`, uniforms: u, vertexShader: FLAT_VERT, fragmentShader: flatFrag(q), toneMapped: false });
