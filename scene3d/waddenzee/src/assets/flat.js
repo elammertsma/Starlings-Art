@@ -19,7 +19,7 @@ import { FLAT_VERT, flatFrag, SHORE_VERT, SHORE_FRAG, VEIL_VERT, VEIL_FRAG } fro
 const DEFAULTS = {
   level: 0.0, // m, against the map's own water's edge
   relief: 0.03, // m between the map's driest and wettest
-  reach: 0.024, // m over the water up to which sand stays wet
+  reach: 0.018, // m over the water up to which sand stays wet
   filmRough: 0.012,
   filmGloss: 1.0,
   wetDark: 0.6, // soaked sand against dry
@@ -33,7 +33,7 @@ const DEFAULTS = {
   fleckHeight: 0.008, // m
   outside: 0.18, // wetness where the map does not reach
   farWet: 0.0, // far off: wetter than the map says
-  farPools: 0.55, // far off: broken up into pools and bars
+  farPools: 0.3, // far off: broken up into pools and bars
   hummockSize: 3.2, // m, width of the hummock picture
   hummockHeight: 0.007, // m
   rippleSize: 1.5, // m, width of the ripple picture (18 marks)
