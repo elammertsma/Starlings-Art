@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.76.1] - 2026-12-28
+
+### Changed
+
+- Ultra works the Kinderdijk scene's clouds out every second frame, as High already does (Medium:
+  every fourth). The frames in between keep the last result, and the next one covers the time since.
+  On a phone (Adreno 740) the speed test put the clouds at 7.3 of Ultra's 30.6 ms a frame, and this at
+  3.1 ms less.
+
 ## [0.76.0] - 2026-12-27
 
 ### Added
@@ -949,6 +958,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.76.1]: https://github.com/elammertsma/Starlings-Art/pull/127
 [0.76.0]: https://github.com/elammertsma/Starlings-Art/pull/125
 [0.75.0]: https://github.com/elammertsma/Starlings-Art/pull/123
 [0.74.1]: https://github.com/elammertsma/Starlings-Art/pull/122
