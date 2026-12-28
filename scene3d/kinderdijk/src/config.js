@@ -133,6 +133,7 @@ export const QUALITY = {
 // still: the land and the mills' bodies are painted once while the camera stands still (core/still.js).
 // msaaFull is what goes with drawing at full size (frozen frames, and the speed test's comparison).
 // cloudEvery: the clouds are worked out in one frame of this many (the others keep the last result).
+// At `high` too since 0.76.1: on a phone (Adreno 740, the speed test) every frame cost 3.1 ms of 30.6.
 // cloudCell: of each square of so many cloud pixels, one is worked out at a time (the clouds are
 // gathered over frames too, assets/sky.js).
 // lod: plants by distance (assets/vegetation/lod.js). For reeds, grass and bushes: the distance in meters
@@ -143,7 +144,7 @@ export const QUALITY = {
 // Foliage tab's two sliders; vegetation then thins every kind of plant alike).
   low: { name: 'low', pixelRatio: 1.0, drawScale: 0.5, still: true, cloudScale: 0.2, cloudSteps: 28, cloudEvery: 4, cloudCell: 2, reflectionScale: 0.2, vegetation: 0.2, plants: { grass: 0, shrub: 0.2 }, msaa: 2, msaaFull: 0, bloom: true, lod: { on: true, reed: [5, 5], grass: [5, 5], shrub: [5, 5], mirror: 0.2, clump: 2 } },
   medium: { name: 'medium', pixelRatio: 1.0, drawScale: 0.6, still: true, cloudScale: 0.35, cloudSteps: 48, cloudEvery: 2, cloudCell: 4, reflectionScale: 0.4, vegetation: 0.6, plants: { grass: 0.5, shrub: 0.6 }, msaa: 2, msaaFull: 2, bloom: true, lod: { on: true, reed: [25, 45], grass: [20, 35], shrub: [25, 25], mirror: 0.4, clump: 4 } },
-  high: { name: 'high', pixelRatio: 1.5, drawScale: 0.7, still: true, cloudScale: 0.5, cloudSteps: 72, cloudEvery: 1, cloudCell: 4, reflectionScale: 0.6, vegetation: 1.0, plants: { grass: 1, shrub: 1 }, msaa: 2, msaaFull: 4, bloom: true, lod: { on: true, reed: [45, 80], grass: [30, 60], shrub: [40, 40], mirror: 0.6, clump: 5 } },
+  high: { name: 'high', pixelRatio: 1.5, drawScale: 0.7, still: true, cloudScale: 0.5, cloudSteps: 72, cloudEvery: 2, cloudCell: 4, reflectionScale: 0.6, vegetation: 1.0, plants: { grass: 1, shrub: 1 }, msaa: 2, msaaFull: 4, bloom: true, lod: { on: true, reed: [45, 80], grass: [30, 60], shrub: [40, 40], mirror: 0.6, clump: 5 } },
   shot: { name: 'shot', pixelRatio: 1.0, drawScale: null, still: false, cloudScale: 0.75, cloudSteps: 96, cloudEvery: 1, cloudCell: 2, reflectionScale: 1.0, vegetation: 1.0, plants: { grass: 1, shrub: 1 }, msaa: 4, msaaFull: 4, bloom: true, lod: { on: false, reed: [45, 80], grass: [30, 60], shrub: [40, 40], mirror: 0.6, clump: 5 } },
 };
 

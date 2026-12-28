@@ -29,8 +29,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   one call, with no mirror pass: it asks the sky directly what it looks like in the mirrored
   direction. Each level draws at the same picture size and cloud settings as Kinderdijk's level of
   that name, and draws far less: 6 to 8 draw calls and 10 thousand triangles at every level, against
-  95 to 151 calls and 106 to 396 thousand triangles. On a software renderer a frame takes about 0.76, 0.77
-  and 0.69 of the time of Kinderdijk's at its three levels; it has not been timed on a phone. Its
+  95 to 149 calls and 106 to 396 thousand triangles. On a software renderer a frame takes about 0.76, 0.77
+  and 0.68 of the time of Kinderdijk's at its three levels; it has not been timed on a phone. Its
   source is `scene3d/waddenzee/`, built by `npm run build:scene3d` beside Kinderdijk's into
   `assets/scene3d/waddenzee3d.js` (236 KB, 110 KB zipped, no textures to download). `?debug` opens
   its settings panel as it does Kinderdijk's.
@@ -48,6 +48,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   saturation and brightness, standing at the color as it is, under its row. Before, it opened the
   browser's own color picker, which on a phone starts on a grid of swatches. Opening the sliders
   changes nothing until one is moved.
+
+## [0.76.1] - 2026-12-28
+
+### Changed
+
+- Ultra works the Kinderdijk scene's clouds out every second frame, as High already does (Medium:
+  every fourth). The frames in between keep the last result, and the next one covers the time since.
+  On a phone (Adreno 740) the speed test put the clouds at 7.3 of Ultra's 30.6 ms a frame, and this at
+  3.1 ms less.
 
 ## [0.76.0] - 2026-12-27
 
@@ -990,6 +999,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
 [0.77.0]: https://github.com/elammertsma/Starlings-Art/pull/126
+[0.76.1]: https://github.com/elammertsma/Starlings-Art/pull/127
 [0.76.0]: https://github.com/elammertsma/Starlings-Art/pull/125
 [0.75.0]: https://github.com/elammertsma/Starlings-Art/pull/123
 [0.74.1]: https://github.com/elammertsma/Starlings-Art/pull/122

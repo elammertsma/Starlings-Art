@@ -84,7 +84,8 @@ Waddenzee photo has it.
 ## Quality levels
 
 All three draw the picture at the same sizes and with the same cloud settings as the Kinderdijk
-level of the same name. The flat adds, per level: how many directions of sky rough wet sand
+level of the same name (but for one: the high level works its clouds out every frame, where
+Kinderdijk's does every second frame since 0.76.1). The flat adds, per level: how many directions of sky rough wet sand
 mirrors (1, 3, 5), smoother reading of the clouds in still water (high), the size of the relief
 pictures (256 or 512; the streaks' is 512 on every level), how sharp they stay at a flat angle
 (anisotropic filtering of 2, 4, 8), and gusts on the pools (medium and high). The sand's detail is
@@ -94,8 +95,8 @@ with one, six tenths with three): fewer directions cannot blur the scatter, whic
 pattern of scales where the high level has an even, soft shine.
 
 The whole scene is 6 to 8 draw calls and about ten thousand triangles at every level. On a software
-renderer at 800 x 450 a frame took about 84, 127 and 214 ms at low, medium and high, against about
-111, 165 and 309 ms for Kinderdijk. That only compares the cost of filling pixels; it is not timed on a phone.
+renderer at 800 x 450 a frame took about 84, 127 and 195 ms at low, medium and high, against about
+111, 165 and 285 ms for Kinderdijk. That only compares the cost of filling pixels; it is not timed on a phone.
 
 ## Building
 

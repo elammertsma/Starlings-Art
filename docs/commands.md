@@ -320,7 +320,7 @@ image chain unchanged, so a change to those is a change to both, and both script
 Kinderdijk's with other values on the same settings (two of them, wispiness and fewer clouds toward the
 horizon, were added for it and are off for Kinderdijk). It draws less (one level sheet for the whole flat, no
 mirror pass, no plants or mills) at the same picture sizes and cloud settings per level. On a software
-renderer a frame takes about 0.76, 0.77 and 0.69 of Kinderdijk's time at the three levels; neither is timed on a
+renderer a frame takes about 0.76, 0.77 and 0.68 of Kinderdijk's time at the three levels; neither is timed on a
 phone side by side yet.
 
 The scene is part of the start. Where the tier the page opens on has a 3D level, the page loads that
