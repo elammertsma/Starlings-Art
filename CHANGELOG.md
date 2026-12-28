@@ -9,6 +9,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-29
+
+### Added
+
+- A Birds tab in the 3D scene's settings panel (`?debug`), before Sky, with the flight's main variables on
+  sliders: reach and strength of alignment, cohesion and separation, the dual force (strength, spacing, push at
+  contact, pull ramp), and the settings for neighbors, flight, up and down, turbulence and what leads the flock.
+  They change the flying flock, stay as set when the scene or the quality is switched, and are part of Copy
+  settings and Reset. With no slider moved the flock flies as before, at the same cost.
+
 ## [0.81.2] - 2026-12-28
 
 ### Fixed

@@ -435,6 +435,14 @@ light, water, land, plants, mills, camera and quality, as on the scene's own pag
 opens it from the console, and `starlingsDebug.scene3dSetting('cam.yaw', 30)` reads or sets one of its
 settings by id.
 
+The panel's first tab, Birds, is the page's own: the flight's main constants on sliders (`BIRD_KNOBS` in
+`starlings_gpu.html`, one row each; ids `birds.dualSpacing`, `birds.alignReach` and so on), handed to the scene
+as `settings` when it is built. A value found there ships by editing its constant. Most of them are compiled
+into the velocity shader; while one is off its shipped value, that shader runs with uniforms in their place, so
+frame times (the Speed test's too) are a little longer then than the same values would cost once shipped.
+The three strengths of alignment, cohesion and separation are shares of one force: with cohesion and separation
+at 0, as shipped, any alignment strength above 0 flies the same.
+
 **Tuning one.** Under `?debug`, the palette button beside the debug panel's opens a slider for each of
 the scene's values, applied as they move through the same uniforms a switch uses; the blur rebuilds the
 water reflection once the slider rests. The panel follows a scene switch, and Reset goes back to the scene

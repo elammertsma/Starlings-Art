@@ -97,6 +97,7 @@ export function preload(textureBase) {
 //   quality       'low' | 'medium' | 'high'
 //   coarse        true on a touch device (the scene draws three quarters of the size there)
 //   view          the window to start with: { width, height, dpr, most }, as resize() takes them
+//   settings      settings of the host's own for the panel's Birds tab, as params.define() takes them
 //   onProgress    called with (done, total) as the scene's parts are built
 //   yieldFrame    async function the build awaits between parts, so the host can draw a frame
 //   cancelled     asked after each pause in the build: true stops it, and create() rejects
@@ -122,6 +123,7 @@ export async function create(host) {
   const shared = createShared();
   const u = shared.uniforms;
   const params = createParams();
+  for (const def of host.settings || []) params.define(def); // the host's own, on the panel's Birds tab
 
   // The renderer while the scene draws, and as the host had it (see the top of this file).
   const hostHad = { taken: false, color: new THREE.Color(), alpha: 1, autoClear: true, autoReset: true, toneMapping: THREE.NoToneMapping, target: null };
@@ -448,6 +450,7 @@ export async function create(host) {
   params.on('quality.still', (v) => leveling || (ctx.quality.still = v));
 
   params.onAny((id) => {
+    if (id.startsWith('birds.')) return; // the host's: nothing in the scene's picture hangs on them
     if (id.startsWith('tools.') && id !== 'tools.quality') return;
     ctx.invalidate();
     if (!id.startsWith('cam.')) ctx.lookEpoch++;
