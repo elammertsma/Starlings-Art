@@ -252,20 +252,22 @@
             display: none;
             align-items: center;
         }
-        /* Unified translucent panel styling shared by the slider container and the info modal */
+        /* Unified translucent panel styling shared by the slider container and the info modal.
+           No backdrop-filter here or on anything else over the canvas: the picture behind it is
+           a new one every frame, so the browser would blur it again every frame, in extra
+           passes for each element, and the frame rate drops for as long as one is on screen. */
         #slider-background, #speed-options, #scene-options, #quality-options, #info-modal {
             background: rgba(255, 216, 184, 0.2);
-            backdrop-filter: blur(4px);
-            -webkit-backdrop-filter: blur(4px);
             border: 1px solid rgba(255, 216, 184, 0.3);
         }
         #slider-background, #speed-options, #scene-options, #quality-options {
             padding: 8px 12px;
             align-items: center;
         }
-        /* Info modal */
+        /* Info modal: darker than the settings' panels, as its text runs over the picture's detail */
         #info-modal {
             display: none;
+            background: rgba(60, 34, 26, 0.5);
             z-index: 30;
             border-radius: 8px;
             padding: 16px 18px;
@@ -347,7 +349,7 @@
             opacity: 1;
             border-bottom-color: rgba(255, 216, 184, 0.9);
         }
-        #info-modal.reading { background: rgba(60, 34, 26, 0.62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+        #info-modal.reading { background: rgba(60, 34, 26, 0.8); }
         #info-modal.desktop.reading { max-width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 100px); }
         #info-modal.mobile.reading { width: min(92vw, 560px); max-height: 86vh; }
         #info-modal.reading #info-modal-app-content { display: none; }
@@ -388,9 +390,7 @@
             line-height: 1.62;
             text-shadow: 0 1px 2px rgba(0,0,0,0.8);
             pointer-events: auto;
-            background: rgba(255, 216, 184, 0.2);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
+            background: rgba(60, 34, 26, 0.7);
             border: 1px solid rgba(255, 216, 184, 0.3);
         }
         #privacy-backdrop {
@@ -399,8 +399,6 @@
             inset: 0;
             z-index: 35;
             background: rgba(0, 0, 0, 0.5);
-            backdrop-filter: blur(2px);
-            -webkit-backdrop-filter: blur(2px);
             /* #ui-container sets pointer-events:none (inherited), so re-enable here or the
                click-to-close on the backdrop never fires. */
             pointer-events: auto;
@@ -515,8 +513,6 @@
         }
         #debug-toggle, #tune-toggle, #scene3d-toggle {
             background-color: rgba(105, 89, 76, 0.4);
-            backdrop-filter: blur(4px);
-            -webkit-backdrop-filter: blur(4px);
             border: none;
             cursor: pointer;
             color: rgba(255, 216, 184, 0.6);
@@ -530,9 +526,7 @@
         }
         #debug-panel {
             display: none;
-            background: rgba(105, 89, 76, 0.6);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
+            background: rgba(105, 89, 76, 0.7);
             padding: 12px;
             border: 1px solid rgba(255, 216, 184, 0.2);
             border-radius: 8px;
@@ -570,9 +564,7 @@
            its own taps and drags, and scrolls when it is taller than the screen. */
         #tune-panel {
             display: none;
-            background: rgba(105, 89, 76, 0.6);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
+            background: rgba(105, 89, 76, 0.7);
             padding: 12px;
             border: 1px solid rgba(255, 216, 184, 0.2);
             border-radius: 8px;
@@ -737,8 +729,6 @@
             border-radius: 9999px;
             overflow: hidden;
             background: rgba(255, 216, 184, 0.2);
-            backdrop-filter: blur(4px);
-            -webkit-backdrop-filter: blur(4px);
             border: 1px solid rgba(255, 216, 184, 0.3);
             box-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
             opacity: 0;
@@ -5930,7 +5920,7 @@
             const debugCopy = document.getElementById('debug-copy');
             if (debugCopy && debugPanel) {
                 debugCopy.addEventListener('click', async () => {
-                    try { refreshFlockHealth(performance.now()); } catch (e) { /* the rows as they stand */ }
+                    try { refreshFlockHealth(performance.now(), true); } catch (e) { /* the rows as they stand */ }
                     refreshDebugAbout();
                     // (The speed test's report and the calibration's keep their lines.)
                     const line = (el) => !el ? '' : el.querySelector('#val-speedtest, #val-calibration')
@@ -9890,6 +9880,12 @@ ${DEBUG_DISTRACT ? `
         const _scratchSunProjected = new THREE.Vector3();
         const _scratchShadowOffset = new THREE.Vector2();
 
+        // A text the page rewrites many times a second is written only where it has changed: a
+        // write, even of the same text, has the browser lay out and paint the panel again.
+        function setText(el, text) {
+            if (el && el.textContent !== text) el.textContent = text;
+        }
+
         function updateDynamicParameters() {
             // Here, we set the dynamic parameters that depend on the number of active birds, 
             // which can change if the user adjusts the slider or if we are in a fade-in after 
@@ -10070,17 +10066,17 @@ ${DEBUG_DISTRACT ? `
                 const timeScaleEl = document.getElementById('val-timescale');
                 const clockEl = document.getElementById('val-clock');
 
-                if (birdSizeEl) birdSizeEl.textContent = BIRD_SIZE.toFixed(3);
-                if (sepDistEl) sepDistEl.textContent = SEPARATION_DIST_SQ.toFixed(1);
-                if (cohDistEl) cohDistEl.textContent = COHESION_DIST_SQ.toFixed(1);
-                if (cohWeightEl) cohWeightEl.textContent = COHESION_WEIGHT.toFixed(3);
+                setText(birdSizeEl, BIRD_SIZE.toFixed(3));
+                setText(sepDistEl, SEPARATION_DIST_SQ.toFixed(1));
+                setText(cohDistEl, COHESION_DIST_SQ.toFixed(1));
+                setText(cohWeightEl, COHESION_WEIGHT.toFixed(3));
                 // -1 = one bird, 0 = PRETTY_BIRDS (everything below is a no-op here), +1 = MAX_BIRDS.
-                if (pivotUEl) pivotUEl.textContent = countU.toFixed(3) + ' (pivot ' + Math.round(countPivot) + ')';
-                if (pivotSpacingEl) pivotSpacingEl.textContent = countSpacing.toFixed(3) + 'x -> ' +
-                    Math.sqrt(SEPARATION_DIST_SQ).toFixed(1) + 'u / ' + (Math.sqrt(SEPARATION_DIST_SQ) / wingUnit).toFixed(2) + ' wing';
-                if (minSpeedEl) minSpeedEl.textContent = MIN_SPEED.toFixed(3);
-                if (maxSpeedEl) maxSpeedEl.textContent = MAX_SPEED.toFixed(3);
-                if (maxTurnEl) maxTurnEl.textContent = MAX_TURN_ANGLE.toFixed(3);
+                setText(pivotUEl, countU.toFixed(3) + ' (pivot ' + Math.round(countPivot) + ')');
+                setText(pivotSpacingEl, countSpacing.toFixed(3) + 'x -> ' +
+                    Math.sqrt(SEPARATION_DIST_SQ).toFixed(1) + 'u / ' + (Math.sqrt(SEPARATION_DIST_SQ) / wingUnit).toFixed(2) + ' wing');
+                setText(minSpeedEl, MIN_SPEED.toFixed(3));
+                setText(maxSpeedEl, MAX_SPEED.toFixed(3));
+                setText(maxTurnEl, MAX_TURN_ANGLE.toFixed(3));
                 // Three parallel rows, all avg / cap / burst, so the two scale anchors can be
                 // read against each other and against the anchor-free one. These are what the
                 // MODEL flies to (the band, and the p50 the flock was measured to sit at within
@@ -10092,21 +10088,19 @@ ${DEBUG_DISTRACT ? `
                     ' / ' + f(vBurst).toFixed(1) + (unit || '');
                 // SPANS/S is the one to dial TIME_SCALE against: a pure ratio of world
                 // quantities, so no choice of scale anchor can argue with it.
-                if (spansEl) spansEl.textContent = triple(spansPerSecond) +
-                    '  (real ~' + REAL_STARLING_SPANS_PER_SEC + ')';
-                if (speedMphEl) speedMphEl.textContent = triple(speedToMphBird);
-                if (burstMphEl) burstMphEl.textContent = triple(speedToMph);
-                if (worldScaleEl) worldScaleEl.textContent =
-                    (REAL_STARLING_WINGSPAN_M / Math.max(wingspanUnits(), 1e-6)).toFixed(3) +
-                    ' bird / ' + metresPerUnit().toFixed(3) + ' grav  m/u';
-                if (timeScaleEl) timeScaleEl.textContent = TIME_SCALE.toFixed(2) + 'x  (' +
-                    Math.round(1000 / PHYSICS_STEP) + 'Hz, uDelta ' + SIM_STEP_SCALE.toFixed(2) + ')';
+                setText(spansEl, triple(spansPerSecond) +
+                    '  (real ~' + REAL_STARLING_SPANS_PER_SEC + ')');
+                setText(speedMphEl, triple(speedToMphBird));
+                setText(burstMphEl, triple(speedToMph));
+                setText(worldScaleEl, (REAL_STARLING_WINGSPAN_M / Math.max(wingspanUnits(), 1e-6)).toFixed(3) +
+                    ' bird / ' + metresPerUnit().toFixed(3) + ' grav  m/u');
+                setText(timeScaleEl, TIME_SCALE.toFixed(2) + 'x  (' +
+                    Math.round(1000 / PHYSICS_STEP) + 'Hz, uDelta ' + SIM_STEP_SCALE.toFixed(2) + ')');
                 // The channels that do NOT follow the clock, in wall-clock terms - which is the
                 // only frame in which "is that a bird or an insect" can be judged.
-                if (clockEl) clockEl.textContent =
-                    'flap ' + (FLAP_RATE_HZ * TIME_SCALE * FLAP_CLOCK).toFixed(1) + 'Hz / roll ' +
+                setText(clockEl, 'flap ' + (FLAP_RATE_HZ * TIME_SCALE * FLAP_CLOCK).toFixed(1) + 'Hz / roll ' +
                     Math.round(BANK_ROLL_IN_TIME * ROLL_CLOCK / TIME_SCALE * 1000) + 'ms / smear ' +
-                    MOTION_BLUR_SIZE.toFixed(2);
+                    MOTION_BLUR_SIZE.toFixed(2));
             }
         }
 
@@ -13085,7 +13079,7 @@ ${DEBUG_DISTRACT ? `
             target.dispose();
             return `${formats} | samplers: ours ${ours}, lowp ${lowp}`;
         }
-        let flockHealthPos = null, flockHealthVel = null;
+        let flockHealthPos = null, flockHealthVel = null, flockHealthBusy = false;
         // The app's version as the build stamped it into the info panel's label ("0.58.0 build
         // 406"; see scripts/version.js), or null where nothing stamped it: the source file's
         // placeholder is 0.0.0, build 0, and the build writes 0.0.0 where it cannot read
@@ -13124,11 +13118,8 @@ ${DEBUG_DISTRACT ? `
         // the browser, the screen and the window, and the FPS / Birds readout - the corner's,
         // which the wallpaper never shows.
         function refreshDebugAbout() {
-            const set = (id, text) => {
-                const el = document.getElementById(id);
-                if (el && el.textContent !== text) el.textContent = text;
-            };
-            set('val-about-build', `Starlings ${buildRowText()} ?debug ${new Date().toISOString()}`);
+            const set = (id, text) => setText(document.getElementById(id), text);
+            set('val-about-build', `Starlings ${buildRowText()} ?debug ${new Date().toISOString().slice(0, 19)}Z`);
             set('val-about-url', location.href);
             set('val-about-ua', navigator.userAgent);
             set('val-about-screen', `screen ${screen.width}x${screen.height} @${window.devicePixelRatio}, ` +
@@ -13685,14 +13676,18 @@ ${DEBUG_DISTRACT ? `
         function softwareRenderer() {
             return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpuRendererName());
         }
-        function refreshFlockHealth(now) {
+        // Once a second while the panel is open. The flock's textures come back from the GPU for the
+        // FLOCK row without waiting for them (a frame or two later): a plain readPixels holds the
+        // page until the GPU has caught up, a dropped frame a second. wait: read them on the spot
+        // after all, for Copy, which needs the row now.
+        function refreshFlockHealth(now, wait = false) {
             lastFlockHealth = now;
             const gpuEl = document.getElementById('val-gpu');
             if (gpuEl && gpuEl.textContent === '--') {
                 gpuEl.textContent = gpuRendererName() || '?';
             }
             const pacingEl = document.getElementById('val-pacing');
-            if (pacingEl) pacingEl.textContent = pacingRowText();
+            setText(pacingEl, pacingRowText());
             const buildEl = document.getElementById('val-build');
             if (buildEl && buildEl.textContent === '--') buildEl.textContent = buildRowText();
             fitDebugPanels();   // the rows' lengths change, and with them whether it scrolls
@@ -13703,27 +13698,45 @@ ${DEBUG_DISTRACT ? `
                 try { precisionEl.textContent = samplerPrecisionReport(); }
                 catch (e) { precisionEl.textContent = '? ' + e.message; }
             }
-            const el = document.getElementById('val-flock');
-            if (!el || !gpuInitialized || !birdMesh) return;
+            if (!document.getElementById('val-flock') || !gpuInitialized || !birdMesh) return;
             const rows = pruneRows, n = rows * WIDTH;
-            if (!flockHealthPos || flockHealthPos.length < n * 4) {
+            const posRT = gpuCompute.getCurrentRenderTarget(positionVariable);
+            const velRT = gpuCompute.getCurrentRenderTarget(velocityVariable);
+            // As they are at the read: the flock flies on until the numbers are in.
+            const at = { n, rows, sim: velocityUniforms['activeBoids'].value, inst: birdMesh.geometry.instanceCount };
+            if (wait) {
+                const pos = new Float32Array(n * 4), vel = new Float32Array(n * 4);
+                renderer.readRenderTargetPixels(posRT, 0, 0, WIDTH, rows, pos);
+                renderer.readRenderTargetPixels(velRT, 0, 0, WIDTH, rows, vel);
+                markFrameAsOutlier();   // the readback stalls the frame; the governor must not see it
+                writeFlockRow(pos, vel, at);
+                return;
+            }
+            if (flockHealthBusy) return;
+            flockHealthBusy = true;
+            if (!flockHealthPos || flockHealthPos.length !== n * 4) {
                 flockHealthPos = new Float32Array(n * 4);
                 flockHealthVel = new Float32Array(n * 4);
             }
-            renderer.readRenderTargetPixels(gpuCompute.getCurrentRenderTarget(positionVariable), 0, 0, WIDTH, rows, flockHealthPos);
-            renderer.readRenderTargetPixels(gpuCompute.getCurrentRenderTarget(velocityVariable), 0, 0, WIDTH, rows, flockHealthVel);
-            markFrameAsOutlier();   // the readback stalls the frame; the governor must not see it
-            const sim = velocityUniforms['activeBoids'].value, inst = birdMesh.geometry.instanceCount;
+            const pos = flockHealthPos, vel = flockHealthVel;
+            Promise.all([
+                renderer.readRenderTargetPixelsAsync(posRT, 0, 0, WIDTH, rows, pos),
+                renderer.readRenderTargetPixelsAsync(velRT, 0, 0, WIDTH, rows, vel),
+            ]).then(() => writeFlockRow(pos, vel, at))
+              .catch(() => { /* a lost context, or a target resized meanwhile: the row as it stands */ })
+              .finally(() => { flockHealthBusy = false; });
+        }
+        function writeFlockRow(pos, vel, { n, rows, sim, inst }) {
             const c = boxCentre(), r2 = Math.pow(startupSpawnRadius() * 1.01, 2);
             const seen = new Uint32Array(Math.ceil(sim));
             let live = 0, dup = 0, nan = 0, undrawn = 0, atStart = 0;
             for (let i = 0; i < n; i++) {
-                const id = flockHealthPos[i * 4 + 3];
+                const id = pos[i * 4 + 3];
                 if (!(id >= 0 && id < sim)) continue;
                 if (seen[id]++) { dup++; continue; }
                 live++;
-                const x = flockHealthPos[i * 4], y = flockHealthPos[i * 4 + 1], z = flockHealthPos[i * 4 + 2];
-                if (!Number.isFinite(x + y + z + flockHealthVel[i * 4] + flockHealthVel[i * 4 + 1] + flockHealthVel[i * 4 + 2])) { nan++; continue; }
+                const x = pos[i * 4], y = pos[i * 4 + 1], z = pos[i * 4 + 2];
+                if (!Number.isFinite(x + y + z + vel[i * 4] + vel[i * 4 + 1] + vel[i * 4 + 2])) { nan++; continue; }
                 if (i >= inst) undrawn++;
                 if (x * x + (y - c.y) * (y - c.y) + (z - c.z) * (z - c.z) <= r2) atStart++;
             }
@@ -13737,8 +13750,8 @@ ${DEBUG_DISTRACT ? `
                 top = ` (#${topId} x${seen[topId]})`;
             }
             const f = (v) => Math.round(v).toLocaleString('en-US');
-            el.textContent = `${f(live)}/${f(Math.ceil(sim))} live, dup ${dup}${top} lost ${Math.ceil(sim) - live} nan ${nan} ` +
-                `undrawn ${undrawn} at-start ${atStart} | rows ${rows} draw ${f(inst)} sweeps ${sortReseedCount} L${birdLodLevel}`;
+            setText(document.getElementById('val-flock'), `${f(live)}/${f(Math.ceil(sim))} live, dup ${dup}${top} lost ${Math.ceil(sim) - live} nan ${nan} ` +
+                `undrawn ${undrawn} at-start ${atStart} | rows ${rows} draw ${f(inst)} sweeps ${sortReseedCount} L${birdLodLevel}`);
         }
 
         let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below

@@ -9,6 +9,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.81.2] - 2026-12-28
+
+### Fixed
+
+- The frame rate no longer drops while the settings, the info panel or `?debug`'s buttons and panels are on
+  screen. Each of them blurred the picture behind it, and as that picture is a new one every frame, the browser
+  blurred it again every frame, in extra passes for every element. The blur is gone; the info and debug panels
+  are a little darker instead, so their text reads as well as it did.
+- `?debug`'s readouts no longer hold a frame up every second. The FLOCK row reads the flock back from the GPU,
+  and the page used to wait for it; the numbers now come in when they are ready. Rows that have not changed are no
+  longer written again.
+
 ## [0.81.1] - 2026-12-28
 
 ### Fixed
@@ -1102,6 +1114,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.81.2]: https://github.com/elammertsma/Starlings-Art/pull/137
 [0.81.1]: https://github.com/elammertsma/Starlings-Art/pull/135
 [0.81.0]: https://github.com/elammertsma/Starlings-Art/pull/134
 [0.80.0]: https://github.com/elammertsma/Starlings-Art/pull/133

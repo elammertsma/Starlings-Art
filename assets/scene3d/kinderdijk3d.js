@@ -136,8 +136,6 @@ ${e}
   font-weight: 600;
   letter-spacing: 0.02em;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
 }
 .kd-toggle-dot {
   width: 8px;
@@ -168,8 +166,6 @@ ${e}
   border-radius: 14px;
   border: 1px solid var(--kd-line);
   background: var(--kd-surface);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
   overflow: hidden;
 }
