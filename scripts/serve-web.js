@@ -2,9 +2,8 @@
  * Tiny static server for previewing the production web build (dist/) locally.
  *
  * Mirrors Firebase Hosting: real files are served as-is; any unknown path falls back
- * to index.html (Firebase's `** -> /index.html` rewrite). That fallback is what makes
- * /about resolve to the simulation here exactly as it does in production — a plain
- * `npx serve dist` would 404 on it.
+ * to index.html (Firebase's `** -> /index.html` rewrite). /about and /privacy are
+ * about.html and privacy.html, as with Firebase's cleanUrls.
  *
  * Used by `npm run web` (which builds dist/ first). Override the port with PORT=xxxx.
  */
@@ -22,6 +21,7 @@ const TYPES = {
   '.css': 'text/css',
   '.webp': 'image/webp',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.xml': 'application/xml',
@@ -39,6 +39,7 @@ http
     const urlPath = decodeURIComponent(req.url.split('?')[0]);
     const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
     let file = path.join(DIST, rel);
+    if (!path.extname(file) && fs.existsSync(`${file}.html`)) file += '.html';
     // Serve real files inside dist/ only; anything else (including "../" escapes) gets
     // index.html, the catch-all rewrite behaviour.
     if (!file.startsWith(DIST + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {

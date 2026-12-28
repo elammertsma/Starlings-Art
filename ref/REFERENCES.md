@@ -1,7 +1,9 @@
 # References
 
 The papers this simulation leans on, and a few it might. Grouped by what they are used for;
-each entry says which part of the code or docs it informs. Where a number in the source is
+each entry says which part of the code or docs it informs. The site lists the ones it uses under
+"Sources", most important first (between the `page:sources` markers in `starlings_gpu.html`): add a
+paper there too once a number or rule in the code comes from it. Where a number in the source is
 quoted from one of these, the constant's comment names it.
 
 Tags: **used** — a number or rule in the code comes from it; **background** — read, shapes a
@@ -82,6 +84,7 @@ Detailed in `docs/WING_MORPHING.md`; the numbers there are all traceable to thes
 
 ## Vision and reaction
 
+- **Martin 1986**, *J. Comp. Physiol. A* 159:545 — [The eye of a passeriform bird, the European starling (*Sturnus vulgaris*): eye movement amplitude, visual fields and schematic optics](https://doi.org/10.1007/BF00604174). **background.** Summary only: the measured visual fields of a starling, with a binocular overlap of at most 43° and eyes that swing 11–32°. Listed as the source for sight on the site. The summary gives no width for the blind area behind the head, so `VISION_BLIND_HALF_ANGLE_DEG` (40°) still needs a number from the paper itself.
 - **Ballerini et al. 2008a** — topological interaction is argued to arise from the limits of what a bird can track visually. **used.**
 - **Pomeroy & Heppner 1992**, *Auk* 109:256 — [Structure of turning in airborne rock dove flocks](https://doi.org/10.2307/4088194). **background.** Turns begin at the edge and sweep across; the "first bird" problem. Motivation for initiators.
 - **Potts 1984**, *Nature* 309:344 — [The chorus-line hypothesis of manoeuvre coordination in avian flocks](https://doi.org/10.1038/309344a0). **background.** Dunlin turns propagate at ~3× the individual reaction time would allow: birds anticipate the wave. The oldest statement of the propagation problem; still the right mental model.

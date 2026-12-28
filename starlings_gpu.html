@@ -79,7 +79,7 @@
             {
               "@type": "Question",
               "name": "How are the water reflections created?",
-              "acceptedAnswer": { "@type": "Answer", "text": "There is only one image in the scene and no separate foreground layer. The birds are mirrored beneath the waterline and blurred far more vertically than horizontally so they shimmer like real reflections. The reeds appear to occlude those reflections because the shader only draws reflections over the bright, sunlit water - pixels in the white-yellow-orange range - leaving the dark reeds untouched." }
+              "acceptedAnswer": { "@type": "Answer", "text": "On the Medium, High and Ultra quality settings the landscape is a real-time 3D scene, and its water mirrors the sky and the birds as they move. On the Low setting the landscape is a single AI-generated image with no separate foreground layer: the reflections in the water are part of that image, and the birds are not reflected, which keeps the simulation light enough for slower devices." }
             }
           ]
         }
@@ -333,6 +333,35 @@
             display: flex;
             padding: 2px;
         }
+        /* The panel's two tabs: "About" and "How it works", which holds the long text (see
+           #info-panel-how). Reading needs a wider panel than the short introduction. */
+        #info-tabs { display: flex; gap: 18px; }
+        #info-tabs button {
+            padding: 2px 0;
+            font-size: 14px;
+            font-weight: 600;
+            opacity: 0.7;
+            border-bottom: 2px solid transparent;
+        }
+        #info-tabs button[aria-selected="true"] {
+            opacity: 1;
+            border-bottom-color: rgba(255, 216, 184, 0.9);
+        }
+        #info-modal.reading { background: rgba(60, 34, 26, 0.62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+        #info-modal.desktop.reading { max-width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 100px); }
+        #info-modal.mobile.reading { width: min(92vw, 560px); max-height: 86vh; }
+        #info-modal.reading #info-modal-app-content { display: none; }
+        #info-panel-how { font-size: 14px; line-height: 1.62; }
+        #info-panel-how h3 {
+            font-size: 15px;
+            font-weight: 700;
+            margin: 18px 0 6px 0;
+            color: rgba(255, 216, 184, 1.0);
+        }
+        #info-panel-how a { text-decoration: underline; color: rgba(255, 216, 184, 1.0); }
+        #info-panel-how h4 { font-weight: 700; margin: 12px 0 4px 0; color: rgba(255, 216, 184, 1.0); }
+        #info-panel-how ul { margin: 0 0 12px 0; padding-left: 20px; list-style: disc; }
+        #info-panel-how li { margin: 0 0 6px 0; font-size: 13px; }
         #info-backdrop {
             display: none;
             position: fixed;
@@ -340,11 +369,9 @@
             z-index: 25;
             background: rgba(0, 0, 0, 0.35);
         }
-        /* The two long-form dialogs — "How does this simulation work?" (About) and the Privacy
-           Policy — are one design: large, centered, content-led, sharing the info modal's
-           translucent-gold look at a bigger size, above the info popup and identical on every
-           platform. Styled together throughout so the pair can never drift apart. */
-        #about-modal,
+        /* The Privacy Policy dialog: large, centered, content-led, sharing the info modal's
+           translucent-gold look at a bigger size, above the info popup. The app only: the website
+           has the policy as a page of its own (see scripts/build-web.js). */
         #privacy-modal {
             display: none;
             position: fixed;
@@ -366,7 +393,6 @@
             -webkit-backdrop-filter: blur(8px);
             border: 1px solid rgba(255, 216, 184, 0.3);
         }
-        #about-backdrop,
         #privacy-backdrop {
             display: none;
             position: fixed;
@@ -379,48 +405,39 @@
                click-to-close on the backdrop never fires. */
             pointer-events: auto;
         }
-        #about-modal-close-bar,
         #privacy-modal-close-bar { border-color: rgba(255, 216, 184, 0.4); }
-        #about-modal-body,
         #privacy-modal-body {
             scrollbar-width: thin;
             scrollbar-color: rgba(255, 216, 184, 0.5) transparent;
         }
-        #about-modal-body::-webkit-scrollbar,
         #privacy-modal-body::-webkit-scrollbar { width: 8px; }
-        #about-modal-body::-webkit-scrollbar-track,
         #privacy-modal-body::-webkit-scrollbar-track { background: transparent; }
-        #about-modal-body::-webkit-scrollbar-thumb,
         #privacy-modal-body::-webkit-scrollbar-thumb { background-color: rgba(255, 216, 184, 0.5); border-radius: 4px; }
-        #about-modal-body::-webkit-scrollbar-thumb:hover,
         #privacy-modal-body::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 216, 184, 0.7); }
-        #about-modal h2,
         #privacy-modal h2 {
             font-size: 20px;
             font-weight: 700;
             margin: 0 0 2px 0;
             color: rgba(255, 216, 184, 1.0);
         }
-        #about-modal .about-subtitle,
         #privacy-modal .about-subtitle {
             font-size: 12.5px;
             font-style: italic;
             opacity: 0.85;
             margin: 0 0 14px 0;
         }
-        #about-modal h3,
         #privacy-modal h3 {
             font-size: 15px;
             font-weight: 700;
             margin: 18px 0 6px 0;
             color: rgba(255, 216, 184, 1.0);
         }
-        #about-modal p, #privacy-modal p { margin: 0 0 12px 0; }
-        #about-modal p:last-child, #privacy-modal p:last-child { margin-bottom: 0; }
-        #about-modal em, #privacy-modal em { color: rgba(255, 216, 184, 1.0); }
-        #about-modal strong, #privacy-modal strong { color: rgba(255, 216, 184, 1.0); }
-        #about-modal a, #privacy-modal a { text-decoration: underline; color: rgba(255, 216, 184, 1.0); }
-        /* Only the privacy policy uses lists; Tailwind's reset strips bullets, so restore them. */
+        #privacy-modal p { margin: 0 0 12px 0; }
+        #privacy-modal p:last-child { margin-bottom: 0; }
+        #privacy-modal em { color: rgba(255, 216, 184, 1.0); }
+        #privacy-modal strong { color: rgba(255, 216, 184, 1.0); }
+        #privacy-modal a { text-decoration: underline; color: rgba(255, 216, 184, 1.0); }
+        /* Tailwind's reset strips bullets, so restore them. */
         #privacy-modal ul { margin: 0 0 12px 0; padding-left: 20px; list-style: disc; }
         #privacy-modal li { margin: 0 0 4px 0; }
         /* The "How does this simulation work?" link inside the info modal. */
@@ -777,7 +794,7 @@
         <h1>Starling Murmuration: a Real-Time 3D Simulation at Sunset</h1>
         <p>
             Starlings Art is an interactive simulation of a starling murmuration:
-            tens to hundreds of thousands of starlings flocking and swirling at sunset over iconic locations
+            tens of thousands of starlings flocking and swirling at sunset over iconic locations
             in the Netherlands. Each bird has its own will, flaps its wings and flies realistically. Watch the murmuration shift and pour
             across the sky in real time, add or chase the starlings, change the scene and enjoy how the simulation
             recreates the science of real murmurations, moving as one.
@@ -944,12 +961,17 @@
 
         <div id="info-backdrop"></div>
         <div id="info-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
-            <div id="info-modal-close-bar" class="flex flex-none items-center justify-end items-center border-b pb-2">
+            <div id="info-modal-close-bar" class="flex flex-none items-center justify-between border-b pb-2">
+                <div id="info-tabs" role="tablist" aria-label="About Starlings">
+                    <button id="info-tab-about" role="tab" aria-controls="info-panel-about" aria-selected="true">About</button>
+                    <button id="info-tab-how" role="tab" aria-controls="info-panel-how" aria-selected="false" tabindex="-1">How it works</button>
+                </div>
                 <button id="info-close" title="Close">
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
                 </button>
             </div>
             <div id="info-modal-body" class="flex-1 min-h-0 overflow-y-auto py-2 px-1">
+                <div id="info-panel-about" role="tabpanel" aria-labelledby="info-tab-about">
                 <p>
                     <em>Just before dusk, tens of thousands of starlings rise as one. They fold and pour across the sky 
                     in a single undulating shape: a <strong>murmuration</strong>. No leader, no plan, and no mistakes. 
@@ -981,6 +1003,165 @@
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
+                </div>
+                <!-- "How it works": the long text, for the panel and for the website's own page at /about.
+                     scripts/build-web.js copies what is between the page: markers into that page, so
+                     edit it here and both follow. -->
+                <div id="info-panel-how" role="tabpanel" aria-labelledby="info-tab-how" hidden>
+                    <p>
+                        At dusk the skies over the Netherlands fill with starlings. They lift from the reeds in
+                        thousands and gather into a <strong>murmuration</strong>, a vast, breathing shape that folds,
+                        stretches and pours across the last light of the day. There is no conductor and no choreography.
+                        Every starling is simply watching its neighbors, and from tens of thousands of tiny, individual
+                        decisions something whole and graceful emerges. This is an attempt to bottle that feeling: a
+                        living simulation in which each bird thinks only for itself, and the flock forms naturally.
+                    </p>
+
+                    <!-- page:how:start -->
+                    <h3>Three simple rules</h3>
+                    <p>
+                        The idea at the center of this is older than the computers that run it. In 1987, <a href="https://doi.org/10.1145/37401.37406" target="_blank" rel="noopener">Craig
+                        Reynolds</a> showed that a convincing flock needs only three rules, and every bird applies them to the few
+                        neighbors around it. <strong>Separation</strong> is the urge not to crowd or hit the birds next to
+                        you. <strong>Alignment</strong> is the instinct to steer roughly the way your neighbors are
+                        steering. <strong>Cohesion</strong> is the gentle pull to stay close to the birds nearby. Keep
+                        those three in balance and a loose scatter of dots turns into a beautiful murmuration. Keeping
+                        them in balance is the hard part.
+                    </p>
+
+                    <h3>What a starling can actually see</h3>
+                    <p>
+                        Real starlings are a bit more subtle than the textbook flock. A well-known study of real
+                        murmurations over Rome (the STARFLAG project, by <a href="https://doi.org/10.1073/pnas.0711437105"
+                        target="_blank" rel="noopener">Ballerini and colleagues in 2008</a>) showed how. A
+                        starling doesn't react to every bird within a fixed distance. It keeps track of a fixed
+                        <em>number</em> of nearest neighbors, about <strong>seven</strong>, no matter how near or far
+                        they are. This "topological" rule is what lets a murmuration tear open around a falcon and then
+                        close up again. The simulation uses the same idea, so each bird reacts to a handful of real
+                        neighbors instead of a crowd.
+                    </p>
+                    <p>
+                        The simulation also includes something the classic model leaves out: a bird can only react to
+                        what it can see. Starlings have eyes on the sides of their head and a wide blind spot right behind
+                        them, so every bird here has that same field of view, including a blind cone behind it where it
+                        can't see its neighbors at all. A starling here never reacts to a bird tucked behind its own tail.
+                    </p>
+
+                    <h3>The forces of nature</h3>
+                    <p>
+                        Around those decisions there's a second set of forces: the world acting on the birds. Each
+                        starling has a minimum and a maximum airspeed and moves smoothly between them. A
+                        <strong>momentum</strong> rule limits how fast it can speed up, and it can slow down faster than
+                        it speeds up, so birds flare to brake and flap harder when they climb or need speed. They also
+                        bank and roll into their turns, and that's where the famous "flashes" of a murmuration come from.
+                        When the whole flock banks together, the undersides of their wings either catch the light or
+                        block it, and you see those shimmers move through the flock.
+                    </p>
+                    <p>
+                        A slow, gentle <strong>turbulent wind</strong> blows through the whole flock and gives the
+                        murmuration its restless waves. And a soft, invisible push <strong>to stay in view</strong> gets
+                        stronger the closer a bird gets to the edge of the screen. That keeps the flock on screen without
+                        the birds ever bouncing off a wall.
+                    </p>
+
+                    <h3>A 3D landscape, or a single image</h3>
+                    <p>
+                        On the Medium, High and Ultra quality settings, the landscape is a <strong>real-time 3D
+                        scene</strong>, modeled on an AI-generated photo. The clouds have real volume and drift slowly
+                        across the sunset. At Kinderdijk the windmills turn and the reeds sway in the wind. At the
+                        Waddenzee, wet sand and shallow pools stretch out to the horizon. The birds fly
+                        <strong>inside</strong> that space, so at Kinderdijk they pass on both sides of the nearest
+                        windmill and in front of the ones farther away. The water is live too: it mirrors the sky and the flock as they move.
+                    </p>
+                    <p>
+                        On the Low setting, which is made for slower devices, the whole landscape is just
+                        <strong>one image</strong>, with no foreground layer at all. At Kinderdijk the birds still seem to
+                        slip behind the windmills, and that's done completely in code. A bird is only painted where the
+                        photo has <strong>bright sky</strong>, and the dark shapes are left alone. So the windmills look
+                        like they're standing in front of the flock, but they're really just part of the background. The
+                        reflections you see in the water are part of the photo as well. The birds don't get reflections of
+                        their own on Low, which saves your device some work.
+                    </p>
+
+                    <h3>Light, shadow and depth</h3>
+                    <p>
+                        The sun sits low and far behind the scene. It lights the birds and warms the haze. Deep inside a
+                        dense murmuration the light really does get dimmer: the birds in front shade the birds behind
+                        them, which gives the flock the same darker look real murmurations get when they bunch together.
+                        Each bird also casts its own soft shadow, the birds in the distance fade into the haze, and because
+                        the sun lights the birds from below, the water reflects the brighter undersides of their wings.
+                        These effects are subtle and you mostly notice them at the edges of the scene, but together they
+                        make the murmuration look a lot more real.
+                    </p>
+
+                    <h3>Up to 100,000 birds at once</h3>
+                    <p>
+                        None of this would run in a web browser if it were calculated the usual way. Every starling's
+                        position and heading is stored in a texture on your <strong>GPU</strong>, and the flocking is
+                        calculated for all the birds in parallel, on every frame. That's how the scene can fly a
+                        murmuration of up to 100,000 birds and still run smoothly. The flock sizes itself to your device
+                        so it runs well and still looks great. You can also join in: sweep across the sky and the
+                        starlings scatter from you like you're a predator, or open the controls to add more birds or make
+                        them fly in slow-motion as if in a nature documentary. The flock never moves the same way twice.
+                    </p>
+
+                    <p>
+                        <em>Take a few minutes and just watch. Like the real thing, the longer you look, the more alive the
+                        murmuration seems.</em>
+                    </p>
+                    <!-- page:how:end -->
+                    <p>
+                        <a href="/about" id="about-page-link">Why do real starlings do this, and when can you see it?</a>
+                    </p>
+                    <!-- page:sources:start -->
+                    <h3>Sources</h3>
+                    <p>
+                        The research this simulation is built on, starting with what shapes it most. The
+                        <a href="https://github.com/elammertsma/Starlings-Art/blob/main/ref/REFERENCES.md" target="_blank" rel="noopener">full
+                        reading list</a> also has the papers I haven't used.
+                    </p>
+                    <h4>How the birds flock</h4>
+                    <ul>
+                        <li>Reynolds (1987). <a href="https://doi.org/10.1145/37401.37406" target="_blank" rel="noopener">Flocks, herds and schools: a distributed behavioral model</a>. The three rules: separation, alignment and cohesion.</li>
+                        <li>Ballerini et al. (2008). <a href="https://doi.org/10.1073/pnas.0711437105" target="_blank" rel="noopener">Interaction ruling animal collective behavior depends on topological rather than metric distance</a>. Why a starling watches its six or seven nearest neighbors.</li>
+                        <li>Ballerini et al. (2008). <a href="https://doi.org/10.1016/j.anbehav.2008.02.004" target="_blank" rel="noopener">Empirical investigation of starling flocks: a benchmark study in collective animal behaviour</a>. How far apart starlings fly, and how flat their flocks are.</li>
+                        <li>Bialek et al. (2012). <a href="https://doi.org/10.1073/pnas.1118633109" target="_blank" rel="noopener">Statistical mechanics for natural flocks of birds</a>. Why a bird steers by the average of its neighbors.</li>
+                        <li>Hemelrijk &amp; Hildenbrandt (2015). <a href="https://doi.org/10.1371/journal.pone.0126913" target="_blank" rel="noopener">Diffusion and topological neighbours in flocks of starlings: relating a model to empirical data</a>. How much room a bird wants around it.</li>
+                        <li>Cavagna et al. (2013). <a href="https://doi.org/10.1098/rspb.2012.2484" target="_blank" rel="noopener">Diffusion of individual birds in starling flocks</a>. How birds trade places, and how long they stay at the edge.</li>
+                        <li>Hildenbrandt, Carere &amp; Hemelrijk (2010). <a href="https://doi.org/10.1093/beheco/arq149" target="_blank" rel="noopener">Self-organized aerial displays of thousands of starlings: a model</a>. A starling model close to this one, and the idea for how birds at the edge are pulled back in.</li>
+                    </ul>
+                    <h4>How they fly</h4>
+                    <ul>
+                        <li>Kirchhefer, Kopp &amp; Gurka (2013). <a href="https://doi.org/10.1063/1.4807064" target="_blank" rel="noopener">The near wake of a freely flying European starling</a>. How fast a starling beats its wings, and how far each stroke travels.</li>
+                        <li>Tobalske (1995). <a href="https://doi.org/10.1242/jeb.198.6.1259" target="_blank" rel="noopener">Neuromuscular control and kinematics of intermittent flight in the European starling</a>. When starlings flap and when they glide.</li>
+                        <li>Rosén, Spedding &amp; Hedenström (2004). <a href="https://doi.org/10.1242/jeb.01283" target="_blank" rel="noopener">The relationship between wingbeat kinematics and vortex wake of a thrush nightingale</a>. The shape of the stroke, with the wings folding on the way up.</li>
+                        <li>Rosén, Spedding &amp; Hedenström (2007). <a href="https://doi.org/10.1098/rsif.2007.0215" target="_blank" rel="noopener">Wake structure and wingbeat kinematics of a house-martin</a>. The timing of that fold.</li>
+                        <li>Park, Rosén &amp; Hedenström (2001). <a href="https://doi.org/10.1242/jeb.204.15.2741" target="_blank" rel="noopener">Flight kinematics of the barn swallow over a wide range of speeds in a wind tunnel</a>. How the stroke changes with speed.</li>
+                        <li>Hedrick &amp; Biewener (2007). <a href="https://doi.org/10.1242/jeb.002055" target="_blank" rel="noopener">Low speed maneuvering flight of the rose-breasted cockatoo</a>. How far a bird banks in a turn.</li>
+                        <li>Ros et al. (2011). <a href="https://doi.org/10.1073/pnas.1107519108" target="_blank" rel="noopener">Pigeons steer like helicopters and generate down- and upstroke lift during low speed turns</a>. What the wings do in a turn.</li>
+                        <li>Ros et al. (2015). <a href="https://doi.org/10.1242/jeb.104141" target="_blank" rel="noopener">Pigeons produce aerodynamic torques through changes in wing trajectory during low speed aerial turns</a>. How the outer wing swings forward.</li>
+                        <li>Warrick, Bundle &amp; Dial (2002). <a href="https://doi.org/10.1093/icb/42.1.141" target="_blank" rel="noopener">Bird maneuvering flight: blurred bodies, clear heads</a>. The body banks into a turn while the head stays level.</li>
+                        <li>Berg &amp; Biewener (2008). <a href="https://doi.org/10.1242/jeb.010413" target="_blank" rel="noopener">Kinematics and power requirements of ascending and descending flight in the pigeon</a>. Flapping on the way up and on the way down.</li>
+                        <li>Carruthers, Thomas &amp; Taylor (2007). <a href="https://doi.org/10.1242/jeb.011197" target="_blank" rel="noopener">Automatic aeroelastic devices in the wings of a steppe eagle</a>. How the wings flare to brake.</li>
+                        <li>Berg &amp; Biewener (2010). <a href="https://doi.org/10.1242/jeb.038109" target="_blank" rel="noopener">Wing and body kinematics of takeoff and landing flight in the pigeon</a>. The bigger, faster wingbeats of a braking bird.</li>
+                        <li>KleinHeerenbrink, Warfvinge &amp; Hedenström (2016). <a href="https://doi.org/10.1242/jeb.132480" target="_blank" rel="noopener">Wake analysis of aerodynamic components for the glide envelope of a jackdaw</a>. How the wings draw in as a glide gets faster.</li>
+                        <li>Tucker &amp; Parrott (1970). <a href="https://doi.org/10.1242/jeb.52.2.345" target="_blank" rel="noopener">Aerodynamics of gliding flight in a falcon and other birds</a>. Why a gliding bird draws its wings in.</li>
+                        <li>Lentink et al. (2007). <a href="https://doi.org/10.1038/nature05733" target="_blank" rel="noopener">How swifts control their glide performance with morphing wings</a>. How far the wings sweep back in a dive.</li>
+                        <li>Cheney et al. (2021). <a href="https://doi.org/10.1098/rsif.2021.0349" target="_blank" rel="noopener">Raptor wing morphing with flight speed</a>. How the wing changes shape with speed.</li>
+                    </ul>
+                    <h4>What they see</h4>
+                    <ul>
+                        <li>Martin (1986). <a href="https://doi.org/10.1007/BF00604174" target="_blank" rel="noopener">The eye of a passeriform bird, the European starling: eye movement amplitude, visual fields and schematic optics</a>. What a starling can see around it.</li>
+                    </ul>
+                    <h4>Murmurations in the wild</h4>
+                    <ul>
+                        <li>Goodenough et al. (2017). <a href="https://doi.org/10.1371/journal.pone.0179277" target="_blank" rel="noopener">Birds of a feather flock together: insights into starling murmuration behaviour revealed using citizen science</a>. When starlings gather and for how long, and what birds of prey have to do with it.</li>
+                        <li>Cavagna et al. (2010). <a href="https://doi.org/10.1073/pnas.1005766107" target="_blank" rel="noopener">Scale-free correlations in starling flocks</a>. How a change in one bird reaches the whole flock.</li>
+                        <li>Attanasi et al. (2014). <a href="https://doi.org/10.1038/nphys3035" target="_blank" rel="noopener">Information transfer and behavioural inertia in starling flocks</a>. How a turn travels through the flock.</li>
+                        <li>Storms et al. (2019). <a href="https://doi.org/10.1007/s00265-018-2609-0" target="_blank" rel="noopener">Complex patterns of collective escape in starling flocks under predation</a>. How a flock reacts to an attacking falcon.</li>
+                    </ul>
+                    <!-- page:sources:end -->
+                </div>
             </div>
             <div id="info-modal-app-content" class="flex-none flex flex-col gap-4 items-center border-t pt-2">
                 <div class="flex flex-row gap-4 justify-center items-center">
@@ -997,119 +1178,10 @@
             </div>
         </div>
 
-        <!-- "How does this simulation work?" / About modal. Opened from the link in the info modal,
-             and automatically at starlingsart.com/about (see the load handler). Large, centered,
-             scrollable; carries the long-form story and the page's richest crawlable content. -->
-        <div id="about-backdrop"></div>
-        <div id="about-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
-            <div id="about-modal-close-bar" class="flex flex-none items-center justify-between border-b pb-2">
-                <h2>The Starlings Art Murmuration</h2>
-                <button id="about-close" title="Close">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
-                </button>
-            </div>
-            <div id="about-modal-body" class="flex-1 min-h-0 overflow-y-auto py-3 px-1">
-                <p class="about-subtitle">A real-time 3D starling murmuration, and the science and tricks that make it work.</p>
-
-                <p>
-                    At dusk the skies over the Netherlands fill with starlings. They lift from the reeds in
-                    thousands and gather into a <strong>murmuration</strong>, a vast, breathing shape that folds,
-                    stretches and pours across the last light of the day. There is no conductor and no choreography.
-                    Every starling is simply watching its neighbors, and from tens of thousands of tiny, individual
-                    decisions something whole and graceful emerges. This is an attempt to bottle that feeling: a
-                    living simulation in which each bird thinks only for itself, and the flock forms naturally.
-                </p>
-
-                <h3>Three simple rules</h3>
-                <p>
-                    The idea at the center of this is older than the computers that run it. In 1987, Craig Reynolds
-                    showed that a convincing flock needs only three rules, and every bird applies them to the few
-                    neighbors around it. <strong>Separation</strong> is the urge not to crowd or hit the birds next to
-                    you. <strong>Alignment</strong> is the instinct to steer roughly the way your neighbors are
-                    steering. <strong>Cohesion</strong> is the gentle pull to stay close to the birds nearby. Keep
-                    those three in balance and a loose scatter of dots turns into a beautiful murmuration. Keeping
-                    them in balance is the hard part.
-                </p>
-
-                <h3>What a starling can actually see</h3>
-                <p>
-                    Real starlings are a bit more subtle than the textbook flock. A well-known study of real
-                    murmurations over Rome (the STARFLAG project, by Ballerini and colleagues in 2008) showed how. A
-                    starling doesn't react to every bird within a fixed distance. It keeps track of a fixed
-                    <em>number</em> of nearest neighbors, about <strong>seven</strong>, no matter how near or far
-                    they are. This "topological" rule is what lets a murmuration tear open around a falcon and then
-                    close up again. The simulation uses the same idea, so each bird reacts to a handful of real
-                    neighbors instead of a crowd.
-                </p>
-                <p>
-                    The simulation also includes something the classic model leaves out: a bird can only react to
-                    what it can see. Starlings have eyes on the sides of their head and a wide blind spot right behind
-                    them, so every bird here has that same field of view, including a blind cone behind it where it
-                    can't see its neighbors at all. A starling here never reacts to a bird tucked behind its own tail.
-                </p>
-
-                <h3>The forces of nature</h3>
-                <p>
-                    Around those decisions there's a second set of forces: the world acting on the birds. Each
-                    starling has a minimum and a maximum airspeed and moves smoothly between them. A
-                    <strong>momentum</strong> rule limits how fast it can speed up, and it can slow down faster than
-                    it speeds up, so birds flare to brake and flap harder when they climb or need speed. They also
-                    bank and roll into their turns, and that's where the famous "flashes" of a murmuration come from.
-                    When the whole flock banks together, the undersides of their wings either catch the light or
-                    block it, and you see those shimmers move through the flock.
-                </p>
-                <p>
-                    A slow, gentle <strong>turbulent wind</strong> blows through the whole flock and gives the
-                    murmuration its restless waves. And a soft, invisible push <strong>to stay in view</strong> gets
-                    stronger the closer a bird gets to the edge of the screen. That keeps the flock on screen without
-                    the birds ever bouncing off a wall.
-                </p>
-
-                <h3>One image, and the reeds</h3>
-                <p>
-                    The part that fools almost everyone is that there's only <strong>one image</strong> in each
-                    scene, with no foreground layer at all. The reeds that the reflections seem to slip behind aren't
-                    a separate picture in front of the water. Every starling is mirrored below the waterline and then
-                    blurred, much more <strong>vertically</strong> than horizontally, so the reflections smear and
-                    shimmer downward the same way the reeds' own reflections do in the AI-generated photo. Hiding the
-                    reflections behind the reeds is done completely in code. A reflection is only painted where the
-                    photo has <strong>bright, sunlit pixels</strong>, the white, yellow and orange glow of the sky on
-                    the water, and the dark reeds are left alone. So the reeds look like they're standing in front of
-                    the flock and hiding its reflection, but they're really just part of the background.
-                </p>
-
-                <h3>Light, shadow and depth</h3>
-                <p>
-                    The sun sits low and far behind the scene. It lights the birds and warms the haze. Deep inside a
-                    dense murmuration the light really does get dimmer: the birds in front shade the birds behind
-                    them, which gives the flock the same darker look real murmurations get when they bunch together.
-                    Each bird also casts its own soft shadow, the birds in the distance fade into the haze, and because
-                    the sun lights the birds from below, the water reflects the brighter undersides of their wings.
-                    These effects are subtle and you mostly notice them at the edges of the scene, but together they
-                    make the murmuration look a lot more real.
-                </p>
-
-                <h3>Up to a quarter of a million birds at once</h3>
-                <p>
-                    None of this would run in a web browser if it were calculated the usual way. Every starling's
-                    position and heading is stored in a texture on your <strong>GPU</strong>, and the flocking is
-                    calculated for all the birds in parallel, on every frame. That's how the scene can fly a
-                    murmuration of up to 100,000 birds and still run smoothly. The flock sizes itself to your device
-                    so it runs well and still looks great. You can also join in: sweep across the sky and the
-                    starlings scatter from you like you're a predator, or open the controls to add more birds or make
-                    them fly in slow-motion as if in a nature documentary. The flock never moves the same way twice.
-                </p>
-
-                <p>
-                    <em>Take a few minutes and just watch. Like the real thing, the longer you look, the more alive the
-                    murmuration seems.</em>
-                </p>
-            </div>
-        </div>
-
-        <!-- Privacy Policy modal. The same dialog as the About modal above — one shared block of
-             CSS, one shared open/close implementation — opened from the link in the info modal and
-             automatically at starlingsart.com/privacy (see the load handler). -->
+        <!-- Privacy Policy dialog, opened from the link in the info modal. The app only: for the
+             website scripts/build-web.js takes everything between the app-only markers out and makes
+             the text between the page: markers a page of its own, at starlingsart.com/privacy. -->
+        <!-- app-only:start -->
         <div id="privacy-backdrop"></div>
         <div id="privacy-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
             <div id="privacy-modal-close-bar" class="flex flex-none items-center justify-between border-b pb-2">
@@ -1119,6 +1191,7 @@
                 </button>
             </div>
             <div id="privacy-modal-body" class="flex-1 min-h-0 overflow-y-auto py-3 px-1">
+                <!-- page:privacy:start -->
                 <p class="about-subtitle">Starlings is about birds, not your data.</p>
 
                 <p>
@@ -1223,8 +1296,10 @@
                     <em>Last updated: December 2026. If this policy ever changes, the new version simply
                     appears here.</em>
                 </p>
+                <!-- page:privacy:end -->
             </div>
         </div>
+        <!-- app-only:end -->
     </div>
 
     <!-- The engine: three.js r188 with GPUComputationRenderer, packed into one classic script that
@@ -5355,6 +5430,47 @@
                     if (promo) promo.style.display = 'none';
                 }
 
+                // --- The panel's two tabs: "About" and "How it works" ---
+                const infoBody = document.getElementById('info-modal-body');
+                const infoTabs = ['about', 'how'].map((name) => ({
+                    name,
+                    tab: document.getElementById('info-tab-' + name),
+                    panel: document.getElementById('info-panel-' + name),
+                }));
+                const showInfoTab = (name) => {
+                    for (const t of infoTabs) {
+                        const on = t.name === name;
+                        t.tab.setAttribute('aria-selected', String(on));
+                        t.tab.tabIndex = on ? 0 : -1;
+                        t.panel.hidden = !on;
+                    }
+                    infoModal.classList.toggle('reading', name === 'how');
+                    infoBody.scrollTop = 0;
+                };
+                infoTabs.forEach((t, i) => {
+                    t.tab.addEventListener('click', () => showInfoTab(t.name));
+                    t.tab.addEventListener('keydown', (event) => {
+                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                        const other = infoTabs[1 - i];
+                        showInfoTab(other.name);
+                        other.tab.focus();
+                    });
+                });
+                const aboutLink = document.getElementById('about-link');
+                if (aboutLink) aboutLink.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    showInfoTab('how');
+                    infoTabs[1].tab.focus({ preventScroll: true });
+                });
+                // The app carries no copy of the website's About page, so its link opens the
+                // site in the phone's browser.
+                const aboutPageLink = document.getElementById('about-page-link');
+                if (aboutPageLink && window.ReactNativeWebView) {
+                    aboutPageLink.href = 'https://starlingsart.com/about';
+                    aboutPageLink.target = '_blank';
+                }
+                let openInfo, closeInfo;    // set below, per platform
+
                 // --- Secret mode: press and hold the info icon ---
                 // A long-press (SECRET_LONGPRESS_MS) toggles the mode; the click that the
                 // release still fires is swallowed in the capture phase so the tap/hover
@@ -5401,13 +5517,18 @@
 
                     const openModal = (event) => {
                         event.stopPropagation();
-                        infoModal.style.display = 'flex';
-                        if (infoBackdrop) infoBackdrop.style.display = 'block';
+                        openInfo();
                     };
                     const closeModal = () => {
                         infoModal.style.display = 'none';
                         if (infoBackdrop) infoBackdrop.style.display = 'none';
                     };
+
+                    openInfo = () => {
+                        infoModal.style.display = 'flex';
+                        if (infoBackdrop) infoBackdrop.style.display = 'block';
+                    };
+                    closeInfo = closeModal;
 
                     infoToggle.addEventListener('click', openModal);
                     if (infoClose) infoClose.addEventListener('click', (event) => {
@@ -5425,7 +5546,9 @@
                     });
                 } else {
                     // Desktop popup just above the icon: fades in on hover, out when the
-                    // pointer leaves both the icon and the modal.
+                    // pointer leaves both the icon and the modal. "How it works" is a long read,
+                    // so while that tab is open the popup stays until it is closed, by its button,
+                    // a click outside it or Escape.
                     infoModal.classList.add('desktop');
                     let modalHideTimer = null;
 
@@ -5438,6 +5561,7 @@
                         requestAnimationFrame(() => { infoModal.style.opacity = '1'; });
                     };
                     const scheduleHide = () => {
+                        if (infoModal.classList.contains('reading')) return;
                         if (modalHideTimer) clearTimeout(modalHideTimer);
                         modalHideTimer = setTimeout(() => {
                             infoModal.style.opacity = '0';
@@ -5456,25 +5580,45 @@
                     });
                     infoModal.addEventListener('mouseleave', scheduleHide);
                     // The close button dismisses the popup immediately (fades out).
-                    if (infoClose) infoClose.addEventListener('click', () => {
+                    const hideModal = () => {
                         if (modalHideTimer) clearTimeout(modalHideTimer);
                         infoModal.style.opacity = '0';
                         modalHideTimer = setTimeout(() => {
                             infoModal.style.display = 'none';
+                            showInfoTab('about');   // the next hover starts at the short text again
                             modalHideTimer = null;
                         }, 400);
+                    };
+                    if (infoClose) infoClose.addEventListener('click', hideModal);
+                    document.addEventListener('pointerdown', (event) => {
+                        if (infoModal.classList.contains('reading') &&
+                            infoModal.style.display === 'flex' &&
+                            !infoModal.contains(event.target) &&
+                            !infoToggle.contains(event.target)) hideModal();
                     });
+                    openInfo = showModal;
+                    closeInfo = hideModal;
+                }
+
+                document.addEventListener('keydown', (event) => {
+                    if (event.key === 'Escape' && infoModal.style.display === 'flex') closeInfo();
+                });
+
+                // starlingsart.com/#about opens the long text in the panel; /about is a page of
+                // its own on the website.
+                if (location.hash === '#about') {
+                    showInfoTab('how');
+                    openInfo();
                 }
             }
 
-            // --- The long-form dialogs: "How does this simulation work?" (About) and Privacy Policy ---
-            // Two large centered dialogs that behave identically: each is opened from its link in the
-            // info modal, and automatically when the page is reached at its own path (/about,
-            // /privacy) or matching hash. Because the simulation HTML is served directly as the site
-            // root, the URL can be read straight from location and reflected with the History API for
-            // shareable deep links. Each dialog's elements follow one id convention — <name>-modal,
-            // -backdrop, -close, -modal-body and <name>-link — so adding another is one line here.
-            const docModals = ['about', 'privacy'].map((name) => {
+            // --- The long-form dialogs: the Privacy Policy ---
+            // Opened from its link in the info modal, and by its path or hash (#privacy). The app
+            // only: the website has the policy as a page of its own, so there the dialog is not in
+            // the document (see scripts/build-web.js), the list below is empty and the link is an
+            // ordinary one. A dialog's elements follow one id convention — <name>-modal, -backdrop,
+            // -close, -modal-body and <name>-link — so adding another is one line here.
+            const docModals = ['privacy'].map((name) => {
                 const modal = document.getElementById(name + '-modal');
                 if (!modal) return null;
                 const backdrop = document.getElementById(name + '-backdrop');
@@ -5485,7 +5629,7 @@
                     modal.style.display = 'flex';
                     if (backdrop) backdrop.style.display = 'block';
                     if (body) body.scrollTop = 0;
-                    // Reflect the deep link so the open modal is shareable as /about or /privacy.
+                    // Reflect the deep link so the open modal is shareable as /privacy.
                     // Guarded: history/pathname are meaningless when the file is loaded via file://
                     // in the native app, so any failure is ignored and the modal still works.
                     if (updateUrl) {
@@ -12879,10 +13023,10 @@ ${DEBUG_DISTRACT ? `
         // with the scene, the tier, the flock and the speed it is flying - what the app hands its live
         // wallpaper - and the secret if it is out, so neither a probe nor the screen's pretty
         // flock changes them; then whatever else the address carries (?timescale=, ?blur=, ...),
-        // less what only the app's own wrappers pass. At the site's root, not a dialog's deep link
-        // (/about, /privacy), which would open the dialog over the wallpaper.
+        // less what only the app's own wrappers pass. At the site's root, not the Privacy
+        // dialog's deep link (/privacy), which would open the dialog over the wallpaper.
         function wallpaperLink() {
-            const url = new URL(location.origin + location.pathname.replace(/\/(about|privacy)\/?$/, '/'));
+            const url = new URL(location.origin + location.pathname.replace(/\/privacy\/?$/, '/'));
             const p = url.searchParams;
             p.set('wallpaper', '1');
             p.set('scene', SCENE_ID);   // a wallpaper does not see the scene picked in the settings

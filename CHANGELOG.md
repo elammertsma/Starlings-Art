@@ -9,6 +9,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-28
+
+### Added
+
+- https://starlingsart.com/about is a page of its own for search engines and readers: what a murmuration
+  is, why starlings do it, how they stay together, when to see one, how the simulation works, and the
+  sources. It used to return the simulation, named the front page as the original, and so could not be
+  found by itself. It is in the sitemap, and has its own title, description, share picture and article data.
+- The info panel has a second tab, "How it works", with the long text that had a dialog of its own. On a
+  computer the panel stays open while that tab is read, until it is closed or Escape is pressed.
+- The 28 papers behind the simulation and the text, with links, in the panel and on the About page: flocking
+  first, then flight, sight, and murmurations in the wild.
+
+### Changed
+
+- https://starlingsart.com/privacy is a page of its own too. The website no longer carries the policy inside
+  the simulation, where it was nearly 40% of the text a search engine read. The app still shows it in a dialog.
+
+### Fixed
+
+- The site said "up to a quarter of a million birds" in a heading and "hundreds of thousands" in its hidden
+  introduction. The most it flies has been 100,000 since the limit was lowered.
+
 ## [0.79.0] - 2026-12-28
 
 ### Changed
@@ -20,6 +43,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   near mill and in front of the others. A larger flock, whose birds are drawn smaller, flies farther off.
   Where the birds are on the screen, how large they look there and how they fly is unchanged. Low keeps
   the photo, where birds pass behind everything dark.
+
+## [0.78.1] - 2026-12-28
+
+### Fixed
+
+- The About page, the matching answer for search engines and the README said every scene is one image. They now
+  describe the 3D scene on Medium, High and Ultra beside the single image on Low, and no longer say the birds
+  are reflected on Low, where they are not.
 
 ## [0.78.0] - 2026-12-28
 
@@ -1035,6 +1066,9 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.80.0]: https://github.com/elammertsma/Starlings-Art/pull/133
+[0.79.0]: https://github.com/elammertsma/Starlings-Art/pull/132
+[0.78.1]: https://github.com/elammertsma/Starlings-Art/pull/131
 [0.78.0]: https://github.com/elammertsma/Starlings-Art/pull/129
 [0.77.1]: https://github.com/elammertsma/Starlings-Art/pull/128
 [0.77.0]: https://github.com/elammertsma/Starlings-Art/pull/126

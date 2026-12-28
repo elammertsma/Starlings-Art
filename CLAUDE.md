@@ -16,9 +16,13 @@
 ## Source of truth
 
 - `starlings_gpu.html` in the repo root is the entire simulation and the only
-  file to edit. The copies under `public/` and the platform wrappers are
+  file to edit, apart from the two exceptions below. The copies under `public/` and the platform wrappers are
   generated — never edit them by hand.
-- The one exception is the 3D backdrops: their source is `scene3d/kinderdijk/src/` and
+- The website's own pages, `/about` and `/privacy`, are put together by `scripts/build-web.js` from `web/`
+  and from the text between the `page:` markers in `starlings_gpu.html`. Text the app shows too is edited in
+  `starlings_gpu.html`; the rest of the About page is in `web/about.html`. Cloudflare refuses new file paths,
+  so a new page or file outside `scene3d/` also needs Eric to allow it there.
+- The other exception is the 3D backdrops: their source is `scene3d/kinderdijk/src/` and
   `scene3d/waddenzee/src/`, packed into `assets/scene3d/kinderdijk3d.js` and
   `assets/scene3d/waddenzee3d.js` by `npm run build:scene3d`. The Waddenzee scene imports parts of
   Kinderdijk's, so a change there rebuilds both. Edit the source, rebuild, and commit both. See "The 3D backdrop" in `docs/commands.md`.
