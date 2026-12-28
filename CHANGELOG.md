@@ -9,6 +9,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.77.1] - 2026-12-28
+
+### Changed
+
+- Ultra works the Waddenzee scene's clouds out every second frame, as it does Kinderdijk's since 0.76.1.
+  On a software renderer that takes a frame from about 195 to 176 ms; it has not been timed on a phone.
+
 ## [0.77.0] - 2026-12-27
 
 ### Added
@@ -998,6 +1005,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.77.1]: https://github.com/elammertsma/Starlings-Art/pull/128
 [0.77.0]: https://github.com/elammertsma/Starlings-Art/pull/126
 [0.76.1]: https://github.com/elammertsma/Starlings-Art/pull/127
 [0.76.0]: https://github.com/elammertsma/Starlings-Art/pull/125
