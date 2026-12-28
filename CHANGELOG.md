@@ -9,6 +9,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-28
+
+### Changed
+
+- The birds have more room at the back than at the front, over every scene and on every quality level.
+  The box they are held in reaches 30% further back and widens to 1.2 times its front width there. Its
+  front wall, height and tilt are as they were. The camera sees more the further away it looks, so more of
+  the flock stays on screen. Measured with 1,500 birds over three random starts of two minutes, birds
+  off screen went from 23% to 15% on average on a phone held upright, and those well past the edge from
+  6% to 3%; on a 1920x1080 screen, from 2.2% to 1.4%. The flock flies about 15% further away, so it
+  looks a little smaller.
+- The camera draws birds up to 1,600 units away instead of 1,000, so none are cut off behind the new back wall.
+
+### Added
+
+- `tools/flock-metrics/room.mjs` measures how much of the flock is off screen, past which edge, and where in
+  its box it flies. `?debug`'s "box" wireframe draws the new shape.
+
 ## [0.77.0] - 2026-12-27
 
 ### Added
@@ -998,6 +1016,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.78.0]: https://github.com/elammertsma/Starlings-Art/pull/PRNUM
 [0.77.0]: https://github.com/elammertsma/Starlings-Art/pull/126
 [0.76.1]: https://github.com/elammertsma/Starlings-Art/pull/127
 [0.76.0]: https://github.com/elammertsma/Starlings-Art/pull/125

@@ -3903,8 +3903,24 @@
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.6;   // 0.6. vertical free-zone fraction.
         const BOUNDARY_SOFT_START_Z = 0.3;   // 0.3. depth free-zone fraction.
-        const BOUNDARY_Z_MIN = -550; // -550 / Furthest
+        const BOUNDARY_Z_MIN = -550; // -550 / The hinge the box tilts about, and its far end before BACK_EXTRA
         const BOUNDARY_Z_MAX = 150; // -100 / Closest
+        // More room at the back than at the front. The camera sees more the further away it looks,
+        // and birds near the front leave the screen soonest, so the box goes on behind the hinge
+        // and widens toward its back wall. The front wall, the hinge and the tilt stay as they
+        // are: moving BOUNDARY_Z_MIN instead would swing the front wall up or down. How much of
+        // the flock is on screen for a given shape: tools/flock-metrics/room.mjs.
+        const BOUNDARY_BACK_EXTRA = 0.3; // 0.3. Room behind the hinge, as a share of the depth in front of it. 0 = none.
+        const BOUNDARY_BACK_WIDEN = 1.2; // 1.2. The back wall's width against the front wall's. 1 = straight sides; at 1.3 the flock spreads about as fast as the view does.
+        // The back wall along the box's own depth axis: the hinge is 0, so it is behind that.
+        const BOUNDARY_BACK = -(BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * BOUNDARY_BACK_EXTRA;
+        // The middle of the box in the flock's space, where the containment draws the flock.
+        function boxCentre() {
+            const localZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN + BOUNDARY_BACK) * 0.5;
+            const tilt = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+            return { y: BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5 - localZ * Math.sin(tilt),
+                     z: BOUNDARY_Z_MIN + localZ * Math.cos(tilt) };
+        }
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
@@ -4222,7 +4238,7 @@
         const SECRET_FADE_SECONDS = 1.6;   // fade in/out of both the artwork and its keep-out force
         const SECRET_INK = '#221c17';      // near-black warm ink, matching the birds against the sunset
 
-        let BOUNDARY_X = 0; // This value is overwritten dynamically in updateBoundaries()
+        let BOUNDARY_X = 0; // Half the width of the front wall. Overwritten dynamically in updateBoundaries()
 
         // The pretty flock for a screen of this size on this tier: PRETTY_NUMBER at my ultra-wide
         // monitor's pixel count and above, in proportion below it. CSS pixels times dpr once rather
@@ -4875,8 +4891,8 @@
             const spanWorld = 2 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
             let dist = BIRD_LOD_REFERENCE_DISTANCE;
             if (BIRD_LOD_USE_FLOCK_DISTANCE && camera) {
-                _lodFlockCentre.set(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5,
-                                    (BOUNDARY_Z_MIN + BOUNDARY_Z_MAX) * 0.5);
+                const centre = boxCentre();
+                _lodFlockCentre.set(0, centre.y, centre.z);
                 dist = Math.max(1, camera.position.distanceTo(_lodFlockCentre));
             }
             return spanWorld * focalPx / dist;
@@ -6118,7 +6134,7 @@
             const ly = halfY * TARGET_ORBIT_Y_AMPLITUDE * wy;
             // Back to world space. The box hinges about its centre in Y and its far edge in Z, so
             // Z is re-measured from BOUNDARY_Z_MIN before the tilt, matching the compute shader.
-            const zFromMin = lzFromCenter + halfZ;
+            const zFromMin = lzFromCenter + halfZ + BOUNDARY_BACK;
             out.set(
                 lx,
                 centerY + ly * cTilt - zFromMin * sTilt,
@@ -7048,6 +7064,8 @@ ${DONOR_UV_GLSL}
             #define COHESION_PEAK_MAG 1.0
             #define BOUNDARY_WEIGHT ${BOUNDARY_WEIGHT.toFixed(4)}
             #define BOUNDARY_STRICTNESS ${BOUNDARY_STRICTNESS.toFixed(4)}
+            #define BOUNDARY_BACK ${glslFloat(BOUNDARY_BACK)}
+            #define BOUNDARY_BACK_WIDEN ${glslFloat(BOUNDARY_BACK_WIDEN)}
             #define TARGET_WEIGHT ${TARGET_WEIGHT.toFixed(2)}
             #define DISTRACT_MAX ${DISTRACT_MAX}
             #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
@@ -7091,7 +7109,7 @@ ${DONOR_UV_GLSL}
             uniform float aspect;
             uniform float uCameraAngle;
             uniform vec3 tilt;
-            uniform vec4 boundsData; // x: boundsX, y: boundsYMin, z: boundsYMax, w: boundsZMin
+            uniform vec4 boundsData; // x: boundsX (at the front wall), y: boundsYMin, z: boundsYMax, w: boundsZMin (the hinge)
             uniform float boundsZMax;
             uniform float boundsTiltAngle;
             uniform vec3 targetA;
@@ -7712,6 +7730,12 @@ ${updateNearestCode}
                 boxLocalPos.y = localY + hingeY;
                 boxLocalPos.z = localZ;
                 
+                // The box is wider at the back (BOUNDARY_BACK_WIDEN): its half-width at this bird's
+                // depth, held at the walls' own widths beyond them.
+                float boxFront = boundsZMax - boundsData.w;
+                float boxHalfX = boundsData.x * mix(BOUNDARY_BACK_WIDEN, 1.0,
+                    clamp((boxLocalPos.z - BOUNDARY_BACK) / (boxFront - BOUNDARY_BACK), 0.0, 1.0));
+
                 // Turbulence (Box-Aligned)
                 // We use a slightly different coordinate system for turbulence to ensure it's present at the top.
                 // By adding an offset based on the boundary height, we shift the phase of the sine waves.
@@ -7780,11 +7804,11 @@ ${updateNearestCode}
                 // so birds drift back to the middle instead of cruising out and bouncing hard off the
                 // exponential wall below. Per-axis so it matches the (wide, shallow) box shape.
                 if (uBoundariesOn > 0.5 && max(max(uBoundarySoftWeight.x, uBoundarySoftWeight.y), uBoundarySoftWeight.z) > 0.0001) {
-                    float softHalfX = max(boundsData.x, 0.001);
+                    float softHalfX = max(boxHalfX, 0.001);
                     float softCenterY = (boundsData.y + boundsData.z) * 0.5;
                     float softHalfY = max((boundsData.z - boundsData.y) * 0.5, 0.001);
-                    float softCenterZ = (boundsZMax - boundsData.w) * 0.5;
-                    float softHalfZ = max(softCenterZ, 0.001);
+                    float softCenterZ = (boxFront + BOUNDARY_BACK) * 0.5;
+                    float softHalfZ = max((boxFront - BOUNDARY_BACK) * 0.5, 0.001);
 
                     vec3 nrm = vec3(
                         boxLocalPos.x / softHalfX,
@@ -7821,16 +7845,14 @@ ${updateNearestCode}
 
                 // Boundaries
                 float distOutside = 0.0;
-                if (boxLocalPos.x < -boundsData.x) distOutside = max(distOutside, -boundsData.x - boxLocalPos.x);
-                if (boxLocalPos.x > boundsData.x) distOutside = max(distOutside, boxLocalPos.x - boundsData.x);
+                distOutside = max(distOutside, abs(boxLocalPos.x) - boxHalfX);
                 if (boxLocalPos.y < boundsData.y) distOutside = max(distOutside, boundsData.y - boxLocalPos.y);
                 if (boxLocalPos.y > boundsData.z) distOutside = max(distOutside, boxLocalPos.y - boundsData.z);
-                if (boxLocalPos.z < 0.0) distOutside = max(distOutside, -boxLocalPos.z);
-                if (boxLocalPos.z > (boundsZMax - boundsData.w)) distOutside = max(distOutside, boxLocalPos.z - (boundsZMax - boundsData.w));
+                distOutside = max(distOutside, max(BOUNDARY_BACK - boxLocalPos.z, boxLocalPos.z - boxFront));
 
                 if (uBoundariesOn > 0.5 && distOutside > 0.0001) {
                     // Calculate center of the bounding box in local space
-                    vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, (boundsZMax - boundsData.w) * 0.5);
+                    vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, (boxFront + BOUNDARY_BACK) * 0.5);
                     
                     // Direction toward the center in local space
                     vec3 dirToCenterLocal = centerLocal - boxLocalPos;
@@ -10534,8 +10556,10 @@ ${DEBUG_DISTRACT ? `
         //                slant are the Water sliders, and it follows them as they move. Drawn
         //                from the scene's values, so it is there on Low too, which has no water.
         //   box        - the box the flock is held in, as the flight shader has it: BOUNDARY_X
-        //                either side, BOUNDARY_HEIGHT tall from BOUNDARY_Y_OFFSET, from
-        //                BOUNDARY_Z_MIN to BOUNDARY_Z_MAX, tilted about its far edge.
+        //                either side at the front and BOUNDARY_BACK_WIDEN times that at the back,
+        //                BOUNDARY_HEIGHT tall from BOUNDARY_Y_OFFSET, from BOUNDARY_BACK
+        //                behind the hinge at BOUNDARY_Z_MIN to BOUNDARY_Z_MAX, tilted about
+        //                that hinge.
         //   sun        - where the light comes from (SUN_POSITION), brought inside the far plane.
         //   targets    - the two points the flock is drawn to and driven from, red and blue.
         //   turbulence - the turbulence field's turning, as a ball with its axes.
@@ -10605,6 +10629,11 @@ ${DEBUG_DISTRACT ? `
                         ruled(points, [s, t, -h], [s, t, h], 16);
                     }
                 }
+                // A unit box that updateWireframes scales to the front wall's width, so the back
+                // (z = -h) is drawn out to its own here.
+                for (let i = 0; i < points.length; i += 3) {
+                    points[i] *= 1 + (BOUNDARY_BACK_WIDEN - 1) * (h - points[i + 2]);
+                }
                 const hinge = new THREE.Group();
                 hinge.add(segments(points, 0x00ff00, 0.7));
                 return hinge;
@@ -10647,14 +10676,15 @@ ${DEBUG_DISTRACT ? `
                     wire.rotation.set(-Math.PI / 2 + WATER_TILT * Math.PI / 180, 0, WATER_ROTATION * Math.PI / 180);
                     wire.scale.set(WATER_WIDTH, WATER_LENGTH, 1);
                 } else if (key === 'box') {
-                    // As the flight shader has it (boxLocalPos): x from -BOUNDARY_X to BOUNDARY_X,
-                    // y from the offset up by the height, z from the hinge at BOUNDARY_Z_MIN to
-                    // BOUNDARY_Z_MAX, turned about x through the middle of the far edge.
-                    const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
+                    // As the flight shader has it (boxLocalPos): x from -BOUNDARY_X to BOUNDARY_X at
+                    // the front wall, wider toward the back, y from the offset up by the height, z
+                    // from BOUNDARY_BACK to the front wall, turned about x through the hinge at
+                    // BOUNDARY_Z_MIN.
+                    const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN - BOUNDARY_BACK;
                     wire.position.set(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2, BOUNDARY_Z_MIN);
                     wire.rotation.x = BOUNDARY_TILT_ANGLE * Math.PI / 180;
                     wire.children[0].scale.set(BOUNDARY_X * 2, BOUNDARY_HEIGHT, depth);
-                    wire.children[0].position.set(0, 0, depth / 2);
+                    wire.children[0].position.set(0, 0, depth / 2 + BOUNDARY_BACK);
                 } else if (key === 'sun') {
                     wire.position.copy(SUN_POSITION).normalize().multiplyScalar(900);
                 } else if (key === 'targets') {
@@ -10843,18 +10873,10 @@ ${DEBUG_DISTRACT ? `
             return START_SPACING * Math.cbrt(3 * n / (4 * Math.PI));
         }
 
-        // The middle of the tilted containment box, where the start-up sphere is filled.
-        function startupCentre() {
-            const localCenterZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
-            const hingeY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2;
-            const tiltRad = BOUNDARY_TILT_ANGLE * Math.PI / 180;
-            return { y: hingeY - localCenterZ * Math.sin(tiltRad), z: BOUNDARY_Z_MIN + localCenterZ * Math.cos(tiltRad) };
-        }
-
         function fillPositionTexture(texture) {
             const theArray = texture.image.data;
             const spawnRadius = startupSpawnRadius();
-            const centre = startupCentre();
+            const centre = boxCentre();
             const worldCenterZ = centre.z;
             const worldCenterY = centre.y;
 
@@ -10948,7 +10970,8 @@ ${DEBUG_DISTRACT ? `
             // We handle fog manually in the shader, but keep it here for reference
             scene.fog = new THREE.FogExp2(rawColor(0x8C708C), 0.00);
 
-            camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 0.1, 1000);
+            // (Far enough for birds that overshoot the back wall, which is about 950 away along the view.)
+            camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 0.1, 1600);
             camera.position.z = CAMERA_Z;
             camera.position.y = CAMERA_Y;
             // Tilt the camera up
@@ -11710,6 +11733,9 @@ ${DEBUG_DISTRACT ? `
             // from a script - 'water', 'box', 'sun', 'targets' or 'turbulence'.
             get wireframes()      { return { ...wireframeOn }; },
             setWireframe: function (key, on) { return setWireframe(key, on); },
+            // The box's back wall: where it is along the box's own depth (the hinge is 0) and half
+            // its width. The rest of the box is in velocityUniforms (boundsData, boundsZMax).
+            get flockBox()        { return { back: BOUNDARY_BACK, backHalfWidth: BOUNDARY_X * BOUNDARY_BACK_WIDEN }; },
             // The scene list's choice, switched in place (see switchScene). False when nothing
             // happens - an unknown scene, the one in force, the wallpaper or TV, a start running.
             setScene: function (id) { return switchScene(id); },
@@ -13462,7 +13488,7 @@ ${DEBUG_DISTRACT ? `
             renderer.readRenderTargetPixels(gpuCompute.getCurrentRenderTarget(velocityVariable), 0, 0, WIDTH, rows, flockHealthVel);
             markFrameAsOutlier();   // the readback stalls the frame; the governor must not see it
             const sim = velocityUniforms['activeBoids'].value, inst = birdMesh.geometry.instanceCount;
-            const c = startupCentre(), r2 = Math.pow(startupSpawnRadius() * 1.01, 2);
+            const c = boxCentre(), r2 = Math.pow(startupSpawnRadius() * 1.01, 2);
             const seen = new Uint32Array(Math.ceil(sim));
             let live = 0, dup = 0, nan = 0, undrawn = 0, atStart = 0;
             for (let i = 0; i < n; i++) {
@@ -13762,9 +13788,10 @@ ${DEBUG_DISTRACT ? `
                         const cTilt = Math.cos(tiltAngle);
 
                         // Box half-extents and centre, for placing each target's path.
-                        const halfX = BOUNDARY_X;
+                        // (The back wall's width, the widest part: the orbit has to clear all of it.)
+                        const halfX = BOUNDARY_X * BOUNDARY_BACK_WIDEN;
                         const halfY = BOUNDARY_HEIGHT * 0.5;
-                        const halfZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
+                        const halfZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN - BOUNDARY_BACK) * 0.5;
                         const boxCenterY = BOUNDARY_Y_OFFSET + halfY;
 
                         // Orbit geometry, re-derived each step so the paths resize with the window.

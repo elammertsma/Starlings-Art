@@ -41,6 +41,7 @@ and the same `--seed` gives the same spawn and the same attractor schedule in ev
 | `propagation.mjs` | What do its DYNAMICS do? Do neighbours turn together, and does one bird's turn spread? |
 | `distraction.mjs` | Does an INITIATOR fly where it was told? Commanded heading vs. delivered, against a control. |
 | `bounce.mjs` | Does the flock WANDER or shuttle wall to wall - on this device? Reversals along x, time spent flying along x. |
+| `room.mjs` | How much of the flock is OFF SCREEN - on this device? Past which edge, and where in its box it flies. |
 | `coldstart.mjs` | Does a cold start fly as a flock from its first second, and while it grows - and from what count? Shape at fixed times after the go-live. |
 | `probe.mjs` | What does the page's device probe decide for a given kind of device? The tiers it steps through, and any cap, from a cost model. |
 | `passes.mjs` | Where does a frame's TIME go, on a device with no GPU? Every pass of the frame, in milliseconds, in real time. |
@@ -96,6 +97,31 @@ Reports x-reversals per minute (with hysteresis, so jitter about zero is not a t
 share of samples where the mean heading is mostly along x, polarisation, how far across the box the
 centre swings, and the flock's spread. `--trace` prints the centre's track. One seed of a chaotic
 system: differences under ~25% are noise.
+
+### `room.mjs` — how much of the flock is off screen?
+
+```bash
+node room.mjs --w 412 --h 915 --dpr 2.625 --mobile --birds 1500 --secs 120 --seed 1   # a phone, upright
+STARLINGS_HTML=/path/base.html node room.mjs --w 412 --h 915 --dpr 2.625 --mobile --birds 1500 --secs 120 --seed 1 --name base
+```
+
+Puts every bird through the page's own camera once a second and into the flight box's own space. Run
+several seeds: one start against another differs by as much as a real change does.
+
+What it found for the box's shape (412x915 phone, 1,500 birds, 120 s, seeds 1 to 3): share of birds off
+screen, and share more than 1.5x the half-width out.
+
+| Box | Off screen | Well off |
+|---|---|---|
+| 0.77.0: straight sides, back wall at the hinge | 23.4% | 6.4% |
+| back 30% further, as wide as the front | 12.7% | 2.0% |
+| ...1.1x as wide | 15.8% | 3.2% |
+| ...1.2x as wide (`BOUNDARY_BACK_WIDEN`, shipped) | 15.4% | 3.2% |
+| ...1.3x as wide | 20.6% | 3.9% |
+
+On a 1920x1080 desktop the shipped box takes it from 2.2% to 1.4%.
+
+Widening spends what the distance gains: the flock spreads into the room it is given.
 
 ### `coldstart.mjs` — how small can a starting flock be?
 
