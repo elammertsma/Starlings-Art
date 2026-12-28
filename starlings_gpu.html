@@ -79,7 +79,7 @@
             {
               "@type": "Question",
               "name": "How are the water reflections created?",
-              "acceptedAnswer": { "@type": "Answer", "text": "There is only one image in the scene and no separate foreground layer. The birds are mirrored beneath the waterline and blurred far more vertically than horizontally so they shimmer like real reflections. The reeds appear to occlude those reflections because the shader only draws reflections over the bright, sunlit water - pixels in the white-yellow-orange range - leaving the dark reeds untouched." }
+              "acceptedAnswer": { "@type": "Answer", "text": "On the Medium, High and Ultra quality settings the landscape is a real-time 3D scene, and its water mirrors the sky and the birds as they move. On the Low setting the landscape is a single AI-generated image with no separate foreground layer: the reflections in the water are part of that image, and the birds are not reflected, which keeps the simulation light enough for slower devices." }
             }
           ]
         }
@@ -1065,17 +1065,23 @@
                     the birds ever bouncing off a wall.
                 </p>
 
-                <h3>One image, and the reeds</h3>
+                <h3>A 3D landscape, or a single image</h3>
                 <p>
-                    The part that fools almost everyone is that there's only <strong>one image</strong> in each
-                    scene, with no foreground layer at all. The reeds that the reflections seem to slip behind aren't
-                    a separate picture in front of the water. Every starling is mirrored below the waterline and then
-                    blurred, much more <strong>vertically</strong> than horizontally, so the reflections smear and
-                    shimmer downward the same way the reeds' own reflections do in the AI-generated photo. Hiding the
-                    reflections behind the reeds is done completely in code. A reflection is only painted where the
-                    photo has <strong>bright, sunlit pixels</strong>, the white, yellow and orange glow of the sky on
-                    the water, and the dark reeds are left alone. So the reeds look like they're standing in front of
-                    the flock and hiding its reflection, but they're really just part of the background.
+                    On the Medium, High and Ultra quality settings, the landscape is a <strong>real-time 3D
+                    scene</strong>, modeled on an AI-generated photo. The clouds have real volume and drift slowly
+                    across the sunset. At Kinderdijk the windmills turn and the reeds sway in the wind. At the
+                    Waddenzee, wet sand and shallow pools stretch out to the horizon. The birds fly
+                    <strong>inside</strong> that space, so at Kinderdijk they pass behind the nearest windmill and in
+                    among the ones farther away. The water is live too: it mirrors the sky and the flock as they move.
+                </p>
+                <p>
+                    On the Low setting, which is made for slower devices, the whole landscape is just
+                    <strong>one image</strong>, with no foreground layer at all. At Kinderdijk the birds still seem to
+                    slip behind the windmills, and that's done completely in code. A bird is only painted where the
+                    photo has <strong>bright sky</strong>, and the dark shapes are left alone. So the windmills look
+                    like they're standing in front of the flock, but they're really just part of the background. The
+                    reflections you see in the water are part of the photo as well. The birds don't get reflections of
+                    their own on Low, which saves your device some work.
                 </p>
 
                 <h3>Light, shadow and depth</h3>

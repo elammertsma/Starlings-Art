@@ -9,6 +9,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.78.1] - 2026-12-28
+
+### Fixed
+
+- The About page, the matching answer for search engines and the README said every scene is one image. They now
+  describe the 3D scene on Medium, High and Ultra beside the single image on Low, and no longer say the birds
+  are reflected on Low, where they are not.
+
 ## [0.78.0] - 2026-12-28
 
 ### Changed
@@ -1023,6 +1031,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.78.1]: https://github.com/elammertsma/Starlings-Art/pull/131
 [0.78.0]: https://github.com/elammertsma/Starlings-Art/pull/129
 [0.77.1]: https://github.com/elammertsma/Starlings-Art/pull/128
 [0.77.0]: https://github.com/elammertsma/Starlings-Art/pull/126
