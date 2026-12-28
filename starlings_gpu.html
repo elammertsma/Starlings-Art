@@ -79,7 +79,7 @@
             {
               "@type": "Question",
               "name": "How are the water reflections created?",
-              "acceptedAnswer": { "@type": "Answer", "text": "There is only one image in the scene and no separate foreground layer. The birds are mirrored beneath the waterline and blurred far more vertically than horizontally so they shimmer like real reflections. The reeds appear to occlude those reflections because the shader only draws reflections over the bright, sunlit water - pixels in the white-yellow-orange range - leaving the dark reeds untouched." }
+              "acceptedAnswer": { "@type": "Answer", "text": "On the Medium, High and Ultra quality settings the landscape is a real-time 3D scene, and its water mirrors the sky and the birds as they move. On the Low setting the landscape is a single AI-generated image with no separate foreground layer: the reflections in the water are part of that image, and the birds are not reflected, which keeps the simulation light enough for slower devices." }
             }
           ]
         }
@@ -333,6 +333,35 @@
             display: flex;
             padding: 2px;
         }
+        /* The panel's two tabs: "About" and "How it works", which holds the long text (see
+           #info-panel-how). Reading needs a wider panel than the short introduction. */
+        #info-tabs { display: flex; gap: 18px; }
+        #info-tabs button {
+            padding: 2px 0;
+            font-size: 14px;
+            font-weight: 600;
+            opacity: 0.7;
+            border-bottom: 2px solid transparent;
+        }
+        #info-tabs button[aria-selected="true"] {
+            opacity: 1;
+            border-bottom-color: rgba(255, 216, 184, 0.9);
+        }
+        #info-modal.reading { background: rgba(60, 34, 26, 0.62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+        #info-modal.desktop.reading { max-width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 100px); }
+        #info-modal.mobile.reading { width: min(92vw, 560px); max-height: 86vh; }
+        #info-modal.reading #info-modal-app-content { display: none; }
+        #info-panel-how { font-size: 14px; line-height: 1.62; }
+        #info-panel-how h3 {
+            font-size: 15px;
+            font-weight: 700;
+            margin: 18px 0 6px 0;
+            color: rgba(255, 216, 184, 1.0);
+        }
+        #info-panel-how a { text-decoration: underline; color: rgba(255, 216, 184, 1.0); }
+        #info-panel-how h4 { font-weight: 700; margin: 12px 0 4px 0; color: rgba(255, 216, 184, 1.0); }
+        #info-panel-how ul { margin: 0 0 12px 0; padding-left: 20px; list-style: disc; }
+        #info-panel-how li { margin: 0 0 6px 0; font-size: 13px; }
         #info-backdrop {
             display: none;
             position: fixed;
@@ -340,11 +369,9 @@
             z-index: 25;
             background: rgba(0, 0, 0, 0.35);
         }
-        /* The two long-form dialogs — "How does this simulation work?" (About) and the Privacy
-           Policy — are one design: large, centered, content-led, sharing the info modal's
-           translucent-gold look at a bigger size, above the info popup and identical on every
-           platform. Styled together throughout so the pair can never drift apart. */
-        #about-modal,
+        /* The Privacy Policy dialog: large, centered, content-led, sharing the info modal's
+           translucent-gold look at a bigger size, above the info popup. The app only: the website
+           has the policy as a page of its own (see scripts/build-web.js). */
         #privacy-modal {
             display: none;
             position: fixed;
@@ -366,7 +393,6 @@
             -webkit-backdrop-filter: blur(8px);
             border: 1px solid rgba(255, 216, 184, 0.3);
         }
-        #about-backdrop,
         #privacy-backdrop {
             display: none;
             position: fixed;
@@ -379,48 +405,39 @@
                click-to-close on the backdrop never fires. */
             pointer-events: auto;
         }
-        #about-modal-close-bar,
         #privacy-modal-close-bar { border-color: rgba(255, 216, 184, 0.4); }
-        #about-modal-body,
         #privacy-modal-body {
             scrollbar-width: thin;
             scrollbar-color: rgba(255, 216, 184, 0.5) transparent;
         }
-        #about-modal-body::-webkit-scrollbar,
         #privacy-modal-body::-webkit-scrollbar { width: 8px; }
-        #about-modal-body::-webkit-scrollbar-track,
         #privacy-modal-body::-webkit-scrollbar-track { background: transparent; }
-        #about-modal-body::-webkit-scrollbar-thumb,
         #privacy-modal-body::-webkit-scrollbar-thumb { background-color: rgba(255, 216, 184, 0.5); border-radius: 4px; }
-        #about-modal-body::-webkit-scrollbar-thumb:hover,
         #privacy-modal-body::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 216, 184, 0.7); }
-        #about-modal h2,
         #privacy-modal h2 {
             font-size: 20px;
             font-weight: 700;
             margin: 0 0 2px 0;
             color: rgba(255, 216, 184, 1.0);
         }
-        #about-modal .about-subtitle,
         #privacy-modal .about-subtitle {
             font-size: 12.5px;
             font-style: italic;
             opacity: 0.85;
             margin: 0 0 14px 0;
         }
-        #about-modal h3,
         #privacy-modal h3 {
             font-size: 15px;
             font-weight: 700;
             margin: 18px 0 6px 0;
             color: rgba(255, 216, 184, 1.0);
         }
-        #about-modal p, #privacy-modal p { margin: 0 0 12px 0; }
-        #about-modal p:last-child, #privacy-modal p:last-child { margin-bottom: 0; }
-        #about-modal em, #privacy-modal em { color: rgba(255, 216, 184, 1.0); }
-        #about-modal strong, #privacy-modal strong { color: rgba(255, 216, 184, 1.0); }
-        #about-modal a, #privacy-modal a { text-decoration: underline; color: rgba(255, 216, 184, 1.0); }
-        /* Only the privacy policy uses lists; Tailwind's reset strips bullets, so restore them. */
+        #privacy-modal p { margin: 0 0 12px 0; }
+        #privacy-modal p:last-child { margin-bottom: 0; }
+        #privacy-modal em { color: rgba(255, 216, 184, 1.0); }
+        #privacy-modal strong { color: rgba(255, 216, 184, 1.0); }
+        #privacy-modal a { text-decoration: underline; color: rgba(255, 216, 184, 1.0); }
+        /* Tailwind's reset strips bullets, so restore them. */
         #privacy-modal ul { margin: 0 0 12px 0; padding-left: 20px; list-style: disc; }
         #privacy-modal li { margin: 0 0 4px 0; }
         /* The "How does this simulation work?" link inside the info modal. */
@@ -638,7 +655,7 @@
             background: rgba(255, 216, 184, 0.15);
         }
         /* The speed test's report keeps its lines (see speedTestResult). */
-        #val-speedtest {
+        #val-speedtest, #val-calibration {
             white-space: pre-line;
         }
         /* Quality: a row of the four tiers in the bottom-left settings, above the speed slider,
@@ -777,7 +794,7 @@
         <h1>Starling Murmuration: a Real-Time 3D Simulation at Sunset</h1>
         <p>
             Starlings Art is an interactive simulation of a starling murmuration:
-            tens to hundreds of thousands of starlings flocking and swirling at sunset over iconic locations
+            tens of thousands of starlings flocking and swirling at sunset over iconic locations
             in the Netherlands. Each bird has its own will, flaps its wings and flies realistically. Watch the murmuration shift and pour
             across the sky in real time, add or chase the starlings, change the scene and enjoy how the simulation
             recreates the science of real murmurations, moving as one.
@@ -857,6 +874,7 @@
                 <div>BUILD: <span id="val-build">--</span></div>
                 <div>SCENE: <span id="val-scene">--</span></div>
                 <div>DEVICE: <span id="val-device">--</span></div>
+                <div>CALIBRATION: <span id="val-calibration">--</span></div>
                 <div>PACING: <span id="val-pacing">--</span></div>
                 <div>PROFILE: <span id="val-profile">--</span></div>
                 <div>SPEED TEST: <span id="val-speedtest">--</span></div>
@@ -944,12 +962,17 @@
 
         <div id="info-backdrop"></div>
         <div id="info-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
-            <div id="info-modal-close-bar" class="flex flex-none items-center justify-end items-center border-b pb-2">
+            <div id="info-modal-close-bar" class="flex flex-none items-center justify-between border-b pb-2">
+                <div id="info-tabs" role="tablist" aria-label="About Starlings">
+                    <button id="info-tab-about" role="tab" aria-controls="info-panel-about" aria-selected="true">About</button>
+                    <button id="info-tab-how" role="tab" aria-controls="info-panel-how" aria-selected="false" tabindex="-1">How it works</button>
+                </div>
                 <button id="info-close" title="Close">
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
                 </button>
             </div>
             <div id="info-modal-body" class="flex-1 min-h-0 overflow-y-auto py-2 px-1">
+                <div id="info-panel-about" role="tabpanel" aria-labelledby="info-tab-about">
                 <p>
                     <em>Just before dusk, tens of thousands of starlings rise as one. They fold and pour across the sky 
                     in a single undulating shape: a <strong>murmuration</strong>. No leader, no plan, and no mistakes. 
@@ -981,6 +1004,165 @@
                     Created by <a href="https://www.unleashing.tech" class="underline" target="_blank">Eric Lammertsma</a> in May 2026.<br />
                     <a href="/privacy" id="privacy-link" class="underline">Privacy Policy</a>
                 </p>
+                </div>
+                <!-- "How it works": the long text, for the panel and for the website's own page at /about.
+                     scripts/build-web.js copies what is between the page: markers into that page, so
+                     edit it here and both follow. -->
+                <div id="info-panel-how" role="tabpanel" aria-labelledby="info-tab-how" hidden>
+                    <p>
+                        At dusk the skies over the Netherlands fill with starlings. They lift from the reeds in
+                        thousands and gather into a <strong>murmuration</strong>, a vast, breathing shape that folds,
+                        stretches and pours across the last light of the day. There is no conductor and no choreography.
+                        Every starling is simply watching its neighbors, and from tens of thousands of tiny, individual
+                        decisions something whole and graceful emerges. This is an attempt to bottle that feeling: a
+                        living simulation in which each bird thinks only for itself, and the flock forms naturally.
+                    </p>
+
+                    <!-- page:how:start -->
+                    <h3>Three simple rules</h3>
+                    <p>
+                        The idea at the center of this is older than the computers that run it. In 1987, <a href="https://doi.org/10.1145/37401.37406" target="_blank" rel="noopener">Craig
+                        Reynolds</a> showed that a convincing flock needs only three rules, and every bird applies them to the few
+                        neighbors around it. <strong>Separation</strong> is the urge not to crowd or hit the birds next to
+                        you. <strong>Alignment</strong> is the instinct to steer roughly the way your neighbors are
+                        steering. <strong>Cohesion</strong> is the gentle pull to stay close to the birds nearby. Keep
+                        those three in balance and a loose scatter of dots turns into a beautiful murmuration. Keeping
+                        them in balance is the hard part.
+                    </p>
+
+                    <h3>What a starling can actually see</h3>
+                    <p>
+                        Real starlings are a bit more subtle than the textbook flock. A well-known study of real
+                        murmurations over Rome (the STARFLAG project, by <a href="https://doi.org/10.1073/pnas.0711437105"
+                        target="_blank" rel="noopener">Ballerini and colleagues in 2008</a>) showed how. A
+                        starling doesn't react to every bird within a fixed distance. It keeps track of a fixed
+                        <em>number</em> of nearest neighbors, about <strong>seven</strong>, no matter how near or far
+                        they are. This "topological" rule is what lets a murmuration tear open around a falcon and then
+                        close up again. The simulation uses the same idea, so each bird reacts to a handful of real
+                        neighbors instead of a crowd.
+                    </p>
+                    <p>
+                        The simulation also includes something the classic model leaves out: a bird can only react to
+                        what it can see. Starlings have eyes on the sides of their head and a wide blind spot right behind
+                        them, so every bird here has that same field of view, including a blind cone behind it where it
+                        can't see its neighbors at all. A starling here never reacts to a bird tucked behind its own tail.
+                    </p>
+
+                    <h3>The forces of nature</h3>
+                    <p>
+                        Around those decisions there's a second set of forces: the world acting on the birds. Each
+                        starling has a minimum and a maximum airspeed and moves smoothly between them. A
+                        <strong>momentum</strong> rule limits how fast it can speed up, and it can slow down faster than
+                        it speeds up, so birds flare to brake and flap harder when they climb or need speed. They also
+                        bank and roll into their turns, and that's where the famous "flashes" of a murmuration come from.
+                        When the whole flock banks together, the undersides of their wings either catch the light or
+                        block it, and you see those shimmers move through the flock.
+                    </p>
+                    <p>
+                        A slow, gentle <strong>turbulent wind</strong> blows through the whole flock and gives the
+                        murmuration its restless waves. And a soft, invisible push <strong>to stay in view</strong> gets
+                        stronger the closer a bird gets to the edge of the screen. That keeps the flock on screen without
+                        the birds ever bouncing off a wall.
+                    </p>
+
+                    <h3>A 3D landscape, or a single image</h3>
+                    <p>
+                        On the Medium, High and Ultra quality settings, the landscape is a <strong>real-time 3D
+                        scene</strong>, modeled on an AI-generated photo. The clouds have real volume and drift slowly
+                        across the sunset. At Kinderdijk the windmills turn and the reeds sway in the wind. At the
+                        Waddenzee, wet sand and shallow pools stretch out to the horizon. The birds fly
+                        <strong>inside</strong> that space, so at Kinderdijk they pass on both sides of the nearest
+                        windmill and in front of the ones farther away. The water is live too: it mirrors the sky and the flock as they move.
+                    </p>
+                    <p>
+                        On the Low setting, which is made for slower devices, the whole landscape is just
+                        <strong>one image</strong>, with no foreground layer at all. At Kinderdijk the birds still seem to
+                        slip behind the windmills, and that's done completely in code. A bird is only painted where the
+                        photo has <strong>bright sky</strong>, and the dark shapes are left alone. So the windmills look
+                        like they're standing in front of the flock, but they're really just part of the background. The
+                        reflections you see in the water are part of the photo as well. The birds don't get reflections of
+                        their own on Low, which saves your device some work.
+                    </p>
+
+                    <h3>Light, shadow and depth</h3>
+                    <p>
+                        The sun sits low and far behind the scene. It lights the birds and warms the haze. Deep inside a
+                        dense murmuration the light really does get dimmer: the birds in front shade the birds behind
+                        them, which gives the flock the same darker look real murmurations get when they bunch together.
+                        Each bird also casts its own soft shadow, the birds in the distance fade into the haze, and because
+                        the sun lights the birds from below, the water reflects the brighter undersides of their wings.
+                        These effects are subtle and you mostly notice them at the edges of the scene, but together they
+                        make the murmuration look a lot more real.
+                    </p>
+
+                    <h3>Up to 100,000 birds at once</h3>
+                    <p>
+                        None of this would run in a web browser if it were calculated the usual way. Every starling's
+                        position and heading is stored in a texture on your <strong>GPU</strong>, and the flocking is
+                        calculated for all the birds in parallel, on every frame. That's how the scene can fly a
+                        murmuration of up to 100,000 birds and still run smoothly. The flock sizes itself to your device
+                        so it runs well and still looks great. You can also join in: sweep across the sky and the
+                        starlings scatter from you like you're a predator, or open the controls to add more birds or make
+                        them fly in slow-motion as if in a nature documentary. The flock never moves the same way twice.
+                    </p>
+
+                    <p>
+                        <em>Take a few minutes and just watch. Like the real thing, the longer you look, the more alive the
+                        murmuration seems.</em>
+                    </p>
+                    <!-- page:how:end -->
+                    <p>
+                        <a href="/about" id="about-page-link">Why do real starlings do this, and when can you see it?</a>
+                    </p>
+                    <!-- page:sources:start -->
+                    <h3>Sources</h3>
+                    <p>
+                        The research this simulation is built on, starting with what shapes it most. The
+                        <a href="https://github.com/elammertsma/Starlings-Art/blob/main/ref/REFERENCES.md" target="_blank" rel="noopener">full
+                        reading list</a> also has the papers I haven't used.
+                    </p>
+                    <h4>How the birds flock</h4>
+                    <ul>
+                        <li>Reynolds (1987). <a href="https://doi.org/10.1145/37401.37406" target="_blank" rel="noopener">Flocks, herds and schools: a distributed behavioral model</a>. The three rules: separation, alignment and cohesion.</li>
+                        <li>Ballerini et al. (2008). <a href="https://doi.org/10.1073/pnas.0711437105" target="_blank" rel="noopener">Interaction ruling animal collective behavior depends on topological rather than metric distance</a>. Why a starling watches its six or seven nearest neighbors.</li>
+                        <li>Ballerini et al. (2008). <a href="https://doi.org/10.1016/j.anbehav.2008.02.004" target="_blank" rel="noopener">Empirical investigation of starling flocks: a benchmark study in collective animal behaviour</a>. How far apart starlings fly, and how flat their flocks are.</li>
+                        <li>Bialek et al. (2012). <a href="https://doi.org/10.1073/pnas.1118633109" target="_blank" rel="noopener">Statistical mechanics for natural flocks of birds</a>. Why a bird steers by the average of its neighbors.</li>
+                        <li>Hemelrijk &amp; Hildenbrandt (2015). <a href="https://doi.org/10.1371/journal.pone.0126913" target="_blank" rel="noopener">Diffusion and topological neighbours in flocks of starlings: relating a model to empirical data</a>. How much room a bird wants around it.</li>
+                        <li>Cavagna et al. (2013). <a href="https://doi.org/10.1098/rspb.2012.2484" target="_blank" rel="noopener">Diffusion of individual birds in starling flocks</a>. How birds trade places, and how long they stay at the edge.</li>
+                        <li>Hildenbrandt, Carere &amp; Hemelrijk (2010). <a href="https://doi.org/10.1093/beheco/arq149" target="_blank" rel="noopener">Self-organized aerial displays of thousands of starlings: a model</a>. A starling model close to this one, and the idea for how birds at the edge are pulled back in.</li>
+                    </ul>
+                    <h4>How they fly</h4>
+                    <ul>
+                        <li>Kirchhefer, Kopp &amp; Gurka (2013). <a href="https://doi.org/10.1063/1.4807064" target="_blank" rel="noopener">The near wake of a freely flying European starling</a>. How fast a starling beats its wings, and how far each stroke travels.</li>
+                        <li>Tobalske (1995). <a href="https://doi.org/10.1242/jeb.198.6.1259" target="_blank" rel="noopener">Neuromuscular control and kinematics of intermittent flight in the European starling</a>. When starlings flap and when they glide.</li>
+                        <li>Rosén, Spedding &amp; Hedenström (2004). <a href="https://doi.org/10.1242/jeb.01283" target="_blank" rel="noopener">The relationship between wingbeat kinematics and vortex wake of a thrush nightingale</a>. The shape of the stroke, with the wings folding on the way up.</li>
+                        <li>Rosén, Spedding &amp; Hedenström (2007). <a href="https://doi.org/10.1098/rsif.2007.0215" target="_blank" rel="noopener">Wake structure and wingbeat kinematics of a house-martin</a>. The timing of that fold.</li>
+                        <li>Park, Rosén &amp; Hedenström (2001). <a href="https://doi.org/10.1242/jeb.204.15.2741" target="_blank" rel="noopener">Flight kinematics of the barn swallow over a wide range of speeds in a wind tunnel</a>. How the stroke changes with speed.</li>
+                        <li>Hedrick &amp; Biewener (2007). <a href="https://doi.org/10.1242/jeb.002055" target="_blank" rel="noopener">Low speed maneuvering flight of the rose-breasted cockatoo</a>. How far a bird banks in a turn.</li>
+                        <li>Ros et al. (2011). <a href="https://doi.org/10.1073/pnas.1107519108" target="_blank" rel="noopener">Pigeons steer like helicopters and generate down- and upstroke lift during low speed turns</a>. What the wings do in a turn.</li>
+                        <li>Ros et al. (2015). <a href="https://doi.org/10.1242/jeb.104141" target="_blank" rel="noopener">Pigeons produce aerodynamic torques through changes in wing trajectory during low speed aerial turns</a>. How the outer wing swings forward.</li>
+                        <li>Warrick, Bundle &amp; Dial (2002). <a href="https://doi.org/10.1093/icb/42.1.141" target="_blank" rel="noopener">Bird maneuvering flight: blurred bodies, clear heads</a>. The body banks into a turn while the head stays level.</li>
+                        <li>Berg &amp; Biewener (2008). <a href="https://doi.org/10.1242/jeb.010413" target="_blank" rel="noopener">Kinematics and power requirements of ascending and descending flight in the pigeon</a>. Flapping on the way up and on the way down.</li>
+                        <li>Carruthers, Thomas &amp; Taylor (2007). <a href="https://doi.org/10.1242/jeb.011197" target="_blank" rel="noopener">Automatic aeroelastic devices in the wings of a steppe eagle</a>. How the wings flare to brake.</li>
+                        <li>Berg &amp; Biewener (2010). <a href="https://doi.org/10.1242/jeb.038109" target="_blank" rel="noopener">Wing and body kinematics of takeoff and landing flight in the pigeon</a>. The bigger, faster wingbeats of a braking bird.</li>
+                        <li>KleinHeerenbrink, Warfvinge &amp; Hedenström (2016). <a href="https://doi.org/10.1242/jeb.132480" target="_blank" rel="noopener">Wake analysis of aerodynamic components for the glide envelope of a jackdaw</a>. How the wings draw in as a glide gets faster.</li>
+                        <li>Tucker &amp; Parrott (1970). <a href="https://doi.org/10.1242/jeb.52.2.345" target="_blank" rel="noopener">Aerodynamics of gliding flight in a falcon and other birds</a>. Why a gliding bird draws its wings in.</li>
+                        <li>Lentink et al. (2007). <a href="https://doi.org/10.1038/nature05733" target="_blank" rel="noopener">How swifts control their glide performance with morphing wings</a>. How far the wings sweep back in a dive.</li>
+                        <li>Cheney et al. (2021). <a href="https://doi.org/10.1098/rsif.2021.0349" target="_blank" rel="noopener">Raptor wing morphing with flight speed</a>. How the wing changes shape with speed.</li>
+                    </ul>
+                    <h4>What they see</h4>
+                    <ul>
+                        <li>Martin (1986). <a href="https://doi.org/10.1007/BF00604174" target="_blank" rel="noopener">The eye of a passeriform bird, the European starling: eye movement amplitude, visual fields and schematic optics</a>. What a starling can see around it.</li>
+                    </ul>
+                    <h4>Murmurations in the wild</h4>
+                    <ul>
+                        <li>Goodenough et al. (2017). <a href="https://doi.org/10.1371/journal.pone.0179277" target="_blank" rel="noopener">Birds of a feather flock together: insights into starling murmuration behaviour revealed using citizen science</a>. When starlings gather and for how long, and what birds of prey have to do with it.</li>
+                        <li>Cavagna et al. (2010). <a href="https://doi.org/10.1073/pnas.1005766107" target="_blank" rel="noopener">Scale-free correlations in starling flocks</a>. How a change in one bird reaches the whole flock.</li>
+                        <li>Attanasi et al. (2014). <a href="https://doi.org/10.1038/nphys3035" target="_blank" rel="noopener">Information transfer and behavioural inertia in starling flocks</a>. How a turn travels through the flock.</li>
+                        <li>Storms et al. (2019). <a href="https://doi.org/10.1007/s00265-018-2609-0" target="_blank" rel="noopener">Complex patterns of collective escape in starling flocks under predation</a>. How a flock reacts to an attacking falcon.</li>
+                    </ul>
+                    <!-- page:sources:end -->
+                </div>
             </div>
             <div id="info-modal-app-content" class="flex-none flex flex-col gap-4 items-center border-t pt-2">
                 <div class="flex flex-row gap-4 justify-center items-center">
@@ -997,119 +1179,10 @@
             </div>
         </div>
 
-        <!-- "How does this simulation work?" / About modal. Opened from the link in the info modal,
-             and automatically at starlingsart.com/about (see the load handler). Large, centered,
-             scrollable; carries the long-form story and the page's richest crawlable content. -->
-        <div id="about-backdrop"></div>
-        <div id="about-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
-            <div id="about-modal-close-bar" class="flex flex-none items-center justify-between border-b pb-2">
-                <h2>The Starlings Art Murmuration</h2>
-                <button id="about-close" title="Close">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
-                </button>
-            </div>
-            <div id="about-modal-body" class="flex-1 min-h-0 overflow-y-auto py-3 px-1">
-                <p class="about-subtitle">A real-time 3D starling murmuration, and the science and tricks that make it work.</p>
-
-                <p>
-                    At dusk the skies over the Netherlands fill with starlings. They lift from the reeds in
-                    thousands and gather into a <strong>murmuration</strong>, a vast, breathing shape that folds,
-                    stretches and pours across the last light of the day. There is no conductor and no choreography.
-                    Every starling is simply watching its neighbors, and from tens of thousands of tiny, individual
-                    decisions something whole and graceful emerges. This is an attempt to bottle that feeling: a
-                    living simulation in which each bird thinks only for itself, and the flock forms naturally.
-                </p>
-
-                <h3>Three simple rules</h3>
-                <p>
-                    The idea at the center of this is older than the computers that run it. In 1987, Craig Reynolds
-                    showed that a convincing flock needs only three rules, and every bird applies them to the few
-                    neighbors around it. <strong>Separation</strong> is the urge not to crowd or hit the birds next to
-                    you. <strong>Alignment</strong> is the instinct to steer roughly the way your neighbors are
-                    steering. <strong>Cohesion</strong> is the gentle pull to stay close to the birds nearby. Keep
-                    those three in balance and a loose scatter of dots turns into a beautiful murmuration. Keeping
-                    them in balance is the hard part.
-                </p>
-
-                <h3>What a starling can actually see</h3>
-                <p>
-                    Real starlings are a bit more subtle than the textbook flock. A well-known study of real
-                    murmurations over Rome (the STARFLAG project, by Ballerini and colleagues in 2008) showed how. A
-                    starling doesn't react to every bird within a fixed distance. It keeps track of a fixed
-                    <em>number</em> of nearest neighbors, about <strong>seven</strong>, no matter how near or far
-                    they are. This "topological" rule is what lets a murmuration tear open around a falcon and then
-                    close up again. The simulation uses the same idea, so each bird reacts to a handful of real
-                    neighbors instead of a crowd.
-                </p>
-                <p>
-                    The simulation also includes something the classic model leaves out: a bird can only react to
-                    what it can see. Starlings have eyes on the sides of their head and a wide blind spot right behind
-                    them, so every bird here has that same field of view, including a blind cone behind it where it
-                    can't see its neighbors at all. A starling here never reacts to a bird tucked behind its own tail.
-                </p>
-
-                <h3>The forces of nature</h3>
-                <p>
-                    Around those decisions there's a second set of forces: the world acting on the birds. Each
-                    starling has a minimum and a maximum airspeed and moves smoothly between them. A
-                    <strong>momentum</strong> rule limits how fast it can speed up, and it can slow down faster than
-                    it speeds up, so birds flare to brake and flap harder when they climb or need speed. They also
-                    bank and roll into their turns, and that's where the famous "flashes" of a murmuration come from.
-                    When the whole flock banks together, the undersides of their wings either catch the light or
-                    block it, and you see those shimmers move through the flock.
-                </p>
-                <p>
-                    A slow, gentle <strong>turbulent wind</strong> blows through the whole flock and gives the
-                    murmuration its restless waves. And a soft, invisible push <strong>to stay in view</strong> gets
-                    stronger the closer a bird gets to the edge of the screen. That keeps the flock on screen without
-                    the birds ever bouncing off a wall.
-                </p>
-
-                <h3>One image, and the reeds</h3>
-                <p>
-                    The part that fools almost everyone is that there's only <strong>one image</strong> in each
-                    scene, with no foreground layer at all. The reeds that the reflections seem to slip behind aren't
-                    a separate picture in front of the water. Every starling is mirrored below the waterline and then
-                    blurred, much more <strong>vertically</strong> than horizontally, so the reflections smear and
-                    shimmer downward the same way the reeds' own reflections do in the AI-generated photo. Hiding the
-                    reflections behind the reeds is done completely in code. A reflection is only painted where the
-                    photo has <strong>bright, sunlit pixels</strong>, the white, yellow and orange glow of the sky on
-                    the water, and the dark reeds are left alone. So the reeds look like they're standing in front of
-                    the flock and hiding its reflection, but they're really just part of the background.
-                </p>
-
-                <h3>Light, shadow and depth</h3>
-                <p>
-                    The sun sits low and far behind the scene. It lights the birds and warms the haze. Deep inside a
-                    dense murmuration the light really does get dimmer: the birds in front shade the birds behind
-                    them, which gives the flock the same darker look real murmurations get when they bunch together.
-                    Each bird also casts its own soft shadow, the birds in the distance fade into the haze, and because
-                    the sun lights the birds from below, the water reflects the brighter undersides of their wings.
-                    These effects are subtle and you mostly notice them at the edges of the scene, but together they
-                    make the murmuration look a lot more real.
-                </p>
-
-                <h3>Up to a quarter of a million birds at once</h3>
-                <p>
-                    None of this would run in a web browser if it were calculated the usual way. Every starling's
-                    position and heading is stored in a texture on your <strong>GPU</strong>, and the flocking is
-                    calculated for all the birds in parallel, on every frame. That's how the scene can fly a
-                    murmuration of up to 100,000 birds and still run smoothly. The flock sizes itself to your device
-                    so it runs well and still looks great. You can also join in: sweep across the sky and the
-                    starlings scatter from you like you're a predator, or open the controls to add more birds or make
-                    them fly in slow-motion as if in a nature documentary. The flock never moves the same way twice.
-                </p>
-
-                <p>
-                    <em>Take a few minutes and just watch. Like the real thing, the longer you look, the more alive the
-                    murmuration seems.</em>
-                </p>
-            </div>
-        </div>
-
-        <!-- Privacy Policy modal. The same dialog as the About modal above — one shared block of
-             CSS, one shared open/close implementation — opened from the link in the info modal and
-             automatically at starlingsart.com/privacy (see the load handler). -->
+        <!-- Privacy Policy dialog, opened from the link in the info modal. The app only: for the
+             website scripts/build-web.js takes everything between the app-only markers out and makes
+             the text between the page: markers a page of its own, at starlingsart.com/privacy. -->
+        <!-- app-only:start -->
         <div id="privacy-backdrop"></div>
         <div id="privacy-modal" class="rounded-lg drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col">
             <div id="privacy-modal-close-bar" class="flex flex-none items-center justify-between border-b pb-2">
@@ -1119,6 +1192,7 @@
                 </button>
             </div>
             <div id="privacy-modal-body" class="flex-1 min-h-0 overflow-y-auto py-3 px-1">
+                <!-- page:privacy:start -->
                 <p class="about-subtitle">Starlings is about birds, not your data.</p>
 
                 <p>
@@ -1223,8 +1297,10 @@
                     <em>Last updated: December 2026. If this policy ever changes, the new version simply
                     appears here.</em>
                 </p>
+                <!-- page:privacy:end -->
             </div>
         </div>
+        <!-- app-only:end -->
     </div>
 
     <!-- The engine: three.js r188 with GPUComputationRenderer, packed into one classic script that
@@ -1350,6 +1426,9 @@
         // heaviest, where the tier is too much - are drawn behind someone else's page. A phone's
         // wallpaper started at Medium, which put High out of the probe's reach: it only stepped down, then.
         const DEFAULT_QUALITY = WALLPAPER_MODE || isMobile ? 'high' : 'ultra';
+        // How far the device probe may climb (see DEVICE_PROBE_FPS): every tier on a page of its own,
+        // phones too, where the climb ends by itself at the first tier that is too much.
+        const PROBE_TOP_QUALITY = WALLPAPER_MODE ? DEFAULT_QUALITY : 'ultra';
 
         // -- Device probe -- //
         // Old laptops, Chromebooks and cheap phones used to open on the platform's default tier
@@ -1373,7 +1452,13 @@
         // own: what fits in two thirds of the device is not what the page should fly. Versioned:
         // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
-        // 9: climbs from Low and stops at the first tier that fails or only just fits, where 8
+        // 11: a count is timed only once its frame time has settled, however long that takes, without
+        // the screen's pace in it, and one over the budget is timed a second time (see
+        // DEVICE_PROBE_SETTLE_FRAMES); 10 could time a 3D scene's slow first frames, from its
+        // seventh on, and keep a phone that runs High on Low.
+        // 10: a 3D scene's time runs while it is timed (its clouds stood still, and with them a good
+        // part of its cost), High and Ultra are timed under PHONE_HEAT_LOAD on a phone, and a phone
+        // can climb to Ultra (see PROBE_TOP_QUALITY). 9: climbs from Low and stops at the first tier that fails or only just fits, where 8
         // started on the platform's default tier - the heaviest thing the page draws, on a device
         // nobody had measured - and stepped down (see DEVICE_PROBE_FPS).
         // 8: a frame costs less than the one 7 timed - the bird blur is one pass where it was
@@ -1384,16 +1469,14 @@
         // screen (see wallpaperDrawFps) - High at 72 fps on a 144 Hz screen, where 6 timed it at
         // 60 and the wallpaper drew it at 48.
         // 6: steps down a tier at a time, decides nothing in a warm-up, and calls a count far too
-        // slow on its second window, not its first (see DEVICE_PROBE_FPS and
-        // DEVICE_PROBE_WARM_MS); 5 put a phone's wallpaper on Low, past a Medium that fitted. 5: a
+        // slow on its second window, not its first; 5 put a phone's wallpaper on Low, past a Medium that fitted. 5: a
         // phone's wallpaper starts at High (see DEFAULT_QUALITY), where 4 started it at Medium and
         // could pick nothing higher. 4: a page's first count warms up for longer
-        // (DEVICE_PROBE_COLD_WARM_MS), windows are timed from their first frame (see
-        // deviceProbeFrame), and the wallpaper's probe neither rests nor skips frames; 3 timed a
+        // (DEVICE_PROBE_COLD_SETTLE_MS), windows are timed from their first frame, and the wallpaper's probe neither rests nor skips frames; 3 timed a
         // phone before it had clocked up, and picked a tier below what a reload after clearing its
-        // data did. 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each
+        // data did. 3: frames timed as the loop flies them; 2 read each
         // one back before the next and picked tiers below what a phone could fly.
-        const DEVICE_PROBE_VERSION = 9;
+        const DEVICE_PROBE_VERSION = 11;
 
         // What the probe stored on an earlier run, or null.
         // A scene that opens on a 3D backdrop (see "The 3D backdrop") is another load than a
@@ -1413,11 +1496,11 @@
             } catch (e) { return null; } // localStorage may be unavailable, or hold something else
         }
 
-        // The tier the probe picked on an earlier run, never above the platform default.
+        // The tier the probe picked on an earlier run, never above the highest it may climb to.
         function readAutoQuality() {
             const rec = readDeviceProbeRecord();
             if (!rec || !QUALITY_MODES[rec.tier]) return null;
-            return QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(rec.tier), QUALITY_ORDER.indexOf(DEFAULT_QUALITY))];
+            return QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(rec.tier), QUALITY_ORDER.indexOf(PROBE_TOP_QUALITY))];
         }
 
         // --- A lost GPU context, remembered (see noteGpuLoss) ---
@@ -1509,7 +1592,11 @@
         // Where the tier is the device probe's to pick, the page opens on Low and the probe climbs
         // from there, no higher than the tier picked above (see DEVICE_PROBE_FPS).
         let probeTopTier = null;
-        if (QUALITY_SOURCE === 'default' && DEVICE_PROBE) { probeTopTier = QUALITY; QUALITY = 'low'; }
+        if (QUALITY_SOURCE === 'default' && DEVICE_PROBE) {
+            const cap = gpuLoss && gpuLoss.maxTier;
+            probeTopTier = POWER_SAVE ? QUALITY : cap || PROBE_TOP_QUALITY;
+            QUALITY = 'low';
+        }
         let Q = QUALITY_MODES[QUALITY];
         // Re-reads every value the tier sets, once a live switch has changed Q (see
         // switchQuality). Each line mirrors the declaration of the same name further down: a value
@@ -1586,7 +1673,7 @@
                 water: { width: 2500, length: 400, x: 0, y: -47, z: 0, rotation: 0, tilt: 19.6, opacity: 0.86 },
                 reflection: { blurH: 2, blurV: 24, yellow: [0, 0.49], lum: [0, 0.505] },
                 skyMask: { lo: 0.12, hi: 0.2, cool: 1.5 },
-                scene3d: { script: 'scene3d/kinderdijk3d.js', global: 'KinderdijkScene', textures: 'scene3d/kinderdijk/', meters: 1.5 },
+                scene3d: { script: 'scene3d/kinderdijk3d.js', global: 'KinderdijkScene', textures: 'scene3d/kinderdijk/' },
                 light: { sun: [0.922, 0.478, 0.357], ambient: [0.29, 0.16, 0.29], glow: [1, 0.639, 0.302],
                          fog: 0xeb7a5b, fogDensity: 0.0012 },
             },
@@ -1608,7 +1695,7 @@
                 skyMask: null,
                 // The flat as a 3D scene (scene3d/waddenzee/). It has no textures to fetch: its
                 // pictures of sand and water are drawn when it is built.
-                scene3d: { script: 'scene3d/waddenzee3d.js', global: 'WaddenzeeScene', textures: 'scene3d/waddenzee/', meters: 1.5 },
+                scene3d: { script: 'scene3d/waddenzee3d.js', global: 'WaddenzeeScene', textures: 'scene3d/waddenzee/' },
                 light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1, 0.61, 0.25],
                          fog: 0xe87248, fogDensity: 0.0012 },
             },
@@ -1651,7 +1738,7 @@
             const capped = (tier) => top ? QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf(tier), QUALITY_ORDER.indexOf(top))] : tier;
             const auto = readAutoQuality();
             if (auto) { QUALITY_SOURCE = 'auto'; QUALITY = capped(auto); probeTopTier = null; }
-            else { QUALITY_SOURCE = 'default'; probeTopTier = capped(DEFAULT_QUALITY); QUALITY = 'low'; }
+            else { QUALITY_SOURCE = 'default'; probeTopTier = capped(PROBE_TOP_QUALITY); QUALITY = 'low'; }
             Q = QUALITY_MODES[QUALITY];
         }
         const scene3d = {
@@ -1663,6 +1750,7 @@
             level: null,        // the level it runs at, or is being built for
             samples: 0,         // the edge smoothing it was given (the tier's aaSamples)
             due: false,         // look again at what should be on, at the top of the next frame
+            images: null,       // its textures, fetched ahead of its build (see fetchScene3d)
             waiters: [],        // the build's pauses: each ends after the next frame
             failed: null,       // why it is not tried again on this page, or null
             built: 0,           // how far its build has come, 0 to 1 (-1: still waiting to begin)
@@ -2434,15 +2522,13 @@
         // frame it times carries the physics steps a frame at this rate runs (1.2 at 60 steps a
         // second), so a 60 Hz panel's frames carry a little more than the loop's: the margin.
         const DEVICE_PROBE_FPS = 50;
-        // A screen paces the frames it can keep up with, so on a 60 Hz one a tier that fits
-        // times at 16.7 ms of the 20 however lightly it runs; nearer the budget than this, it is
-        // missing refreshes.
+        // A tier that takes more than this much of the budget is kept, but nothing heavier is tried.
         const DEVICE_PROBE_BARELY = 0.95;
         // The tier is the probe's to pick only while nobody else has - never over the URL or the
         // quality buttons - and only on a device's first run, or the reset button's. It climbs:
         // the page opens on Low (see probeTopTier), and each tier that flies its pretty flock
-        // with room to spare is followed by the next, switched to live (see applyQuality) and
-        // timed in turn, up to the platform's default. The climb ends at the first tier that only
+        // with room to spare is followed by the next, switched to live (see applyQuality), its
+        // scene built, and timed in turn, up to PROBE_TOP_QUALITY. The climb ends at the first tier that only
         // just fits (over DEVICE_PROBE_BARELY of the budget), which is kept, or that does not
         // fit, which sends it back to the tier below - nothing heavier is tried after either. It
         // used to start at the platform's default and step down, so every device's first frames
@@ -2458,50 +2544,57 @@
         // what fits DEVICE_PROBE_FPS, never below the governor's own floor (MIN_BIRDS), so the
         // flock grows only that far and the governor takes over from there.
         //
-        // How the probe times a bird count: as the loop flies it, one frame per frame of the page,
-        // offscreen - and without reading each frame back before drawing the next. It used to,
-        // which made every frame wait for the GPU before the CPU started the next one: the two
-        // ran one after the other where the loop overlaps them, plus a round trip to the GPU per
-        // frame. On an Adreno phone that timed High at the pretty flock well over budget while it
-        // held 60 fps in the loop, and the probe stepped it down to Medium or Low. Now only the
-        // end of a window reads a pixel back, which waits for everything drawn before it, so a
-        // window's time per frame is the loop's: its frames as the display paces them, plus any
-        // GPU work still behind them.
-        // A count flies untimed first, for DEVICE_PROBE_WARM_MS and at least one window (read back,
-        // but not timed): shader compiles and first uploads, and on a phone the GPU clocking up
-        // from idle. A tier's first count warms for longer (DEVICE_PROBE_FIRST_WARM_MS): the GPU
-        // idled while its shaders were built. The first in a page's load longer again
-        // (DEVICE_PROBE_COLD_WARM_MS): the device comes to it from idle, with the page still
-        // loading. With 0.3 s there, a phone timed its first load before it had clocked up and
-        // picked Medium, where a reload after clearing its data picked High. (A pause first would
-        // not help: an idle GPU clocks down.) Then it is timed in windows of
-        // DEVICE_PROBE_WINDOW_FRAMES frames - fewer once a window has run
-        // DEVICE_PROBE_WINDOW_MAX_MS, so a device far too slow for the count spends a frame or two
-        // there, not eight - and costs its fastest window. Windows run until one is no more than
-        // 5% faster than the best before it (clocks still rising), between
-        // DEVICE_PROBE_MIN_WINDOWS and DEVICE_PROBE_MAX_WINDOWS, or past the first, until one
-        // comes in at twice the budget or more, where precision is no use. The first alone used
-        // to be enough there; after a step down, the GPU idle while the new tier compiled, a
-        // phone's first window took twice what its next did.
-        const DEVICE_PROBE_COLD_WARM_MS = 1500;
-        const DEVICE_PROBE_FIRST_WARM_MS = 300;
-        const DEVICE_PROBE_WARM_MS = 80;
+        // How the probe times a bird count: with everything the tier draws in place - its 3D scene
+        // built, its textures up, the whole flock flying - and only once its frame time has
+        // settled. Frames are drawn offscreen in windows, one straight after the other, and the
+        // clock is read when the GPU has finished the last (a one-pixel readback): milliseconds a
+        // frame, nothing waiting for the screen, the CPU and the GPU overlapping as they do in the
+        // loop. It is how the speed test times (see startSpeedTest). Up to version 10 the frames
+        // came at the screen's pace, one to a frame of the page, which hid what a light tier
+        // costs; and up to version 2 each was read back, which ran the CPU and the GPU one after the
+        // other and picked tiers below what a phone could fly.
+        // A window is as many frames as take about DEVICE_PROBE_WINDOW_MS, by the window before it,
+        // from 1 (always the first: nobody knows yet how slow the tier is here) to
+        // DEVICE_PROBE_WINDOW_FRAMES.
+        // The first windows are drawn and not counted. A tier's first frames are slow on any device:
+        // drivers finish building shaders at their first draw, a 3D scene paints its stored
+        // pictures over some twelve frames, and a phone's GPU clocks up from idle. So a count
+        // settles for DEVICE_PROBE_SETTLE_FRAMES and DEVICE_PROBE_SETTLE_MS at least
+        // (DEVICE_PROBE_COLD_SETTLE_MS for the first in a page's load, with the page still loading), and then
+        // until the middle one of its last DEVICE_PROBE_STEADY_WINDOWS windows is within
+        // DEVICE_PROBE_STEADY of the one of as many before them, or DEVICE_PROBE_SETTLE_MAX_MS is
+        // up. Version 10 warmed up for 0.3 s and no more: with a few slow frames at the start it
+        // timed the seventh frame, and a phone that runs High at 60 came out at Low.
+        // Then DEVICE_PROBE_WINDOWS windows are timed, and the count costs the middle one.
+        // A count over the budget is not believed the first time: it settles once more, for
+        // DEVICE_PROBE_AGAIN_MS at least, and is timed again, and the lower of the two stands.
+        const DEVICE_PROBE_WINDOW_MS = 100;
         const DEVICE_PROBE_WINDOW_FRAMES = 8;
-        const DEVICE_PROBE_WINDOW_MAX_MS = 250;
-        const DEVICE_PROBE_MIN_WINDOWS = 2;
-        const DEVICE_PROBE_MAX_WINDOWS = 4;
+        const DEVICE_PROBE_WINDOWS = 7;
+        const DEVICE_PROBE_SETTLE_FRAMES = 24;
+        const DEVICE_PROBE_SETTLE_MS = 600;
+        const DEVICE_PROBE_COLD_SETTLE_MS = 1500;
+        const DEVICE_PROBE_AGAIN_MS = 1500;
+        const DEVICE_PROBE_SETTLE_MAX_MS = 5000;
+        const DEVICE_PROBE_STEADY_WINDOWS = 4;
+        const DEVICE_PROBE_STEADY = 0.08;
         // The wallpaper's probe sizes the flock for two thirds of the device, a third left to what
-        // it is the wallpaper of - a site's page, a home screen. Timing one frame of a flock
-        // cannot tell whether it fits in two thirds of a frame: frames come at the screen's pace
-        // however little each costs, so a flock that takes a third of one times as a whole one.
-        // So its frames draw the flock WALLPAPER_PROBE_LOAD times over - 1.5 is once and twice by
-        // turns - at the frame rate the wallpaper draws at (probeFpsFor), warm-up and all, and the
-        // flock fits if those frames still keep that rate: one drawing of it then costs two thirds
-        // of a frame at most. It used to draw it twice, and to rest after each window and draw
-        // only every other frame of its warm-up, to leave the page around it more of the GPU; but
-        // a phone's GPU clocks down whenever it rests, and timed so, an Adreno 740 phone (High on
-        // the page) came out at Low, its windows slowing as they went.
+        // it is the wallpaper of - a site's page, a home screen: a frame counts for
+        // WALLPAPER_PROBE_LOAD times what it took, at the frame rate the wallpaper draws at
+        // (probeFpsFor). It does not rest between windows to leave the page around it more of the
+        // GPU: a phone's GPU clocks down whenever it rests, and timed so, an Adreno 740 phone (High
+        // on the page) came out at Low, its windows slowing as they went.
         const WALLPAPER_PROBE_LOAD = 1.5;
+        // A phone cannot keep up what it does cold. On an Adreno 740 phone, High and Ultra ran 1.6
+        // times slower once the GPU had been busy for about 14 seconds, and stayed there (?debug's
+        // speed test, twice); Medium did not. The probe is over long before that, so on a phone
+        // a frame of these two tiers counts for that much more than it took. A tier
+        // that holds DEVICE_PROBE_FPS so still holds it once the phone is warm.
+        const PHONE_HEAT_LOAD = 1.6;
+        function probeLoadFor(tier) {
+            if (WALLPAPER_MODE) return WALLPAPER_PROBE_LOAD;
+            return isMobile && (tier === 'high' || tier === 'ultra') ? PHONE_HEAT_LOAD : 1;
+        }
         const PROBE_SCREEN_FRAMES = 10;     // idle frames timed first, for the screen's rate (the wallpaper's probe)
         let probeScreenFps = 0;             // the screen's frame rate (see runDeviceProbe), 0 until timed
         // A flock that only just keeps up with the screen times at about a frame a frame, over or
@@ -2518,8 +2611,7 @@
             const screenFps = probeScreenFps || 60;
             return Math.min(wallpaperDrawFps(tier, screenFps), screenFps * PROBE_SCREEN_PACE);
         }
-        // What one frame of the probe's may cost on tier `tier`: a frame at that rate. In the
-        // wallpaper each of its frames draws the flock WALLPAPER_PROBE_LOAD times.
+        // What one frame may cost on tier `tier`, its load counted in (probeLoadFor): a frame at that rate.
         function probeBudgetMs(tier) {
             return 1000 / probeFpsFor(tier);
         }
@@ -2533,6 +2625,27 @@
         // STARTUP_STEPS), and gone before the first bird. Its fades, in and out, match the 0.4 s
         // of the rest of the UI.
         const LOADING_FADE_MS = 400;
+        // Behind the bar the new picture is made ready to the last frame, and only then shown. What is
+        // on screen stays there, held (see holdPicture), while the real frames are drawn under
+        // it, the first of which are by far the longest of all: a 3D scene's took 1.4 s in a test
+        // where the later ones took 0.05, and the crossfade, which began on that frame, was over
+        // before the next. They are drawn until SETTLE_STEADY in a row have come in time - within
+        // SETTLE_OK_MS, or half as much again as the fastest - or for SETTLE_MAX_MS past the first two. Then the bar
+        // runs out, and as it fades the held picture fades out over the new one, in SCENE_FADE_MS.
+        const SCENE_FADE_MS = 1200;
+        // At least SETTLE_MIN_FRAMES of them: the Kinderdijk scene stores a picture of what never moves
+        // once it has stood still for six frames, in six strips (its core/still.js), and the first
+        // strip is a long frame too.
+        const SETTLE_MIN_FRAMES = 16;
+        const SETTLE_STEADY = 4;
+        const SETTLE_OK_MS = 40;
+        const SETTLE_MAX_MS = 3000;
+        // A switch of scene or tier on the running page is made the same way (see beginSwap). The
+        // old picture comes to rest over SWAP_REST_MS before it is held, and the flock picks up
+        // speed again over SWAP_RESUME_MS as the new one fades in.
+        const SWAP_REST_MS = 400;
+        const SWAP_RESUME_MS = 900;
+        const SWAP_FETCH_MS = 15000;        // a scene's files are waited for this long before its build starts without them
         const LOADING_FILL_MS = 200;        // the fill's step for a probe frame, and to the end
         // A step's stretch of the bar fills over this from the frame before it: soon enough to
         // keep up with a fast device, whose steps take a frame each, and slow enough to be still
@@ -2541,16 +2654,16 @@
         // Where the bar stands as the start goes. The CSS's creep while the scripts download stops
         // short of LOADING_INIT, which init() fills; the steps fill on to LOADING_WARM_TO, or with
         // the device probe to run, to LOADING_WARM_TO_PROBE. The probe's length is not known up
-        // front - about 2 s in a page's load where the first tier fits, under 1 s in a
-        // recalibration, and a second or more for each step to another tier - so the bar closes on
+        // front - a second or two for each tier it times, and as long again for one that does not
+        // fit, besides building its scene - so the bar closes on
         // LOADING_PROBE_TO as it goes, all but 1/e of what is left in each LOADING_PROBE_MS. (A
-        // share of what was left a frame, as it was, ran out in the cold count's warm-up alone.)
+        // share of what was left a frame, as it was, ran out while the first count settled.)
         // The go-live runs the bar out to the end.
         const LOADING_INIT = 0.2;
         const LOADING_WARM_TO = 0.9;
         const LOADING_WARM_TO_PROBE = 0.55;
         const LOADING_PROBE_TO = 0.95;
-        const LOADING_PROBE_MS = 1200;
+        const LOADING_PROBE_MS = 3000;
 
 
         // == Bird Properties == //
@@ -5355,6 +5468,47 @@
                     if (promo) promo.style.display = 'none';
                 }
 
+                // --- The panel's two tabs: "About" and "How it works" ---
+                const infoBody = document.getElementById('info-modal-body');
+                const infoTabs = ['about', 'how'].map((name) => ({
+                    name,
+                    tab: document.getElementById('info-tab-' + name),
+                    panel: document.getElementById('info-panel-' + name),
+                }));
+                const showInfoTab = (name) => {
+                    for (const t of infoTabs) {
+                        const on = t.name === name;
+                        t.tab.setAttribute('aria-selected', String(on));
+                        t.tab.tabIndex = on ? 0 : -1;
+                        t.panel.hidden = !on;
+                    }
+                    infoModal.classList.toggle('reading', name === 'how');
+                    infoBody.scrollTop = 0;
+                };
+                infoTabs.forEach((t, i) => {
+                    t.tab.addEventListener('click', () => showInfoTab(t.name));
+                    t.tab.addEventListener('keydown', (event) => {
+                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                        const other = infoTabs[1 - i];
+                        showInfoTab(other.name);
+                        other.tab.focus();
+                    });
+                });
+                const aboutLink = document.getElementById('about-link');
+                if (aboutLink) aboutLink.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    showInfoTab('how');
+                    infoTabs[1].tab.focus({ preventScroll: true });
+                });
+                // The app carries no copy of the website's About page, so its link opens the
+                // site in the phone's browser.
+                const aboutPageLink = document.getElementById('about-page-link');
+                if (aboutPageLink && window.ReactNativeWebView) {
+                    aboutPageLink.href = 'https://starlingsart.com/about';
+                    aboutPageLink.target = '_blank';
+                }
+                let openInfo, closeInfo;    // set below, per platform
+
                 // --- Secret mode: press and hold the info icon ---
                 // A long-press (SECRET_LONGPRESS_MS) toggles the mode; the click that the
                 // release still fires is swallowed in the capture phase so the tap/hover
@@ -5401,13 +5555,18 @@
 
                     const openModal = (event) => {
                         event.stopPropagation();
-                        infoModal.style.display = 'flex';
-                        if (infoBackdrop) infoBackdrop.style.display = 'block';
+                        openInfo();
                     };
                     const closeModal = () => {
                         infoModal.style.display = 'none';
                         if (infoBackdrop) infoBackdrop.style.display = 'none';
                     };
+
+                    openInfo = () => {
+                        infoModal.style.display = 'flex';
+                        if (infoBackdrop) infoBackdrop.style.display = 'block';
+                    };
+                    closeInfo = closeModal;
 
                     infoToggle.addEventListener('click', openModal);
                     if (infoClose) infoClose.addEventListener('click', (event) => {
@@ -5425,7 +5584,9 @@
                     });
                 } else {
                     // Desktop popup just above the icon: fades in on hover, out when the
-                    // pointer leaves both the icon and the modal.
+                    // pointer leaves both the icon and the modal. "How it works" is a long read,
+                    // so while that tab is open the popup stays until it is closed, by its button,
+                    // a click outside it or Escape.
                     infoModal.classList.add('desktop');
                     let modalHideTimer = null;
 
@@ -5438,6 +5599,7 @@
                         requestAnimationFrame(() => { infoModal.style.opacity = '1'; });
                     };
                     const scheduleHide = () => {
+                        if (infoModal.classList.contains('reading')) return;
                         if (modalHideTimer) clearTimeout(modalHideTimer);
                         modalHideTimer = setTimeout(() => {
                             infoModal.style.opacity = '0';
@@ -5456,25 +5618,45 @@
                     });
                     infoModal.addEventListener('mouseleave', scheduleHide);
                     // The close button dismisses the popup immediately (fades out).
-                    if (infoClose) infoClose.addEventListener('click', () => {
+                    const hideModal = () => {
                         if (modalHideTimer) clearTimeout(modalHideTimer);
                         infoModal.style.opacity = '0';
                         modalHideTimer = setTimeout(() => {
                             infoModal.style.display = 'none';
+                            showInfoTab('about');   // the next hover starts at the short text again
                             modalHideTimer = null;
                         }, 400);
+                    };
+                    if (infoClose) infoClose.addEventListener('click', hideModal);
+                    document.addEventListener('pointerdown', (event) => {
+                        if (infoModal.classList.contains('reading') &&
+                            infoModal.style.display === 'flex' &&
+                            !infoModal.contains(event.target) &&
+                            !infoToggle.contains(event.target)) hideModal();
                     });
+                    openInfo = showModal;
+                    closeInfo = hideModal;
+                }
+
+                document.addEventListener('keydown', (event) => {
+                    if (event.key === 'Escape' && infoModal.style.display === 'flex') closeInfo();
+                });
+
+                // starlingsart.com/#about opens the long text in the panel; /about is a page of
+                // its own on the website.
+                if (location.hash === '#about') {
+                    showInfoTab('how');
+                    openInfo();
                 }
             }
 
-            // --- The long-form dialogs: "How does this simulation work?" (About) and Privacy Policy ---
-            // Two large centered dialogs that behave identically: each is opened from its link in the
-            // info modal, and automatically when the page is reached at its own path (/about,
-            // /privacy) or matching hash. Because the simulation HTML is served directly as the site
-            // root, the URL can be read straight from location and reflected with the History API for
-            // shareable deep links. Each dialog's elements follow one id convention — <name>-modal,
-            // -backdrop, -close, -modal-body and <name>-link — so adding another is one line here.
-            const docModals = ['about', 'privacy'].map((name) => {
+            // --- The long-form dialogs: the Privacy Policy ---
+            // Opened from its link in the info modal, and by its path or hash (#privacy). The app
+            // only: the website has the policy as a page of its own, so there the dialog is not in
+            // the document (see scripts/build-web.js), the list below is empty and the link is an
+            // ordinary one. A dialog's elements follow one id convention — <name>-modal, -backdrop,
+            // -close, -modal-body and <name>-link — so adding another is one line here.
+            const docModals = ['privacy'].map((name) => {
                 const modal = document.getElementById(name + '-modal');
                 if (!modal) return null;
                 const backdrop = document.getElementById(name + '-backdrop');
@@ -5485,7 +5667,7 @@
                     modal.style.display = 'flex';
                     if (backdrop) backdrop.style.display = 'block';
                     if (body) body.scrollTop = 0;
-                    // Reflect the deep link so the open modal is shareable as /about or /privacy.
+                    // Reflect the deep link so the open modal is shareable as /privacy.
                     // Guarded: history/pathname are meaningless when the file is loaded via file://
                     // in the native app, so any failure is ignored and the modal still works.
                     if (updateUrl) {
@@ -5750,8 +5932,8 @@
                 debugCopy.addEventListener('click', async () => {
                     try { refreshFlockHealth(performance.now()); } catch (e) { /* the rows as they stand */ }
                     refreshDebugAbout();
-                    // (The speed test's report keeps its lines.)
-                    const line = (el) => !el ? '' : el.querySelector('#val-speedtest')
+                    // (The speed test's report and the calibration's keep their lines.)
+                    const line = (el) => !el ? '' : el.querySelector('#val-speedtest, #val-calibration')
                         ? el.textContent.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
                         : el.textContent.replace(/\s+/g, ' ').trim();
                     const text = Array.from(debugPanel.children).slice(1).map(line)
@@ -10420,16 +10602,18 @@ ${DEBUG_DISTRACT ? `
         }
 
         // Another scene, from the scene list or the debug remote, put in place on the running
-        // page: the flock flies on. The choice is kept for this device; an address naming a
+        // page. The choice is kept for this device; an address naming a
         // scene is changed to it (it would win at the next load), and where nothing can be kept,
-        // the address carries it. The old scene stays up while the new photo downloads and
-        // decodes; then the frame on screen is held, to fade out over the new scene (see
-        // captureQualityFade), and the new scene's photo, water, masks and light go in at once.
+        // the address carries it. The loading bar comes up at once, and the old scene flies on
+        // while the new one's files download: its photo, and where this tier draws it in 3D its
+        // script and textures. Then everything that takes the GPU's time is done behind the old
+        // picture, held still, and the new scene fades in over it once it runs smoothly (see
+        // beginSwap): its photo, water, masks and light, and its 3D backdrop.
         // Only the water's blur is compiled, so the water reflection is rebuilt when the two
         // scenes' blurs differ. A newer pick overtakes one still loading; picking the scene in
         // force cancels it. Not in the wallpaper or on TV, nor while the start runs; false when
         // nothing happens.
-        let sceneSwitchTo = null;               // the scene whose photo is loading for a switch
+        let sceneSwitchTo = null;               // the scene whose files are loading for a switch
         function switchScene(id) {
             if (!SCENE_UI || startup || !Object.prototype.hasOwnProperty.call(SCENES, id)) return false;
             if (id === (sceneSwitchTo || SCENE_ID)) return false;
@@ -10444,26 +10628,47 @@ ${DEBUG_DISTRACT ? `
             if (id === SCENE_ID) {                  // back to the scene in force: drop the pending one
                 sceneSwitchTo = null;
                 refreshSceneUI();
+                dropIdleLoading();
                 return true;
             }
             sceneSwitchTo = id;
             refreshSceneUI();
-            decodePhoto(SCENES[id].photo).then((photo) => {
-                if (sceneSwitchTo === id) putSceneInPlace(id, photo);
-                else if (photo.image.close) photo.image.close();    // overtaken: an unused bitmap
+            showLoading();
+            setLoadingFill(LOADING_INIT, 4 * LOADING_STEP_MS);
+            Promise.all([decodePhoto(SCENES[id].photo), fetchScene3d(id)]).then(([photo, images]) => {
+                const drop = () => { if (photo.image.close) photo.image.close(); };     // overtaken: an unused bitmap
+                if (sceneSwitchTo !== id) { drop(); return; }
+                beginSwap(() => {
+                    if (sceneSwitchTo !== id) { drop(); return; }
+                    putSceneInPlace(id, photo);
+                    scene3d.images = images;        // in the browser's memory until the scene is built from them
+                });
             }, () => {
                 if (sceneSwitchTo !== id) return;
                 sceneSwitchTo = null;               // no photo, no switch: the old scene stays
                 refreshSceneUI();
+                dropIdleLoading();
             });
             return true;
+        }
+
+        // The 3D backdrop's script and textures for scene `id`, where the running tier draws one,
+        // fetched ahead of its build. Never fails, and takes SWAP_FETCH_MS at most: what is missing
+        // then is the build's to wait for, or to go without.
+        function fetchScene3d(id) {
+            const def = SCENES[id].scene3d;
+            if (!def || !tierDraws3d(QUALITY)) return Promise.resolve(null);
+            const fetched = loadScene3dScript(def)
+                .then((lib) => typeof lib.preload === 'function' ? lib.preload(def.textures) : null)
+                .catch(() => null);
+            return Promise.race([fetched, new Promise((resolve) => setTimeout(resolve, SWAP_FETCH_MS, null))]);
         }
 
         function putSceneInPlace(id, photo) {
             sceneSwitchTo = null;
             const tex = scene && scene.background;
             const was = SCENE;
-            captureQualityFade();                   // the old scene's last frame, to fade out
+            if (!pictureHeld) captureQualityFade();     // the old scene's last frame, to fade out
             SCENE_ID = id;
             SCENE = SCENES[id];
             SCENE_SOURCE = 'user';
@@ -10485,8 +10690,8 @@ ${DEBUG_DISTRACT ? `
                 SCENE.water.width !== was.water.width || SCENE.water.length !== was.water.length,
                 SCENE.reflection.blurH !== was.reflection.blurH || SCENE.reflection.blurV !== was.reflection.blurV,
                 0);
-            // The old scene's 3D backdrop goes with it (its last frame is in the fade), and the
-            // new scene's is built behind its photo where it has one.
+            // The old scene's 3D backdrop goes with it (its last frame is the held picture), and
+            // the new scene's is built behind that where it has one.
             syncScene3d();
             // The page under the canvas, and what it shows while the canvas is gone (see #backdrop).
             document.documentElement.setAttribute('data-scene', id);
@@ -11025,6 +11230,10 @@ ${DEBUG_DISTRACT ? `
                 deviceProbeState = null;
                 deviceProbePending = false;
                 backdropUploaded = false;
+                swap = settling = null;
+                motionPace = 1;
+                pictureHeld = sceneFadesIn = false;
+                qualityFadeStart = -1;
                 // And the shaders built ahead with it (see stepTierWarm and stepPrebuild): all
                 // again, after the restore.
                 tierWarmJob = null;
@@ -11814,6 +12023,8 @@ ${DEBUG_DISTRACT ? `
                                              switching: qualitySwitch ? qualitySwitch.tier : null,
                                              precompiling: !!(qualitySwitch && qualitySwitch.precompile),
                                              fading: qualityFadeStart >= 0,
+                                             // The picture held while a scene or tier is made ready (see beginSwap).
+                                             held: pictureHeld, swap: swap ? swap.phase : null,
                                              // The other tiers' flight shaders (see stepTierWarm):
                                              // one compiling in the background, and how many seen to.
                                              buildingAhead: !!tierWarmJob, builtAhead: tierWarmed.size }; },
@@ -12493,6 +12704,21 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms.uDistractRow.value = distractStateRow;
         }
 
+        // Its vertices, 1.2 MB of them, on the GPU ahead of the first distraction, which comes
+        // within the first second of a flock's flight: two points drawn, of a bird nobody marked.
+        function warmDistractBuffer() {
+            if (!distractLocTarget || distractLocTarget.warmed) return false;
+            distractLocTarget.warmed = true;
+            const prevTarget = renderer.getRenderTarget();
+            distractLocPoints.geometry.setDrawRange(0, 2);
+            renderer.setRenderTarget(distractLocTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            renderer.render(distractLocScene, camera);
+            renderer.setRenderTarget(prevTarget);
+            return true;
+        }
+
         // --- DEBUG_DISTRACT markers: one downward triangle per slot, over the bird it marks ----
         function distractEnsureMarkers() {
             if (!DEBUG_DISTRACT || distractMarkers || !renderer || !gpuInitialized || !birdMesh) return;
@@ -12879,10 +13105,10 @@ ${DEBUG_DISTRACT ? `
         // with the scene, the tier, the flock and the speed it is flying - what the app hands its live
         // wallpaper - and the secret if it is out, so neither a probe nor the screen's pretty
         // flock changes them; then whatever else the address carries (?timescale=, ?blur=, ...),
-        // less what only the app's own wrappers pass. At the site's root, not a dialog's deep link
-        // (/about, /privacy), which would open the dialog over the wallpaper.
+        // less what only the app's own wrappers pass. At the site's root, not the Privacy
+        // dialog's deep link (/privacy), which would open the dialog over the wallpaper.
         function wallpaperLink() {
-            const url = new URL(location.origin + location.pathname.replace(/\/(about|privacy)\/?$/, '/'));
+            const url = new URL(location.origin + location.pathname.replace(/\/privacy\/?$/, '/'));
             const p = url.searchParams;
             p.set('wallpaper', '1');
             p.set('scene', SCENE_ID);   // a wallpaper does not see the scene picked in the settings
@@ -13263,7 +13489,7 @@ ${DEBUG_DISTRACT ? `
             const run = speedTestRun;
             if (run.phase === 'wait') {
                 const live = gpuInitialized && birdMesh && !startup && !qualitySwitch && now >= birdFadeInAfter &&
-                    smoothActiveBoids >= 1 && startRevealCount === 0 &&
+                    !swap && !sceneSwitchTo && smoothActiveBoids >= 1 && startRevealCount === 0 &&
                     scene3d.state !== 'loading' && now >= scene3d.settleUntil && !profileRunning;
                 const grown = !window.isMovingState || now - run.asked > SPEED_TEST_WAIT_MS;
                 if (!(live && grown)) return false;
@@ -13574,6 +13800,8 @@ ${DEBUG_DISTRACT ? `
                     birdFadeInAfter = now + goLiveFadeMs;
                     goLiveFadeMs = -1;
                 }
+                // A switch of scene or tier being made ready behind the picture it held (see beginSwap).
+                if (swap && stepSwap(now)) return;
                 // A speed test has the frames to itself once it starts measuring (see speedTestTick).
                 if (speedTestRun && speedTestTick(now)) return;
                 // The 3D backdrop: what should be on is looked at again where something has
@@ -13582,7 +13810,8 @@ ${DEBUG_DISTRACT ? `
                 if (scene3d.due) syncScene3d();
                 if (scene3d.state === 'loading' || now < scene3d.settleUntil) tierWarmBusyAt = now;
                 // The other tiers' flight shaders, built in the background (see stepTierWarm).
-                if (TIER_WARM && gpuInitialized && !qualitySwitch && !isMeasuringFPS &&
+                if (TIER_WARM && gpuInitialized && !qualitySwitch && !swap && !sceneSwitchTo && !isMeasuringFPS &&
+                    now - gpuLiveAt > TIER_WARM_AFTER_MS &&
                     !(gpuLoss && (gpuLoss.noWarm || gpuLoss.n > 0))) stepTierWarm(now);
                 // A flock that has flown this long ends a run of lost contexts (see gpuLoss).
                 if (gpuLoss && gpuLoss.n > 0 && now - gpuLiveAt > GPU_LOSS_STABLE_MS) {
@@ -13591,7 +13820,7 @@ ${DEBUG_DISTRACT ? `
                     try { sessionStorage.removeItem(GPU_LOSS_RETRY_KEY); } catch (e) { /* none kept */ }
                 }
 
-                physicsAccumulator += frameDelta;
+                physicsAccumulator += frameDelta * motionPace;
 
                 let didCompute = false;
                 while (physicsAccumulator >= PHYSICS_STEP) {
@@ -13910,9 +14139,9 @@ ${DEBUG_DISTRACT ? `
                 // while it waits to fly (see the compute gate above) - it is not moving.
                 const flying = smoothActiveBoids > 0 && now >= birdFadeInAfter && !speedPaused;
                 const lead = flying ? Math.max(-PHYSICS_STEP, Math.min(PHYSICS_STEP,
-                                                  physicsAccumulator + frameTs - now)) : 0;
+                                                  physicsAccumulator + (frameTs - now) * motionPace)) : 0;
                 renderFrame(now, frameDelta, null, lead * TIME_SCALE / (1000 / 60));
-                if (hostToTell && smoothActiveBoids > 0 && now >= birdFadeInAfter) tellHostLive(frameDelta);
+                if (hostToTell && smoothActiveBoids > 0 && now >= birdFadeInAfter && qualityFadeStart < 0) tellHostLive(frameDelta);
                 // A quality switch's crossfade: the old tier's last frame, fading out over this one.
                 if (qualityFadeStart >= 0) drawQualityFade();
                 // A restart (the page hidden for hours - see resetSimulationState) goes live on the
@@ -14090,7 +14319,7 @@ ${DEBUG_DISTRACT ? `
                 // reflection, main scene). It has to run after the sort - which permutes
                 // texels - so the pose lands on the same texel the mesh will read it from.
                 // Capped per frame so a tab that was hidden resumes mid-beat instead of skipping ahead.
-                if (!speedPaused) birdClock += Math.min(now - birdClockLastMs, 100) * 0.0005 * TIME_SCALE;
+                if (!speedPaused) birdClock += Math.max(0, Math.min(now - birdClockLastMs, 100)) * motionPace * 0.0005 * TIME_SCALE;
                 birdClockLastMs = now;
                 const birdTime = birdClock;
                 if (!speedOff.pose) runBirdPosePass(posRT.texture, velRT.texture, birdTime);
@@ -14326,6 +14555,7 @@ ${DEBUG_DISTRACT ? `
             // picture, and that is what reaches the screen (see finishScene3dFrame).
             if (!(in3d && finishScene3dFrame(finalTarget))) renderer.render(quadScene, quadCamera);
             lastFrameOnScreen = finalTarget === null;   // what a crossfade can capture (captureQualityFade)
+            if (finalTarget === null && pictureHeld) drawQualityFade();     // under the held picture (see holdPicture)
         }
 
         // --- The 3D backdrop -------------------------------------------------------------------
@@ -14369,8 +14599,8 @@ ${DEBUG_DISTRACT ? `
         // 'scene3d'); where the device probe climbs to such a tier, it is built there, before
         // that tier is timed (runDeviceProbe). Either way the probe's frames draw it, so the
         // tier and the flock the probe settles on are what this device flies WITH the scene.
-        // A later switch of tier or scene builds it between frames and fades it in over the
-        // photo (captureQualityFade). A wallpaper has it too, the phone's and one inside another
+        // A later switch of tier or scene builds it behind the old picture, held still under the
+        // loading bar, and fades it in once it runs smoothly (see beginSwap). A wallpaper has it too, the phone's and one inside another
         // site's page alike: on the tier in its address, or the one its own probe settles on.
         // The photo simply stays where the 3D scene cannot be: on TV (unless the address asks
         // for it with ?scene3d=), without WebGL 2, where its files are missing (the iOS app
@@ -14396,6 +14626,11 @@ ${DEBUG_DISTRACT ? `
 
         // The level the 3D backdrop should run at now, or null for the photo: the tier's.
         function scene3dLevelWanted() { return renderer ? scene3dLevelOfTier() : null; }
+        // Whether tier `tier` draws a scene in 3D at all, where the scene has it.
+        function tierDraws3d(tier) {
+            if (!QUALITY_MODES[tier].scene3d || SCENE3D_PARAM === '0' || SCENE3D_PARAM === 'off') return false;
+            return (SCENE3D_FORCED || !IS_TV) && !(gpuLoss && gpuLoss.n > 0);
+        }
         function scene3dLevelOfTier() {
             if (!SCENE.scene3d || !Q.scene3d) return null;
             if (SCENE3D_PARAM === '0' || SCENE3D_PARAM === 'off' || scene3d.failed) return null;
@@ -14546,7 +14781,7 @@ ${DEBUG_DISTRACT ? `
             // In flight, not while the governor still reads the screen's rate off the empty sky
             // (three seconds; twice that is waited for at most).
             const asked = performance.now();
-            const clear = () => (!mine() || startup || !isMeasuringFPS || performance.now() - asked > 6000)
+            const clear = () => (!mine() || startup || pictureHeld || !isMeasuringFPS || performance.now() - asked > 6000)
                 ? Promise.resolve() : nextFrame().then(clear);
             loadScene3dScript(def).then((lib) => clear().then(() => lib)).then((lib) => {
                 if (!mine()) return null;
@@ -14572,9 +14807,16 @@ ${DEBUG_DISTRACT ? `
                 return photoUp();
             }).then((api) => {
                 if (!api) return;
-                if (!mine()) { api.dispose(); return; }
-                scene3d.abort = null;
-                putScene3dOn(api);
+                scene3d.images = null;
+                const put = () => {
+                    if (!mine()) { api.dispose(); return; }
+                    scene3d.abort = null;
+                    putScene3dOn(api);
+                };
+                // In a start or a switch, behind its held picture. One that came too late for either
+                // holds the picture for itself (see beginSwap).
+                if (startup || pictureHeld || !mine()) put();
+                else beginSwap(put);
             }).catch((e) => {
                 if (!mine()) return;            // called off: the photo is what shows already
                 scene3d.abort = null;
@@ -14596,10 +14838,10 @@ ${DEBUG_DISTRACT ? `
             for (const resolve of waiters) resolve();
         }
 
-        // The built scene takes the photo's place, under a fade from the photo's last frame: in
-        // a start that is the frame under the loading bar, and the fade plays as the bar goes.
+        // The built scene takes the photo's place, behind the held picture, which fades out once
+        // the scene runs smoothly (see stepSettle).
         function putScene3dOn(api) {
-            captureQualityFade();
+            if (!pictureHeld) captureQualityFade();
             scene3d.api = api;
             scene3d.state = 'on';
             scene3d.lastFrameAt = 0;
@@ -14668,13 +14910,10 @@ ${DEBUG_DISTRACT ? `
         //      scene finishes the picture: its glare, tone curve, vignette and grain run once,
         //      over both (api.finish). That picture goes to the screen (uScene3d 2).
         // The flock's stage has a place in the scene: so many meters of the scene to a unit of
-        // the flock's space (the scene's `meters` in SCENES), along the camera's own rays, so a
-        // bird is in front of what lies farther along its ray and behind what lies nearer. At
-        // Kinderdijk's 1.5 the flock flies from 130 m out to over a kilometer: always behind
-        // the near mill (100 m), and in among the four mills behind it (230 to 785 m). A larger
-        // number moves the flock away, behind more of the scene; it changes nothing about
-        // how large or where on the screen a bird is. The scene's camera is the camera: where
-        // it is moved (the scene's settings panel), the page's follows it (followScene3dCamera).
+        // the flock's space (scene3dMeters), along the camera's own rays, so a bird is in front
+        // of what lies farther along its ray and behind what lies nearer. The scene's camera is
+        // the camera: where it is moved (the scene's settings panel), the page's follows it
+        // (followScene3dCamera).
         // How fast the scene's time runs against the wall clock: the flock's own dial (see
         // SIMULATION TIME SCALE). 1 at the speed setting's 1.0x - the scene as it was built, in
         // real time - less on the slower settings, 0 while the flock is paused, and with
@@ -14683,9 +14922,29 @@ ${DEBUG_DISTRACT ? `
             return speedPaused ? 0 : TIME_SCALE / TIME_SCALE_DEFAULT;
         }
 
+        // How much of that it runs at now. Behind a held picture it all but stands still, so that it
+        // fades in as it was built, its sails and clouds where the photo has them; it does move,
+        // since a scene standing still leaves out work that the frames being made ready, or
+        // timed by the device probe, are there to do. From there it gets going as it fades in.
+        const SCENE3D_HELD_PACE = 0.02;
+        function scene3dPace() {
+            if (pictureHeld) return SCENE3D_HELD_PACE;
+            return sceneFadesIn ? Math.min(motionPace, 1 - qualityFadeMaterial.blendAlpha) : motionPace;
+        }
+
+        // Meters of the scene to a unit of the flock's space, along the view: as many as make a
+        // bird as large as a real starling beside the mills. A bird is as large on the screen
+        // as the flight has it, whatever this is; what it sets is how far away the bird is, and
+        // so how large it must be to look like that. The scene's lens is longer than the page's
+        // 90 degrees, and across the view a unit is that much shorter than along it (see
+        // followScene3dCamera): so the wingspan in units times the two lenses' ratio. The drawn
+        // wingspan shrinks as the flock grows, and the flock then moves off to match. At the
+        // flock a screen starts with it is 0.18 (0.24 on an ultrawide, whose picture is cropped
+        // closer), and Kinderdijk's birds are some 35 to 170 m away (50 to 220): on both sides
+        // of the near mill (100 m), and in front of the others (225 m on).
         function scene3dMeters() {
-            const m = SCENE.scene3d && SCENE.scene3d.meters;
-            return m > 0 ? m : 1.5;
+            const pageLens = 1 / Math.tan(camera.fov * Math.PI / 360);      // as projectionMatrix has it, before a zoom of the scene's
+            return REAL_STARLING_WINGSPAN_M / wingspanUnits() * scene3d.api.lens.y / pageLens;
         }
 
         // Step 1. false: the scene failed and was dropped, and this frame is the photo's.
@@ -14703,7 +14962,7 @@ ${DEBUG_DISTRACT ? `
                 // stop with the birds. A frame is never more than a tenth of a second of it.
                 const real = scene3d.lastFrameAt ? Math.min(0.1, Math.max(0, (now - scene3d.lastFrameAt) / 1000)) : 0;
                 scene3d.lastFrameAt = now;
-                api.world(real * scene3dClockRate());
+                api.world(real * scene3dClockRate() * scene3dPace());
                 const light = api.hdr.texture, depth = api.depth.texture;
                 if (!light || !depth) throw new Error('the scene gave no picture to draw into');
                 scene3d.base = light;
@@ -14904,9 +15163,14 @@ ${DEBUG_DISTRACT ? `
         // The one thing a switch cannot change is MOTION_BLUR, which is compiled into the bird
         // shaders; MOTION_BLUR_COMPILED keeps it in for every tier that might need it.
         const QUALITY_FADE_MS = 600;            // the crossfade, old tier's frame to the new tier
+        const QUALITY_FADE_STEP_MS = 50;        // the most one frame moves it on, however late that frame comes
         const QUALITY_PRECOMPILE_MAX_MS = 10000; // a safety valve: past this, stop waiting and compile at the commit
         let qualitySwitch = null;               // { tier, fade, precompile } until the commit
         let qualityFadeStart = -1;              // < 0 none; 0 armed (starts on the next frame drawn)
+        let qualityFadeDelay = 0, qualityFadeMs = QUALITY_FADE_MS;  // the one in force: its wait, and its length
+        let qualityFadeClock = 0, qualityFadeLast = 0;              // how far it has come, in ms, and its last frame
+        let sceneFadesIn = false;               // the fade running is a held picture's (see releasePicture)
+        let pictureHeld = false;                // the kept frame stays, whole, over whatever is drawn (see holdPicture)
         let qualityFadeTarget = null, qualityFadeMaterial = null;
         let lastFrameOnScreen = false;          // the last renderFrame went to the screen (not the probe's target)
         let compileScratch = null;              // 1x1, for compiling GPGPU programs (see compileQualityPrograms)
@@ -15102,6 +15366,7 @@ ${DEBUG_DISTRACT ? `
         // drawing - a Google TV Streamer lost its context about when the first of these began.
         // Nor on a device that has lost a context to one (see gpuLoss).
         const TIER_WARM = QUALITY_UI && !IS_TV;
+        const TIER_WARM_AFTER_MS = 10000;   // not while the flock is still coming in: a phone's compiler threads take CPU from it
         const TIER_WARM_MAX_MS = 30000;     // a compile not done by then is given up on (a switch gives up at 10 s)
         let tierWarmJob = null;             // the compile in flight, or null
         let tierWarmPending = null;         // the tiers still to look at; null until the first look
@@ -15144,18 +15409,23 @@ ${DEBUG_DISTRACT ? `
                     tierWarmed.add(tierWarmJob.src);
                 } else endShaderPrecompile(qualitySwitch.precompile);
             }
-            qualitySwitch = tier === QUALITY ? null : { tier, fade: true };
+            qualitySwitch = tier === QUALITY ? null : { tier };
             refreshQualityUI();
+            // A tier that has the scene to build takes long enough for the loading bar.
+            if (qualitySwitch && SCENE.scene3d && scene3d.state !== 'on' && !scene3d.failed && tierDraws3d(tier)) {
+                showLoading();
+                setLoadingFill(LOADING_INIT, 4 * LOADING_STEP_MS);
+            } else dropIdleLoading();
             return true;
         }
 
         // Moves a waiting switch on, at the top of a frame. First the new velocity shader's
         // background compile (see startShaderPrecompile), frame by frame with the old tier still
-        // flying; then the commit: the last frame kept for the crossfade, the tier applied, and
-        // the frame clock put back - the switch's frame can be long, and neither the physics nor
-        // the frame-rate governor should take it for the new tier's pace.
+        // flying; then the commit, behind the picture held on screen (see beginSwap): the tier's
+        // first frames are long ones, and its 3D backdrop may have to be built.
         function stepQualitySwitch() {
             const req = qualitySwitch;
+            if (req.ready) return;          // it has been handed over
             if (req.precompile === undefined) {
                 // The background is compiling this very shader (see stepTierWarm): take it over
                 // where it has got to rather than start it again.
@@ -15169,35 +15439,132 @@ ${DEBUG_DISTRACT ? `
             }
             if (req.precompile && !shaderPrecompileDone(req.precompile) &&
                 performance.now() - req.precompile.t0 < QUALITY_PRECOMPILE_MAX_MS) return;
-            qualitySwitch = null;
-            if (req.precompile) endShaderPrecompile(req.precompile);
-            if (req.fade) captureQualityFade();
-            applyQuality(req.tier);
-            lastFrameTime = performance.now();
-            markFrameAsOutlier();
+            req.ready = true;
+            beginSwap(() => {
+                if (qualitySwitch !== req) return;      // overtaken, or called off
+                qualitySwitch = null;
+                if (req.precompile) endShaderPrecompile(req.precompile);
+                applyQuality(req.tier);
+            });
+        }
+
+        // --- A switch on the running page: rest, hold, make ready, fade ---
+        // A new scene or tier used to go in between two frames of the flying flock, and a new 3D
+        // backdrop was built over the next hundred or so, each held up by a part of the work: the
+        // flock stuttered along over the new scene's photo until the scene itself came. Now
+        // the work has the frames to itself. The flock and the scene come to rest together, the
+        // picture on screen is held (holdPicture), the change is made and drawn behind it until it
+        // runs smoothly (stepSettle), and then it fades in while the flock, which is
+        // where it was, picks up speed again. The loading bar is up meanwhile where there is
+        // something to load (switchScene, switchQuality), and runs in the compositor.
+        let swap = null;        // { phase: 'rest' | 'held' | 'resume', from, t0, heldAt, commits } while one is on
+        let motionPace = 1;     // how fast the flock and the scene run: 1, or on the way to rest and back
+
+        // Has `commit` called with the picture held. One already held takes it in at once.
+        function beginSwap(commit) {
+            if (!swap || swap.phase === 'resume') {
+                swap = { phase: 'rest', from: motionPace, t0: performance.now(), heldAt: 0, commits: [] };
+            }
+            swap.commits.push(commit);
+        }
+
+        // Each frame of a swap. True: the frame was the swap's, and the flock's loop leaves it.
+        function stepSwap(now) {
+            const ease = (k) => k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
+            if (swap.phase === 'resume') {
+                motionPace = ease((now - swap.t0) / SWAP_RESUME_MS);
+                if (motionPace === 1) swap = null;
+                return false;
+            }
+            if (swap.phase === 'rest') {
+                motionPace = swap.from * (1 - ease((now - swap.t0) / SWAP_REST_MS));
+                // At rest, with the last of any earlier crossfade gone and that frame on screen.
+                if (motionPace > 0 || qualityFadeStart >= 0 || !lastFrameOnScreen) return false;
+                holdPicture();
+                swap.phase = 'held';
+                swap.heldAt = now;
+            }
+            // The other tiers' compile (see stepTierWarm), if one was on, goes on by itself.
+            tierWarmBusyAt = now;
+            if (swap.commits.length) {
+                settling = null;
+                for (const commit of swap.commits.splice(0)) commit();
+            }
+            // The 3D backdrop's build, a part a frame; and a newer pick, still on its way.
+            const waiting = (sceneSwitchTo || qualitySwitch) && now - swap.heldAt < SCENE3D_WAIT_MS;
+            if (scene3dBusy() || waiting) {
+                const built = scene3d.state === 'loading' ? Math.max(0, scene3d.built) : 0;
+                setLoadingFill(LOADING_INIT + (LOADING_WARM_TO - LOADING_INIT) * built, LOADING_STEP_MS);
+                if (scene3d.waiters.length) releaseScene3dWaiters();
+                return true;
+            }
+            setLoadingFill(LOADING_PROBE_TO, LOADING_STEP_MS);
+            if (!stepSettle(now)) { inspectRenderOverlays(); return true; }
+            const bar = hideLoading() > 0;
+            releasePicture(bar ? LOADING_FILL_MS : 0, bar ? SCENE_FADE_MS : QUALITY_FADE_MS);
+            swap.phase = 'resume';
+            swap.t0 = now;
+            // The frames of the swap are nobody's pace: not the physics', nor the governor's.
+            lastFrameTime = now;
+            settleScene3d();
+            return false;
+        }
+
+        // Frames of what comes next, whole ones, behind the held picture, until they come in time (see
+        // SETTLE_MIN_FRAMES). True once they do, and nothing is drawn.
+        let settling = null;
+        function stepSettle(now) {
+            const st = settling || (settling = { t0: now, last: 0, frames: 0, best: Infinity, steady: 0 });
+            if (st.last) {
+                const gap = now - st.last;
+                // (The first frame's own cost shows in the gap after it, or on some GPUs the next.)
+                st.steady = gap <= Math.max(SETTLE_OK_MS, 1.5 * st.best) ? st.steady + 1 : 0;
+                st.best = Math.min(st.best, gap);
+            }
+            st.last = now;
+            if (st.frames === 2) st.t0 = now;
+            if ((st.frames >= SETTLE_MIN_FRAMES && st.steady >= SETTLE_STEADY) ||
+                (st.frames >= 3 && now - st.t0 > SETTLE_MAX_MS)) {
+                settling = null;
+                return true;
+            }
+            st.frames++;
+            sortWorkPending = true;
+            renderFrame(now, 0, null);
+            return false;
+        }
+
+        // The bar goes when what it was up for has been called off.
+        function dropIdleLoading() {
+            if (!startup && !swap && !sceneSwitchTo && !qualitySwitch) hideLoading();
         }
 
         // Keeps the frame on screen for the crossfade by running its composite again, into a
         // target of our own: both of the composite's inputs still hold that frame, nothing having
         // drawn since. One full-screen pass, where copying the canvas itself would mean reading
         // its pixels back.
-        function captureQualityFade() {
-            if (!lastFrameOnScreen || !birdCompositeMaterial) return;
+        // clear: nothing is kept, which over the canvas is the page's own copy of the photo under it.
+        function captureQualityFade(clear) {
+            if ((!lastFrameOnScreen && !clear) || !birdCompositeMaterial) return;
             const size = renderer.getDrawingBufferSize(new THREE.Vector2());
             if (!qualityFadeTarget) {
                 qualityFadeTarget = new THREE.WebGLRenderTarget(size.x, size.y, { depthBuffer: false });
                 qualityFadeMaterial = new THREE.ShaderMaterial({
-                    uniforms: { tFrame: { value: qualityFadeTarget.texture }, uOpacity: { value: 1.0 } },
+                    uniforms: { tFrame: { value: qualityFadeTarget.texture } },
                     vertexShader: blurVS,
                     fragmentShader: `
                         uniform sampler2D tFrame;
-                        uniform float uOpacity;
                         varying vec2 vUv;
                         void main() {
-                            gl_FragColor = vec4(texture2D(tFrame, vUv).rgb, uOpacity);
+                            gl_FragColor = texture2D(tFrame, vUv);
                         }
                     `,
+                    // The kept frame's share is blendAlpha, of its alpha too: where the canvas was
+                    // clear (the photo not here yet, or a start's), the page's photo shows as much.
                     transparent: true,
+                    blending: THREE.CustomBlending,
+                    blendSrc: THREE.ConstantAlphaFactor,
+                    blendDst: THREE.OneMinusConstantAlphaFactor,
                     depthTest: false,
                     depthWrite: false
                 });
@@ -15205,26 +15572,57 @@ ${DEBUG_DISTRACT ? `
                 qualityFadeTarget.setSize(size.x, size.y);
             }
             const prevTarget = renderer.getRenderTarget();
-            fullScreenQuad.material = birdCompositeMaterial;
             renderer.setRenderTarget(qualityFadeTarget);
-            renderer.render(quadScene, quadCamera);
+            if (clear) {
+                renderer.setClearColor(0x000000, 0);
+                renderer.clear();
+            } else {
+                fullScreenQuad.material = birdCompositeMaterial;
+                renderer.render(quadScene, quadCamera);
+            }
             renderer.setRenderTarget(prevTarget);
             qualityFadeStart = 0;
+            sceneFadesIn = false;
+            qualityFadeDelay = 0;
+            qualityFadeMs = QUALITY_FADE_MS;
         }
 
-        // The old frame over the new one, fading out (smoothstep) over QUALITY_FADE_MS. Its clock
-        // starts on the switch's own frame - drawn in full - so a long switch frame does not eat
-        // into the fade. The target is freed once the fade is over; the material is kept.
+        // Holds the picture on screen: from here every frame drawn to the screen, and every resize of
+        // the canvas, has it on top, whole (see renderFrame and onWindowResize), until releasePicture
+        // fades it out. clear: a start's, the page's own copy of the photo (see captureQualityFade).
+        function holdPicture(clear) {
+            if (pictureHeld) return;
+            captureQualityFade(clear);
+            pictureHeld = qualityFadeStart === 0;
+        }
+        // Lets it go: after `delay` ms it fades out, over `ms`. No ms: it is gone.
+        function releasePicture(delay, ms) {
+            if (!pictureHeld) return;
+            pictureHeld = false;
+            qualityFadeDelay = delay;
+            qualityFadeMs = ms;
+            sceneFadesIn = ms > 0;
+            if (!(ms > 0)) { qualityFadeStart = -1; qualityFadeTarget.dispose(); }
+        }
+
+        // The old frame over the new one, fading out (smoothstep) over qualityFadeMs. Its clock
+        // starts on the first frame that draws it, and a frame that comes late moves it on by
+        // QUALITY_FADE_STEP_MS at most: slow frames make for a slower fade, never for a jump. The target is freed once the fade is over; the material is kept.
         function drawQualityFade() {
             const t = performance.now();
-            if (qualityFadeStart === 0) qualityFadeStart = t;
-            const k = 1 - (t - qualityFadeStart) / QUALITY_FADE_MS;
+            if (!pictureHeld) {
+                if (qualityFadeStart === 0) { qualityFadeStart = qualityFadeLast = t; qualityFadeClock = 0; }
+                qualityFadeClock += Math.min(QUALITY_FADE_STEP_MS, t - qualityFadeLast);
+                qualityFadeLast = t;
+            }
+            const k = pictureHeld ? 1 : Math.min(1, 1 - (qualityFadeClock - qualityFadeDelay) / qualityFadeMs);
             if (k <= 0) {
                 qualityFadeStart = -1;
+                sceneFadesIn = false;
                 qualityFadeTarget.dispose();
                 return;
             }
-            qualityFadeMaterial.uniforms.uOpacity.value = k * k * (3 - 2 * k);
+            qualityFadeMaterial.blendAlpha = k * k * (3 - 2 * k);
             fullScreenQuad.material = qualityFadeMaterial;
             renderer.setRenderTarget(null);
             renderer.autoClear = false;
@@ -15244,7 +15642,7 @@ ${DEBUG_DISTRACT ? `
 
         // --- Device probe (see DEVICE_PROBE) --------------------------------------------------
         const _probePixel = new Uint8Array(4);
-        // The probe in progress. It times one frame per call (see runDeviceProbe), so the
+        // The probe in progress. It draws one window per call (see runDeviceProbe), so the
         // loading bar moves between them.
         let deviceProbeState = null;
 
@@ -15294,6 +15692,7 @@ ${DEBUG_DISTRACT ? `
             const f = knownFlock(prettyBirdsNow());
             if (!f) return;
             activeBoids = f.cap !== undefined ? f.cap : Math.max(activeBoids, Math.round(prettyBirdsNow()));
+            showDeviceProbeReport((readDeviceProbeRecord() || {}).report);
             deviceProbeResult = { stored: true, tier: QUALITY, want: f.want, cap: f.cap, build: f.build, steps: [] };
             const el = document.getElementById('val-device');
             if (el) el.textContent = `stored ${QUALITY} ${f.want}` + (f.cap !== undefined ? ` cap ${f.cap}` : '') +
@@ -15309,6 +15708,7 @@ ${DEBUG_DISTRACT ? `
         function storeDeviceProbe(plan, r) {
             const rec = readDeviceProbeRecord() || { v: DEVICE_PROBE_VERSION };
             if (plan.tier) rec.tier = QUALITY;
+            rec.report = r.report;
             if (plan.flock) {
                 rec.flock = rec.flock || {};
                 const f = { want: r.want };
@@ -15320,6 +15720,36 @@ ${DEBUG_DISTRACT ? `
             try {
                 localStorage.setItem(deviceProbeKey(), JSON.stringify(rec));
             } catch (e) { /* localStorage may be unavailable */ }
+        }
+
+        // What the probe timed and why it stopped where it did, for ?debug's CALIBRATION row and
+        // Copy: a line for each count it timed. Stored with the result, so that it can be read on
+        // any later load too.
+        function deviceProbeReport(plan, r) {
+            const n = (v) => Math.round(v).toLocaleString('en-US'), ms = (v) => v.toFixed(1);
+            const label = (tier) => QUALITY_MODES[tier].label;
+            const lines = [`${buildRowText()}, ${new Date().toISOString()}, ${SCENE_ID}, ${(r.ms / 1000).toFixed(1)} s: ` +
+                (plan.tier ? `picked ${label(r.tier)}` : `${label(r.tier)} was set, the flock was timed`)];
+            for (const s of r.steps) {
+                for (const p of s.points) {
+                    lines.push(`${label(s.tier)} (${s.level3d ? '3D ' + s.level3d : s.failed3d ? 'photo, 3D failed: ' + s.failed3d : 'photo'}, ` +
+                        `${s.canvas.join('x')}), ${n(p.n)} birds: ${ms(p.raw)} ms a frame` +
+                        (p.load !== 1 ? `, counted as ${ms(p.ms)} (x${p.load})` : '') +
+                        ` of ${ms(s.budgetMs)}: ${p.ms > s.budgetMs ? 'too slow' : p.ms > s.budgetMs * DEVICE_PROBE_BARELY ? 'only just fits' : 'fits'}`);
+                    p.passes.forEach((t, i) => lines.push(`- ${i ? 'again, ' : ''}timed after ${(t.settledMs / 1000).toFixed(1)} s and ${t.settledFrames} frames ` +
+                        `(slowest ${Math.round(t.slowest)} ms${t.steady ? '' : ', never steady'}): ${t.windows.map(ms).join(' ')}`));
+                }
+            }
+            const top = probeTopTier && probeTopTier !== PROBE_TOP_QUALITY ? label(probeTopTier) : null;
+            if (plan.tier && top) lines.push(`Not allowed above ${top}: ` + (gpuLoss && gpuLoss.maxTier ? 'the graphics context was lost before' : 'battery saver'));
+            if (r.cap !== undefined) lines.push(`Flock capped at ${n(r.cap)}`);
+            if (r.software) lines.push('Software renderer: stays on Low');
+            if (r.error) lines.push('Failed: ' + r.error);
+            return lines.join('\n');
+        }
+        function showDeviceProbeReport(text) {
+            const el = document.getElementById('val-calibration');
+            if (el && text) el.textContent = text;
         }
 
         // n birds flying and fully drawn - every spawn ID below n at full opacity, the rest parked.
@@ -15347,15 +15777,18 @@ ${DEBUG_DISTRACT ? `
             updateDynamicParameters();
         }
 
-        // A count to time (see DEVICE_PROBE_WARM_MS): warming for warmMs, then timed in windows.
-        // Its clock sits past the old start's global fade too, so every bird is drawn at full cost
-        // either way.
-        function deviceProbePoint(n, warmMs) {
+        // A count to time (see DEVICE_PROBE_SETTLE_FRAMES): it settles for settleMs and `frames`
+        // frames at least, and is then timed. Its clock sits past the old start's global fade too,
+        // so every bird is drawn at full cost either way.
+        function deviceProbePoint(n, settleMs, frames) {
             deviceProbeSetCount(n);
             const now = performance.now();
-            return { n, now: now + BIRD_FADE_SECONDS * 1000, carry: 0, owed: 0, frames: 0, warmMs, warmFrom: now,
-                     timing: false, windowFrom: 0, windowFrames: 0, windowDraws: 0, windows: [] };
+            return { n, now: now + BIRD_FADE_SECONDS * 1000, carry: 0, load: probeLoadFor(QUALITY), next: 1,
+                     settleMs, settleFrames: frames, settleFrom: 0, from: now,
+                     warm: [], windows: [], drawn: 0, passes: [] };
         }
+
+        const probeMiddle = (list) => { const v = list.slice().sort((a, b) => a - b); return v.length ? v[v.length >> 1] : 0; };
 
         // Waits for the GPU to finish everything drawn so far: a one-pixel readback of the scratch
         // target can only return once the composite into it - and so the whole frame - is done.
@@ -15363,20 +15796,12 @@ ${DEBUG_DISTRACT ? `
             renderer.readRenderTargetPixels(target, 0, 0, 1, 1, _probePixel);
         }
 
-        // One frame at the point's count: the physics steps a frame runs at the probe's rate
-        // (probeFpsFor) and one rendered frame into the scratch target - in the wallpaper,
-        // WALLPAPER_PROBE_LOAD of each - read back only where a window ends (see
-        // DEVICE_PROBE_WARM_MS). A window's cost per frame is from the start of its first frame to
-        // the readback after its last - the frames as the display paced them, and whatever GPU
-        // work was still behind them - per drawing, times the load: the same for any number of
-        // frames, once or twice by turns. It was from the readback before its first frame, which
-        // counted the wait for that frame too, the GPU idle - the readback had emptied it, as the
-        // loop never does: up to a frame a window, at 60 Hz 2 ms a frame, enough to put a frame
-        // of 19 ms over the page's 20 ms budget. True once the count is done.
-        function deviceProbeFrame(pt, target, budgetMs) {
-            const load = WALLPAPER_MODE ? WALLPAPER_PROBE_LOAD : 1;
-            if (pt.windowFrames === 0) pt.windowFrom = performance.now();
-            for (pt.owed += load; pt.owed >= 1; pt.owed--) {
+        // One window at the point's count (see DEVICE_PROBE_WINDOW_MS): frames into the scratch
+        // target, each with the physics steps a frame runs at the probe's rate (probeFpsFor), one
+        // straight after the other, and then the wait for the GPU. True once the count is done.
+        function deviceProbeWindow(pt, target, budgetMs, maxSettleMs) {
+            const from = performance.now(), frames = pt.next;
+            for (let i = 0; i < frames; i++) {
                 pt.carry += (1000 / PHYSICS_STEP) / probeFpsFor(QUALITY);
                 while (pt.carry >= 1) {
                     pt.carry -= 1;
@@ -15384,39 +15809,57 @@ ${DEBUG_DISTRACT ? `
                     gpuCompute.compute();
                 }
                 sortWorkPending = true;
+                // The clock runs, a frame at a time: a 3D scene whose time stands still leaves out
+                // its clouds, which on Ultra are a quarter of a phone's frame.
+                pt.now += 1000 / probeFpsFor(QUALITY);
                 renderFrame(pt.now, PHYSICS_STEP, target);
-                pt.windowDraws++;
+                renderer.getContext().flush();
             }
-            pt.frames++;
-            pt.windowFrames++;
-            if (pt.windowFrames < DEVICE_PROBE_WINDOW_FRAMES &&
-                performance.now() - pt.windowFrom <= DEVICE_PROBE_WINDOW_MAX_MS) return false;
             deviceProbeSync(target);
             const end = performance.now();
-            const ms = (end - pt.windowFrom) / pt.windowDraws * load;
-            pt.windowFrames = 0;
-            pt.windowDraws = 0;
-            if (!pt.timing) {
-                // The warm-up's windows are read back too, untimed, so the GPU is never more than a
-                // window behind: a warm-up read back only at its end could leave a slow device
-                // seconds of frames to catch up on there. Nothing is decided in a warm-up. The
-                // wallpaper's probe used to end a count there that took three frames' budget a
-                // frame 0.3 s in, and a phone's High did, its GPU not yet clocked up.
-                if (end - pt.warmFrom >= pt.warmMs) pt.timing = true;
+            const ms = (end - from) / frames;
+            pt.drawn += frames;
+            pt.next = Math.max(1, Math.min(DEVICE_PROBE_WINDOW_FRAMES, Math.round(DEVICE_PROBE_WINDOW_MS / Math.max(ms, 0.1))));
+            const settling = pt.settleFrames > 0;
+            if (settling) {
+                pt.warm.push(ms);
+                // The clock starts after the first window, which can hold a second of shader builds.
+                if (!pt.settleFrom) { pt.settleFrom = end; pt.settleDrawn = pt.drawn; return false; }
+                const ran = end - pt.settleFrom, k = DEVICE_PROBE_STEADY_WINDOWS, w = pt.warm;
+                const last = probeMiddle(w.slice(-k)), before = probeMiddle(w.slice(-2 * k, -k));
+                const steady = w.length >= 2 * k && Math.abs(last - before) <= DEVICE_PROBE_STEADY * before;
+                const enough = ran >= pt.settleMs && pt.drawn - pt.settleDrawn >= pt.settleFrames;
+                if (!(enough && steady) && ran < maxSettleMs) return false;
+                pt.settledIn = end - pt.from;
+                pt.settledDrawn = pt.drawn;
+                pt.steady = steady;
+                pt.settleFrames = 0;
                 return false;
             }
             pt.windows.push(ms);
-            const n = pt.windows.length;
-            if (n < DEVICE_PROBE_MIN_WINDOWS) return false;
-            if (ms >= 2 * budgetMs || n >= DEVICE_PROBE_MAX_WINDOWS) return true;
-            return ms > Math.min(...pt.windows.slice(0, -1)) * 0.95;
+            if (pt.windows.length < DEVICE_PROBE_WINDOWS) return false;
+            const raw = probeMiddle(pt.windows);
+            pt.passes.push({ ms: raw * pt.load, raw, windows: pt.windows, slowest: Math.max(...pt.warm), settledMs: Math.round(pt.settledIn),
+                             settledFrames: pt.settledDrawn, steady: pt.steady });
+            // Over the budget: once more, after settling for longer. A software renderer is not
+            // asked twice (it stays on Low whatever it says).
+            if (raw * pt.load > budgetMs && pt.passes.length === 1 && maxSettleMs >= DEVICE_PROBE_SETTLE_MAX_MS) {
+                pt.settleMs = DEVICE_PROBE_AGAIN_MS;
+                pt.settleFrames = DEVICE_PROBE_SETTLE_FRAMES;
+                pt.settleFrom = pt.drawn = 0;
+                pt.from = end;
+                pt.warm = [];
+                pt.windows = [];
+                return false;
+            }
+            return true;
         }
 
-        // A finished count's cost, in ms per frame: its fastest window. The slower ones are the
-        // clocks still rising, or a hitch from something else on the device - the loop flies at
-        // the device's pace, and the governor answers for anything slower that lasts.
+        // A finished count's cost, in ms per frame, its load counted in: the lower of the times it
+        // was timed. raw is what a frame took.
         function deviceProbePointResult(pt) {
-            return { n: pt.n, ms: Math.min(...pt.windows), frames: pt.frames, windows: pt.windows };
+            const best = pt.passes.reduce((a, b) => b.ms < a.ms ? b : a);
+            return { n: pt.n, ms: best.ms, raw: best.raw, load: pt.load, passes: pt.passes };
         }
 
         // What a finished count decides: { next } with the tier to switch to - the one above, or
@@ -15449,7 +15892,7 @@ ${DEBUG_DISTRACT ? `
                 } else if (step.fits) return {};
                 const lowN = Math.max(Math.min(256, Math.round(want / 2)), Math.round(want / 4));
                 if (Math.max(hi.ms, 1e-3) / want * floor < budget && lowN < want) {
-                    st.point = deviceProbePoint(lowN, DEVICE_PROBE_WARM_MS);
+                    st.point = deviceProbePoint(lowN, 0, DEVICE_PROBE_WINDOW_FRAMES);
                     return { more: true };
                 }
             }
@@ -15496,7 +15939,7 @@ ${DEBUG_DISTRACT ? `
             u.uFadeWindow.value = 0.001;
         }
 
-        // Runs once the photo is up (see the call in animate()), one timed frame per call. Times
+        // Runs once the photo is up (see the call in animate()), one window of frames per call. Times
         // this device at the screen's pretty flock on the tier it is on. A first run starts on
         // Low and climbs, live, a tier at a time while that holds DEVICE_PROBE_FPS with room to
         // spare; the tier it stops on is the device's from now on (see deviceProbeAfterPoint).
@@ -15569,13 +16012,15 @@ ${DEBUG_DISTRACT ? `
                     if (!st.target) st.target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
                     else if (st.target.width !== w || st.target.height !== h) st.target.setSize(w, h);
                     const want = Math.max(1, Math.round(plan.flock ? PRETTY_BIRDS : userBirdCount));
-                    st.step = { tier: QUALITY, want, points: [], budgetMs: probeBudgetMs(QUALITY) };
+                    st.step = { tier: QUALITY, want, points: [], budgetMs: probeBudgetMs(QUALITY), canvas: [w, h],
+                        level3d: scene3d.state === 'on' ? scene3d.level : null, failed3d: scene3d.failed };
                     if (!r.budgetMs) r.budgetMs = st.step.budgetMs;
                     r.steps.push(st.step);
                     const cold = r.steps.length === 1 && startup && startup.kind === 'load';
-                    st.point = deviceProbePoint(want, cold ? DEVICE_PROBE_COLD_WARM_MS : DEVICE_PROBE_FIRST_WARM_MS);
+                    st.point = deviceProbePoint(want, cold ? DEVICE_PROBE_COLD_SETTLE_MS : DEVICE_PROBE_SETTLE_MS, DEVICE_PROBE_SETTLE_FRAMES);
                 }
-                const counted = deviceProbeFrame(st.point, st.target, st.step.budgetMs);
+                const counted = deviceProbeWindow(st.point, st.target, st.step.budgetMs,
+                    r.software ? DEVICE_PROBE_COLD_SETTLE_MS : DEVICE_PROBE_SETTLE_MAX_MS);
                 advanceLoading();
                 if (counted) {
                     st.step.points.push(deviceProbePointResult(st.point));
@@ -15627,6 +16072,8 @@ ${DEBUG_DISTRACT ? `
                 // frame rate and climbed at 5% of the flock a second, well after the probe had
                 // timed the whole flock.
                 if (!r.error && r.fits) activeBoids = Math.max(activeBoids, r.want);
+                r.report = deviceProbeReport(plan, r);
+                showDeviceProbeReport(r.report);
                 // On a first run the tier it ends on is the device's from now on, whether it flew
                 // the pretty flock there or reached Low trying.
                 if (!r.error) {
@@ -15637,23 +16084,11 @@ ${DEBUG_DISTRACT ? `
                     }
                 }
                 deviceProbeResult = r;
-                const budget = r.budgetMs;
                 const n = (v) => Math.round(v).toLocaleString('en-US');
-                const timed = r.steps.filter(s => s.points.length);
-                const rate = WALLPAPER_MODE ? `wallpaper, ${WALLPAPER_PROBE_LOAD}x the flock at ${Math.round(probeFpsFor(r.from))} fps`
-                                            : `${DEVICE_PROBE_FPS} fps`;
-                console.info(`Starlings device probe (${r.ms} ms; ${rate} is ${budget.toFixed(1)} ms): ` +
-                    timed.map(s => `${QUALITY_MODES[s.tier].label} ${n(s.want)} birds in ${s.points[0].ms.toFixed(1)} ms` +
-                        ` (windows ${s.points[0].windows.map(w => w.toFixed(1)).join(', ')})` +
-                        (s.fits || s.fixedMs === undefined ? '' : ` (${s.fixedMs.toFixed(1)} ms + ${s.perBirdUs.toFixed(2)} us/bird)`)).join(' > ') +
-                    (r.error ? ` - failed: ${r.error}` : '') +
-                    (r.software ? ' - software renderer, so it stays on Low' : '') +
-                    (r.fits ? ` - ${Q.label} flies the pretty flock` + (last.barely ? ', only just' : '') : '') +
-                    (r.cap !== undefined ? ` - flock capped at ${n(r.cap)}` : ''));
+                console.info(`Starlings device probe (${r.ms} ms): ${r.report}`);
                 const el = document.getElementById('val-device');
                 if (el) el.textContent = (r.error ? 'probe failed ' : '') +
-                    timed.map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms ` +
-                        `[${s.points[0].windows.map(w => w.toFixed(1)).join(' ')}]`).join(' > ') +
+                    r.steps.filter(s => s.points.length).map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms`).join(' > ') +
                     (r.cap !== undefined ? ` cap ${n(r.cap)}` : '') + ` in ${r.ms}ms`;
             }
         }
@@ -15941,7 +16376,7 @@ ${DEBUG_DISTRACT ? `
             ['trail',    1, () => buildStartupPrograms('trail')],
             ['water',    2, () => buildStartupPrograms('water')],
             ['screen',   1, () => buildStartupPrograms('screen')],
-            ['distract', 1, () => buildStartupPrograms('distract')],
+            ['distract', 1, () => { const built = buildStartupPrograms('distract'); return warmDistractBuffer() || built; }],
             // Waits for the download and its decode, up to PHOTO_WAIT_MS from the start; then goes
             // on without it.
             ['photo',    3, (now) => {
@@ -15967,7 +16402,9 @@ ${DEBUG_DISTRACT ? `
             ['fade', 1, (now) => {
                 renderFrame(now, 0, null);
                 if (qualityFadeStart >= 0) drawQualityFade();
-                return qualityFadeStart >= 0 ? STARTUP_WAIT : true;
+                if (qualityFadeStart >= 0) return STARTUP_WAIT;
+                holdPicture();      // the empty sky stays up until the flock is back
+                return true;
             }],
             ['tier', 3, (now) => {
                 const to = DEVICE_PROBE ? 'low' : DEFAULT_QUALITY;   // the probe climbs from Low
@@ -15981,11 +16418,12 @@ ${DEBUG_DISTRACT ? `
         // Starts the sequence; animate() runs it, a step a frame (see stepStartup). On a load the
         // bar is up already, and takes init()'s stretch first.
         function beginStartup(kind) {
-            // The start, and the device probe in it, time the tier on the photo: a 3D backdrop
-            // is built again once the flock is live (see startupGoLive).
             const steps = (kind === 'recalibrate' ? RECALIBRATE_STEPS : []).concat(STARTUP_STEPS)
                 .map(([name, weight, run]) => [name, typeof weight === 'function' ? weight() : weight, run]);
             const total = steps.reduce((sum, step) => sum + step[1], 0);
+            // What is on screen stays until the go-live: on a load the page's own copy of the photo.
+            settling = null;
+            if (kind !== 'recalibrate') holdPicture(true);
             startup = { kind, steps, i: 0, done: 0, total, t0: performance.now(),
                         warmTo: deviceProbePending ? LOADING_WARM_TO_PROBE : LOADING_WARM_TO };
             setLoadingFill(startupMark(steps[0][1]), LOADING_STEP_MS);
@@ -16025,29 +16463,38 @@ ${DEBUG_DISTRACT ? `
                 runDeviceProbe();
                 return;
             }
+            // Everything is built and the tier is known: the flock is spawned, and the frames that
+            // will be seen are drawn behind the held picture until they come in time.
+            if (!settling) spawnForStart();
+            if (settling && settling.frames > 0) setLoadingFill(LOADING_PROBE_TO, LOADING_STEP_MS);
+            if (!stepSettle(now)) return;
             startupGoLive(now);
         }
 
-        // The last step: the starting flock spawned under the bar, and the frame drawn with it,
+        // The starting flock, spawned under the bar for the first frame that settles (stepSettle),
         // which runs the spatial sort's one full sweep - the longest frame of the start - while
         // nothing of it shows: the reveal, and the flight with it, wait for birdFadeInAfter,
-        // when the bar will have gone. Then the clocks start afresh: the start's frames were
+        // when the bar will have gone.
+        function spawnForStart() {
+            if (!gpuInitialized || smoothActiveBoids !== 0) return;
+            spawnStartingFlock(Math.min(activeBoids, birdBudget()));
+        }
+
+        // The last step: the held picture starts to fade as the bar does. Then the clocks start afresh: the start's frames were
         // long, and neither the physics accumulator nor the frame-rate governor should take them
         // for a slow device. The governor's window opens on the next frame drawn, over the empty
         // sky the bar fades out on.
         function startupGoLive(now) {
             startup = null;
             try {
-                if (gpuInitialized && smoothActiveBoids === 0) {
-                    spawnStartingFlock(Math.min(activeBoids, birdBudget()));
-                    sortWorkPending = true;
-                }
+                goLiveFadeMs = hideLoading();
+                // (Under the wallpaper engine's own picture there is nobody to fade it in for.)
+                releasePicture(goLiveFadeMs > 0 ? LOADING_FILL_MS : 0, COVERED_START ? 0 : SCENE_FADE_MS);
                 renderFrame(now, 0, null);
-                // A 3D backdrop built in the start fades in over the photo from this frame on.
                 if (qualityFadeStart >= 0) drawQualityFade();
             } finally {
                 const t = performance.now();
-                goLiveFadeMs = hideLoading();
+                pictureHeld = false;
                 birdFadeInAfter = t + goLiveFadeMs;     // until the next frame (see animate)
                 scene3d.due = true;                     // the 3D backdrop is looked at once more (a start that did not wait for it)
                 gpuLiveAt = t;
@@ -16093,6 +16540,9 @@ ${DEBUG_DISTRACT ? `
         // behind the loading bar. The flock fades out, and starts again once it is done.
         function recalibrate() {
             if (startup || deviceProbePending || WALLPAPER_MODE || !gpuInitialized) return false;
+            if (sceneSwitchTo || (swap && swap.phase !== 'resume')) return false;   // a scene is on its way in
+            swap = null;
+            motionPace = 1;
             applyTimeScale(1.0);
             PRETTY_MODE = true;
             PERF_CAP_HIT = false;
@@ -16109,7 +16559,7 @@ ${DEBUG_DISTRACT ? `
             gpuLoss = null;                 // and what a lost context left behind (see gpuLoss)
             storeGpuLoss();
             QUALITY_SOURCE = 'default';
-            probeTopTier = DEVICE_PROBE ? DEFAULT_QUALITY : null;
+            probeTopTier = DEVICE_PROBE ? PROBE_TOP_QUALITY : null;
             if (qualitySwitch && qualitySwitch.precompile) endShaderPrecompile(qualitySwitch.precompile);
             qualitySwitch = null;
             deviceProbeResult = null;
@@ -16290,6 +16740,7 @@ ${DEBUG_DISTRACT ? `
 
             sizeScene3d();      // the 3D backdrop frames the window as the photo does
             updateBoundaries();
+            if (pictureHeld) drawQualityFade();     // the resize cleared the canvas
         }
 
         function handleOrientation(event) {

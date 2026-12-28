@@ -21,7 +21,7 @@ You never have to pick that number yourself. Starlings measures your device and 
 
 - **Fully 3D birds, each one modeled and animated on its own.** They flap when they climb, speed up or turn hard while level, and they glide on the way down.
 - **Sunset lighting** that puts a warm rim of light on each bird at the right angles, with bloom, a little specular shine and depth fog, all tuned to the background photo.
-- **Reflections on the water** below the birds, built from the scene itself to match the soft reflections already in the photo. There's no foreground image or extra layer. The masking is all done in code.
+- **A real 3D landscape** behind the birds on the Medium, High and Ultra quality settings, with drifting clouds, turning windmills and water that mirrors the flock. The Low setting shows a single image of the same view instead, with no foreground image or extra layer. The masking that hides birds behind its windmills is all done in code.
 - **You're the predator.** Your finger or cursor is a threat the flock can see, and the birds closest to you scatter together.
 - **Performance that tunes itself** to your screen resolution and device speed.
 - **One simulation for web, Android and iOS**, and it runs completely offline.
@@ -52,7 +52,7 @@ Every choice in Starlings balances three goals: it has to look real, it needs a 
 
 **Light.** One warm, low directional light plays the setting sun. Birds get a **rim of peach light** when they pass between you and the sun, which blooms into a soft glow at just the right angle. Their undersides pick up a paler tone, a bit of specular shine and environment reflection keeps them from looking flat, and fog tinted to match the sky fades the farthest birds into the horizon.
 
-**Reflections.** The water mirrors the flock. The reflection is rebuilt live from the rendered birds and shaped to match the soft, vertically smeared reflections already in the background photo. And there's only **one image** in the whole scene, with no layers or foreground images for the reeds. The deep dive below explains how that works.
+**Landscape and reflections.** On Medium, High and Ultra the landscape is a real-time 3D scene. The birds fly inside it, and its water mirrors the flock along with the sky. On Low, the landscape is **one image** with no layers or foreground images for the windmills or the reeds, and the birds aren't reflected, to keep it light on slower devices. The deep dive below explains how the image version works.
 
 **Softness.** Real birds at this distance aren't razor sharp, and neither is the photo. So I blur the birds a little on purpose (a Gaussian pass plus an edge falloff) to make them sit in the image instead of floating on top of it.
 
@@ -127,7 +127,7 @@ The full command reference is in **[`docs/commands.md`](docs/commands.md)**: dev
 
 I built the simulation to be played with. Open `starlings_gpu.html` and look at the **configuration block at the top of the script (around lines 197 to 363)**. Dozens of named, commented constants control everything: how tightly the birds pack, how hard they bank, how fast the attractors wander, how much turbulence there is, how hard the boundaries push, the color of the light, the blur of the reflections and a lot more. Change a value, reload and watch the flock change its personality. It's the fastest way to learn how these forces work together, and how thin the line is between a graceful murmuration and a swarm of angry bees.
 
-Kinderdijk also exists as a real 3D scene (sky, clouds, water, mills, reeds, all moving), drawn in place of its photo on the Medium, High and Ultra quality settings. The flock flies inside it: behind the near mill and in among the far ones, lit by the scene's sun and under the same lens glare and grain. The Waddenzee has a 3D scene too: the same sky over a tidal flat whose pools mirror the clouds and the birds. Their source is in [`scene3d/kinderdijk/`](scene3d/kinderdijk/README.md) and [`scene3d/waddenzee/`](scene3d/waddenzee/README.md); see "The 3D backdrop" in [`docs/commands.md`](docs/commands.md).
+Kinderdijk also exists as a real 3D scene (sky, clouds, water, mills, reeds, all moving), drawn in place of its photo on the Medium, High and Ultra quality settings. The flock flies inside it: on both sides of the near mill and in front of the far ones, lit by the scene's sun and under the same lens glare and grain. The Waddenzee has a 3D scene too: the same sky over a tidal flat whose pools mirror the clouds and the birds. Their source is in [`scene3d/kinderdijk/`](scene3d/kinderdijk/README.md) and [`scene3d/waddenzee/`](scene3d/waddenzee/README.md); see "The 3D backdrop" in [`docs/commands.md`](docs/commands.md).
 
 **One caveat:** adding a new scene is hard. Swapping the image is easy, but the simulation was built around the Kinderdijk photo and a lot of it is tuned to that photo: the lighting, the water and its reflections, and the masks that decide where birds can be drawn over it. Each scene keeps those values in one entry of `SCENES` in `starlings_gpu.html` (Kinderdijk and Waddenzee so far). With `?debug` in the URL, a tuning panel lets you move every one of those values live and copy the result as a new entry. It'll still take a lot of tinkering and testing. The horizon, camera and flight box are shared by every scene, so a new photo needs its horizon in the same place as these two. See "Scenes" in [`docs/commands.md`](docs/commands.md).
 
@@ -242,9 +242,11 @@ Each force works within its own **range** and has its own weight. The shader add
 - **Banking** comes from each bird's actual sideways acceleration, blended toward its neighbors' bank so whole sheets roll together, clamped well before the bird would turn over and nudged back toward level. That's what keeps birds from flying upside-down.
 - **Scaling with the flock**: as the flock grows or shrinks, each bird's **size, speed, turn rate, cohesion and turbulence all change together**. A single bird is big and slow, and a packed quarter of a million are small, quick and tight, so the murmuration looks right at every size.
 
-### Reflections from a single image
+### Masks and reflections from a single image
 
-There's only **one image** in the scene, with no foreground layer for the reeds and no reflection painted into the photo for the birds. The flock is rendered a second time below the water surface and then smeared **much more vertically than horizontally** to match the long, soft reflections of the reeds and windmills that are already in the photo.
+This part is about the photo version of a scene. On Medium, High and Ultra a real 3D scene takes the photo's place, and its own depth and water do this work (see "The 3D backdrop" in [`docs/commands.md`](docs/commands.md)). Low shows the photo and skips the birds' reflections to save the extra pass, so the reflections described here appear where a higher setting has to stay on the photo: on a TV, or when the 3D scene can't load.
+
+There's only **one image** in this version, with no foreground layer for the reeds and no reflection painted into the photo for the birds. The flock is rendered a second time below the water surface and then smeared **much more vertically than horizontally** to match the long, soft reflections of the reeds and windmills that are already in the photo.
 
 That second render deliberately isn't a true mirror. The camera is tilted up 34°, so vertical lines come together on screen the way they do in a photo of a tall building taken from the sidewalk. A true mirror image ends up closer to the lens than the bird itself, and perspective then pushes it outward. You can't see that in the middle of the frame, but it's very obvious at the edges of a wide one. Instead, each bird is moved down along the **camera's own up direction** by a multiple of its height above the water (`REFLECTION_DROP`), built into the projection matrix of the reflection pass. That keeps every reflection in the same column of the screen as its bird, at any height or distance, while the tilt of the water still decides how far below the surface it shows up.
 

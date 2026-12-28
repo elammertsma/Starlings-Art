@@ -9,6 +9,85 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.81.1] - 2026-12-28
+
+### Fixed
+
+- The calibration no longer keeps a phone that runs High on Low. It built the scene and flew the whole flock
+  before it measured, but gave them a fixed 0.3 seconds to get going, so it could time a new scene's slow first
+  frames. It now waits until the frame time has settled, times frames the way the speed test does, without the
+  screen's pace in them, and measures a level that comes out too slow a second time before it steps down. Every
+  device whose level was picked by the calibration is measured again once.
+
+### Added
+
+- `?debug` has a CALIBRATION row, which Copy takes along: each level it timed, how long it settled, every
+  timing, and what kept it from going higher. It is kept with the result, so later loads show it too.
+
+## [0.81.0] - 2026-12-28
+
+### Changed
+
+- Loading a scene no longer stutters into view. Everything is made ready behind the loading bar, down to
+  the first frames, and only then does the scene fade in, over 1.2 seconds. The fade used to begin on a 3D
+  scene's first frame, by far its longest (1.4 s in a test on a software renderer, against 0.05 s for the
+  later ones), so it was over before it could be seen. Sails and clouds start where the photo has them.
+- Switching scenes shows the loading bar again. The old scene flies on while the new one's files download, then
+  comes to rest and stays up as a still picture while the new one is built, and the new scene crossfades in as the
+  flock picks up speed again. The new scene used to be built while the flock flew, which made it stutter, with the
+  new scene's photo up in between. A quality switch is made the same way, with the bar where it has a
+  3D scene to build.
+- The calibration climbs from Low with each level's scene loaded and running, stops at the first level that
+  does not hold 50 fps with the pretty flock, and fades in the level below it. The scene's time stood still while
+  it was timed, which left out its clouds. Phones can now reach Ultra this way, and on a phone High and Ultra
+  have to hold 50 fps under 1.6 times the work, because a phone runs them that much slower once it is warm. Every
+  device whose level was picked by the calibration is measured again once.
+- The Kinderdijk scene's textures go to the GPU one to a frame instead of all in its first.
+- The other quality levels' flight shaders are compiled ahead ten seconds after the flock goes live, not three.
+
+## [0.80.0] - 2026-12-28
+
+### Added
+
+- https://starlingsart.com/about is a page of its own for search engines and readers: what a murmuration
+  is, why starlings do it, how they stay together, when to see one, how the simulation works, and the
+  sources. It used to return the simulation, named the front page as the original, and so could not be
+  found by itself. It is in the sitemap, and has its own title, description, share picture and article data.
+- The info panel has a second tab, "How it works", with the long text that had a dialog of its own. On a
+  computer the panel stays open while that tab is read, until it is closed or Escape is pressed.
+- The 28 papers behind the simulation and the text, with links, in the panel and on the About page: flocking
+  first, then flight, sight, and murmurations in the wild.
+
+### Changed
+
+- https://starlingsart.com/privacy is a page of its own too. The website no longer carries the policy inside
+  the simulation, where it was nearly 40% of the text a search engine read. The app still shows it in a dialog.
+
+### Fixed
+
+- The site said "up to a quarter of a million birds" in a heading and "hundreds of thousands" in its hidden
+  introduction. The most it flies has been 100,000 since the limit was lowered.
+
+## [0.79.0] - 2026-12-28
+
+### Changed
+
+- In the 3D scenes (Medium, High and Ultra) the birds are true to size beside the windmills and the
+  rest of the scene: each flies at the distance where a bird as large as it is on the screen has a real
+  starling's wingspan, 0.40 m. They were placed about eight times too far away, which made them birds of
+  over 3 m, and kept every one behind Kinderdijk's first two mills. The flock now flies on both sides of the
+  near mill and in front of the others. A larger flock, whose birds are drawn smaller, flies farther off.
+  Where the birds are on the screen, how large they look there and how they fly is unchanged. Low keeps
+  the photo, where birds pass behind everything dark.
+
+## [0.78.1] - 2026-12-28
+
+### Fixed
+
+- The About page, the matching answer for search engines and the README said every scene is one image. They now
+  describe the 3D scene on Medium, High and Ultra beside the single image on Low, and no longer say the birds
+  are reflected on Low, where they are not.
+
 ## [0.78.0] - 2026-12-28
 
 ### Changed
@@ -1023,6 +1102,11 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.81.1]: https://github.com/elammertsma/Starlings-Art/pull/135
+[0.81.0]: https://github.com/elammertsma/Starlings-Art/pull/134
+[0.80.0]: https://github.com/elammertsma/Starlings-Art/pull/133
+[0.79.0]: https://github.com/elammertsma/Starlings-Art/pull/132
+[0.78.1]: https://github.com/elammertsma/Starlings-Art/pull/131
 [0.78.0]: https://github.com/elammertsma/Starlings-Art/pull/129
 [0.77.1]: https://github.com/elammertsma/Starlings-Art/pull/128
 [0.77.0]: https://github.com/elammertsma/Starlings-Art/pull/126

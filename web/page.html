@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{title}}</title>
+    <meta name="description" content="{{description}}">
+    <meta name="author" content="Eric Lammertsma">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <meta name="theme-color" content="#1a0a05">
+    <link rel="canonical" href="https://starlingsart.com{{path}}">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Starlings Art">
+    <meta property="og:title" content="{{heading}}">
+    <meta property="og:description" content="{{description}}">
+    <meta property="og:url" content="https://starlingsart.com{{path}}">
+    <meta property="og:image" content="https://starlingsart.com/scene3d/about-murmuration.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="A flock of simulated starlings above the windmills of Kinderdijk at sunset.">
+    <meta property="og:locale" content="en_US">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/Starlings_icon_512.png">
+{{head}}
+    <style>
+        :root { color-scheme: dark; }
+        * { box-sizing: border-box; }
+        html { -webkit-text-size-adjust: 100%; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: linear-gradient(#1f1224, #34161f 45%, #54261c) #1f1224;
+            color: #f3dccb;
+            font: 17px/1.65 ui-sans-serif, system-ui, sans-serif;
+        }
+        a { color: #ffd8b8; text-underline-offset: 3px; }
+        a:hover { color: #fff; }
+        a:focus-visible { outline: 2px solid #ffd8b8; outline-offset: 3px; border-radius: 2px; }
+        header, main, footer { width: min(100% - 40px, 680px); margin-inline: auto; }
+        header { display: flex; justify-content: space-between; gap: 16px; padding: 18px 0; font-size: 15px; }
+        header a { text-decoration: none; font-weight: 600; }
+        header a:last-child { font-weight: 400; text-decoration: underline; }
+        h1, h2, h3 { color: #ffd8b8; line-height: 1.25; text-wrap: balance; }
+        h1 { font-size: clamp(30px, 7vw, 42px); margin: 20px 0 16px; }
+        h2 { font-size: 25px; margin: 44px 0 10px; }
+        h3 { font-size: 19px; margin: 30px 0 8px; }
+        h4 { color: #ffd8b8; font-size: 17px; margin: 24px 0 8px; }
+        p { margin: 0 0 16px; }
+        ul, ol { margin: 0 0 16px; padding-left: 24px; }
+        li { margin: 0 0 10px; overflow-wrap: anywhere; }
+        strong { color: #ffe9d8; }
+        figure { margin: 24px 0 28px; }
+        figure img { display: block; width: 100%; height: auto; border-radius: 10px; }
+        figcaption { margin-top: 8px; font-size: 14px; color: #d9b8a4; }
+        .fly { display: inline-block; margin: 8px 0 16px; padding: 12px 20px; border-radius: 8px; background: #ffd8b8; color: #34161f; font-weight: 600; text-decoration: none; }
+        .fly:hover { background: #fff; color: #34161f; }
+        footer { margin-top: 48px; padding: 20px 0 36px; border-top: 1px solid rgba(255, 216, 184, 0.25); font-size: 15px; }
+    </style>
+</head>
+<body>
+    <header>
+        <a href="/">Starlings Art</a>
+        <a href="/">Watch the simulation</a>
+    </header>
+    <main>
+        <h1>{{heading}}</h1>
+{{body}}
+    </main>
+    <footer>
+        Made by <a href="https://www.unleashing.tech">Eric Lammertsma</a>.
+        <a href="/about">How murmurations work</a> &middot; <a href="/privacy">Privacy Policy</a>
+    </footer>
+</body>
+</html>
