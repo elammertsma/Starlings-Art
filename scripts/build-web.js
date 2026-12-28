@@ -15,7 +15,7 @@
  *   1. prebuild:web (npm hook) runs build:css + version + sync-public, regenerating
  *      public/ with the version-stamped HTML, the scene photos, images/ and vendor/.
  *   2. this script assembles dist/ from public/ + a few root files (favicon, icon,
- *      robots.txt, sitemap.xml).
+ *      robots.txt, sitemap.xml), and writes /about and /privacy as pages of their own.
  * Then deploy with `firebase deploy --only hosting`.
  */
 
@@ -55,9 +55,72 @@ for (const entry of fs.readdirSync(PUBLIC, { withFileTypes: true })) {
   else if (entry.isFile()) fs.copyFileSync(s, d);
 }
 
-// The simulation HTML (already version-stamped by sync-public) becomes the site root.
+// The simulation HTML (already version-stamped by sync-public) becomes the site root, without the
+// parts only the app needs: the Privacy Policy dialog, which is a page of its own here.
 const html = fs.readFileSync(path.join(PUBLIC, 'starlings_gpu.html'), 'utf8');
-fs.writeFileSync(path.join(DIST, 'index.html'), html);
+const appOnly = / *<!-- app-only:start -->[\s\S]*?<!-- app-only:end -->\n/g;
+if (!appOnly.test(html)) throw new Error('build-web: no app-only markers in starlings_gpu.html');
+fs.writeFileSync(path.join(DIST, 'index.html'), html.replace(appOnly, ''));
+
+// /about and /privacy: plain pages without the simulation, so that search engines have something
+// to index at those addresses. The text the app shows too (how the simulation works, the sources,
+// the policy) is copied from between the page: markers in starlings_gpu.html; the rest is in web/.
+// Firebase serves about.html at /about (cleanUrls in firebase.json). Keep them files, not folders
+// with an index.html: those answer at /about/, which Cloudflare refuses.
+const WEB = path.join(ROOT, 'web');
+const read = (name) => fs.readFileSync(path.join(WEB, name), 'utf8');
+function section(name) {
+  const m = html.match(new RegExp(`<!-- page:${name}:start -->\\n([\\s\\S]*?)\\s*<!-- page:${name}:end -->`));
+  if (!m) throw new Error(`build-web: no page:${name} markers in starlings_gpu.html`);
+  return m[1];
+}
+function fill(template, values) {
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+    if (!(key in values)) throw new Error(`build-web: nothing to put in {{${key}}}`);
+    return values[key];
+  });
+}
+function writePage(name, values) {
+  const page = fill(read('page.html'), { path: `/${name}`, head: '', ...values });
+  fs.writeFileSync(path.join(DIST, `${name}.html`), page);
+}
+
+const ABOUT_HEADING = 'How starling murmurations work';
+const ABOUT_DESCRIPTION = 'What a starling murmuration is, why starlings do it, when you can see one, ' +
+  'and how a flock of up to 100,000 birds is simulated in your browser. With sources.';
+const sources = section('sources');
+const articleData = {
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  headline: ABOUT_HEADING,
+  description: ABOUT_DESCRIPTION,
+  url: 'https://starlingsart.com/about',
+  image: 'https://starlingsart.com/scene3d/about-murmuration.jpg',
+  inLanguage: 'en',
+  datePublished: '2026-12-28',
+  author: { '@type': 'Person', name: 'Eric Lammertsma', url: 'https://www.unleashing.tech' },
+  isPartOf: { '@id': 'https://starlingsart.com/#website' },
+  citation: [...sources.matchAll(/<li>[^<]*<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)]
+    .map(([, url, name]) => ({ '@type': 'ScholarlyArticle', name, url })),
+};
+writePage('about', {
+  title: 'How Starling Murmurations Work | Starlings Art',
+  heading: ABOUT_HEADING,
+  description: ABOUT_DESCRIPTION,
+  head: `    <script type="application/ld+json">\n${JSON.stringify(articleData, null, 2)}\n    </script>`,
+  body: fill(read('about.html'), {
+    how: section('how'),
+    sources: sources.replace(/(<\/?)h(\d)>/g, (_, tag, n) => `${tag}h${n - 1}>`),
+  }),
+});
+writePage('privacy', {
+  title: 'Privacy Policy | Starlings Art',
+  heading: 'Privacy Policy',
+  description: 'What the Starlings website and app do and do not collect. No accounts, no ads, no cookies.',
+  body: section('privacy').replace(/(<\/?)h3>/g, '$1h2>'),
+});
+// In scene3d/ because Cloudflare lets that folder through and refuses other new paths.
+fs.copyFileSync(path.join(WEB, 'about-murmuration.jpg'), path.join(DIST, 'scene3d', 'about-murmuration.jpg'));
 
 // Static SEO + branding files served straight from the root. Firebase serves real files
 // before applying the catch-all rewrite, so these are reachable at /favicon.ico, /robots.txt, etc.
@@ -67,4 +130,4 @@ for (const name of ['favicon.ico', 'Starlings_icon_512.png', 'robots.txt', 'site
   else console.warn(`  build-web: WARNING missing ${name} (skipped)`);
 }
 
-console.log('  build-web: dist/ assembled — index.html = simulation, plus assets, icons, robots.txt, sitemap.xml.');
+console.log('  build-web: dist/ assembled — index.html = simulation, about.html, privacy.html, plus assets, icons, robots.txt, sitemap.xml.');
