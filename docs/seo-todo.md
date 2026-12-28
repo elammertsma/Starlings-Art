@@ -59,7 +59,7 @@ and [`starlings_gpu.html`](../starlings_gpu.html):
 - [ ] (Optional) Dutch-language variant to capture "spreeuwenzwerm" (low competition); add `hreflang`
       if pursued.
 - [x] Promote `/about` from a JS modal state (canonical → `/`) to a distinct,
-      server-delivered content page so it can rank on its own. Done in 0.79.0.
+      server-delivered content page so it can rank on its own. Done in 0.80.0.
 
 ### 6. Housekeeping (from the root-serving changeover)
 - [ ] Update [`docs/commands.md`](commands.md): `npm run web` now builds `dist/` and serves it at

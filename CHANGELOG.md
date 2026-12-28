@@ -9,7 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
-## [0.79.0] - 2026-12-28
+## [0.80.0] - 2026-12-28
 
 ### Added
 
@@ -31,6 +31,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 - The site said "up to a quarter of a million birds" in a heading and "hundreds of thousands" in its hidden
   introduction. The most it flies has been 100,000 since the limit was lowered.
+
+## [0.79.0] - 2026-12-28
+
+### Changed
+
+- In the 3D scenes (Medium, High and Ultra) the birds are true to size beside the windmills and the
+  rest of the scene: each flies at the distance where a bird as large as it is on the screen has a real
+  starling's wingspan, 0.40 m. They were placed about eight times too far away, which made them birds of
+  over 3 m, and kept every one behind Kinderdijk's first two mills. The flock now flies on both sides of the
+  near mill and in front of the others. A larger flock, whose birds are drawn smaller, flies farther off.
+  Where the birds are on the screen, how large they look there and how they fly is unchanged. Low keeps
+  the photo, where birds pass behind everything dark.
 
 ## [0.78.1] - 2026-12-28
 
@@ -1054,7 +1066,8 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
-[0.79.0]: https://github.com/elammertsma/Starlings-Art/pull/133
+[0.80.0]: https://github.com/elammertsma/Starlings-Art/pull/133
+[0.79.0]: https://github.com/elammertsma/Starlings-Art/pull/132
 [0.78.1]: https://github.com/elammertsma/Starlings-Art/pull/131
 [0.78.0]: https://github.com/elammertsma/Starlings-Art/pull/129
 [0.77.1]: https://github.com/elammertsma/Starlings-Art/pull/128
