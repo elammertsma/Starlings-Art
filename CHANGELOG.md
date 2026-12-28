@@ -1102,6 +1102,8 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.81.1]: https://github.com/elammertsma/Starlings-Art/pull/135
+[0.81.0]: https://github.com/elammertsma/Starlings-Art/pull/134
 [0.80.0]: https://github.com/elammertsma/Starlings-Art/pull/133
 [0.79.0]: https://github.com/elammertsma/Starlings-Art/pull/132
 [0.78.1]: https://github.com/elammertsma/Starlings-Art/pull/131
