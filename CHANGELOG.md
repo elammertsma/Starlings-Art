@@ -29,8 +29,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   one call, with no mirror pass: it asks the sky directly what it looks like in the mirrored
   direction. Each level draws at the same picture size and cloud settings as Kinderdijk's level of
   that name, and draws far less: 6 to 8 draw calls and 10 thousand triangles at every level, against
-  95 to 151 calls and 106 to 396 thousand triangles. On a software renderer a frame takes about 0.77, 0.75
-  and 0.67 of the time of Kinderdijk's at its three levels; it has not been timed on a phone. Its
+  95 to 151 calls and 106 to 396 thousand triangles. On a software renderer a frame takes about 0.76, 0.77
+  and 0.69 of the time of Kinderdijk's at its three levels; it has not been timed on a phone. Its
   source is `scene3d/waddenzee/`, built by `npm run build:scene3d` beside Kinderdijk's into
   `assets/scene3d/waddenzee3d.js` (236 KB, 110 KB zipped, no textures to download). `?debug` opens
   its settings panel as it does Kinderdijk's.

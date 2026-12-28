@@ -19,43 +19,43 @@ import { FLAT_VERT, flatFrag, SHORE_VERT, SHORE_FRAG, VEIL_VERT, VEIL_FRAG } fro
 
 const DEFAULTS = {
   level: 0.04, // how much the grain under wet sand's film scatters its mirror image (slope)
-  reach: 0.7, // how strongly the sand's grain breaks up the shine of wet sand (0: an even shine)
-  filmRough: 0.007,
-  filmGloss: 0.67,
+  reach: 0.2, // how strongly the sand's grain breaks up the shine of wet sand (0: an even shine)
+  filmRough: 0.012,
+  filmGloss: 0.75,
   wetDark: 0.2, // soaked sand against dry
-  lightRelief: 0.5,
-  mottle: 0.4,
-  grain: 0.2,
+  lightRelief: 0.59,
+  mottle: 0.06,
+  grain: 0,
   shells: 0.0,
-  dimples: 0.004, // m
+  dimples: 0.002, // m
   flecks: 0.12,
   outside: 0.18, // wetness where the map does not reach
-  farWet: 0.0, // far off: wetter than the map says
-  farPools: 0.5, // far off: broken up into pools and bars
-  hummockSize: 3.2, // m, width of the hummock picture
-  hummockHeight: 0.037, // m
+  farWet: 0.5, // far off: wetter than the map says
+  farPools: 0.46, // far off: broken up into pools and bars
+  hummockSize: 0.8, // m, width of the hummock picture
+  hummockHeight: 0, // m
   rippleSize: 4, // m, width of the ripple picture (18 marks)
-  rippleHeight: 0.005, // m
-  rippleFine: 0.001, // m, the finer layer
+  rippleHeight: 0, // m
+  rippleFine: 0, // m, the finer layer
   rippleTurn: 32, // degrees
-  treadSize: 0.13, // m, width of a footprint-sized hollow
+  treadSize: 0.12, // m, width of a footprint-sized hollow
   tread: 0.01, // m, its depth
-  streak: 10, // how many times wider than high a hollow of the sand is seen from this low
-  puddles: 0.85, // how sharply wet sand breaks up into film in its hollows and sand between them
+  streak: 13, // how many times wider than high a hollow of the sand is seen from this low
+  puddles: 0.25, // how sharply wet sand breaks up into film in its hollows and sand between them
   castSize: 1.1, // m, nine clods side by side
   castHeight: 0.03, // m
   castDark: 0.28,
   casts: 1,
-  waveSize: 1.34, // m, width of the wave picture
-  waveSteep: 0.045,
+  waveSize: 1.28, // m, width of the wave picture
+  waveSteep: 0.035,
   sand: [0.175, 0.14, 0.132],
-  skyLight: 0.52,
-  shoreHeight: 0, // m
+  skyLight: 0.43,
+  shoreHeight: 5, // m
   tint: [0.86, 0.78, 0.9],
-  bed: [0.02833333333333332, 0, 0.05],
-  dampGloss: 0.35,
-  dampRough: 0.045,
-  veil: 0.72,
+  bed: [0.05, 0.043000000000000003, 0.043000000000000003],
+  dampGloss: 0.41,
+  dampRough: 0.04,
+  veil: 0.5,
   veilHeight: 200, // m, at the far shore's distance
   veilColor: [0.18, 0.125, 0.155],
   shoreColor: [0.06, 0.045, 0.06],

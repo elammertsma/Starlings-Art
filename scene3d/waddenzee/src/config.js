@@ -41,8 +41,8 @@ export function sunDirection(azimuthDeg = SUN.azimuthDeg, elevationDeg = SUN.ele
 
 // One wind for the clouds and for the ripples on the pools. dir is where the air moves toward (x, z).
 export const WIND = {
-  dir: [-0.777, -0.63],
-  speed: 3.0, // m/s, a light breeze
+  dir: [-0.788, -0.6157],
+  speed: 8.0, // m/s, a fresh breeze
   gust: 0.45,
   gustScale: 38.0, // meters between gust fronts
   gustSpeed: 0.55,
@@ -58,7 +58,7 @@ export const ATMOSPHERE = {
   glowWidthDeg: 26,
   glowHeightDeg: 5.5,
   hazeDensity: 0.00012, // per meter at ground level, at the haze setting's 1
-  haze: 1.0, // the haze setting
+  haze: 0.6, // the haze setting
   hazeTint: [0.75, 0.62, 0.75], // the haze tint setting: dusk over the far flat
   hazeHeight: 40, // meters, scale height of the haze layer
 };

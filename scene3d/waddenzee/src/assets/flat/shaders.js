@@ -67,6 +67,9 @@ export function flatFrag(opts) {
   const taps = TAPS[opts.taps] || TAPS[1];
   // The middle tap of a still pool is read smoothly where the level asks for it.
   const middle = (taps.length - 1) / 2;
+  // Fewer directions mirrored cannot blur what the grain scatters: it shows as a pattern of scales
+  // where more directions give an even, soft shine. So the fewer, the less the grain scatters.
+  const scatter = { 1: 0.25, 3: 0.6 }[taps.length] || 1;
   const sandTaps = taps
     .map(([t, w], i) => `  wzFacet(slopeWet, ${t.toFixed(2)} * sigma, ${w.toFixed(2)}, V, Vh, base, gloss, ${opts.bicubic && i === middle ? 'step(0.9, soak)' : '0.0'}, sum, wsum);`)
     .join('\n');
@@ -436,7 +439,7 @@ ${opts.wind ? `
   // The film on sand lies over its grain, which tilts every bit of it another way: no image of the
   // sky holds together in it, only its light and color. That is what tells wet sand from water,
   // which lies level. At the water's edge, where the grain drowns, the two are the same.
-  vec2 slopeWet = mix(slope * 0.3 * (1.0 - wetS) + (Gs.rg - 0.5) * (uWater.x * (1.0 - share * share)), wv, pooled);
+  vec2 slopeWet = mix(slope * 0.3 * (1.0 - wetS) + (Gs.rg - 0.5) * (${scatter.toFixed(2)} * uWater.x * (1.0 - share * share)), wv, pooled);
   wzSatin = 0.7 * (1.0 - wetS);
   wzClear = mix(0.45, 1.0, max(share, wetS));
   vec3 sum = vec3(0.0);
