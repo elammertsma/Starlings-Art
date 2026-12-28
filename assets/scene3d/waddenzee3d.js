@@ -89,7 +89,7 @@ ${t}
    so the panel's own "Debug" pill is not shown. */
 .kd-root {
   --kd-ink: #f3ece4;
-  --kd-ink-dim: #b9a99b;
+  --kd-ink-dim: #dccbbb;
   --kd-surface: rgba(24, 17, 20, 0.86);
   --kd-surface-2: rgba(255, 244, 230, 0.07);
   --kd-line: rgba(255, 236, 214, 0.14);
@@ -133,8 +133,6 @@ ${t}
   font-weight: 600;
   letter-spacing: 0.02em;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
 }
 .kd-toggle-dot {
   width: 8px;
@@ -157,16 +155,15 @@ ${t}
   outline-offset: 2px;
 }
 
+/* The host page's own panels' shade and border, where it has them (Starlings' --panel-*). */
 .kd-panel {
   width: min(360px, calc(100vw - 24px));
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
-  border: 1px solid var(--kd-line);
-  background: var(--kd-surface);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  border-radius: 8px;
+  border: var(--panel-border, 1px solid var(--kd-line));
+  background: var(--panel-shade, var(--kd-surface));
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
   overflow: hidden;
 }
@@ -404,6 +401,7 @@ ${t}
   background: var(--kd-accent);
   border-color: transparent;
   color: var(--kd-accent-ink);
+  text-shadow: none;
 }
 .kd-btn-accent:hover {
   background: #ffac6e;
