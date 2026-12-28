@@ -356,11 +356,13 @@ The flock is in the scene, not laid over a picture of it. A frame is made in thi
    of a pixel only (`veil()`): laid over the birds too, it made dark birds look see-through against
    bright clouds. What the scene sharpens after gathering its frames leaves the birds out.
 
-One space: the scene's `meters` in `SCENES` is how many meters of the scene a unit of the flock's space
-is, along the camera's rays. It moves the flock nearer or farther among the mills without changing its
-size or place on the screen. At Kinderdijk's 1.5 the flock flies from about 130 m to over a kilometer
-out: always behind the near mill (100 m) and in among the four behind it (230 to 785 m).
-`starlingsDebug.tuneScene({ scene3d: { meters: 4 } })` tries another.
+One space: `scene3dMeters()` is how many meters of the scene a unit of the flock's space is, along the
+camera's rays. It moves the flock nearer or farther among the mills without changing its size or place
+on the screen, and is worked out so that a bird is true to size: at its distance, a bird as large as it
+is on the screen has a real starling's wingspan, 0.40 m (`REAL_STARLING_WINGSPAN_M`). The birds are
+drawn smaller in a larger flock, which then flies farther off. At the flock a screen starts with, the
+birds on screen are some 35 to 170 m away: on both sides of Kinderdijk's near mill (100 m) and in front
+of the four behind it (225 to 720 m along the view).
 
 One light: the scene's sun, sky light and haze light the birds (`lightFlockByScene3d`). The sun's
 direction is the scene's; its color, the sky light and the haze are the values `SCENES` tuned against
@@ -391,7 +393,7 @@ One scene graph: everything the flock's passes draw (the page's scene with the b
 the floating artwork, the two small scenes that read the flock back, and the cameras that look at
 them) hangs from one node, the flock's stage (`flockStage`). With the 3D backdrop on, that node is a
 child of the 3D scene's own tree (`adopt()`), placed so that the page's camera stands where the
-scene's does and a unit of the flock's space is `meters` of the scene along the camera's rays
+scene's does and a unit of the flock's space is `scene3dMeters()` of the scene along the camera's rays
 (`followScene3dCamera`). Every bird then has a place in the scene's world, and the cameras' world
 matrices are the scene's. The stage is marked invisible, which keeps the scene's own cameras (its
 view, its mirror image, its stored still parts, its shadows) from drawing it; the flock's passes draw

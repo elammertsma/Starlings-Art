@@ -12,7 +12,7 @@ and [`starlings_gpu.html`](../starlings_gpu.html):
 - Keyword-focused `<title>` + meta description, Open Graph + Twitter Card tags, canonical, robots,
   theme-color, favicons.
 - JSON-LD structured data (`WebSite`, `WebApplication`, `FAQPage`).
-- Crawlable `sr-only` `<h1>` + lead paragraph, plus the long-form "About" modal prose.
+- Crawlable `sr-only` `<h1>` + lead paragraph, plus the long-form "How it works" tab. `/about` and `/privacy` are pages of their own.
 - [`robots.txt`](../robots.txt) + [`sitemap.xml`](../sitemap.xml) served from the site root.
 
 ---
@@ -58,8 +58,8 @@ and [`starlings_gpu.html`](../starlings_gpu.html):
       "The science of starling flocking") and inbound links.
 - [ ] (Optional) Dutch-language variant to capture "spreeuwenzwerm" (low competition); add `hreflang`
       if pursued.
-- [ ] (Optional) Promote `/about` from a JS modal state (canonical → `/`) to a distinct,
-      server-delivered content page if you want it to rank on its own.
+- [x] Promote `/about` from a JS modal state (canonical → `/`) to a distinct,
+      server-delivered content page so it can rank on its own. Done in 0.80.0.
 
 ### 6. Housekeeping (from the root-serving changeover)
 - [ ] Update [`docs/commands.md`](commands.md): `npm run web` now builds `dist/` and serves it at
