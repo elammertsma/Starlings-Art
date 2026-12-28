@@ -9,6 +9,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-28
+
+### Changed
+
+- Loading a scene no longer stutters into view. Everything is made ready behind the loading bar, down to
+  the first frames, and only then does the scene fade in, over 1.2 seconds. The fade used to begin on a 3D
+  scene's first frame, by far its longest (1.4 s in a test on a software renderer, against 0.05 s for the
+  later ones), so it was over before it could be seen. Sails and clouds start where the photo has them.
+- Switching scenes shows the loading bar again. The old scene flies on while the new one's files download, then
+  comes to rest and stays up as a still picture while the new one is built, and the new scene crossfades in as the
+  flock picks up speed again. The new scene used to be built while the flock flew, which made it stutter, with the
+  new scene's photo up in between. A quality switch is made the same way, with the bar where it has a
+  3D scene to build.
+- The calibration climbs from Low with each level's scene loaded and running, stops at the first level that
+  does not hold 50 fps with the pretty flock, and fades in the level below it. The scene's time stood still while
+  it was timed, which left out its clouds. Phones can now reach Ultra this way, and on a phone High and Ultra
+  have to hold 50 fps under 1.6 times the work, because a phone runs them that much slower once it is warm. Every
+  device whose level was picked by the calibration is measured again once.
+- The Kinderdijk scene's textures go to the GPU one to a frame instead of all in its first.
+- The other quality levels' flight shaders are compiled ahead ten seconds after the flock goes live, not three.
+
 ## [0.80.0] - 2026-12-28
 
 ### Added

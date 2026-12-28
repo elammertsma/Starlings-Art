@@ -55,6 +55,8 @@ import * as terrainModule from './assets/terrain.js';
 import * as windmillsModule from './assets/windmills.js';
 import * as vegetationModule from './assets/vegetation.js';
 import * as waterModule from './assets/water.js';
+import { TEXTURED } from './assets/windmills.js';
+import { SETS } from './assets/terrain/groundMaterial.js';
 
 const { FRAME, CAMERA, SUN, WIND, ATMOSPHERE, LIGHT, POST, QUALITY } = CONFIG;
 const DEG = Math.PI / 180;
@@ -73,6 +75,20 @@ export function pictureScale(level, view) {
   if (!q || !view) return null;
   const dpr = Math.min(view.dpr || 1, 2) * q.pixelRatio * (view.coarse ? 0.75 : 1);
   return Math.min(dpr, 2560 / Math.max(view.width || 1, view.height || 1, 1), 4);
+}
+
+// Fetches the scene's texture files ahead of create(), so a host can keep drawing what it shows now
+// until all of them are here. Resolves with the loaded images (hold on to them until the scene is
+// built: that is what keeps them in the browser's memory), and never rejects: a file that does not
+// load is tried again by the build, which can do without it.
+export function preload(textureBase) {
+  const files = [...Object.keys(SETS), ...TEXTURED].flatMap((name) => ['albedo', 'normal', 'rough'].map((kind) => `${name}_${kind}.webp`));
+  return Promise.all(files.map((file) => new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous'; // as the build's own loader asks for them
+    img.onload = img.onerror = () => resolve(img);
+    img.src = textureBase + file;
+  })));
 }
 
 // host: {
@@ -395,18 +411,19 @@ export async function create(host) {
     }
   }
 
+  const STEPS = MODULE_ORDER.length + 3; // the parts, the shaders, the textures, the first frame
   ctx.mirrorNeed = createMirrorNeed(ctx);
   try {
     layout(true);
     updateCamera();
     let done = 0;
-    progress(done, MODULE_ORDER.length + 1);
+    progress(done, STEPS);
     buildShaders();
     for (const name of MODULE_ORDER) {
       await pause();
       ctx.modules[name] = (await MODULES[name].create(ctx)) || {};
       buildShaders();
-      progress(++done, MODULE_ORDER.length + 1);
+      progress(++done, STEPS);
     }
     // The host's birds in the water's mirror image.
     flock = createFlockMirror(ctx);
@@ -503,9 +520,18 @@ export async function create(host) {
     if (disposed || cancelled()) throw new Error('Kinderdijk scene: the build was called off');
     take();
     await shadersReady();
+    progress(MODULE_ORDER.length + 1, STEPS);
+    // The textures go to the GPU one to a frame. All of them in the first frame, about 80 MB and the
+    // smaller sizes of each to work out, held the GPU up in one block, and with it everything else
+    // the browser draws: the host's loading bar stood still.
+    for (let i = 0; i < textures.length; i++) {
+      await pause();
+      if (textures[i].image) renderer.initTexture(textures[i]);
+      progress(MODULE_ORDER.length + 1 + (i + 1) / textures.length, STEPS);
+    }
     await pause();
     renderFrame(0, 0); // builds what is left and fills the stored pictures, before the host shows anything
-    progress(MODULE_ORDER.length + 1, MODULE_ORDER.length + 1);
+    progress(STEPS, STEPS);
     give();
   } catch (e) {
     teardown();
