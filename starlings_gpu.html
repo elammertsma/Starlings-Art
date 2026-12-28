@@ -133,6 +133,16 @@
          download immediately and same-origin, so it is already cached when the parser reaches it. -->
     <link rel="preload" as="script" href="vendor/three.r188.js">
     <style>
+        /* The one look of everything that lies over the picture: the settings, the info panel, the
+           privacy dialog, ?debug's buttons and panels, the 3D scene's panel (core/panel.css reads
+           these too) and the loading bar.
+           Never a backdrop-filter with it: the picture behind is a new one every frame, so the
+           browser would blur it again every frame, in extra passes for each element, and the
+           frame rate drops for as long as one is on screen. */
+        :root {
+            --panel-shade: rgba(60, 34, 26, 0.5);
+            --panel-border: 1px solid rgba(255, 216, 184, 0.3);
+        }
         body, html {
             margin: 0;
             padding: 0;
@@ -252,22 +262,21 @@
             display: none;
             align-items: center;
         }
-        /* Unified translucent panel styling shared by the slider container and the info modal.
-           No backdrop-filter here or on anything else over the canvas: the picture behind it is
-           a new one every frame, so the browser would blur it again every frame, in extra
-           passes for each element, and the frame rate drops for as long as one is on screen. */
-        #slider-background, #speed-options, #scene-options, #quality-options, #info-modal {
-            background: rgba(255, 216, 184, 0.2);
-            border: 1px solid rgba(255, 216, 184, 0.3);
+        #slider-background, #speed-options, #scene-options, #quality-options, #info-modal, #privacy-modal,
+        #debug-toggle, #tune-toggle, #scene3d-toggle, #debug-panel, #tune-panel, #loading {
+            background: var(--panel-shade);
+            border: var(--panel-border);
+        }
+        #debug-panel, #tune-panel, #scene3d-panel {
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);    /* as the info panel's text */
         }
         #slider-background, #speed-options, #scene-options, #quality-options {
             padding: 8px 12px;
             align-items: center;
         }
-        /* Info modal: darker than the settings' panels, as its text runs over the picture's detail */
+        /* Info modal */
         #info-modal {
             display: none;
-            background: rgba(60, 34, 26, 0.5);
             z-index: 30;
             border-radius: 8px;
             padding: 16px 18px;
@@ -349,7 +358,7 @@
             opacity: 1;
             border-bottom-color: rgba(255, 216, 184, 0.9);
         }
-        #info-modal.reading { background: rgba(60, 34, 26, 0.8); }
+        #info-modal.reading { background: rgba(60, 34, 26, 0.8); } /* the panels' shade, denser: a page of text */
         #info-modal.desktop.reading { max-width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 100px); }
         #info-modal.mobile.reading { width: min(92vw, 560px); max-height: 86vh; }
         #info-modal.reading #info-modal-app-content { display: none; }
@@ -383,15 +392,13 @@
             width: min(92vw, 640px);
             max-height: 86vh;
             z-index: 40;
-            border-radius: 12px;
+            border-radius: 8px;
             padding: 16px 22px;
             color: rgba(255, 216, 184, 0.95);
             font-size: 14px;
             line-height: 1.62;
             text-shadow: 0 1px 2px rgba(0,0,0,0.8);
             pointer-events: auto;
-            background: rgba(60, 34, 26, 0.7);
-            border: 1px solid rgba(255, 216, 184, 0.3);
         }
         #privacy-backdrop {
             display: none;
@@ -512,8 +519,6 @@
             gap: 8px;
         }
         #debug-toggle, #tune-toggle, #scene3d-toggle {
-            background-color: rgba(105, 89, 76, 0.4);
-            border: none;
             cursor: pointer;
             color: rgba(255, 216, 184, 0.6);
             opacity: 0.8;
@@ -526,9 +531,7 @@
         }
         #debug-panel {
             display: none;
-            background: rgba(105, 89, 76, 0.7);
             padding: 12px;
-            border: 1px solid rgba(255, 216, 184, 0.2);
             border-radius: 8px;
             color: rgba(255, 216, 184, 0.9);
             font-family: monospace;
@@ -564,9 +567,7 @@
            its own taps and drags, and scrolls when it is taller than the screen. */
         #tune-panel {
             display: none;
-            background: rgba(105, 89, 76, 0.7);
             padding: 12px;
-            border: 1px solid rgba(255, 216, 184, 0.2);
             border-radius: 8px;
             color: rgba(255, 216, 184, 0.9);
             font-family: monospace;
@@ -712,8 +713,8 @@
         /* The loading bar (see LOADING_FADE_MS): from the first paint to the first bird, every
            step of the start - the scripts, each shader built, the photo's upload, the device
            probe, the flock's first frame - fills its share. A pill in the middle of the photo in
-           the slider panels' gold - their background and border for the track, their text colour
-           for the fill. The fill is a full-width pill slid in from the left, so both of its ends
+           the panels' look - their shade and border for the track, their text colour for the
+           fill. The fill is a full-width pill slid in from the left, so both of its ends
            stay round at every width. Only opacity and transform animate, which the compositor
            runs on its own: the bar keeps moving while a step holds the main thread. It is up in
            the first paint (the markup's "show"), and creeps on while the scripts download until
@@ -728,8 +729,6 @@
             transform: translate(-50%, -50%);
             border-radius: 9999px;
             overflow: hidden;
-            background: rgba(255, 216, 184, 0.2);
-            border: 1px solid rgba(255, 216, 184, 0.3);
             box-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
             opacity: 0;
             pointer-events: none;

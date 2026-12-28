@@ -15,11 +15,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 - The frame rate no longer drops while the settings, the info panel or `?debug`'s buttons and panels are on
   screen. Each of them blurred the picture behind it, and as that picture is a new one every frame, the browser
-  blurred it again every frame, in extra passes for every element. The blur is gone; the info and debug panels
-  are a little darker instead, so their text reads as well as it did.
+  blurred it again every frame, in extra passes for every element. The blur is gone.
 - `?debug`'s readouts no longer hold a frame up every second. The FLOCK row reads the flock back from the GPU,
   and the page used to wait for it; the numbers now come in when they are ready. Rows that have not changed are no
   longer written again.
+
+### Changed
+
+- Everything that lies over the picture has one look: the dark shade and thin border of the info panel, now on the
+  settings, the privacy dialog, the loading bar, and `?debug`'s buttons and panels, the 3D scene's included.
 
 ## [0.81.1] - 2026-12-28
 
