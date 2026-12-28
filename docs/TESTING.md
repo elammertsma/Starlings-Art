@@ -151,6 +151,10 @@ turn), and the cap it sets when even Low cannot fly the pretty flock. Both are i
 found. The harness loads pages with `?probe=0` unless a tool asks for the probe, so the other tools
 keep their deterministic spawn.
 
+`flock-metrics/room.mjs` reports how much of the flock is off screen on a given device, past which
+edge, and where in its box it flies. Run it before and after any change to the box
+(`BOUNDARY_*`) or the camera.
+
 `flock-metrics/passes.mjs` answers **where a frame's time goes on a device with no GPU**. It is the
 one tool that runs the page in real time, with the tiers as shipped, and it prints
 `starlingsDebug.profile()`: every pass of the frame in milliseconds, each made to finish by reading a

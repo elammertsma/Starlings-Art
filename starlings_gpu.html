@@ -623,7 +623,7 @@
             text-align: right;
         }
         /* The panel lets taps through to the flock; the copy button takes its own. */
-        #debug-copy, #debug-profile, #tune-head button {
+        #debug-copy, #debug-profile, #debug-speedtest, #tune-head button {
             pointer-events: auto;
             font: inherit;
             font-weight: normal;
@@ -634,8 +634,12 @@
             padding: 0 8px;
             cursor: pointer;
         }
-        #debug-copy:active, #debug-profile:active, #tune-head button:active {
+        #debug-copy:active, #debug-profile:active, #debug-speedtest:active, #tune-head button:active {
             background: rgba(255, 216, 184, 0.15);
+        }
+        /* The speed test's report keeps its lines (see speedTestResult). */
+        #val-speedtest {
+            white-space: pre-line;
         }
         /* Quality: a row of the four tiers in the bottom-left settings, above the speed slider,
            and shown with it (see setSettingsRowsVisible). One icon per tier on a panel like the
@@ -824,6 +828,7 @@
             <div id="debug-panel" class="mt-2">
                 <div id="debug-head" class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters
                     <button id="debug-profile" type="button" title="Time every pass of a frame on this device. The flock stutters while it runs, a few seconds; the PROFILE row says what it found">Profile</button>
+                    <button id="debug-speedtest" type="button" title="Time the whole frame on this device, then again with one part of the birds or the 3D scene left out at a time. The picture stands still and changes while it runs, half a minute or so; the SPEED TEST row says what it found">Speed test</button>
                     <button id="debug-copy" type="button" title="Copy every row, to paste into a bug report">Copy</button></div>
                 <!-- What a report needs first, and what the wallpaper shows nowhere else: the
                      build, the address, the browser, the screen, the FPS / Birds readout. Kept
@@ -854,6 +859,7 @@
                 <div>DEVICE: <span id="val-device">--</span></div>
                 <div>PACING: <span id="val-pacing">--</span></div>
                 <div>PROFILE: <span id="val-profile">--</span></div>
+                <div>SPEED TEST: <span id="val-speedtest">--</span></div>
                 <div>GPU: <span id="val-gpu">--</span></div>
                 <div>PRECISION: <span id="val-precision">--</span></div>
                 <div>FLOCK: <span id="val-flock">--</span></div>
@@ -1227,8 +1233,8 @@
          bottom of <body>, not in <head>, so the backdrop photo paints before this ~750 KB of JS runs.
          It is preloaded in <head>, so by the time the parser reaches this tag the bytes are
          already cached. It executes before the inline simulation script below (which references
-         THREE at the top level), and the Kinderdijk 3D scene (assets/scene3d/kinderdijk3d.js)
-         runs on this same copy. -->
+         THREE at the top level), and the 3D scenes (assets/scene3d/kinderdijk3d.js and
+         waddenzee3d.js) run on this same copy. -->
     <script src="vendor/three.r188.js"></script>
 
     <script>
@@ -1600,6 +1606,9 @@
                 water: { width: 2510, length: 855, x: 0, y: -300, z: 0, rotation: 0, tilt: 43.3, opacity: 0.7 },
                 reflection: { blurH: 2, blurV: 30, yellow: [0.15, 0.55], lum: [0.34, 1] },
                 skyMask: null,
+                // The flat as a 3D scene (scene3d/waddenzee/). It has no textures to fetch: its
+                // pictures of sand and water are drawn when it is built.
+                scene3d: { script: 'scene3d/waddenzee3d.js', global: 'WaddenzeeScene', textures: 'scene3d/waddenzee/', meters: 1.5 },
                 light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1, 0.61, 0.25],
                          fog: 0xe87248, fogDensity: 0.0012 },
             },
@@ -2377,7 +2386,13 @@
         // larger than the flight box is tall, so a large flock starts more tightly packed than it
         // flies and spreads out over its first seconds. Moving the bird slider still grows and
         // shrinks the flock at its usual pace.
-        const INSTANT_FLOCK = STARLINGS_PARAMS.has('instant') && STARLINGS_PARAMS.get('instant') !== '0';
+        // ?cover=1, from the Android wallpaper: its last picture lies over the page while it loads,
+        // so nobody sees the flock begin. It starts whole too, and has COVER_FLY_MS to spread out
+        // before the page says it is live (see tellHostLive) and the picture fades out over it.
+        const COVERED_START = WALLPAPER_MODE && STARLINGS_PARAMS.get('cover') === '1';
+        const COVER_FLY_MS = 3000;
+        const INSTANT_FLOCK = COVERED_START ||
+            (STARLINGS_PARAMS.has('instant') && STARLINGS_PARAMS.get('instant') !== '0');
         // While it grows, a cold start is tuned as the flock it is growing into: the count-tuned
         // values (bird size, neighbor radii, speed, turbulence - see updateDynamicParameters) come
         // from its target, not from the birds it has so far, until it reaches that target and the
@@ -3888,8 +3903,24 @@
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.6;   // 0.6. vertical free-zone fraction.
         const BOUNDARY_SOFT_START_Z = 0.3;   // 0.3. depth free-zone fraction.
-        const BOUNDARY_Z_MIN = -550; // -550 / Furthest
+        const BOUNDARY_Z_MIN = -550; // -550 / The hinge the box tilts about, and its far end before BACK_EXTRA
         const BOUNDARY_Z_MAX = 150; // -100 / Closest
+        // More room at the back than at the front. The camera sees more the further away it looks,
+        // and birds near the front leave the screen soonest, so the box goes on behind the hinge
+        // and widens toward its back wall. The front wall, the hinge and the tilt stay as they
+        // are: moving BOUNDARY_Z_MIN instead would swing the front wall up or down. How much of
+        // the flock is on screen for a given shape: tools/flock-metrics/room.mjs.
+        const BOUNDARY_BACK_EXTRA = 0.3; // 0.3. Room behind the hinge, as a share of the depth in front of it. 0 = none.
+        const BOUNDARY_BACK_WIDEN = 1.2; // 1.2. The back wall's width against the front wall's. 1 = straight sides; at 1.3 the flock spreads about as fast as the view does.
+        // The back wall along the box's own depth axis: the hinge is 0, so it is behind that.
+        const BOUNDARY_BACK = -(BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * BOUNDARY_BACK_EXTRA;
+        // The middle of the box in the flock's space, where the containment draws the flock.
+        function boxCentre() {
+            const localZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN + BOUNDARY_BACK) * 0.5;
+            const tilt = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+            return { y: BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5 - localZ * Math.sin(tilt),
+                     z: BOUNDARY_Z_MIN + localZ * Math.cos(tilt) };
+        }
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
@@ -4207,7 +4238,7 @@
         const SECRET_FADE_SECONDS = 1.6;   // fade in/out of both the artwork and its keep-out force
         const SECRET_INK = '#221c17';      // near-black warm ink, matching the birds against the sunset
 
-        let BOUNDARY_X = 0; // This value is overwritten dynamically in updateBoundaries()
+        let BOUNDARY_X = 0; // Half the width of the front wall. Overwritten dynamically in updateBoundaries()
 
         // The pretty flock for a screen of this size on this tier: PRETTY_NUMBER at my ultra-wide
         // monitor's pixel count and above, in proportion below it. CSS pixels times dpr once rather
@@ -4860,8 +4891,8 @@
             const spanWorld = 2 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
             let dist = BIRD_LOD_REFERENCE_DISTANCE;
             if (BIRD_LOD_USE_FLOCK_DISTANCE && camera) {
-                _lodFlockCentre.set(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5,
-                                    (BOUNDARY_Z_MIN + BOUNDARY_Z_MAX) * 0.5);
+                const centre = boxCentre();
+                _lodFlockCentre.set(0, centre.y, centre.z);
                 dist = Math.max(1, camera.position.distanceTo(_lodFlockCentre));
             }
             return spanWorld * focalPx / dist;
@@ -5719,7 +5750,10 @@
                 debugCopy.addEventListener('click', async () => {
                     try { refreshFlockHealth(performance.now()); } catch (e) { /* the rows as they stand */ }
                     refreshDebugAbout();
-                    const line = (el) => el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
+                    // (The speed test's report keeps its lines.)
+                    const line = (el) => !el ? '' : el.querySelector('#val-speedtest')
+                        ? el.textContent.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
+                        : el.textContent.replace(/\s+/g, ' ').trim();
                     const text = Array.from(debugPanel.children).slice(1).map(line)
                         .filter(Boolean).join('\n');
                     const copied = await copyText(text);
@@ -5750,6 +5784,19 @@
                     if (row) row.textContent = text;
                     debugProfile.textContent = 'Profile';
                 });
+            }
+
+            // What each part of the frame costs on this device (see startSpeedTest): the birds'
+            // parts and the 3D scene's, one left out at a time, written in the SPEED TEST row,
+            // where Copy picks it up. ?speedtest in the address (with ?debug) opens the panel and
+            // starts one by itself once the flock is flying, so a phone needs one tap less.
+            const debugSpeedTest = document.getElementById('debug-speedtest');
+            if (debugSpeedTest) {
+                debugSpeedTest.addEventListener('click', () => { startSpeedTest(); });
+                if (DEBUG_UI && STARLINGS_PARAMS.has('speedtest') && STARLINGS_PARAMS.get('speedtest') !== '0') {
+                    if (debugToggle && debugPanel && window.getComputedStyle(debugPanel).display === 'none') debugToggle.click();
+                    startSpeedTest();
+                }
             }
 
             // --- Copy a wallpaper link (web only) ---
@@ -6087,7 +6134,7 @@
             const ly = halfY * TARGET_ORBIT_Y_AMPLITUDE * wy;
             // Back to world space. The box hinges about its centre in Y and its far edge in Z, so
             // Z is re-measured from BOUNDARY_Z_MIN before the tilt, matching the compute shader.
-            const zFromMin = lzFromCenter + halfZ;
+            const zFromMin = lzFromCenter + halfZ + BOUNDARY_BACK;
             out.set(
                 lx,
                 centerY + ly * cTilt - zFromMin * sTilt,
@@ -7017,6 +7064,8 @@ ${DONOR_UV_GLSL}
             #define COHESION_PEAK_MAG 1.0
             #define BOUNDARY_WEIGHT ${BOUNDARY_WEIGHT.toFixed(4)}
             #define BOUNDARY_STRICTNESS ${BOUNDARY_STRICTNESS.toFixed(4)}
+            #define BOUNDARY_BACK ${glslFloat(BOUNDARY_BACK)}
+            #define BOUNDARY_BACK_WIDEN ${glslFloat(BOUNDARY_BACK_WIDEN)}
             #define TARGET_WEIGHT ${TARGET_WEIGHT.toFixed(2)}
             #define DISTRACT_MAX ${DISTRACT_MAX}
             #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
@@ -7060,7 +7109,7 @@ ${DONOR_UV_GLSL}
             uniform float aspect;
             uniform float uCameraAngle;
             uniform vec3 tilt;
-            uniform vec4 boundsData; // x: boundsX, y: boundsYMin, z: boundsYMax, w: boundsZMin
+            uniform vec4 boundsData; // x: boundsX (at the front wall), y: boundsYMin, z: boundsYMax, w: boundsZMin (the hinge)
             uniform float boundsZMax;
             uniform float boundsTiltAngle;
             uniform vec3 targetA;
@@ -7681,6 +7730,12 @@ ${updateNearestCode}
                 boxLocalPos.y = localY + hingeY;
                 boxLocalPos.z = localZ;
                 
+                // The box is wider at the back (BOUNDARY_BACK_WIDEN): its half-width at this bird's
+                // depth, held at the walls' own widths beyond them.
+                float boxFront = boundsZMax - boundsData.w;
+                float boxHalfX = boundsData.x * mix(BOUNDARY_BACK_WIDEN, 1.0,
+                    clamp((boxLocalPos.z - BOUNDARY_BACK) / (boxFront - BOUNDARY_BACK), 0.0, 1.0));
+
                 // Turbulence (Box-Aligned)
                 // We use a slightly different coordinate system for turbulence to ensure it's present at the top.
                 // By adding an offset based on the boundary height, we shift the phase of the sine waves.
@@ -7749,11 +7804,11 @@ ${updateNearestCode}
                 // so birds drift back to the middle instead of cruising out and bouncing hard off the
                 // exponential wall below. Per-axis so it matches the (wide, shallow) box shape.
                 if (uBoundariesOn > 0.5 && max(max(uBoundarySoftWeight.x, uBoundarySoftWeight.y), uBoundarySoftWeight.z) > 0.0001) {
-                    float softHalfX = max(boundsData.x, 0.001);
+                    float softHalfX = max(boxHalfX, 0.001);
                     float softCenterY = (boundsData.y + boundsData.z) * 0.5;
                     float softHalfY = max((boundsData.z - boundsData.y) * 0.5, 0.001);
-                    float softCenterZ = (boundsZMax - boundsData.w) * 0.5;
-                    float softHalfZ = max(softCenterZ, 0.001);
+                    float softCenterZ = (boxFront + BOUNDARY_BACK) * 0.5;
+                    float softHalfZ = max((boxFront - BOUNDARY_BACK) * 0.5, 0.001);
 
                     vec3 nrm = vec3(
                         boxLocalPos.x / softHalfX,
@@ -7790,16 +7845,14 @@ ${updateNearestCode}
 
                 // Boundaries
                 float distOutside = 0.0;
-                if (boxLocalPos.x < -boundsData.x) distOutside = max(distOutside, -boundsData.x - boxLocalPos.x);
-                if (boxLocalPos.x > boundsData.x) distOutside = max(distOutside, boxLocalPos.x - boundsData.x);
+                distOutside = max(distOutside, abs(boxLocalPos.x) - boxHalfX);
                 if (boxLocalPos.y < boundsData.y) distOutside = max(distOutside, boundsData.y - boxLocalPos.y);
                 if (boxLocalPos.y > boundsData.z) distOutside = max(distOutside, boxLocalPos.y - boundsData.z);
-                if (boxLocalPos.z < 0.0) distOutside = max(distOutside, -boxLocalPos.z);
-                if (boxLocalPos.z > (boundsZMax - boundsData.w)) distOutside = max(distOutside, boxLocalPos.z - (boundsZMax - boundsData.w));
+                distOutside = max(distOutside, max(BOUNDARY_BACK - boxLocalPos.z, boxLocalPos.z - boxFront));
 
                 if (uBoundariesOn > 0.5 && distOutside > 0.0001) {
                     // Calculate center of the bounding box in local space
-                    vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, (boundsZMax - boundsData.w) * 0.5);
+                    vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, (boxFront + BOUNDARY_BACK) * 0.5);
                     
                     // Direction toward the center in local space
                     vec3 dirToCenterLocal = centerLocal - boxLocalPos;
@@ -10503,8 +10556,10 @@ ${DEBUG_DISTRACT ? `
         //                slant are the Water sliders, and it follows them as they move. Drawn
         //                from the scene's values, so it is there on Low too, which has no water.
         //   box        - the box the flock is held in, as the flight shader has it: BOUNDARY_X
-        //                either side, BOUNDARY_HEIGHT tall from BOUNDARY_Y_OFFSET, from
-        //                BOUNDARY_Z_MIN to BOUNDARY_Z_MAX, tilted about its far edge.
+        //                either side at the front and BOUNDARY_BACK_WIDEN times that at the back,
+        //                BOUNDARY_HEIGHT tall from BOUNDARY_Y_OFFSET, from BOUNDARY_BACK
+        //                behind the hinge at BOUNDARY_Z_MIN to BOUNDARY_Z_MAX, tilted about
+        //                that hinge.
         //   sun        - where the light comes from (SUN_POSITION), brought inside the far plane.
         //   targets    - the two points the flock is drawn to and driven from, red and blue.
         //   turbulence - the turbulence field's turning, as a ball with its axes.
@@ -10574,6 +10629,11 @@ ${DEBUG_DISTRACT ? `
                         ruled(points, [s, t, -h], [s, t, h], 16);
                     }
                 }
+                // A unit box that updateWireframes scales to the front wall's width, so the back
+                // (z = -h) is drawn out to its own here.
+                for (let i = 0; i < points.length; i += 3) {
+                    points[i] *= 1 + (BOUNDARY_BACK_WIDEN - 1) * (h - points[i + 2]);
+                }
                 const hinge = new THREE.Group();
                 hinge.add(segments(points, 0x00ff00, 0.7));
                 return hinge;
@@ -10616,14 +10676,15 @@ ${DEBUG_DISTRACT ? `
                     wire.rotation.set(-Math.PI / 2 + WATER_TILT * Math.PI / 180, 0, WATER_ROTATION * Math.PI / 180);
                     wire.scale.set(WATER_WIDTH, WATER_LENGTH, 1);
                 } else if (key === 'box') {
-                    // As the flight shader has it (boxLocalPos): x from -BOUNDARY_X to BOUNDARY_X,
-                    // y from the offset up by the height, z from the hinge at BOUNDARY_Z_MIN to
-                    // BOUNDARY_Z_MAX, turned about x through the middle of the far edge.
-                    const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
+                    // As the flight shader has it (boxLocalPos): x from -BOUNDARY_X to BOUNDARY_X at
+                    // the front wall, wider toward the back, y from the offset up by the height, z
+                    // from BOUNDARY_BACK to the front wall, turned about x through the hinge at
+                    // BOUNDARY_Z_MIN.
+                    const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN - BOUNDARY_BACK;
                     wire.position.set(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2, BOUNDARY_Z_MIN);
                     wire.rotation.x = BOUNDARY_TILT_ANGLE * Math.PI / 180;
                     wire.children[0].scale.set(BOUNDARY_X * 2, BOUNDARY_HEIGHT, depth);
-                    wire.children[0].position.set(0, 0, depth / 2);
+                    wire.children[0].position.set(0, 0, depth / 2 + BOUNDARY_BACK);
                 } else if (key === 'sun') {
                     wire.position.copy(SUN_POSITION).normalize().multiplyScalar(900);
                 } else if (key === 'targets') {
@@ -10812,18 +10873,10 @@ ${DEBUG_DISTRACT ? `
             return START_SPACING * Math.cbrt(3 * n / (4 * Math.PI));
         }
 
-        // The middle of the tilted containment box, where the start-up sphere is filled.
-        function startupCentre() {
-            const localCenterZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
-            const hingeY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2;
-            const tiltRad = BOUNDARY_TILT_ANGLE * Math.PI / 180;
-            return { y: hingeY - localCenterZ * Math.sin(tiltRad), z: BOUNDARY_Z_MIN + localCenterZ * Math.cos(tiltRad) };
-        }
-
         function fillPositionTexture(texture) {
             const theArray = texture.image.data;
             const spawnRadius = startupSpawnRadius();
-            const centre = startupCentre();
+            const centre = boxCentre();
             const worldCenterZ = centre.z;
             const worldCenterY = centre.y;
 
@@ -10917,7 +10970,8 @@ ${DEBUG_DISTRACT ? `
             // We handle fog manually in the shader, but keep it here for reference
             scene.fog = new THREE.FogExp2(rawColor(0x8C708C), 0.00);
 
-            camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 0.1, 1000);
+            // (Far enough for birds that overshoot the back wall, which is about 950 away along the view.)
+            camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 0.1, 1600);
             camera.position.z = CAMERA_Z;
             camera.position.y = CAMERA_Y;
             // Tilt the camera up
@@ -10958,6 +11012,7 @@ ${DEBUG_DISTRACT ? `
             renderer.domElement.addEventListener('webglcontextlost', (event) => {
                 event.preventDefault();
                 noteGpuLoss();      // first: it reads what was running
+                if (speedTestRun) speedTestFinish(new Error('the graphics context was lost'));
                 // The 3D backdrop goes with the context, and is not built again in a run of
                 // lost contexts (see scene3dLevelWanted); the tiers that come off the top after
                 // a loss (gpuLoss.maxTier) take its levels with them.
@@ -11678,6 +11733,9 @@ ${DEBUG_DISTRACT ? `
             // from a script - 'water', 'box', 'sun', 'targets' or 'turbulence'.
             get wireframes()      { return { ...wireframeOn }; },
             setWireframe: function (key, on) { return setWireframe(key, on); },
+            // The box's back wall: where it is along the box's own depth (the hinge is 0) and half
+            // its width. The rest of the box is in velocityUniforms (boundsData, boundsZMax).
+            get flockBox()        { return { back: BOUNDARY_BACK, backHalfWidth: BOUNDARY_X * BOUNDARY_BACK_WIDEN }; },
             // The scene list's choice, switched in place (see switchScene). False when nothing
             // happens - an unknown scene, the one in force, the wallpaper or TV, a start running.
             setScene: function (id) { return switchScene(id); },
@@ -11732,6 +11790,15 @@ ${DEBUG_DISTRACT ? `
             // Where a frame's time goes on this device, pass by pass: a promise of the table
             // (see profileFrames). From a console: console.table((await starlingsDebug.profile()).passes)
             profile: function (frames) { return profileFrames(frames); },
+            // What each part of a frame costs on this device: the whole frame timed, then again
+            // with one part of the birds or of the 3D scene left out at a time (see
+            // startSpeedTest). A promise of the result: wholeMs, parts ({ group, name, ms,
+            // change }), fixedMs and perThousandMs for the flock, and text, the report. The debug
+            // panel's Speed test button. speedTestResult is the last one's; speedTesting is
+            // true while one waits or runs.
+            speedTest: function (opts) { return startSpeedTest(opts); },
+            get speedTestResult() { return speedTestLast; },
+            get speedTesting()    { return !!speedTestRun; },
             // The loading bar and the start behind it: the step running (null once the flock is
             // live), and when the flock's reveal starts.
             get loading()         { return { up: loadingUp, progress: loadingProgress, prebuild: { ...prebuildStats },
@@ -12823,7 +12890,7 @@ ${DEBUG_DISTRACT ? `
             p.set('birds', String(Math.round(userBirdCount)));
             if (speedMultiplier !== 1) p.set('speed', String(speedMultiplier)); // never paused
             if (secretMode) p.set('mp', '1');
-            const own = ['wallpaper', 'scene', 'quality', 'birds', 'speed', 'mp', 'wallpaperSupported', 'tv', 'powersave'];
+            const own = ['wallpaper', 'scene', 'quality', 'birds', 'speed', 'mp', 'wallpaperSupported', 'tv', 'powersave', 'cover', 'load'];
             for (const [k, v] of STARLINGS_PARAMS) if (!own.includes(k)) p.append(k, v);
             return url.href;
         }
@@ -12974,6 +13041,410 @@ ${DEBUG_DISTRACT ? `
             });
         }
 
+        // --- Speed test: what each part of a frame costs, on this device -----------------------
+        // (starlingsDebug.speedTest, the debug panel's Speed test button, ?speedtest)
+        // Times the whole frame - the flight, the sort, the birds and everything behind them, the
+        // 3D backdrop where it is on - and then the same frame with one part left out, or made
+        // another way, at a time. The difference is what that part costs here. The birds' parts
+        // are this page's (speedOff, below); the 3D scene names its own (speedSteps in the
+        // scene's embed.js): its plants, mills, water, clouds and so on.
+        //
+        // How a frame is timed: the device probe's way, without the screen. Frames are drawn
+        // one straight after the other into a scratch target the size of the canvas, each with
+        // the flight steps a frame at 60 a second carries, and the clock is read once the GPU
+        // has finished the last of them (a one-pixel readback, see deviceProbeSync). So the
+        // numbers are milliseconds a frame with nothing waiting for the screen: a display's
+        // refresh rate does not cap them, where a count of frames a second reads the same 120
+        // for every part a fast phone has to spare. It is not the Profile button's way either:
+        // nothing is read back inside a frame, so the parts add up to about the frame.
+        // A timing is the middle one of its windows of frames, a second's worth or more. The
+        // first frames after a change are drawn and not timed: shaders are built, and the scene
+        // paints its stored pictures anew. The first of them goes to the screen, so what is
+        // being timed can be seen.
+        //
+        // A device does not keep one speed under a load like this. A Galaxy S23+ (Adreno 740)
+        // ran the first 14 seconds of a run 1.6 times faster than everything after them, on
+        // High and on Ultra alike (the whole frame from 9.4 to 14.8 ms, and from 21.5 to 35):
+        // its GPU clocked down under the sustained load, and the slow state is the one that
+        // lasts. A run that timed parts on both sides of that set them against the wrong
+        // whole frame. So three things: the test first runs the whole frame flat out, for 20
+        // seconds at least and until its time holds still, and times nothing before that; the
+        // whole frame is timed again after every single part, and a part is set against the
+        // two whole frames either side of it; and where those two lie far apart, the device
+        // changed speed in between, and the part is timed again (and marked with a ? if it
+        // still does). What the same whole frame differs by from one timing to the next is in
+        // the report: a change smaller than that says nothing.
+        // The numbers are for setting parts beside each other. A frame in the loop waits for
+        // the screen, the GPU idles in between and may clock lower still, so a frame there can
+        // cost more than its number here.
+        //
+        // The flock is left as it flies, at the count it has, with two exceptions: while a part
+        // is timed its targets and clocks stand still (the flight costs the same), and the last
+        // step flies half the flock to split the frame into what is fixed and what each bird
+        // costs. The birds it parks come back sitting on other birds and fly apart again over
+        // the next seconds, as birds joining a growing flock do.
+        //
+        // What speedOff leaves out of a frame (renderFrame and beginScene3dFrame read it; all
+        // false outside a test): the flight steps, the sort's passes, the wing pose pass, the
+        // swarm's two shadow maps (or their rest on every second frame, shadowsEachFrame), the
+        // birds' own drawing, their motion trail, their blur, and their layer in the 3D
+        // scene's water.
+        const speedOff = { flight: false, sort: false, pose: false, shadowMaps: false, shadowsEachFrame: false,
+                           birdDraw: false, trail: false, blur: false, mirror: false };
+        const SPEED_TEST_WINDOW_FRAMES = 8;     // frames a window: a multiple of every "every Nth frame" in a frame (2 and 4)
+        const SPEED_TEST_WINDOW_MAX_MS = 400;   // a window ends early where the frames are this slow (a software renderer)
+        const SPEED_TEST_MIN_WINDOWS = 5;       // a timing is at least this many windows ...
+        const SPEED_TEST_TIMED_MS = 1000;       // ... over at least this long; its number is the middle window's
+        const SPEED_TEST_MAX_WINDOWS = 40;      // ... and this many at most
+        const SPEED_TEST_WARM_FRAMES = 6;       // frames drawn untimed after a change
+        const SPEED_TEST_WARM_FRAMES_3D = 24;   // ... with the 3D scene, which paints its still parts anew over twelve (core/still.js)
+        const SPEED_TEST_SETTLE_MIN_MS = 20000; // flat out for this long before anything is timed (see above) ...
+        const SPEED_TEST_SETTLE_MAX_MS = 60000; // ... and until the whole frame holds still, for this long at most
+        const SPEED_TEST_SETTLE_SPAN_MS = 5000; // still: the last span of this length ...
+        const SPEED_TEST_STEADY = 0.05;         // ... within this share of the span before it
+        const SPEED_TEST_UNSTEADY = 0.06;       // whole frames either side of a part further apart than this: the part is timed again
+        const SPEED_TEST_RETRIES = 2;           // ... this many times at most
+        const SPEED_TEST_WAIT_MS = 30000;       // how long it waits for the flock to stop growing before it starts anyway
+        let speedTestRun = null;                // the test waiting or running
+        let speedTestLast = null;               // what the last one found (starlingsDebug.speedTestResult)
+
+        function speedTestKey() {
+            const cv = renderer.domElement;
+            return `${QUALITY}|${scene3d.state}|${scene3d.level}|${cv.width}x${cv.height}`;
+        }
+
+        // The parts, in the order they are timed: { group, name, apply }. apply() makes the
+        // change and returns what undoes it, or null where there is nothing to change here.
+        function speedTestSteps() {
+            const steps = [];
+            const flags = (...keys) => () => {
+                for (const k of keys) speedOff[k] = true;
+                return () => { for (const k of keys) speedOff[k] = false; };
+            };
+            const lod = (level) => () => {
+                if (!BIRD_LOD_ENABLED || birdLodLevel === level) return null;
+                const was = birdLodForced;
+                birdLodForced = level;
+                return () => { birdLodForced = was; };
+            };
+            const in3d = scene3d.state === 'on';
+            const B = (name, apply) => steps.push({ group: 'Birds', name, apply });
+            B('without birds', flags('flight', 'sort', 'pose', 'shadowMaps', 'birdDraw', 'trail', 'blur', 'mirror'));
+            B('flock held still (no flight)', flags('flight'));
+            B('without sorting', flags('sort'));
+            B('without wing poses', flags('pose'));
+            B('birds not drawn', flags('birdDraw', 'trail'));
+            B(`birds as the simplest shape (${BIRD_LOD_MESHES[0].name})`, lod(1));
+            B(`birds as the fullest shape (${BIRD_LOD_MESHES[BIRD_LOD_MESHES.length - 1].name})`, lod(BIRD_LOD_MESHES.length));
+            B('without motion trail', () => birdTrailMesh ? flags('trail')() : null);
+            B('without bird blur', flags('blur'));
+            B('flock shadows drawn every frame', () => SWARM_SHADOWS && SHADOW_REFRESH_FRAMES > 1 ? flags('shadowsEachFrame')() : null);
+            B('flock shadows held', () => SWARM_SHADOWS ? flags('shadowMaps')() : null);
+            B('without the birds in the water', () => in3d ? flags('mirror')() : null);
+            if (in3d && typeof scene3d.api.speedSteps === 'function') {
+                for (const s of scene3d.api.speedSteps()) steps.push({ group: 'Scene', name: s.name, apply: s.apply });
+            }
+            return steps;
+        }
+
+        // Half the flock flying and drawn, for the last step: the count as the device probe sets
+        // one (deviceProbeSetCount), and a full sweep of the sort, which is what moves the birds
+        // still flying to the head of the arrays - so half the texels are flown and half the
+        // instances drawn, as with a flock of that size. The undo puts the count back, and
+        // sweeps again.
+        function speedTestHalfFlock(birds) {
+            const u = birdMesh.material.uniforms;
+            const was = { shown: smoothActiveBoids, band: smoothFadeWindow, sim: velocityUniforms['activeBoids'].value,
+                          fade: u.uFadeWindow.value, max: u.uMaxBoids.value, active: u.uActiveBoids.value };
+            deviceProbeSetCount(Math.max(1, Math.round(birds / 2)));
+            sortSeeded = false;
+            return () => {
+                smoothActiveBoids = was.shown;
+                smoothFadeWindow = was.band;
+                velocityUniforms['activeBoids'].value = was.sim;
+                positionUniforms['activeBoids'].value = was.sim;
+                u.uFadeWindow.value = was.fade;
+                u.uMaxBoids.value = was.max;
+                u.uActiveBoids.value = was.active;
+                sortSeeded = false;
+                updateDynamicParameters();
+            };
+        }
+
+        // Starts one, and resolves to what it found (see speedTestFinish), or to { error }.
+        // It waits for the flock to be live and to have stopped growing first. opts, for tests:
+        // windows, ms, frames, warm and settle (ms; 0 for none) in place of the numbers above, and
+        // show: true to put each part's last frame on the screen too, once it is timed (the row
+        // then says "measured").
+        function startSpeedTest(opts) {
+            if (speedTestRun) return speedTestRun.promise;
+            const o = opts || {};
+            const whole = (v, d) => Number.isFinite(v) && v >= 1 ? Math.round(v) : d;
+            const span = (v, d) => Number.isFinite(v) && v >= 0 ? v : d;
+            const run = { phase: 'wait', asked: performance.now(), resolve: null, promise: null,
+                          windows: whole(o.windows, SPEED_TEST_MIN_WINDOWS), frames: whole(o.frames, SPEED_TEST_WINDOW_FRAMES),
+                          timedMs: span(o.ms, SPEED_TEST_TIMED_MS), settleMs: span(o.settle, SPEED_TEST_SETTLE_MIN_MS),
+                          warm: Number.isFinite(o.warm) && o.warm >= 0 ? Math.round(o.warm) : null, show: !!o.show,
+                          parts: null, k: -1, cur: null, pending: null, undo: null, target: null, key: '', carry: 0,
+                          left: 0, timed: [], timedFrom: 0, settle: [], settleFrom: 0, settled: null, shownAt: 0,
+                          wholes: [], rows: [], birds: 0, t0: 0 };
+            run.promise = new Promise((resolve) => { run.resolve = resolve; });
+            speedTestRun = run;
+            speedTestSay('waiting for the flock');
+            return run.promise;
+        }
+
+        function speedTestSay(text, done) {
+            const row = document.getElementById('val-speedtest');
+            if (row) row.textContent = text;
+            const button = document.getElementById('debug-speedtest');
+            if (button) button.textContent = done ? 'Speed test' : 'Testing';
+            if (isDebugVisible) fitDebugPanels();
+        }
+
+        // One frame of the test: the flight steps a frame carries at 60 frames a second, and a
+        // frame drawn into `target` (null: the screen).
+        function speedTestFrame(run, target) {
+            run.carry += (1000 / PHYSICS_STEP) / 60;
+            while (run.carry >= 1) {
+                run.carry -= 1;
+                if (speedOff.flight) continue;
+                updatePruneBound();
+                gpuCompute.compute();
+            }
+            sortWorkPending = true;
+            renderFrame(performance.now(), PHYSICS_STEP, target);
+            renderer.getContext().flush();
+        }
+
+        // A window of frames, drawn one straight after the other, then the wait for the GPU to
+        // have finished them (see deviceProbeSync). { frames, ms a frame }.
+        function speedTestWindow(run, most) {
+            const from = performance.now();
+            let frames = 0;
+            while (frames < most) {
+                speedTestFrame(run, run.target);
+                frames++;
+                if (performance.now() - from > SPEED_TEST_WINDOW_MAX_MS) break;
+            }
+            deviceProbeSync(run.target);
+            return { frames, ms: (performance.now() - from) / frames };
+        }
+
+        const speedTestMiddle = (list) => { const v = list.slice().sort((a, b) => a - b); return v.length ? v[v.length >> 1] : 0; };
+
+        // The next thing to time: the whole frame (part null), or a part with its change made.
+        // Its first frame goes to the screen, and the frames after it are drawn untimed.
+        function speedTestBegin(run, part, tries) {
+            run.cur = { part, tries: tries || 0 };
+            run.undo = part ? part.apply() : null;
+            if (part && !run.undo) return false;    // nothing to leave out here (no swarm shadows on this tier, say)
+            speedTestSay(`measuring ${Math.max(1, Math.min(run.k + 1, run.parts.length))} of ${run.parts.length}: ` +
+                (part ? part.name + (tries ? ' (again: the device changed speed)' : '') : 'whole frame'));
+            speedTestFrame(run, null);
+            run.left = run.warm;
+            run.timed = [];
+            run.timedFrom = 0;
+            run.phase = run.left > 0 ? 'warm' : 'time';
+            return true;
+        }
+
+        // The part after the one just done, or the end. Parts with nothing to change are passed over.
+        function speedTestNextPart(run) {
+            for (run.k++; run.k < run.parts.length; run.k++) {
+                if (speedTestBegin(run, run.parts[run.k], 0)) return;
+            }
+            speedTestFinish(null);
+        }
+
+        // Called by animate() for every frame while a test is on. False: it is still waiting to
+        // start, and the frame is the loop's own. True: the frame was the test's.
+        function speedTestTick(now) {
+            const run = speedTestRun;
+            if (run.phase === 'wait') {
+                const live = gpuInitialized && birdMesh && !startup && !qualitySwitch && now >= birdFadeInAfter &&
+                    smoothActiveBoids >= 1 && startRevealCount === 0 &&
+                    scene3d.state !== 'loading' && now >= scene3d.settleUntil && !profileRunning;
+                const grown = !window.isMovingState || now - run.asked > SPEED_TEST_WAIT_MS;
+                if (!(live && grown)) return false;
+                try {
+                    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+                    run.target = new THREE.WebGLRenderTarget(Math.max(1, size.x), Math.max(1, size.y), { depthBuffer: false });
+                    run.key = speedTestKey();
+                    run.birds = Math.round(smoothActiveBoids);
+                    run.lod = birdLodLevel;
+                    run.in3d = scene3d.state === 'on';
+                    if (run.warm === null) run.warm = run.in3d ? SPEED_TEST_WARM_FRAMES_3D : SPEED_TEST_WARM_FRAMES;
+                    run.parts = speedTestSteps();
+                    run.parts.push({ group: 'Birds', name: 'half the birds', half: true,
+                                     apply: () => speedTestHalfFlock(run.birds) });
+                    run.t0 = run.settleFrom = performance.now();
+                    run.phase = 'settle';
+                } catch (e) {
+                    speedTestFinish(e);
+                    return false;
+                }
+            }
+            try {
+                if (!gpuInitialized || !birdMesh) throw new Error('the graphics context was lost');
+                if (run.key !== speedTestKey()) throw new Error('the quality, the scene or the window changed during the test; run it again');
+                if (run.phase === 'settle') {
+                    // The whole frame, flat out, until the device has made up its mind about its
+                    // speed: for settleMs at least, then until the last span of windows is within
+                    // SPEED_TEST_STEADY of the span before it (or SPEED_TEST_SETTLE_MAX_MS is up).
+                    const t = performance.now(), ran = t - run.settleFrom;
+                    const span = (from, to) => speedTestMiddle(run.settle.filter(w => w.at >= from && w.at < to).map(w => w.ms));
+                    const last = span(ran - SPEED_TEST_SETTLE_SPAN_MS, Infinity);
+                    const before = span(ran - 2 * SPEED_TEST_SETTLE_SPAN_MS, ran - SPEED_TEST_SETTLE_SPAN_MS);
+                    const steady = before > 0 && Math.abs(last - before) <= SPEED_TEST_STEADY * before;
+                    if (ran >= run.settleMs && (steady || run.settleMs === 0 || ran >= Math.max(run.settleMs, SPEED_TEST_SETTLE_MAX_MS))) {
+                        if (run.settle.length) {
+                            run.settled = { seconds: ran / 1000, steady, toMs: last || run.settle[run.settle.length - 1].ms,
+                                            fromMs: span(0, 2000) || run.settle[0].ms };
+                        }
+                        speedTestBegin(run, null, 0);
+                        return true;
+                    }
+                    if (t - run.shownAt > 1000) {       // a frame on the screen now and then, and how far it is
+                        run.shownAt = t;
+                        speedTestSay(`running flat out until the device's speed settles: ${Math.round(ran / 1000)} s` +
+                            (last ? `, whole frame ${last.toFixed(1)} ms` : ''));
+                        speedTestFrame(run, null);
+                    }
+                    run.settle.push({ at: performance.now() - run.settleFrom, ms: speedTestWindow(run, run.frames).ms });
+                    return true;
+                }
+                if (run.phase === 'warm') {
+                    run.left -= speedTestWindow(run, Math.min(run.left, run.frames)).frames;
+                    if (run.left <= 0) run.phase = 'time';
+                    return true;
+                }
+                // Timed: windows until there are enough of them and they span long enough.
+                if (!run.timedFrom) run.timedFrom = performance.now();
+                run.timed.push(speedTestWindow(run, run.frames).ms);
+                if (run.timed.length < SPEED_TEST_MAX_WINDOWS &&
+                    (run.timed.length < run.windows || performance.now() - run.timedFrom < run.timedMs)) return true;
+                const ms = speedTestMiddle(run.timed), cur = run.cur;
+                if (run.show) {
+                    speedTestFrame(run, null);
+                    speedTestSay(`measured ${Math.min(run.k + 1, run.parts.length)} of ${run.parts.length}: ${cur.part ? cur.part.name : 'whole frame'}`);
+                }
+                if (cur.part) {
+                    // A part: put back, and the whole frame is timed again straight after it.
+                    const undo = run.undo;
+                    run.undo = null;
+                    undo();
+                    run.pending = { part: cur.part, tries: cur.tries, ms, before: run.wholes[run.wholes.length - 1] };
+                    speedTestBegin(run, null, 0);
+                    return true;
+                }
+                // The whole frame: it closes the part timed before it, which is set against the
+                // whole frames either side. Where those two are far apart the device changed
+                // speed meanwhile, and the part is timed again, a few times at most.
+                run.wholes.push(ms);
+                const p = run.pending;
+                run.pending = null;
+                if (p) {
+                    const unsteady = Math.abs(ms - p.before) > SPEED_TEST_UNSTEADY * Math.min(ms, p.before);
+                    if (unsteady && p.tries < SPEED_TEST_RETRIES && speedTestBegin(run, p.part, p.tries + 1)) return true;
+                    run.rows.push({ group: p.part.group, name: p.part.name, half: !!p.part.half, ms: p.ms,
+                                    against: (p.before + ms) / 2, unsteady, tries: p.tries });
+                }
+                speedTestNextPart(run);
+            } catch (e) {
+                speedTestFinish(e);
+            }
+            return true;
+        }
+
+        // Ends it: everything as it was, the loop's clocks started afresh (the test's frames are
+        // nothing the governor should see), and the result worked out and shown. error: why it
+        // stopped early, or null.
+        function speedTestFinish(error) {
+            const run = speedTestRun;
+            if (!run) return;
+            speedTestRun = null;
+            if (run.undo) { try { run.undo(); } catch (e) { console.warn(e); } }
+            for (const k in speedOff) speedOff[k] = false;
+            if (run.target) run.target.dispose();
+            const now = performance.now();
+            lastFrameTime = lastFpsFrameTime = lastTime = now;
+            physicsAccumulator = 0;
+            frames = 0;
+            resetFrameSamples();
+            markFrameAsOutlier();
+            tierWarmBusyAt = now;       // the window the test ran into costs no birds
+            pacingLastTs = -1;          // and PACING's window starts again
+            let result;
+            if (error) {
+                console.warn('Starlings speed test stopped:', error);
+                result = { error: String((error && error.message) || error) };
+                speedTestSay('stopped: ' + result.error, true);
+            } else {
+                result = speedTestResult(run);
+                console.info(result.text);
+                speedTestSay(result.text, true);
+            }
+            speedTestLast = result;
+            run.resolve(result);
+        }
+
+        // What a run found: each part's milliseconds a frame, and the change against the whole
+        // frame as timed just before and just after it (their mean). noiseMs is how far two
+        // timings of the same whole frame, one after the other, usually lie apart: a change
+        // smaller than that says nothing. The last step splits the whole frame into a fixed
+        // cost and a cost for each bird, from the whole flock and half of it. text is the
+        // report: a line for the device, what the numbers are, how the device's speed settled,
+        // the whole frame, the birds, the half flock, the scene.
+        function speedTestResult(run) {
+            const round = (v) => Math.round(v * 100) / 100;
+            const wholes = run.wholes;
+            const wholeMs = speedTestMiddle(wholes);
+            const gaps = wholes.slice(1).map((w, i) => Math.abs(w - wholes[i]));
+            const noiseMs = speedTestMiddle(gaps);
+            const parts = run.rows.map(r => ({ group: r.group, name: r.name, ms: round(r.ms), against: round(r.against),
+                                               change: round(r.ms - r.against), half: r.half, unsteady: r.unsteady, tries: r.tries }));
+            const half = parts.find(p => p.half);
+            let fixedMs = null, perThousandMs = null;
+            if (half && run.birds >= 2) {
+                const perBird = (half.against - half.ms) / (run.birds - Math.round(run.birds / 2));
+                perThousandMs = round(perBird * 1000);
+                fixedMs = round(half.against - perBird * run.birds);
+            }
+            const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+            const n = (v) => Math.round(v).toLocaleString('en-US');
+            const f = (v) => v.toFixed(v < 10 ? 2 : 1);
+            const signed = (v) => (v > 0 ? '+' : v < 0 ? '\u2212' : '') + f(Math.abs(v));
+            const line = (group) => parts.filter(p => p.group === group && !p.half)
+                .map(p => `${p.name} ${f(p.ms)} (${signed(p.change)}${p.unsteady ? '?' : ''})`).join(', ');
+            const stats = run.in3d && scene3d.api ? scene3d.api.stats() : null;
+            const s = run.settled;
+            const lines = [
+                `Starlings speed test, ${appVersionLabel() || 'unknown build'}, ${QUALITY_MODES[QUALITY].label}` +
+                    (WALLPAPER_MODE ? ' wallpaper' : '') + `, ` +
+                    (run.in3d ? `3D scene ${scene3d.level}` + (stats ? ` ${stats.size.width}x${stats.size.height}` : '') : 'photo') +
+                    `, canvas ${size.x}x${size.y}, ${n(run.birds)} birds (shape ${BIRD_LOD_MESHES[run.lod - 1].name}), ` +
+                    `${gpuRendererName() || 'GPU unknown'}`,
+                `Milliseconds a frame, not held to the screen's rate, one flight step a frame. In brackets: the change against ` +
+                    `the whole frame timed just before and after. A ? marks a part timed while the device changed speed.`,
+            ];
+            if (s) lines.push(`Ran flat out for ${Math.round(s.seconds)} s first: the whole frame went from ${f(s.fromMs)} to ${f(s.toMs)}` +
+                (s.steady ? ' and held.' : ' and had not settled.'));
+            lines.push(`Whole frame ${f(wholeMs)} (${Math.round(1000 / wholeMs)} a second), between ${f(Math.min(...wholes))} and ` +
+                `${f(Math.max(...wholes))} over the run; timed twice in a row it differs by about ${f(noiseMs)}.`);
+            if (line('Birds')) lines.push('Birds: ' + line('Birds'));
+            if (half) lines.push(`Half the birds ${f(half.ms)} (${signed(half.change)}${half.unsteady ? '?' : ''})` +
+                (fixedMs !== null && perThousandMs > 0 ? `: about ${f(Math.max(0, fixedMs))} fixed and ${f(perThousandMs)} for every 1,000 birds` : ''));
+            if (line('Scene')) lines.push('Scene: ' + line('Scene'));
+            lines.push(`Took ${Math.round((performance.now() - run.t0) / 1000)} s.`);
+            return { build: appVersionLabel(), tier: QUALITY, wallpaper: WALLPAPER_MODE, scene3d: run.in3d ? scene3d.level : null,
+                     canvas: [size.x, size.y], birds: run.birds, lod: BIRD_LOD_MESHES[run.lod - 1].name,
+                     renderer: gpuRendererName(), wholeMs: round(wholeMs), wholes: wholes.map(round), noiseMs: round(noiseMs),
+                     settled: s ? { seconds: round(s.seconds), fromMs: round(s.fromMs), toMs: round(s.toMs), steady: s.steady } : null,
+                     parts, fixedMs, perThousandMs, seconds: round((performance.now() - run.t0) / 1000),
+                     text: lines.join('\n') };
+        }
+
         // What draws WebGL here, as the driver names it ('' if it will not say).
         function gpuRendererName() {
             try {
@@ -13017,7 +13488,7 @@ ${DEBUG_DISTRACT ? `
             renderer.readRenderTargetPixels(gpuCompute.getCurrentRenderTarget(velocityVariable), 0, 0, WIDTH, rows, flockHealthVel);
             markFrameAsOutlier();   // the readback stalls the frame; the governor must not see it
             const sim = velocityUniforms['activeBoids'].value, inst = birdMesh.geometry.instanceCount;
-            const c = startupCentre(), r2 = Math.pow(startupSpawnRadius() * 1.01, 2);
+            const c = boxCentre(), r2 = Math.pow(startupSpawnRadius() * 1.01, 2);
             const seen = new Uint32Array(Math.ceil(sim));
             let live = 0, dup = 0, nan = 0, undrawn = 0, atStart = 0;
             for (let i = 0; i < n; i++) {
@@ -13051,6 +13522,21 @@ ${DEBUG_DISTRACT ? `
         let startRevealEdge = REVEAL_DONE;
         let startRevealBand = 1.0;
         let startRevealClock = 0; // seconds of the reveal drawn so far
+        // The Android wallpaper engine is told once when the page is live: the whole flock flying,
+        // and under a picture (COVERED_START) for as long as it takes to spread out. The engine
+        // then takes the picture away, and from then on may keep a new one. ?load= is its number
+        // for this load, which goes back with it.
+        let hostToTell = WALLPAPER_MODE && window.StarlingsHost ? window.StarlingsHost : null;
+        let hostFlownMs = 0;
+        function tellHostLive(frameDelta) {
+            if (window.isMovingState) return;   // still growing
+            hostFlownMs += frameDelta;
+            if (hostFlownMs < (COVERED_START ? COVER_FLY_MS : 0)) return;
+            const host = hostToTell;
+            hostToTell = null;
+            try { host.live(parseInt(STARLINGS_PARAMS.get('load'), 10) || 0); }
+            catch (e) { console.warn('The wallpaper engine did not take the word that the page is live.', e); }
+        }
         let goLiveFadeMs = -1;    // >= 0 from a go-live to the next frame: how long its bar takes to go
         let predatorFactor = 0.0; // Faded version of predatorActive
         function animate(ts) {
@@ -13088,6 +13574,8 @@ ${DEBUG_DISTRACT ? `
                     birdFadeInAfter = now + goLiveFadeMs;
                     goLiveFadeMs = -1;
                 }
+                // A speed test has the frames to itself once it starts measuring (see speedTestTick).
+                if (speedTestRun && speedTestTick(now)) return;
                 // The 3D backdrop: what should be on is looked at again where something has
                 // changed, and the frames its build or a change of its level holds up are not
                 // the device's pace (as with a background compile, see the governor).
@@ -13300,9 +13788,10 @@ ${DEBUG_DISTRACT ? `
                         const cTilt = Math.cos(tiltAngle);
 
                         // Box half-extents and centre, for placing each target's path.
-                        const halfX = BOUNDARY_X;
+                        // (The back wall's width, the widest part: the orbit has to clear all of it.)
+                        const halfX = BOUNDARY_X * BOUNDARY_BACK_WIDEN;
                         const halfY = BOUNDARY_HEIGHT * 0.5;
-                        const halfZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 0.5;
+                        const halfZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN - BOUNDARY_BACK) * 0.5;
                         const boxCenterY = BOUNDARY_Y_OFFSET + halfY;
 
                         // Orbit geometry, re-derived each step so the paths resize with the window.
@@ -13423,6 +13912,7 @@ ${DEBUG_DISTRACT ? `
                 const lead = flying ? Math.max(-PHYSICS_STEP, Math.min(PHYSICS_STEP,
                                                   physicsAccumulator + frameTs - now)) : 0;
                 renderFrame(now, frameDelta, null, lead * TIME_SCALE / (1000 / 60));
+                if (hostToTell && smoothActiveBoids > 0 && now >= birdFadeInAfter) tellHostLive(frameDelta);
                 // A quality switch's crossfade: the old tier's last frame, fading out over this one.
                 if (qualityFadeStart >= 0) drawQualityFade();
                 // A restart (the page hidden for hours - see resetSimulationState) goes live on the
@@ -13582,7 +14072,7 @@ ${DEBUG_DISTRACT ? `
             // Keep the arrays roughly Morton-sorted - once per rendered frame; it permutes
             // both textures together so it is safe to run between compute() calls.
             if (sortWorkPending) {
-                runSortPasses();
+                if (!speedOff.sort) runSortPasses();
                 sortWorkPending = false;
             }
 
@@ -13603,7 +14093,7 @@ ${DEBUG_DISTRACT ? `
                 if (!speedPaused) birdClock += Math.min(now - birdClockLastMs, 100) * 0.0005 * TIME_SCALE;
                 birdClockLastMs = now;
                 const birdTime = birdClock;
-                runBirdPosePass(posRT.texture, velRT.texture, birdTime);
+                if (!speedOff.pose) runBirdPosePass(posRT.texture, velRT.texture, birdTime);
 
                 // Update all materials (the two inspection materials are null until the
                 // first tap builds them)
@@ -13664,6 +14154,12 @@ ${DEBUG_DISTRACT ? `
                 const instanceStep = drawableBoids < 2000 ? 250 : 1000;
                 const targetInstanceCount = Math.ceil(drawableBoids / instanceStep) * instanceStep + 2 * instanceStep;
                 birdMesh.geometry.instanceCount = Math.min(MAX_BIRDS, targetInstanceCount);
+                // The trail's ghosts are the same instances: one for each bird drawn, and none
+                // for a texel that holds no bird. It drew MAX_BIRDS of them whatever the flock
+                // (40,000 on a phone flying 1,900), every one through the vertex shader to be
+                // thrown away there: a third of a phone's frame on High (the speed test's
+                // "without motion trail", 3.3 of 9.4 ms on an Adreno 740).
+                if (birdTrailMesh) birdTrailMesh.geometry.instanceCount = birdMesh.geometry.instanceCount;
 
                 // Bird inspection: absorb last frame's tracking readback, resolve any
                 // pending tap into a selection, and aim the zoom panel's camera.
@@ -13717,7 +14213,9 @@ ${DEBUG_DISTRACT ? `
                 // Both maps persist in their targets, so a skipped frame samples the previous
                 // pair. uSunMatrix above is the SUN camera's matrix and is refreshed either
                 // way, which is what keeps a held map registered with the frame that reads it.
-                if (SHADOW_REFRESH_FRAMES <= 1 || (renderFrameCounter % SHADOW_REFRESH_FRAMES) === 0 || sunMapsStale) {
+                // (The speed test holds them, or draws them every frame: see speedOff.)
+                if (!speedOff.shadowMaps && (speedOff.shadowsEachFrame || SHADOW_REFRESH_FRAMES <= 1 ||
+                        (renderFrameCounter % SHADOW_REFRESH_FRAMES) === 0 || sunMapsStale)) {
                     sunMapsStale = false;
                     // Pass 1: Depth
                     birdMesh.material = sunDepthMaterial;
@@ -13755,8 +14253,13 @@ ${DEBUG_DISTRACT ? `
             camera.layers.set(1);
             // The trail rides along only here. Every other pass that touches layer 1 - the
             // sun depth and density passes, the inspect panel - leaves it out by construction.
-            if (birdTrailMesh) camera.layers.enable(MOTION_TRAIL_LAYER);
+            if (birdTrailMesh && !speedOff.trail) camera.layers.enable(MOTION_TRAIL_LAYER);
+            // (The speed test's frame without the birds: the layer is drawn all the same, empty,
+            // which is also what brings a cleared multisampled buffer to its texture.)
+            const birdsOut = speedOff.birdDraw && birdMesh && birdMesh.visible;
+            if (birdsOut) birdMesh.visible = false;
             renderer.render(scene, camera);
+            if (birdsOut) birdMesh.visible = true;
             scene.background = oldBackground;
 
             // The blur's tap spacing, in texels of the bird buffer: BIRD_BLUR for a buffer 1080
@@ -13767,7 +14270,9 @@ ${DEBUG_DISTRACT ? `
             // loaded with, and would now have timed the form that picked.
             blurMaterial.uniforms.uBlurRadius.value =
                 BIRD_BLUR * RENDER_SCALE * (window.innerHeight / 1080) * EFFECTIVE_DPR;
-            if (blurMaterial.uniforms.uBlurRadius.value <= BLUR_ONE_PASS_MAX_RADIUS) {
+            if (speedOff.blur) {
+                // The speed test's frame without the blur: the composite reads the birds as drawn.
+            } else if (blurMaterial.uniforms.uBlurRadius.value <= BLUR_ONE_PASS_MAX_RADIUS) {
                 // 2-3. The blur, across and down in one pass (see blurOnePassFS)
                 fullScreenQuad.material = blurOnePassMaterial;
                 blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;
@@ -13815,7 +14320,7 @@ ${DEBUG_DISTRACT ? `
 
             fullScreenQuad.material = birdCompositeMaterial;
             birdCompositeMaterial.uniforms.tDiffuse.value = mainSceneRenderTarget.texture;
-            birdCompositeMaterial.uniforms.tBirds.value = blurRenderTarget2.texture;
+            birdCompositeMaterial.uniforms.tBirds.value = speedOff.blur ? birdRenderTarget.texture : blurRenderTarget2.texture;
 
             // The 3D backdrop: the flock goes into the scene's light, the scene finishes the
             // picture, and that is what reaches the screen (see finishScene3dFrame).
@@ -14189,7 +14694,7 @@ ${DEBUG_DISTRACT ? `
             try {
                 // The flock's layer of the frame before, for its mirror image in the water (once
                 // there is one: a target never drawn to reads as opaque black).
-                api.setFlock(renderer.properties.get(blurRenderTarget2.texture).__webglTexture ? blurRenderTarget2.texture : null);
+                api.setFlock(!speedOff.mirror && renderer.properties.get(blurRenderTarget2.texture).__webglTexture ? blurRenderTarget2.texture : null);
                 // The finished picture follows the canvas, whatever resized it.
                 const cv = renderer.domElement;
                 if (scene3d.outW !== cv.width || scene3d.outH !== cv.height) sizeScene3d();

@@ -92,7 +92,7 @@ if (fs.existsSync(VENDOR_SRC)) {
 }
 
 // The 3D backdrop: copy assets/scene3d/ -> public/scene3d/, folders and all. It holds the packed
-// Kinderdijk scene (kinderdijk3d.js, built by scripts/build-scene3d.js) and its textures, which the
+// scenes (kinderdijk3d.js and waddenzee3d.js, built by scripts/build-scene3d.js) and Kinderdijk's textures, which the
 // HTML loads as scene3d/<file> once the flock is flying. (The native app stages the same folder via
 // plugins/withLiveWallpaper.js.)
 const SCENE3D_SRC = path.join(ROOT, 'assets', 'scene3d');
@@ -103,7 +103,7 @@ if (fs.existsSync(SCENE3D_SRC)) {
   console.log('  sync-public: assets/scene3d/ -> public/scene3d/');
   copied++;
 } else {
-  console.warn('  sync-public: WARNING assets/scene3d missing — the Kinderdijk scene will stay on its photo.');
+  console.warn('  sync-public: WARNING assets/scene3d missing — the 3D scenes will stay on their photos.');
 }
 
 if (copied === 0) {

@@ -9,6 +9,112 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-28
+
+### Changed
+
+- The birds have more room at the back than at the front, over every scene and on every quality level.
+  The box they are held in reaches 30% further back and widens to 1.2 times its front width there. Its
+  front wall, height and tilt are as they were. The camera sees more the further away it looks, so more of
+  the flock stays on screen. Measured with 1,500 birds over three random starts of two minutes, birds
+  off screen went from 23% to 15% on average on a phone held upright, and those well past the edge from
+  6% to 3%; on a 1920x1080 screen, from 2.2% to 1.4%. The flock flies about 15% further away, so it
+  looks a little smaller.
+- The camera draws birds up to 1,600 units away instead of 1,000, so none are cut off behind the new back wall.
+
+### Added
+
+- `tools/flock-metrics/room.mjs` measures how much of the flock is off screen, past which edge, and where in
+  its box it flies. `?debug`'s "box" wireframe draws the new shape.
+
+## [0.77.1] - 2026-12-28
+
+### Changed
+
+- Ultra works the Waddenzee scene's clouds out every second frame, as it does Kinderdijk's since 0.76.1.
+  On a software renderer that takes a frame from about 195 to 176 ms; it has not been timed on a phone.
+
+## [0.77.0] - 2026-12-27
+
+### Added
+
+- The Waddenzee has a 3D scene, drawn in place of its photo on Medium, High and Ultra, as Kinderdijk's
+  is: the sunset sky with moving clouds over a tidal flat with a pool, a creek, wet sand with a sheen
+  and dry sand with clods and worm casts. Low keeps the photo. Standing water is a mirror of the low
+  sky with faint wind ripples, and of the birds that fly low over it. Open water is only where
+  the photo has it, the pool and the creek. The rest is wet sand that mirrors as much of the sky as
+  the photo's sand does there: as the water does beside the water, so no shoreline shows, fading
+  to nothing where it is dry, in the pale bands the photo has. Wet sand is film in the hollows of
+  trodden sand with sand standing between, so it is broken up as the photo's is and the pool's
+  shore is ragged. Seen from 0.35 m over the sand a hollow is a level streak, ten times wider in
+  the picture than high ("Streakiness" on the Terrain tab), and no streak is smaller than the
+  pixels a level really draws, so nothing shows as loose pixels when a phone enlarges the picture. A sea haze stands on the horizon
+  over a thin strip of far shore. The sky is the Kinderdijk scene's own, with other values on its
+  settings and the two new ones below. The flat is one sheet of about ten thousand triangles drawn in
+  one call, with no mirror pass: it asks the sky directly what it looks like in the mirrored
+  direction. Each level draws at the same picture size and cloud settings as Kinderdijk's level of
+  that name, and draws far less: 6 to 8 draw calls and 10 thousand triangles at every level, against
+  95 to 149 calls and 106 to 396 thousand triangles. On a software renderer a frame takes about 0.76, 0.77
+  and 0.68 of the time of Kinderdijk's at its three levels; it has not been timed on a phone. Its
+  source is `scene3d/waddenzee/`, built by `npm run build:scene3d` beside Kinderdijk's into
+  `assets/scene3d/waddenzee3d.js` (236 KB, 110 KB zipped, no textures to download). `?debug` opens
+  its settings panel as it does Kinderdijk's.
+- A red limit in the 3D scene's final pass ("Red limit" on the Lighting tab): the most that red may
+  stand out over green and blue. Reds above it are pressed toward it by raising green, and blue half
+  as far, so scarlet turns to coral without darkening. The Waddenzee scene sets it to 0.68, read off
+  its photo; the Kinderdijk scene leaves it off and its picture is unchanged.
+- Two sky settings in the 3D scenes, on the Sky tab: "Wispiness" (0 keeps banks of cloud, 1 draws
+  them out into long thin streaks) and "Fewer clouds toward the horizon". The Waddenzee scene sets
+  them to 0.64 and 0.1; the Kinderdijk scene leaves both at 0 and its picture is unchanged.
+
+### Changed
+
+- In the 3D scenes' settings panel (`?debug`), a color opens straight on three sliders, hue,
+  saturation and brightness, standing at the color as it is, under its row. Before, it opened the
+  browser's own color picker, which on a phone starts on a grid of swatches. Opening the sliders
+  changes nothing until one is moved.
+
+## [0.76.1] - 2026-12-28
+
+### Changed
+
+- Ultra works the Kinderdijk scene's clouds out every second frame, as High already does (Medium:
+  every fourth). The frames in between keep the last result, and the next one covers the time since.
+  On a phone (Adreno 740) the speed test put the clouds at 7.3 of Ultra's 30.6 ms a frame, and this at
+  3.1 ms less.
+
+## [0.76.0] - 2026-12-27
+
+### Added
+
+- The Android wallpaper shows its last picture while it loads, where it showed the photo, an empty sky
+  and then a flock growing from 250 birds. It keeps a picture each time it goes out of view, and lays it
+  over the page after a long absence, a restart of the phone, or a change of battery saver or heat. The
+  page starts under it with the whole flock, flies it for three seconds, and the picture then fades out
+  over a second. The first load with new settings has no picture yet and looks as it did.
+
+## [0.75.0] - 2026-12-27
+
+### Added
+
+- A speed test for a device, in the `?debug` panel beside Profile: what each part of a frame costs
+  there, the birds' and the Kinderdijk 3D scene's. It times the whole frame and then the same frame
+  with one part left out, or made another way, at a time: the flight, the sort, the wing poses, the
+  birds' drawing, shape, trail, blur and shadows, their image in the scene's water, the scene's
+  plants, mills, ground, water, clouds, glare, edge smoothing and drawing size, and half the flock.
+  The SPEED TEST row lists milliseconds a frame for each and the change against the whole frame, and
+  Copy picks it up. The numbers are not held to the screen's refresh rate, so parts can be told apart
+  on a phone that has frames to spare. A phone slows down under a sustained load, so the test runs
+  flat out until its speed has settled before it times anything, and times the whole frame again
+  beside every part. `?speedtest` with `?debug` runs it once the flock is flying.
+
+### Fixed
+
+- The motion trail on High and Ultra drew a ghost for every bird the device could ever fly, 40,000
+  on a phone, whatever the flock: all but the flock's own were worked out and thrown away, a third of
+  a phone's frame on High with 1,900 birds (found by the speed test). It draws as many as there are
+  birds drawn. The picture is the same to the last bit.
+
 ## [0.74.1] - 2026-12-27
 
 ### Changed
@@ -917,6 +1023,12 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.78.0]: https://github.com/elammertsma/Starlings-Art/pull/129
+[0.77.1]: https://github.com/elammertsma/Starlings-Art/pull/128
+[0.77.0]: https://github.com/elammertsma/Starlings-Art/pull/126
+[0.76.1]: https://github.com/elammertsma/Starlings-Art/pull/127
+[0.76.0]: https://github.com/elammertsma/Starlings-Art/pull/125
+[0.75.0]: https://github.com/elammertsma/Starlings-Art/pull/123
 [0.74.1]: https://github.com/elammertsma/Starlings-Art/pull/122
 [0.74.0]: https://github.com/elammertsma/Starlings-Art/pull/121
 [0.73.0]: https://github.com/elammertsma/Starlings-Art/pull/121
