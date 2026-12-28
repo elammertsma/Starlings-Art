@@ -289,9 +289,10 @@ shaders, and the horizon, camera and flight box are shared, so every photo must 
 
 A load opens on the scene the first script in `<head>` chooses: `?scene=` first, then the device's stored
 choice (`localStorage` `starlings_scene`), then `DEFAULT_SCENE`, Kinderdijk. The settings' top row lists the
-scenes in `SCENES` order (not in the wallpaper, nor on TV, whose remote cannot reach it); picking one switches it on the running page, the
-flock flying on: the new photo downloads and decodes while the old scene stays up, then the old frame
-crossfades out over the new scene (the quality switch's crossfade). The scene's light and masks reach the
+scenes in `SCENES` order (not in the wallpaper, nor on TV, whose remote cannot reach it); picking one switches it on the running page.
+The loading bar comes up at once and the old scene flies on while the new one's files download (its photo,
+and its 3D script and textures); then the switch is made as "Switching on the running page", below, has it.
+The scene's light and masks reach the
 shaders as uniforms, so the only thing built for a switch is the water reflection, and only when the two
 scenes' blurs differ (it is the water shader's loop bounds). A scene without a sky mask switches the
 composite's mask off with a uniform rather than another program. The choice is stored, `?scene=` in the
@@ -326,11 +327,11 @@ phone side by side yet.
 The scene is part of the start. Where the tier the page opens on has a 3D level, the page loads that
 script at once and builds the scene from the start's first step on, a part a frame, beside the page's own
 steps: working out its shapes takes the main thread, compiling shaders mostly does not. It comes on once
-the photo's frame is drawn, and fades in from it. Where the device probe climbs to such a tier, the scene
+the photo's frame is drawn, behind the photo, which stays up until the go-live and then fades out over it. Where the device probe climbs to such a tier, the scene
 is built there, before the tier is timed. Either way the probe's
 frames draw it, so the tier and the flock the probe settles on are what the device flies with the scene.
 A scene with a 3D backdrop keeps a probe record of its own (`starlings_quality_auto_3d`), apart from the
-photo scenes'. A later switch of tier or scene builds it between frames and crossfades to it.
+photo scenes'. A later switch of tier or scene builds it behind the old picture (see "Switching on the running page").
 
 The scene's shaders are started as soon as the material that needs them exists (`buildShaders()` in the
 scene's `embed.js`), all at once, and waited for before the first frame. three picks a shader's variant from
@@ -494,9 +495,21 @@ compiled ahead and how many three then built from exactly that source (all of th
 the headless checks). Without the extension the steps build them as before.
 Then the device probe, when there is one (below), and the go-live: the starting flock is spawned and
 the spatial sort's one full sweep runs, under the bar, in a frame drawn with the flock still invisible.
-The bar runs out and fades, and the flock flies from when it has gone. Nothing is left for the frames
+That frame and at least 15 more are the real thing, whole frames of what is about to be seen, drawn under the
+photo until four in a row come in time (`stepSettle`, `SETTLE_MIN_FRAMES`). A 3D scene's first frame is by far
+its longest (1.4 s in a test where the later ones took 0.05), and the crossfade used to begin on it, so it was
+over before the second. The bar runs out and fades, the scene fades in over 1.2 s (`SCENE_FADE_MS`), and the
+flock flies from when the bar has gone. A fade moves on by 50 ms a frame at most, so a late frame slows it and
+cannot skip it. Nothing is left for the frames
 after it: no shader builds, no upload, no sweep. The same sequence runs again, with the bar, after a
 lost GPU context is restored, and when the reset button measures the device again (below).
+
+**Switching on the running page.** A new scene or quality tier is made ready the same way (`beginSwap`,
+`stepSwap`). The flock and the scene come to rest over 0.4 s, the picture on screen is held
+(`holdPicture`), the change is made and any 3D scene built behind it, frames are drawn under it until they
+come in time, and then it fades out while the flock, which is where it was, picks up speed again. The
+loading bar is up meanwhile where there is a scene to load. A newer pick made meanwhile is taken in behind the
+same picture. `starlingsDebug.quality` has `held` and `swap`.
 
 The flock goes live as an organised cluster of 250 birds (`STARTING_BIRDS`, on every device and in
 every mode) and grows to its count from that moment at the rate the original start did: 50 birds/s,
@@ -528,9 +541,14 @@ a step down, with the GPU idle while the new tier compiled, a phone's first wind
 next did. The pretty flock always applies; the probe only decides what gives way if the device cannot
 fly it:
 
-- **the quality tier, on a device's first run** — if the pretty flock does not hold 50 fps
-  (`DEVICE_PROBE_FPS`, the governor's own floor), the probe switches, live, to the next tier down and
-  times that one too, a tier at a time down to Low, so it ends on the highest tier that fits. It used
+- **the quality tier, on a device's first run** — the probe starts on Low and climbs. While the pretty
+  flock holds 50 fps (`DEVICE_PROBE_FPS`, the governor's own floor), it goes to the next tier, builds that
+  tier's 3D scene, and times the flock with it. At the first tier that does not hold 50 fps it goes back to the
+  one below, whose scene fades in. (A tier that only just holds it ends the climb there.) It climbs as far as
+  Ultra, on a phone too; a wallpaper as far as High. The scene's time runs while it is timed: until
+  `DEVICE_PROBE_VERSION` 10 it stood still, which left out its clouds, a quarter of Ultra's frame on a phone.
+  On a phone High and Ultra are timed under 1.6 times the work (`PHONE_HEAT_LOAD`), because an Adreno 740
+  phone ran them 1.6 times slower once it had been busy for about 14 seconds, long after the probe is done. It used
   to jump straight to the tier a cost model expected to fit, scaled from the one tier it had timed, and
   it never steps back up: a phone's wallpaper timed High before its GPU had clocked up and went
   straight to Low, past a Medium that fitted. The tier it ends on is stored (`starlings_quality_auto`
@@ -550,7 +568,7 @@ skips the probe, applying the stored cap (the bar still shows the rest of the st
 with the quality buttons, or a bigger screen, is timed once more the next time the page loads.
 
 **The reset button** (the balance, beside the bird slider) hands everything back to the probe: the
-flock fades out, the tier goes back to the platform's default, the visitor's choice and what the probe
+flock fades out, the tier goes back to Low, the visitor's choice and what the probe
 stored are forgotten, and the probe measures the device again behind the loading bar, as on a first
 visit. The speed and the screen's pretty flock are reset with it, and the flock starts again once it
 is done. From the console: `starlingsDebug.recalibrate()`.

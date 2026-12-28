@@ -3,7 +3,7 @@ import { createGroundPrepared } from './groundPrepared.js';
 
 // Mean linear albedo wanted for each surface (ART_BIBLE section 5), and the mean linear albedo of the
 // texture file, so the map only adds detail and never shifts the surface out of its range.
-const SETS = {
+export const SETS = {
   grass: { tile: 4, target: [0.088, 0.11, 0.04] },
   soil: { tile: 3, target: [0.088, 0.066, 0.045] },
   path: { tile: 3, target: [0.258, 0.216, 0.177] },

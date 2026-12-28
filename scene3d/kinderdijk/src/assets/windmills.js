@@ -248,7 +248,7 @@ export async function create(ctx) {
 }
 
 // Texture sets from textures/, hero mill only.
-const TEXTURED = ['thatch', 'brick', 'wood_tarred', 'wood_weathered'];
+export const TEXTURED = ['thatch', 'brick', 'wood_tarred', 'wood_weathered'];
 // Mean linear albedo of each map: part colors are absolute, so textured parts are tinted relative to this.
 const MAP_MEAN = { thatch: [0.133, 0.103, 0.077], brick: [0.236, 0.135, 0.1], wood_tarred: [0.065, 0.053, 0.041], wood_weathered: [0.241, 0.207, 0.173] };
 function loadMaps(ctx) {
