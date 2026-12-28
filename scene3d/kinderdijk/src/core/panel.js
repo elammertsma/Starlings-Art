@@ -41,9 +41,24 @@ function toHex(c) {
   const h = (x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0');
   return `#${h(c[0])}${h(c[1])}${h(c[2])}`;
 }
-function fromHex(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+// A color as hue (degrees), saturation and brightness (0..1 each), and back. A grey has no hue and
+// black no saturation either: those are taken from `last`, so a slider does not jump when the color
+// passes through grey or black.
+function toHsb(c, last = [0, 0, 0]) {
+  const max = Math.max(c[0], c[1], c[2]);
+  const d = max - Math.min(c[0], c[1], c[2]);
+  if (max <= 0) return [last[0], last[1], 0];
+  if (d <= 1e-9) return [last[0], 0, max];
+  let h = max === c[0] ? ((c[1] - c[2]) / d) % 6 : max === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
+  h *= 60;
+  return [h < 0 ? h + 360 : h, d / max, max];
+}
+function fromHsb(h, s, b) {
+  const f = (n) => {
+    const k = (n + h / 60) % 6;
+    return b * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)));
+  };
+  return [f(5), f(3), f(1)];
 }
 
 export function createPanel(root, params, opts = {}) {
@@ -154,12 +169,55 @@ export function createPanel(root, params, opts = {}) {
       return el('div', { class: 'kd-row' }, [label, input]);
     }
     if (d.type === 'color') {
-      const input = el('input', { type: 'color', id, class: 'kd-color' });
+      // A swatch of the color; pressing it opens three sliders under it, hue, saturation and
+      // brightness, standing at the color as it is. Not the browser's own color picker: on a phone
+      // that opens on a grid of swatches, with its sliders a step further on.
       const scale = d.scale ?? 1; // colors brighter than 1 are stored scaled
-      input.addEventListener('input', () => params.set(d.id, fromHex(input.value).map((v) => v * scale)));
-      rows.set(d.id, () => (input.value = toHex(params.get(d.id).map((v) => v / scale))));
+      const chip = el('span', { class: 'kd-color-chip' });
+      const swatch = el('button', { type: 'button', id, class: 'kd-color', 'aria-expanded': 'false', 'aria-controls': `${id}-hsb` }, [chip]);
+      const sliders = el('div', { class: 'kd-hsb', id: `${id}-hsb` });
+      sliders.hidden = true;
+      const parts = [
+        { name: 'Hue', max: 360, step: 1, unit: '°' },
+        { name: 'Saturation', max: 1, step: 0.005, unit: '%' },
+        { name: 'Brightness', max: 1, step: 0.005, unit: '%' },
+      ];
+      let hsb = [0, 0, 0];
+      let own = false; // the change under way comes from these sliders
+      const shown = () => params.get(d.id).map((v) => Math.min(1, Math.max(0, v / scale)));
+      parts.forEach((part, i) => {
+        const pid = `${id}-${part.name.toLowerCase()}`;
+        part.input = el('input', { type: 'range', id: pid, class: 'kd-range', min: 0, max: part.max, step: part.step });
+        part.out = el('output', { class: 'kd-value', for: pid });
+        part.input.addEventListener('input', () => {
+          // Only the slider that moved is read: the other two keep their exact values, which a
+          // slider's steps would round.
+          hsb[i] = parseFloat(part.input.value);
+          own = true;
+          params.set(d.id, fromHsb(...hsb).map((v) => v * scale));
+          own = false;
+        });
+        sliders.append(el('label', { class: 'kd-label', for: pid, text: part.name }), part.input, part.out);
+      });
+      swatch.addEventListener('click', () => {
+        sliders.hidden = !sliders.hidden;
+        swatch.setAttribute('aria-expanded', String(!sliders.hidden));
+      });
+      rows.set(d.id, () => {
+        const c = shown();
+        chip.style.background = toHex(c);
+        if (!own) hsb = toHsb(c, hsb);
+        const [h, s, b] = hsb;
+        parts.forEach((part, i) => {
+          if (!own) part.input.value = hsb[i];
+          part.out.textContent = i === 0 ? `${Math.round(h)}${part.unit}` : `${Math.round(hsb[i] * 100)}${part.unit}`;
+        });
+        parts[0].input.style.setProperty('--kd-track', 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)');
+        parts[1].input.style.setProperty('--kd-track', `linear-gradient(to right, ${toHex(fromHsb(h, 0, b))}, ${toHex(fromHsb(h, 1, b))})`);
+        parts[2].input.style.setProperty('--kd-track', `linear-gradient(to right, #000, ${toHex(fromHsb(h, s, 1))})`);
+      });
       rows.get(d.id)();
-      return el('div', { class: 'kd-row' }, [label, input]);
+      return el('div', { class: 'kd-row kd-row-color' }, [label, swatch, sliders]);
     }
     const input = el('input', { type: 'range', id, class: 'kd-range', min: d.min, max: d.max, step: d.step ?? 0.01 });
     const out = el('output', { class: 'kd-value', for: id });

@@ -9,6 +9,46 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-27
+
+### Added
+
+- The Waddenzee has a 3D scene, drawn in place of its photo on Medium, High and Ultra, as Kinderdijk's
+  is: the sunset sky with moving clouds over a tidal flat with a pool, a creek, wet sand with a sheen
+  and dry sand with clods and worm casts. Low keeps the photo. Standing water is a mirror of the low
+  sky with faint wind ripples, and of the birds that fly low over it. Open water is only where
+  the photo has it, the pool and the creek. The rest is wet sand that mirrors as much of the sky as
+  the photo's sand does there: as the water does beside the water, so no shoreline shows, fading
+  to nothing where it is dry, in the pale bands the photo has. Wet sand is film in the hollows of
+  trodden sand with sand standing between, so it is broken up as the photo's is and the pool's
+  shore is ragged. Seen from 0.35 m over the sand a hollow is a level streak, ten times wider in
+  the picture than high ("Streakiness" on the Terrain tab), and no streak is smaller than the
+  pixels a level really draws, so nothing shows as loose pixels when a phone enlarges the picture. A sea haze stands on the horizon
+  over a thin strip of far shore. The sky is the Kinderdijk scene's own, with other values on its
+  settings and the two new ones below. The flat is one sheet of about ten thousand triangles drawn in
+  one call, with no mirror pass: it asks the sky directly what it looks like in the mirrored
+  direction. Each level draws at the same picture size and cloud settings as Kinderdijk's level of
+  that name, and draws far less: 6 to 8 draw calls and 10 thousand triangles at every level, against
+  95 to 149 calls and 106 to 396 thousand triangles. On a software renderer a frame takes about 0.76, 0.77
+  and 0.68 of the time of Kinderdijk's at its three levels; it has not been timed on a phone. Its
+  source is `scene3d/waddenzee/`, built by `npm run build:scene3d` beside Kinderdijk's into
+  `assets/scene3d/waddenzee3d.js` (236 KB, 110 KB zipped, no textures to download). `?debug` opens
+  its settings panel as it does Kinderdijk's.
+- A red limit in the 3D scene's final pass ("Red limit" on the Lighting tab): the most that red may
+  stand out over green and blue. Reds above it are pressed toward it by raising green, and blue half
+  as far, so scarlet turns to coral without darkening. The Waddenzee scene sets it to 0.68, read off
+  its photo; the Kinderdijk scene leaves it off and its picture is unchanged.
+- Two sky settings in the 3D scenes, on the Sky tab: "Wispiness" (0 keeps banks of cloud, 1 draws
+  them out into long thin streaks) and "Fewer clouds toward the horizon". The Waddenzee scene sets
+  them to 0.64 and 0.1; the Kinderdijk scene leaves both at 0 and its picture is unchanged.
+
+### Changed
+
+- In the 3D scenes' settings panel (`?debug`), a color opens straight on three sliders, hue,
+  saturation and brightness, standing at the color as it is, under its row. Before, it opened the
+  browser's own color picker, which on a phone starts on a grid of swatches. Opening the sliders
+  changes nothing until one is moved.
+
 ## [0.76.1] - 2026-12-28
 
 ### Changed
@@ -958,6 +998,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.77.0]: https://github.com/elammertsma/Starlings-Art/pull/126
 [0.76.1]: https://github.com/elammertsma/Starlings-Art/pull/127
 [0.76.0]: https://github.com/elammertsma/Starlings-Art/pull/125
 [0.75.0]: https://github.com/elammertsma/Starlings-Art/pull/123

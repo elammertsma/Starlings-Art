@@ -230,7 +230,7 @@ const withNativeFiles = (config) =>
       }
 
       // The 3D backdrop: mirror assets/scene3d/ -> file:///android_asset/scene3d/, folders and
-      // all (the packed Kinderdijk scene and its textures; see scripts/build-scene3d.js). The HTML
+      // all (the packed 3D scenes and Kinderdijk's textures; see scripts/build-scene3d.js). The HTML
       // loads it as scene3d/<file>, like the web build's public/scene3d/.
       const scene3dDir = path.join(projectRoot, 'assets', 'scene3d');
       if (fs.existsSync(scene3dDir)) {
