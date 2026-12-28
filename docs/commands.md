@@ -524,23 +524,22 @@ a 250-bird flock tuned for its own size, far below the screen's pretty count, lo
 alignment within seconds.
 
 **The device probe.** On a run that has something to decide, the start runs it once the shaders are
-built and the photo is up: the sim flies this device's frames at the screen's pretty flock, one per
-animation frame and offscreen, so the sky stays empty and the loading bar fills as it goes; the
-go-live follows it, and the first birds fade in once the bar has gone. It times them as the loop runs
-them: frames are read back only at the end of a window (eight frames), so the CPU and the GPU overlap
-as they do in the loop, and a window is timed from the start of its first frame. Reading every frame
-back, as it did before `DEVICE_PROBE_VERSION` 3, ran the two one after the other and picked tiers
-below what a phone could fly; timing each window from the readback before it, as it did before 4, also
-counted the GPU idling until that frame, up to 2 ms a frame at 60 Hz. A count is flown untimed first,
-in windows read back but not timed, so the GPU never falls more than a window behind, and costs its
-fastest timed window. The untimed stretch is 1.5 s for the first count of a page's load
-(`DEVICE_PROBE_COLD_WARM_MS`): the device comes to it from idle, with the page still loading, and with
-0.3 s a phone timed its first load before it had clocked up and picked Medium, where a reload after
-clearing its data picked High. Waiting first would not help: an idle GPU clocks down. A tier's first
-count otherwise (a recalibration, a step down) warms for 0.3 s, a second count for 80 ms. Nothing is
-decided during a warm-up, and a count needs two timed windows before one far over budget ends it: after
-a step down, with the GPU idle while the new tier compiled, a phone's first window took twice what its
-next did. The pretty flock always applies; the probe only decides what gives way if the device cannot
+built and the photo is up: the sim flies this device's frames at the screen's pretty flock, a window of
+them per animation frame and offscreen, so the sky stays empty and the loading bar fills as it goes; the
+go-live follows it, and the first birds fade in once the bar has gone. It measures only once everything
+the tier draws is in place (its 3D scene built, the whole flock flying) and the frame time has settled.
+Frames are drawn in windows of up to eight, one straight after the other, and the clock is read when the
+GPU has finished the last (a one-pixel readback), as the speed test does: milliseconds a frame, with
+nothing waiting for the screen and the CPU and the GPU overlapping as they do in the loop. A tier's first
+frames are slow on any device (shaders finished at their first draw, a 3D scene painting its stored
+pictures, a phone's GPU clocking up), so a count first settles, uncounted: for 24 frames and 0.6 s at least
+(1.5 s for the first count of a page's load, with the page still loading), and then until its last four
+windows agree with the four before them within 8%, or 5 s are up. Then seven windows are timed and the middle
+one counts. A count over the budget settles once more and is timed again, and the lower of the two stands. Up
+to `DEVICE_PROBE_VERSION` 10 the settling was a fixed 0.3 s: a few slow frames at the start could end it after
+two of them, and a phone that runs High at 60 fps was kept on Low. Reading every frame back, as it did
+before version 3, ran the CPU and the GPU one after the other and picked tiers below what a phone could fly.
+The pretty flock always applies; the probe only decides what gives way if the device cannot
 fly it:
 
 - **the quality tier, on a device's first run** — the probe starts on Low and climbs. While the pretty
@@ -549,7 +548,7 @@ fly it:
   one below, whose scene fades in. (A tier that only just holds it ends the climb there.) It climbs as far as
   Ultra, on a phone too; a wallpaper as far as High. The scene's time runs while it is timed: until
   `DEVICE_PROBE_VERSION` 10 it stood still, which left out its clouds, a quarter of Ultra's frame on a phone.
-  On a phone High and Ultra are timed under 1.6 times the work (`PHONE_HEAT_LOAD`), because an Adreno 740
+  On a phone a frame of High or Ultra counts for 1.6 times what it took (`PHONE_HEAT_LOAD`), because an Adreno 740
   phone ran them 1.6 times slower once it had been busy for about 14 seconds, long after the probe is done. It used
   to jump straight to the tier a cost model expected to fit, scaled from the one tier it had timed, and
   it never steps back up: a phone's wallpaper timed High before its GPU had clocked up and went
@@ -575,8 +574,9 @@ stored are forgotten, and the probe measures the device again behind the loading
 visit. The speed and the screen's pretty flock are reset with it, and the flock starts again once it
 is done. From the console: `starlingsDebug.recalibrate()`.
 
-Open the console for its one-line verdict (`Starlings device probe (…)`), or `?debug` for the DEVICE
-row; `starlingsDebug.deviceProbe` has each tier it timed (`steps`), or `stored: true` on a run that
+Open `?debug` for the CALIBRATION row, or the console, for what it measured: a line for each tier, how long and
+how many frames it settled, every window it timed, and what kept it from going higher. It is stored with the
+result, so a later load shows it too, and **Copy** takes it along. The DEVICE row has it in short; `starlingsDebug.deviceProbe` has each tier it timed (`steps`), or `stored: true` on a run that
 took an earlier one's result, with the build that timed it (the DEVICE row's `stored … by …`), and
 `starlingsDebug.loading` the bar and the start's step in progress. The BUILD row, and the first line
 of what **Copy** copies, name the app's version and the probe's (`DEVICE_PROBE_VERSION`). A copy the
@@ -606,13 +606,9 @@ of the device**, a third left to the page around it:
 
 - it opens on High — a tier lower than the page on a desktop, the page's own on a phone — and steps
   down from there as the probe above does;
-- each frame the probe flies draws the flock one and a half times (`WALLPAPER_PROBE_LOAD`: once and
-  twice by turns), warm-up and all, at the frame rate the wallpaper draws at — its tier's
-  `wallpaperFps` in whole refreshes of the screen (below), never above nine tenths of the screen's rate
-  (`PROBE_SCREEN_PACE`), which the probe times first from the frames' own timestamps — and the flock
-  fits if those frames still keep that
-  rate. Timing a single drawing could not say so: frames come at the screen's pace however little each
-  costs;
+- a frame counts for one and a half times what it took (`WALLPAPER_PROBE_LOAD`), at the frame rate the
+  wallpaper draws at: its tier's `wallpaperFps` in whole refreshes of the screen (below), never above nine
+  tenths of the screen's rate (`PROBE_SCREEN_PACE`), which the probe times first from the frames' own timestamps;
 - it times the device as the page's probe does, warm-up and all. It first went easier on the page
   around it, resting between its windows, drawing only every other frame of its warm-up, and ending a
   count early where a warm-up window 0.3 s in took three times a frame's budget. But a phone's GPU

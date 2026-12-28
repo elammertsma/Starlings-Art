@@ -9,6 +9,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.81.1] - 2026-12-28
+
+### Fixed
+
+- The calibration no longer keeps a phone that runs High on Low. It built the scene and flew the whole flock
+  before it measured, but gave them a fixed 0.3 seconds to get going, so it could time a new scene's slow first
+  frames. It now waits until the frame time has settled, times frames the way the speed test does, without the
+  screen's pace in them, and measures a level that comes out too slow a second time before it steps down. Every
+  device whose level was picked by the calibration is measured again once.
+
+### Added
+
+- `?debug` has a CALIBRATION row, which Copy takes along: each level it timed, how long it settled, every
+  timing, and what kept it from going higher. It is kept with the result, so later loads show it too.
+
 ## [0.81.0] - 2026-12-28
 
 ### Changed
@@ -1087,6 +1102,8 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.81.1]: https://github.com/elammertsma/Starlings-Art/pull/135
+[0.81.0]: https://github.com/elammertsma/Starlings-Art/pull/134
 [0.80.0]: https://github.com/elammertsma/Starlings-Art/pull/133
 [0.79.0]: https://github.com/elammertsma/Starlings-Art/pull/132
 [0.78.1]: https://github.com/elammertsma/Starlings-Art/pull/131

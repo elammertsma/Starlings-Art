@@ -655,7 +655,7 @@
             background: rgba(255, 216, 184, 0.15);
         }
         /* The speed test's report keeps its lines (see speedTestResult). */
-        #val-speedtest {
+        #val-speedtest, #val-calibration {
             white-space: pre-line;
         }
         /* Quality: a row of the four tiers in the bottom-left settings, above the speed slider,
@@ -874,6 +874,7 @@
                 <div>BUILD: <span id="val-build">--</span></div>
                 <div>SCENE: <span id="val-scene">--</span></div>
                 <div>DEVICE: <span id="val-device">--</span></div>
+                <div>CALIBRATION: <span id="val-calibration">--</span></div>
                 <div>PACING: <span id="val-pacing">--</span></div>
                 <div>PROFILE: <span id="val-profile">--</span></div>
                 <div>SPEED TEST: <span id="val-speedtest">--</span></div>
@@ -1451,6 +1452,10 @@
         // own: what fits in two thirds of the device is not what the page should fly. Versioned:
         // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
+        // 11: a count is timed only once its frame time has settled, however long that takes, without
+        // the screen's pace in it, and one over the budget is timed a second time (see
+        // DEVICE_PROBE_SETTLE_FRAMES); 10 could time a 3D scene's slow first frames, from its
+        // seventh on, and keep a phone that runs High on Low.
         // 10: a 3D scene's time runs while it is timed (its clouds stood still, and with them a good
         // part of its cost), High and Ultra are timed under PHONE_HEAT_LOAD on a phone, and a phone
         // can climb to Ultra (see PROBE_TOP_QUALITY). 9: climbs from Low and stops at the first tier that fails or only just fits, where 8
@@ -1464,16 +1469,14 @@
         // screen (see wallpaperDrawFps) - High at 72 fps on a 144 Hz screen, where 6 timed it at
         // 60 and the wallpaper drew it at 48.
         // 6: steps down a tier at a time, decides nothing in a warm-up, and calls a count far too
-        // slow on its second window, not its first (see DEVICE_PROBE_FPS and
-        // DEVICE_PROBE_WARM_MS); 5 put a phone's wallpaper on Low, past a Medium that fitted. 5: a
+        // slow on its second window, not its first; 5 put a phone's wallpaper on Low, past a Medium that fitted. 5: a
         // phone's wallpaper starts at High (see DEFAULT_QUALITY), where 4 started it at Medium and
         // could pick nothing higher. 4: a page's first count warms up for longer
-        // (DEVICE_PROBE_COLD_WARM_MS), windows are timed from their first frame (see
-        // deviceProbeFrame), and the wallpaper's probe neither rests nor skips frames; 3 timed a
+        // (DEVICE_PROBE_COLD_SETTLE_MS), windows are timed from their first frame, and the wallpaper's probe neither rests nor skips frames; 3 timed a
         // phone before it had clocked up, and picked a tier below what a reload after clearing its
-        // data did. 3: frames timed as the loop flies them (see DEVICE_PROBE_WARM_MS); 2 read each
+        // data did. 3: frames timed as the loop flies them; 2 read each
         // one back before the next and picked tiers below what a phone could fly.
-        const DEVICE_PROBE_VERSION = 10;
+        const DEVICE_PROBE_VERSION = 11;
 
         // What the probe stored on an earlier run, or null.
         // A scene that opens on a 3D backdrop (see "The 3D backdrop") is another load than a
@@ -2519,9 +2522,7 @@
         // frame it times carries the physics steps a frame at this rate runs (1.2 at 60 steps a
         // second), so a 60 Hz panel's frames carry a little more than the loop's: the margin.
         const DEVICE_PROBE_FPS = 50;
-        // A screen paces the frames it can keep up with, so on a 60 Hz one a tier that fits
-        // times at 16.7 ms of the 20 however lightly it runs; nearer the budget than this, it is
-        // missing refreshes.
+        // A tier that takes more than this much of the budget is kept, but nothing heavier is tried.
         const DEVICE_PROBE_BARELY = 0.95;
         // The tier is the probe's to pick only while nobody else has - never over the URL or the
         // quality buttons - and only on a device's first run, or the reset button's. It climbs:
@@ -2543,55 +2544,51 @@
         // what fits DEVICE_PROBE_FPS, never below the governor's own floor (MIN_BIRDS), so the
         // flock grows only that far and the governor takes over from there.
         //
-        // How the probe times a bird count: as the loop flies it, one frame per frame of the page,
-        // offscreen - and without reading each frame back before drawing the next. It used to,
-        // which made every frame wait for the GPU before the CPU started the next one: the two
-        // ran one after the other where the loop overlaps them, plus a round trip to the GPU per
-        // frame. On an Adreno phone that timed High at the pretty flock well over budget while it
-        // held 60 fps in the loop, and the probe stepped it down to Medium or Low. Now only the
-        // end of a window reads a pixel back, which waits for everything drawn before it, so a
-        // window's time per frame is the loop's: its frames as the display paces them, plus any
-        // GPU work still behind them.
-        // A count flies untimed first, for DEVICE_PROBE_WARM_MS and at least one window (read back,
-        // but not timed): shader compiles and first uploads, and on a phone the GPU clocking up
-        // from idle. A tier's first count warms for longer (DEVICE_PROBE_FIRST_WARM_MS): the GPU
-        // idled while its shaders were built. The first in a page's load longer again
-        // (DEVICE_PROBE_COLD_WARM_MS): the device comes to it from idle, with the page still
-        // loading. With 0.3 s there, a phone timed its first load before it had clocked up and
-        // picked Medium, where a reload after clearing its data picked High. (A pause first would
-        // not help: an idle GPU clocks down.) Then it is timed in windows of
-        // DEVICE_PROBE_WINDOW_FRAMES frames - fewer once a window has run
-        // DEVICE_PROBE_WINDOW_MAX_MS, so a device far too slow for the count spends a frame or two
-        // there, not eight - and costs its fastest window. Windows run until one is no more than
-        // 5% faster than the best before it (clocks still rising), between
-        // DEVICE_PROBE_MIN_WINDOWS and DEVICE_PROBE_MAX_WINDOWS, or past the first, until one
-        // comes in at twice the budget or more, where precision is no use. The first alone used
-        // to be enough there; after a step down, the GPU idle while the new tier compiled, a
-        // phone's first window took twice what its next did.
-        const DEVICE_PROBE_COLD_WARM_MS = 1500;
-        const DEVICE_PROBE_FIRST_WARM_MS = 300;
-        const DEVICE_PROBE_WARM_MS = 80;
+        // How the probe times a bird count: with everything the tier draws in place - its 3D scene
+        // built, its textures up, the whole flock flying - and only once its frame time has
+        // settled. Frames are drawn offscreen in windows, one straight after the other, and the
+        // clock is read when the GPU has finished the last (a one-pixel readback): milliseconds a
+        // frame, nothing waiting for the screen, the CPU and the GPU overlapping as they do in the
+        // loop. It is how the speed test times (see startSpeedTest). Up to version 10 the frames
+        // came at the screen's pace, one to a frame of the page, which hid what a light tier
+        // costs; and up to version 2 each was read back, which ran the CPU and the GPU one after the
+        // other and picked tiers below what a phone could fly.
+        // A window is as many frames as take about DEVICE_PROBE_WINDOW_MS, by the window before it,
+        // from 1 (always the first: nobody knows yet how slow the tier is here) to
+        // DEVICE_PROBE_WINDOW_FRAMES.
+        // The first windows are drawn and not counted. A tier's first frames are slow on any device:
+        // drivers finish building shaders at their first draw, a 3D scene paints its stored
+        // pictures over some twelve frames, and a phone's GPU clocks up from idle. So a count
+        // settles for DEVICE_PROBE_SETTLE_FRAMES and DEVICE_PROBE_SETTLE_MS at least
+        // (DEVICE_PROBE_COLD_SETTLE_MS for the first in a page's load, with the page still loading), and then
+        // until the middle one of its last DEVICE_PROBE_STEADY_WINDOWS windows is within
+        // DEVICE_PROBE_STEADY of the one of as many before them, or DEVICE_PROBE_SETTLE_MAX_MS is
+        // up. Version 10 warmed up for 0.3 s and no more: with a few slow frames at the start it
+        // timed the seventh frame, and a phone that runs High at 60 came out at Low.
+        // Then DEVICE_PROBE_WINDOWS windows are timed, and the count costs the middle one.
+        // A count over the budget is not believed the first time: it settles once more, for
+        // DEVICE_PROBE_AGAIN_MS at least, and is timed again, and the lower of the two stands.
+        const DEVICE_PROBE_WINDOW_MS = 100;
         const DEVICE_PROBE_WINDOW_FRAMES = 8;
-        const DEVICE_PROBE_WINDOW_MAX_MS = 250;
-        const DEVICE_PROBE_MIN_WINDOWS = 2;
-        const DEVICE_PROBE_MAX_WINDOWS = 4;
+        const DEVICE_PROBE_WINDOWS = 7;
+        const DEVICE_PROBE_SETTLE_FRAMES = 24;
+        const DEVICE_PROBE_SETTLE_MS = 600;
+        const DEVICE_PROBE_COLD_SETTLE_MS = 1500;
+        const DEVICE_PROBE_AGAIN_MS = 1500;
+        const DEVICE_PROBE_SETTLE_MAX_MS = 5000;
+        const DEVICE_PROBE_STEADY_WINDOWS = 4;
+        const DEVICE_PROBE_STEADY = 0.08;
         // The wallpaper's probe sizes the flock for two thirds of the device, a third left to what
-        // it is the wallpaper of - a site's page, a home screen. Timing one frame of a flock
-        // cannot tell whether it fits in two thirds of a frame: frames come at the screen's pace
-        // however little each costs, so a flock that takes a third of one times as a whole one.
-        // So its frames draw the flock WALLPAPER_PROBE_LOAD times over - 1.5 is once and twice by
-        // turns - at the frame rate the wallpaper draws at (probeFpsFor), warm-up and all, and the
-        // flock fits if those frames still keep that rate: one drawing of it then costs two thirds
-        // of a frame at most. It used to draw it twice, and to rest after each window and draw
-        // only every other frame of its warm-up, to leave the page around it more of the GPU; but
-        // a phone's GPU clocks down whenever it rests, and timed so, an Adreno 740 phone (High on
-        // the page) came out at Low, its windows slowing as they went.
+        // it is the wallpaper of - a site's page, a home screen: a frame counts for
+        // WALLPAPER_PROBE_LOAD times what it took, at the frame rate the wallpaper draws at
+        // (probeFpsFor). It does not rest between windows to leave the page around it more of the
+        // GPU: a phone's GPU clocks down whenever it rests, and timed so, an Adreno 740 phone (High
+        // on the page) came out at Low, its windows slowing as they went.
         const WALLPAPER_PROBE_LOAD = 1.5;
         // A phone cannot keep up what it does cold. On an Adreno 740 phone, High and Ultra ran 1.6
         // times slower once the GPU had been busy for about 14 seconds, and stayed there (?debug's
         // speed test, twice); Medium did not. The probe is over long before that, so on a phone
-        // these two tiers are timed under that much more work: the flock drawn 1.6 times a frame
-        // on average, once and twice by turns, as the wallpaper's is (WALLPAPER_PROBE_LOAD). A tier
+        // a frame of these two tiers counts for that much more than it took. A tier
         // that holds DEVICE_PROBE_FPS so still holds it once the phone is warm.
         const PHONE_HEAT_LOAD = 1.6;
         function probeLoadFor(tier) {
@@ -2614,8 +2611,7 @@
             const screenFps = probeScreenFps || 60;
             return Math.min(wallpaperDrawFps(tier, screenFps), screenFps * PROBE_SCREEN_PACE);
         }
-        // What one frame of the probe's may cost on tier `tier`: a frame at that rate. In the
-        // wallpaper each of its frames draws the flock WALLPAPER_PROBE_LOAD times.
+        // What one frame may cost on tier `tier`, its load counted in (probeLoadFor): a frame at that rate.
         function probeBudgetMs(tier) {
             return 1000 / probeFpsFor(tier);
         }
@@ -2658,16 +2654,16 @@
         // Where the bar stands as the start goes. The CSS's creep while the scripts download stops
         // short of LOADING_INIT, which init() fills; the steps fill on to LOADING_WARM_TO, or with
         // the device probe to run, to LOADING_WARM_TO_PROBE. The probe's length is not known up
-        // front - about 2 s in a page's load where the first tier fits, under 1 s in a
-        // recalibration, and a second or more for each step to another tier - so the bar closes on
+        // front - a second or two for each tier it times, and as long again for one that does not
+        // fit, besides building its scene - so the bar closes on
         // LOADING_PROBE_TO as it goes, all but 1/e of what is left in each LOADING_PROBE_MS. (A
-        // share of what was left a frame, as it was, ran out in the cold count's warm-up alone.)
+        // share of what was left a frame, as it was, ran out while the first count settled.)
         // The go-live runs the bar out to the end.
         const LOADING_INIT = 0.2;
         const LOADING_WARM_TO = 0.9;
         const LOADING_WARM_TO_PROBE = 0.55;
         const LOADING_PROBE_TO = 0.95;
-        const LOADING_PROBE_MS = 1200;
+        const LOADING_PROBE_MS = 3000;
 
 
         // == Bird Properties == //
@@ -5936,8 +5932,8 @@
                 debugCopy.addEventListener('click', async () => {
                     try { refreshFlockHealth(performance.now()); } catch (e) { /* the rows as they stand */ }
                     refreshDebugAbout();
-                    // (The speed test's report keeps its lines.)
-                    const line = (el) => !el ? '' : el.querySelector('#val-speedtest')
+                    // (The speed test's report and the calibration's keep their lines.)
+                    const line = (el) => !el ? '' : el.querySelector('#val-speedtest, #val-calibration')
                         ? el.textContent.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
                         : el.textContent.replace(/\s+/g, ' ').trim();
                     const text = Array.from(debugPanel.children).slice(1).map(line)
@@ -15646,7 +15642,7 @@ ${DEBUG_DISTRACT ? `
 
         // --- Device probe (see DEVICE_PROBE) --------------------------------------------------
         const _probePixel = new Uint8Array(4);
-        // The probe in progress. It times one frame per call (see runDeviceProbe), so the
+        // The probe in progress. It draws one window per call (see runDeviceProbe), so the
         // loading bar moves between them.
         let deviceProbeState = null;
 
@@ -15696,6 +15692,7 @@ ${DEBUG_DISTRACT ? `
             const f = knownFlock(prettyBirdsNow());
             if (!f) return;
             activeBoids = f.cap !== undefined ? f.cap : Math.max(activeBoids, Math.round(prettyBirdsNow()));
+            showDeviceProbeReport((readDeviceProbeRecord() || {}).report);
             deviceProbeResult = { stored: true, tier: QUALITY, want: f.want, cap: f.cap, build: f.build, steps: [] };
             const el = document.getElementById('val-device');
             if (el) el.textContent = `stored ${QUALITY} ${f.want}` + (f.cap !== undefined ? ` cap ${f.cap}` : '') +
@@ -15711,6 +15708,7 @@ ${DEBUG_DISTRACT ? `
         function storeDeviceProbe(plan, r) {
             const rec = readDeviceProbeRecord() || { v: DEVICE_PROBE_VERSION };
             if (plan.tier) rec.tier = QUALITY;
+            rec.report = r.report;
             if (plan.flock) {
                 rec.flock = rec.flock || {};
                 const f = { want: r.want };
@@ -15722,6 +15720,36 @@ ${DEBUG_DISTRACT ? `
             try {
                 localStorage.setItem(deviceProbeKey(), JSON.stringify(rec));
             } catch (e) { /* localStorage may be unavailable */ }
+        }
+
+        // What the probe timed and why it stopped where it did, for ?debug's CALIBRATION row and
+        // Copy: a line for each count it timed. Stored with the result, so that it can be read on
+        // any later load too.
+        function deviceProbeReport(plan, r) {
+            const n = (v) => Math.round(v).toLocaleString('en-US'), ms = (v) => v.toFixed(1);
+            const label = (tier) => QUALITY_MODES[tier].label;
+            const lines = [`${buildRowText()}, ${new Date().toISOString()}, ${SCENE_ID}, ${(r.ms / 1000).toFixed(1)} s: ` +
+                (plan.tier ? `picked ${label(r.tier)}` : `${label(r.tier)} was set, the flock was timed`)];
+            for (const s of r.steps) {
+                for (const p of s.points) {
+                    lines.push(`${label(s.tier)} (${s.level3d ? '3D ' + s.level3d : s.failed3d ? 'photo, 3D failed: ' + s.failed3d : 'photo'}, ` +
+                        `${s.canvas.join('x')}), ${n(p.n)} birds: ${ms(p.raw)} ms a frame` +
+                        (p.load !== 1 ? `, counted as ${ms(p.ms)} (x${p.load})` : '') +
+                        ` of ${ms(s.budgetMs)}: ${p.ms > s.budgetMs ? 'too slow' : p.ms > s.budgetMs * DEVICE_PROBE_BARELY ? 'only just fits' : 'fits'}`);
+                    p.passes.forEach((t, i) => lines.push(`- ${i ? 'again, ' : ''}timed after ${(t.settledMs / 1000).toFixed(1)} s and ${t.settledFrames} frames ` +
+                        `(slowest ${Math.round(t.slowest)} ms${t.steady ? '' : ', never steady'}): ${t.windows.map(ms).join(' ')}`));
+                }
+            }
+            const top = probeTopTier && probeTopTier !== PROBE_TOP_QUALITY ? label(probeTopTier) : null;
+            if (plan.tier && top) lines.push(`Not allowed above ${top}: ` + (gpuLoss && gpuLoss.maxTier ? 'the graphics context was lost before' : 'battery saver'));
+            if (r.cap !== undefined) lines.push(`Flock capped at ${n(r.cap)}`);
+            if (r.software) lines.push('Software renderer: stays on Low');
+            if (r.error) lines.push('Failed: ' + r.error);
+            return lines.join('\n');
+        }
+        function showDeviceProbeReport(text) {
+            const el = document.getElementById('val-calibration');
+            if (el && text) el.textContent = text;
         }
 
         // n birds flying and fully drawn - every spawn ID below n at full opacity, the rest parked.
@@ -15749,15 +15777,18 @@ ${DEBUG_DISTRACT ? `
             updateDynamicParameters();
         }
 
-        // A count to time (see DEVICE_PROBE_WARM_MS): warming for warmMs, then timed in windows.
-        // Its clock sits past the old start's global fade too, so every bird is drawn at full cost
-        // either way.
-        function deviceProbePoint(n, warmMs) {
+        // A count to time (see DEVICE_PROBE_SETTLE_FRAMES): it settles for settleMs and `frames`
+        // frames at least, and is then timed. Its clock sits past the old start's global fade too,
+        // so every bird is drawn at full cost either way.
+        function deviceProbePoint(n, settleMs, frames) {
             deviceProbeSetCount(n);
             const now = performance.now();
-            return { n, now: now + BIRD_FADE_SECONDS * 1000, carry: 0, owed: 0, frames: 0, warmMs, warmFrom: now,
-                     timing: false, windowFrom: 0, windowFrames: 0, windowDraws: 0, windows: [] };
+            return { n, now: now + BIRD_FADE_SECONDS * 1000, carry: 0, load: probeLoadFor(QUALITY), next: 1,
+                     settleMs, settleFrames: frames, settleFrom: 0, from: now,
+                     warm: [], windows: [], drawn: 0, passes: [] };
         }
+
+        const probeMiddle = (list) => { const v = list.slice().sort((a, b) => a - b); return v.length ? v[v.length >> 1] : 0; };
 
         // Waits for the GPU to finish everything drawn so far: a one-pixel readback of the scratch
         // target can only return once the composite into it - and so the whole frame - is done.
@@ -15765,20 +15796,12 @@ ${DEBUG_DISTRACT ? `
             renderer.readRenderTargetPixels(target, 0, 0, 1, 1, _probePixel);
         }
 
-        // One frame at the point's count: the physics steps a frame runs at the probe's rate
-        // (probeFpsFor) and one rendered frame into the scratch target - or probeLoadFor
-        // of each - read back only where a window ends (see
-        // DEVICE_PROBE_WARM_MS). A window's cost per frame is from the start of its first frame to
-        // the readback after its last - the frames as the display paced them, and whatever GPU
-        // work was still behind them - per drawing, times the load: the same for any number of
-        // frames, once or twice by turns. It was from the readback before its first frame, which
-        // counted the wait for that frame too, the GPU idle - the readback had emptied it, as the
-        // loop never does: up to a frame a window, at 60 Hz 2 ms a frame, enough to put a frame
-        // of 19 ms over the page's 20 ms budget. True once the count is done.
-        function deviceProbeFrame(pt, target, budgetMs) {
-            const load = probeLoadFor(QUALITY);
-            if (pt.windowFrames === 0) pt.windowFrom = performance.now();
-            for (pt.owed += load; pt.owed >= 1; pt.owed--) {
+        // One window at the point's count (see DEVICE_PROBE_WINDOW_MS): frames into the scratch
+        // target, each with the physics steps a frame runs at the probe's rate (probeFpsFor), one
+        // straight after the other, and then the wait for the GPU. True once the count is done.
+        function deviceProbeWindow(pt, target, budgetMs, maxSettleMs) {
+            const from = performance.now(), frames = pt.next;
+            for (let i = 0; i < frames; i++) {
                 pt.carry += (1000 / PHYSICS_STEP) / probeFpsFor(QUALITY);
                 while (pt.carry >= 1) {
                     pt.carry -= 1;
@@ -15790,38 +15813,53 @@ ${DEBUG_DISTRACT ? `
                 // its clouds, which on Ultra are a quarter of a phone's frame.
                 pt.now += 1000 / probeFpsFor(QUALITY);
                 renderFrame(pt.now, PHYSICS_STEP, target);
-                pt.windowDraws++;
+                renderer.getContext().flush();
             }
-            pt.frames++;
-            pt.windowFrames++;
-            if (pt.windowFrames < DEVICE_PROBE_WINDOW_FRAMES &&
-                performance.now() - pt.windowFrom <= DEVICE_PROBE_WINDOW_MAX_MS) return false;
             deviceProbeSync(target);
             const end = performance.now();
-            const ms = (end - pt.windowFrom) / pt.windowDraws * load;
-            pt.windowFrames = 0;
-            pt.windowDraws = 0;
-            if (!pt.timing) {
-                // The warm-up's windows are read back too, untimed, so the GPU is never more than a
-                // window behind: a warm-up read back only at its end could leave a slow device
-                // seconds of frames to catch up on there. Nothing is decided in a warm-up. The
-                // wallpaper's probe used to end a count there that took three frames' budget a
-                // frame 0.3 s in, and a phone's High did, its GPU not yet clocked up.
-                if (end - pt.warmFrom >= pt.warmMs) pt.timing = true;
+            const ms = (end - from) / frames;
+            pt.drawn += frames;
+            pt.next = Math.max(1, Math.min(DEVICE_PROBE_WINDOW_FRAMES, Math.round(DEVICE_PROBE_WINDOW_MS / Math.max(ms, 0.1))));
+            const settling = pt.settleFrames > 0;
+            if (settling) {
+                pt.warm.push(ms);
+                // The clock starts after the first window, which can hold a second of shader builds.
+                if (!pt.settleFrom) { pt.settleFrom = end; pt.settleDrawn = pt.drawn; return false; }
+                const ran = end - pt.settleFrom, k = DEVICE_PROBE_STEADY_WINDOWS, w = pt.warm;
+                const last = probeMiddle(w.slice(-k)), before = probeMiddle(w.slice(-2 * k, -k));
+                const steady = w.length >= 2 * k && Math.abs(last - before) <= DEVICE_PROBE_STEADY * before;
+                const enough = ran >= pt.settleMs && pt.drawn - pt.settleDrawn >= pt.settleFrames;
+                if (!(enough && steady) && ran < maxSettleMs) return false;
+                pt.settledIn = end - pt.from;
+                pt.settledDrawn = pt.drawn;
+                pt.steady = steady;
+                pt.settleFrames = 0;
                 return false;
             }
             pt.windows.push(ms);
-            const n = pt.windows.length;
-            if (n < DEVICE_PROBE_MIN_WINDOWS) return false;
-            if (ms >= 2 * budgetMs || n >= DEVICE_PROBE_MAX_WINDOWS) return true;
-            return ms > Math.min(...pt.windows.slice(0, -1)) * 0.95;
+            if (pt.windows.length < DEVICE_PROBE_WINDOWS) return false;
+            const raw = probeMiddle(pt.windows);
+            pt.passes.push({ ms: raw * pt.load, raw, windows: pt.windows, slowest: Math.max(...pt.warm), settledMs: Math.round(pt.settledIn),
+                             settledFrames: pt.settledDrawn, steady: pt.steady });
+            // Over the budget: once more, after settling for longer. A software renderer is not
+            // asked twice (it stays on Low whatever it says).
+            if (raw * pt.load > budgetMs && pt.passes.length === 1 && maxSettleMs >= DEVICE_PROBE_SETTLE_MAX_MS) {
+                pt.settleMs = DEVICE_PROBE_AGAIN_MS;
+                pt.settleFrames = DEVICE_PROBE_SETTLE_FRAMES;
+                pt.settleFrom = pt.drawn = 0;
+                pt.from = end;
+                pt.warm = [];
+                pt.windows = [];
+                return false;
+            }
+            return true;
         }
 
-        // A finished count's cost, in ms per frame: its fastest window. The slower ones are the
-        // clocks still rising, or a hitch from something else on the device - the loop flies at
-        // the device's pace, and the governor answers for anything slower that lasts.
+        // A finished count's cost, in ms per frame, its load counted in: the lower of the times it
+        // was timed. raw is what a frame took.
         function deviceProbePointResult(pt) {
-            return { n: pt.n, ms: Math.min(...pt.windows), frames: pt.frames, windows: pt.windows };
+            const best = pt.passes.reduce((a, b) => b.ms < a.ms ? b : a);
+            return { n: pt.n, ms: best.ms, raw: best.raw, load: pt.load, passes: pt.passes };
         }
 
         // What a finished count decides: { next } with the tier to switch to - the one above, or
@@ -15854,7 +15892,7 @@ ${DEBUG_DISTRACT ? `
                 } else if (step.fits) return {};
                 const lowN = Math.max(Math.min(256, Math.round(want / 2)), Math.round(want / 4));
                 if (Math.max(hi.ms, 1e-3) / want * floor < budget && lowN < want) {
-                    st.point = deviceProbePoint(lowN, DEVICE_PROBE_WARM_MS);
+                    st.point = deviceProbePoint(lowN, 0, DEVICE_PROBE_WINDOW_FRAMES);
                     return { more: true };
                 }
             }
@@ -15901,7 +15939,7 @@ ${DEBUG_DISTRACT ? `
             u.uFadeWindow.value = 0.001;
         }
 
-        // Runs once the photo is up (see the call in animate()), one timed frame per call. Times
+        // Runs once the photo is up (see the call in animate()), one window of frames per call. Times
         // this device at the screen's pretty flock on the tier it is on. A first run starts on
         // Low and climbs, live, a tier at a time while that holds DEVICE_PROBE_FPS with room to
         // spare; the tier it stops on is the device's from now on (see deviceProbeAfterPoint).
@@ -15974,13 +16012,15 @@ ${DEBUG_DISTRACT ? `
                     if (!st.target) st.target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
                     else if (st.target.width !== w || st.target.height !== h) st.target.setSize(w, h);
                     const want = Math.max(1, Math.round(plan.flock ? PRETTY_BIRDS : userBirdCount));
-                    st.step = { tier: QUALITY, want, points: [], budgetMs: probeBudgetMs(QUALITY) };
+                    st.step = { tier: QUALITY, want, points: [], budgetMs: probeBudgetMs(QUALITY), canvas: [w, h],
+                        level3d: scene3d.state === 'on' ? scene3d.level : null, failed3d: scene3d.failed };
                     if (!r.budgetMs) r.budgetMs = st.step.budgetMs;
                     r.steps.push(st.step);
                     const cold = r.steps.length === 1 && startup && startup.kind === 'load';
-                    st.point = deviceProbePoint(want, cold ? DEVICE_PROBE_COLD_WARM_MS : DEVICE_PROBE_FIRST_WARM_MS);
+                    st.point = deviceProbePoint(want, cold ? DEVICE_PROBE_COLD_SETTLE_MS : DEVICE_PROBE_SETTLE_MS, DEVICE_PROBE_SETTLE_FRAMES);
                 }
-                const counted = deviceProbeFrame(st.point, st.target, st.step.budgetMs);
+                const counted = deviceProbeWindow(st.point, st.target, st.step.budgetMs,
+                    r.software ? DEVICE_PROBE_COLD_SETTLE_MS : DEVICE_PROBE_SETTLE_MAX_MS);
                 advanceLoading();
                 if (counted) {
                     st.step.points.push(deviceProbePointResult(st.point));
@@ -16032,6 +16072,8 @@ ${DEBUG_DISTRACT ? `
                 // frame rate and climbed at 5% of the flock a second, well after the probe had
                 // timed the whole flock.
                 if (!r.error && r.fits) activeBoids = Math.max(activeBoids, r.want);
+                r.report = deviceProbeReport(plan, r);
+                showDeviceProbeReport(r.report);
                 // On a first run the tier it ends on is the device's from now on, whether it flew
                 // the pretty flock there or reached Low trying.
                 if (!r.error) {
@@ -16042,23 +16084,11 @@ ${DEBUG_DISTRACT ? `
                     }
                 }
                 deviceProbeResult = r;
-                const budget = r.budgetMs;
                 const n = (v) => Math.round(v).toLocaleString('en-US');
-                const timed = r.steps.filter(s => s.points.length);
-                const rate = WALLPAPER_MODE ? `wallpaper, ${WALLPAPER_PROBE_LOAD}x the flock at ${Math.round(probeFpsFor(r.from))} fps`
-                                            : `${DEVICE_PROBE_FPS} fps`;
-                console.info(`Starlings device probe (${r.ms} ms; ${rate} is ${budget.toFixed(1)} ms): ` +
-                    timed.map(s => `${QUALITY_MODES[s.tier].label} ${n(s.want)} birds in ${s.points[0].ms.toFixed(1)} ms` +
-                        ` (windows ${s.points[0].windows.map(w => w.toFixed(1)).join(', ')})` +
-                        (s.fits || s.fixedMs === undefined ? '' : ` (${s.fixedMs.toFixed(1)} ms + ${s.perBirdUs.toFixed(2)} us/bird)`)).join(' > ') +
-                    (r.error ? ` - failed: ${r.error}` : '') +
-                    (r.software ? ' - software renderer, so it stays on Low' : '') +
-                    (r.fits ? ` - ${Q.label} flies the pretty flock` + (last.barely ? ', only just' : '') : '') +
-                    (r.cap !== undefined ? ` - flock capped at ${n(r.cap)}` : ''));
+                console.info(`Starlings device probe (${r.ms} ms): ${r.report}`);
                 const el = document.getElementById('val-device');
                 if (el) el.textContent = (r.error ? 'probe failed ' : '') +
-                    timed.map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms ` +
-                        `[${s.points[0].windows.map(w => w.toFixed(1)).join(' ')}]`).join(' > ') +
+                    r.steps.filter(s => s.points.length).map(s => `${s.tier} ${n(s.want)}@${s.points[0].ms.toFixed(1)}ms`).join(' > ') +
                     (r.cap !== undefined ? ` cap ${n(r.cap)}` : '') + ` in ${r.ms}ms`;
             }
         }
