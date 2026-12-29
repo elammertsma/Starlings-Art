@@ -9,6 +9,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.82.1] - 2026-12-29
+
+### Changed
+
+- The flock's flight, on every quality level, tuned further: a shorter alignment reach (20 wingspans, was 30), a
+  stronger dual force (1.5, was 1), and the strength of the three together at 10 (was 10.1).
+
 ## [0.82.0] - 2026-12-29
 
 ### Added
@@ -1134,6 +1141,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.82.1]: https://github.com/elammertsma/Starlings-Art/pull/141
 [0.82.0]: https://github.com/elammertsma/Starlings-Art/pull/139
 [0.81.2]: https://github.com/elammertsma/Starlings-Art/pull/137
 [0.81.1]: https://github.com/elammertsma/Starlings-Art/pull/135

@@ -2892,7 +2892,7 @@
         // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
         // it has no inner deadzone - a bird should match the heading of its closest neighbors most
         // of all - so it is full strength out to half the radius and tapers to zero at the radius.
-        const ALIGNMENT_WINGSPANS = 30.0; // 14.0 / Test 4.0-40.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 20.0; // 30.0 / Test 4.0-40.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -3004,7 +3004,7 @@
         // summed over the tracked neighbors and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 1.0;        // 1.0 / Test 0.4-1.2.
+        const PAIR_FORCE_WEIGHT = 1.5;        // 1.0 / Test 0.4-2.0.
         const PAIR_FORCE_EQ_WINGSPANS = 2.2;  // 3.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
         const PAIR_FORCE_CORE_GAIN = 10.0;     // 10.0 / Repulsion at contact, relative to the far pull of 1.
         const PAIR_FORCE_ATTRACT_RAMP = 20.0;  // 20.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
@@ -3175,7 +3175,7 @@
         // spacing-to-flock-size ratio of the three (nnOverR50 ~0.097). More authority does not
         // mean more spread: it means the blend can actually WIN against boundary and targets when
         // it needs to, in both directions.
-        const NEIGHBOR_BLEND_WEIGHT = 10.1;  // 5.0 / Test 3.0-10.0.
+        const NEIGHBOR_BLEND_WEIGHT = 10.0;  // 10.1 / Test 3.0-10.0.
         // How much total neighbor weight counts as a "full" neighborhood. Below this the bird
         // steers proportionally more gently, so a bird with one distant neighbor does not haul on
         // the controls as hard as one packed among seven. In units of neighbors, so it is
