@@ -7119,10 +7119,12 @@ ${DONOR_UV_GLSL}
             ['alignReach', 'Alignment', 'Alignment reach', 'wingspans', 0.5, 40, 0.5, ALIGNMENT_WINGSPANS, null],
             ['alignStrength', 'Alignment', 'Alignment strength', '', 0, 20, 0.1, ALIGNMENT_WEIGHT, 'uAlignWeight',
                 'The three strengths are shares of one steering force. While cohesion and separation are both 0, any alignment strength above 0 flies the same.'],
-            ['cohReach', 'Cohesion', 'Cohesion reach', 'wingspans', 1, 80, 0.5, COHESION_WINGSPANS, null],
+            ['cohReach', 'Cohesion', 'Cohesion reach', 'wingspans', 1, 80, 0.5, COHESION_WINGSPANS, null,
+                'Reach and edge only act with a cohesion strength above 0.'],
             ['cohStrength', 'Cohesion', 'Cohesion strength', '', 0, 20, 0.1, COHESION_WEIGHT_BASE, null],
             ['cohEdge', 'Cohesion', 'Cohesion at the edge only', '', 1, 5, 0.1, COHESION_CENTRALITY_POWER, 'uCohCentralityPow'],
-            ['sepReach', 'Separation', 'Separation reach', 'wingspans', 1, 12, 0.1, SEPARATION_WINGSPANS, null],
+            ['sepReach', 'Separation', 'Separation reach', 'wingspans', 1, 12, 0.1, SEPARATION_WINGSPANS, null,
+                'With a separation strength of 0 this only sets how early a bird dodges a collision.'],
             ['sepStrength', 'Separation', 'Separation strength', '', 0, 20, 0.1, SEPARATION_WEIGHT, 'uSepWeight'],
             ['sepOverride', 'Separation', 'Collision takes over from', '', 0.3, 0.95, 0.01, SEPARATION_OVERRIDE_START, 'uSepOverrideStart'],
             ['dualStrength', 'Dual force', 'Dual force strength', '', 0, 3, 0.05, PAIR_FORCE_WEIGHT, 'uPairForce'],
@@ -7180,11 +7182,10 @@ ${DONOR_UV_GLSL}
         // The velocity shader for tier q - the running one unless another is asked for. Its
         // neighbor sampling is compiled in (see MAX_CHECKS), so each tier has its own; a live
         // switch builds the next one before it switches (see switchQuality).
-        function getFragmentShaderVelocity(q = Q) {
+        function getFragmentShaderVelocity(q = Q, live = birdKnobsLive()) {
             // The Birds tab's rows: constants, or uniforms while one of them is off its shipped
-            // value (see BIRD_KNOBS). knob() for those declared as a const float, knobOr() for
+            // value (live, see BIRD_KNOBS). knob() for those declared as a const float, knobOr() for
             // the ones that are a #define of their own.
-            const live = birdKnobsLive();
             const knob = (name, shipped) => live ? `uniform float ${name};` : `const float ${name} = ${glslFloat(shipped)};`;
             const knobOr = (name, text) => live ? name : text;
             const liveDefines = !live ? '' : ['uSepWeight', 'uAlignWeight', 'uMaxForce', 'uTargetWeight', 'uFollowWeight', 'uPredatorWeight']
@@ -15248,6 +15249,7 @@ ${DEBUG_DISTRACT ? `
                 }
                 isDebugVisible = false;
             }
+            if (to) birdShaderAhead = birdShaderCheck = true;   // see stepBirdKnobs
             scene3d.panel.setOpen(to);
             return to;
         }
@@ -15283,8 +15285,8 @@ ${DEBUG_DISTRACT ? `
         // The velocity material of tier q: built before, or built now from
         // getFragmentShaderVelocity(q) with the sampler declarations GPUComputationRenderer.init()
         // gave the first - one per dependency, prepended in the same order - on the same uniforms.
-        function velocityFragmentSource(q) {
-            let src = getFragmentShaderVelocity(q);
+        function velocityFragmentSource(q, live) {
+            let src = getFragmentShaderVelocity(q, live);
             for (const dep of velocityVariable.dependencies) src = '\nuniform sampler2D ' + dep.name + ';\n' + src;
             return src;
         }
@@ -15397,12 +15399,12 @@ ${DEBUG_DISTRACT ? `
         // program cache - Chrome's is shared by every program in the GPU process. Best effort:
         // without the extension, or without the read-back, the switch compiles at the commit as
         // it would have anyway, and a cache that misses costs the same.
-        function startShaderPrecompile(q) {
+        function startShaderPrecompile(q, live) {
             if (!gpuInitialized) return null;
             const gl = renderer.getContext();
             const ext = gl.getExtension('KHR_parallel_shader_compile');
             if (!ext) return null;
-            const next = velocityFragmentSource(q);
+            const next = velocityFragmentSource(q, live);
             if (velocityMaterials.has(next)) return null;   // flown before: compiled already
             const cur = velocityVariable.material;
             const prog = renderer.properties.get(cur).currentProgram;
@@ -15455,6 +15457,9 @@ ${DEBUG_DISTRACT ? `
         // With a slider moved the velocity shader needs its constants as uniforms, and with all of
         // them back it does not (see BIRD_KNOBS). The tier's other version is compiled in the
         // background, the flock flying on with the one it has, and put in between two frames.
+        // Opening the scene's panel has the one with uniforms compiled ahead, so that the first
+        // slider moved acts at once too: its own compile then comes out of the driver's cache.
+        let birdShaderAhead = false;        // the panel was opened: compile it ahead for this tier
         let birdShaderCheck = false;        // a slider moved: see whether the right one is in
         let birdShaderJob = null;           // its background compile, or null
         function stepBirdKnobs(now) {
@@ -15480,6 +15485,14 @@ ${DEBUG_DISTRACT ? `
                 endShaderPrecompile(birdShaderJob);
                 birdShaderJob = null;
             }
+            if (birdShaderAhead && !birdShaderJob) {
+                birdShaderAhead = false;
+                if (!birdKnobsLive()) {
+                    try { birdShaderJob = startShaderPrecompile(Q, true); }     // null: flown already
+                    catch (e) { birdShaderJob = null; }
+                }
+            }
+            if (birdShaderJob) tierWarmBusyAt = now;
             birdShaderCheck = !!birdShaderJob;
         }
 
