@@ -132,6 +132,7 @@ export function createPanel(root, params, opts = {}) {
         body.append(el('h3', { class: 'kd-group', text: group }));
       }
       body.append(buildRow(d));
+      if (d.note) body.append(el('p', { class: 'kd-note', text: d.note }));
     }
   }
 

@@ -2892,7 +2892,7 @@
         // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
         // it has no inner deadzone - a bird should match the heading of its closest neighbors most
         // of all - so it is full strength out to half the radius and tapers to zero at the radius.
-        const ALIGNMENT_WINGSPANS = 14.0; // 16.0 / Test 4.0-16.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 30.0; // 14.0 / Test 4.0-40.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -3005,7 +3005,7 @@
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
         const PAIR_FORCE_WEIGHT = 1.0;        // 1.0 / Test 0.4-1.2.
-        const PAIR_FORCE_EQ_WINGSPANS = 3.5;  // 3.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_EQ_WINGSPANS = 2.2;  // 3.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
         const PAIR_FORCE_CORE_GAIN = 10.0;     // 10.0 / Repulsion at contact, relative to the far pull of 1.
         const PAIR_FORCE_ATTRACT_RAMP = 20.0;  // 20.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
@@ -3175,7 +3175,7 @@
         // spacing-to-flock-size ratio of the three (nnOverR50 ~0.097). More authority does not
         // mean more spread: it means the blend can actually WIN against boundary and targets when
         // it needs to, in both directions.
-        const NEIGHBOR_BLEND_WEIGHT = 5.0;  // 3.0 / Test 3.0-10.0.
+        const NEIGHBOR_BLEND_WEIGHT = 10.1;  // 5.0 / Test 3.0-10.0.
         // How much total neighbor weight counts as a "full" neighborhood. Below this the bird
         // steers proportionally more gently, so a bird with one distant neighbor does not haul on
         // the controls as hard as one packed among seven. In units of neighbors, so it is
@@ -6264,9 +6264,9 @@
             if (live > distractStats.maxConcurrent) distractStats.maxConcurrent = live;
             // Little's law: to hold MEAN_CONCURRENT birds distracted at a time when each lasts
             // `mean` on average, start them at MEAN_CONCURRENT / mean per unit time.
-            if (DISTRACT_MEAN_CONCURRENT > 0 && opaque >= 1) {
+            if (birdKnobs.leaders > 0 && opaque >= 1) {
                 const meanMs = Math.max(1, (DISTRACT_MS_LOW + DISTRACT_MS_HIGH) * 0.5);
-                if (Math.random() < (DISTRACT_MEAN_CONCURRENT / meanMs) * stepMs) startDistraction();
+                if (Math.random() < (birdKnobs.leaders / meanMs) * stepMs) startDistraction();
             }
             syncDistractUniform();
         }
@@ -7096,10 +7096,100 @@ ${DONOR_UV_GLSL}
         }
 
 
+        // --- The Birds tab (?debug, the 3D scene's settings panel) -------------------------------
+        // The flight's main constants on sliders, on the first tab of the 3D scene's panel. The
+        // panel is the scene's and the values are the page's: the scene is handed one setting per
+        // row here when it is built (see birdSettings and buildScene3d's `settings`), so they stand
+        // in the panel's Copy settings and answer to its Reset like its own, and a scene built
+        // again, for another tier or backdrop, takes up the values as they stand.
+        //
+        // birdKnobs holds the live values, by id; each starts at its constant, which stays the
+        // shipped value and what Reset goes back to. To ship a value found here, edit the constant.
+        //
+        // Most of them are compiled into the velocity shader as constants, which is worth 20-33%
+        // of that pass (see getFragmentShaderVelocity), and stay so for everyone: while every one
+        // of those (the rows with a uniform's name) is at its shipped value, the shader is the
+        // shipped one. The first slider moved off it has the same shader built
+        // with uniforms in their place, in the background, and swapped in when it is ready (see
+        // stepBirdKnobs); all of them back, and the shipped one is back too. So frame times taken
+        // with sliders moved are a little longer than the same values would cost once shipped.
+        //
+        // Rows: [id, group, label, unit, min, max, step, shipped, uniform or null, note]
+        const BIRD_KNOBS = [
+            ['alignReach', 'Alignment', 'Alignment reach', 'wingspans', 0.5, 40, 0.5, ALIGNMENT_WINGSPANS, null],
+            ['alignStrength', 'Alignment', 'Alignment strength', '', 0, 20, 0.1, ALIGNMENT_WEIGHT, 'uAlignWeight',
+                'The three strengths are shares of one steering force. While cohesion and separation are both 0, any alignment strength above 0 flies the same.'],
+            ['cohReach', 'Cohesion', 'Cohesion reach', 'wingspans', 1, 80, 0.5, COHESION_WINGSPANS, null,
+                'Reach and edge only act with a cohesion strength above 0.'],
+            ['cohStrength', 'Cohesion', 'Cohesion strength', '', 0, 20, 0.1, COHESION_WEIGHT_BASE, null],
+            ['cohEdge', 'Cohesion', 'Cohesion at the edge only', '', 1, 5, 0.1, COHESION_CENTRALITY_POWER, 'uCohCentralityPow'],
+            ['sepReach', 'Separation', 'Separation reach', 'wingspans', 1, 12, 0.1, SEPARATION_WINGSPANS, null,
+                'With a separation strength of 0 this only sets how early a bird dodges a collision.'],
+            ['sepStrength', 'Separation', 'Separation strength', '', 0, 20, 0.1, SEPARATION_WEIGHT, 'uSepWeight'],
+            ['sepOverride', 'Separation', 'Collision takes over from', '', 0.3, 0.95, 0.01, SEPARATION_OVERRIDE_START, 'uSepOverrideStart'],
+            ['dualStrength', 'Dual force', 'Dual force strength', '', 0, 3, 0.05, PAIR_FORCE_WEIGHT, 'uPairForce'],
+            ['dualSpacing', 'Dual force', 'Spacing (push inside, pull outside)', 'wingspans', 1.1, 12, 0.1, PAIR_FORCE_EQ_WINGSPANS, 'uPairEq'],
+            ['dualPush', 'Dual force', 'Push at contact', '', 0, 40, 0.5, PAIR_FORCE_CORE_GAIN, 'uPairCoreGain'],
+            ['dualPull', 'Dual force', 'Pull ramp (low is sharper edges)', '', 0.5, 100, 0.5, PAIR_FORCE_ATTRACT_RAMP, 'uPairAttractRamp'],
+            ['blendStrength', 'Neighbors', 'Strength of the three together', '', 0, 20, 0.1, NEIGHBOR_BLEND_WEIGHT, 'uBlendWeight'],
+            ['urgency', 'Neighbors', 'Neighbors needed for full strength', '', 0.5, 7, 0.1, NEIGHBOR_URGENCY_REFERENCE, 'uUrgencyRef'],
+            ['falloff', 'Neighbors', 'Focus on the closest', '', 0, 6, 0.1, NEIGHBOR_FALLOFF_POWER, 'uFalloffPower'],
+            ['speed', 'Flight', 'Flight speed', 'x', 0.3, 2, 0.05, SPEED_MULT, null],
+            ['turnForce', 'Flight', 'Steering power', '', 0.01, 0.2, 0.005, MAX_FORCE, 'uMaxForce'],
+            ['liftLimit', 'Flight', 'Slow birds turn wider', '', 0, 1, 0.01, LIFT_LIMITED_TURNS, 'uLiftLimitedTurns'],
+            ['dragUp', 'Up and down', 'Drag when climbing', '', 0, 0.1, 0.001, VERTICAL_DRAG_UP, 'uVerticalDragUp'],
+            ['dragDown', 'Up and down', 'Drag when descending', '', 0, 0.1, 0.001, VERTICAL_DRAG_DOWN, 'uVerticalDragDown'],
+            ['bounceDamp', 'Up and down', 'Damping of the shared bounce', '', 0, 0.2, 0.005, FLOCK_VERTICAL_DAMP, 'uFlockVyDamp'],
+            ['turbSide', 'Turbulence', 'Sideways turbulence', '', 0, 0.2, 0.001, TURBULENCE_XZ_WEIGHT, null],
+            ['turbUp', 'Turbulence', 'Up and down turbulence', '', 0, 0.05, 0.0005, TURBULENCE_Y_WEIGHT, null,
+                'A small flock gets some of both on top of this, so 0 is not quite still air.'],
+            ['target', 'What leads the flock', 'Pull of the moving target', '', 0, 1.5, 0.01, TARGET_WEIGHT, 'uTargetWeight'],
+            ['leaders', 'What leads the flock', 'Birds breaking away at a time', '', 0, 3, 0.1, DISTRACT_MEAN_CONCURRENT, null],
+            ['follow', 'What leads the flock', 'Pull of a breakaway bird', '', 0, 10, 0.1, DISTRACT_FOLLOW_WEIGHT, 'uFollowWeight'],
+            ['box', 'What leads the flock', 'Pull back into the frame', 'x', 0, 3, 0.05, 1, null],
+            ['predator', 'What leads the flock', 'Push from a touch', '', 0, 40, 0.5, PREDATOR_WEIGHT, 'uPredatorWeight'],
+        ];
+        const birdKnobs = {};
+        for (const row of BIRD_KNOBS) birdKnobs[row[0]] = row[7];
+        // Whether the velocity shader needs its constants as uniforms (see above).
+        function birdKnobsLive() {
+            return BIRD_KNOBS.some(([id, , , , , , , shipped, uniform]) => uniform && birdKnobs[id] !== shipped);
+        }
+        function pushBirdKnobs() {
+            if (!velocityUniforms) return;
+            for (const [id, , , , , , , , uniform] of BIRD_KNOBS) {
+                if (!uniform) continue;
+                if (velocityUniforms[uniform]) velocityUniforms[uniform].value = birdKnobs[id];
+                else velocityUniforms[uniform] = { value: birdKnobs[id] };
+            }
+            const k = birdKnobs.box;
+            velocityUniforms["uBoundarySoftWeight"].value.set(BOUNDARY_SOFT_WEIGHT_X * k, BOUNDARY_SOFT_WEIGHT_Y * k, BOUNDARY_SOFT_WEIGHT_Z * k);
+        }
+        // The rest is read every frame by updateDynamicParameters and every step by the flight.
+        function setBirdKnob(id, value) {
+            if (birdKnobs[id] === value) return;
+            birdKnobs[id] = value;
+            birdShaderCheck = true;
+            pushBirdKnobs();
+        }
+        // The rows as settings for the 3D scene's panel (core/params.js, define()).
+        function birdSettings() {
+            return BIRD_KNOBS.map(([id, group, label, unit, min, max, step, shipped, , note]) => ({
+                id: 'birds.' + id, tab: 'Birds', group, label, unit, min, max, step, note,
+                value: birdKnobs[id], default: shipped, onChange: (v) => setBirdKnob(id, v) }));
+        }
+
         // The velocity shader for tier q - the running one unless another is asked for. Its
         // neighbor sampling is compiled in (see MAX_CHECKS), so each tier has its own; a live
         // switch builds the next one before it switches (see switchQuality).
-        function getFragmentShaderVelocity(q = Q) {
+        function getFragmentShaderVelocity(q = Q, live = birdKnobsLive()) {
+            // The Birds tab's rows: constants, or uniforms while one of them is off its shipped
+            // value (live, see BIRD_KNOBS). knob() for those declared as a const float, knobOr() for
+            // the ones that are a #define of their own.
+            const knob = (name, shipped) => live ? `uniform float ${name};` : `const float ${name} = ${glslFloat(shipped)};`;
+            const knobOr = (name, text) => live ? name : text;
+            const liveDefines = !live ? '' : ['uSepWeight', 'uAlignWeight', 'uMaxForce', 'uTargetWeight', 'uFollowWeight', 'uPredatorWeight']
+                .map((name) => `\n            uniform float ${name};`).join('');
             const checks = q.maxChecks, neighbors = q.numNeighbors, win = neighborWindow(checks);
             let updateNearestCode = "";
             for (let i = 0; i < neighbors; i++) {
@@ -7119,7 +7209,7 @@ ${DONOR_UV_GLSL}
 
             return `
             #define WIDTH ${WIDTH.toFixed(1)}
-            #define iWIDTH ${WIDTH}
+            #define iWIDTH ${WIDTH}${liveDefines}
             
             uniform float uMaxSpeed;
             uniform float uMinSpeed;
@@ -7139,20 +7229,20 @@ ${DONOR_UV_GLSL}
             // texture active; at Low, 30ms -> 24ms and 368ms -> 285ms. It also drops the pass's
             // uniform count from 68 to 40.
             //
-            // They are still tuned exactly as before - edit the JS constant and reload. What is
-            // gone is the ability to change one at RUNTIME, which nothing did. The u prefix is
-            // kept so the diff stays confined to these declarations rather than touching every
+            // They are still tuned exactly as before - edit the JS constant and reload. The ones
+            // the Birds tab has a slider for turn back into uniforms while one of them is moved
+            // (knob(), see BIRD_KNOBS). The u prefix is kept so the diff stays confined to these declarations rather than touching every
             // use site through 1,400 lines of shader.
-            const float uBlendWeight = ${glslFloat(NEIGHBOR_BLEND_WEIGHT)};
-            const float uUrgencyRef = ${glslFloat(NEIGHBOR_URGENCY_REFERENCE)};
+            ${knob('uBlendWeight', NEIGHBOR_BLEND_WEIGHT)}
+            ${knob('uUrgencyRef', NEIGHBOR_URGENCY_REFERENCE)}
             const float uSepOverride = ${glslFloat(SEPARATION_OVERRIDE)};
-            const float uSepOverrideStart = ${glslFloat(SEPARATION_OVERRIDE_START)};
+            ${knob('uSepOverrideStart', SEPARATION_OVERRIDE_START)}
             const float uKernelGapless = ${glslFloat(NEIGHBOR_KERNEL_GAPLESS)};
-            const float uCohCentralityPow = ${glslFloat(COHESION_CENTRALITY_POWER)};
-            const float uPairForce = ${glslFloat(PAIR_FORCE_WEIGHT)};
-            const float uPairEq = ${glslFloat(PAIR_FORCE_EQ_WINGSPANS)};
-            const float uPairCoreGain = ${glslFloat(PAIR_FORCE_CORE_GAIN)};
-            const float uPairAttractRamp = ${glslFloat(PAIR_FORCE_ATTRACT_RAMP)};
+            ${knob('uCohCentralityPow', COHESION_CENTRALITY_POWER)}
+            ${knob('uPairForce', PAIR_FORCE_WEIGHT)}
+            ${knob('uPairEq', PAIR_FORCE_EQ_WINGSPANS)}
+            ${knob('uPairCoreGain', PAIR_FORCE_CORE_GAIN)}
+            ${knob('uPairAttractRamp', PAIR_FORCE_ATTRACT_RAMP)}
             uniform float uCohesionWeight;
             uniform float uTurbulenceWeightXZ;
             uniform float uTurbulenceWeightY;
@@ -7177,14 +7267,14 @@ ${DONOR_UV_GLSL}
             const float uBurstDiveFullSin = ${glslFloat(BURST_DIVE_FULL_SIN)};
             uniform float uBankGEff;
             const float uVisionBlindCos = ${glslFloat(Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180))};
-            const float uLiftLimitedTurns = ${glslFloat(LIFT_LIMITED_TURNS)};
-            const float uFalloffPower = ${glslFloat(NEIGHBOR_FALLOFF_POWER)};
+            ${knob('uLiftLimitedTurns', LIFT_LIMITED_TURNS)}
+            ${knob('uFalloffPower', NEIGHBOR_FALLOFF_POWER)}
             const float uBoundariesOn = ${glslFloat(BOUNDARIES_ENABLED ? 1.0 : 0.0)};
             const float uUseWindow = ${glslFloat(SPATIAL_SORT_ENABLED ? 1.0 : 0.0)};
             const float uTotalTexels = ${glslFloat(WIDTH * WIDTH)};
-            const float uVerticalDragUp = ${glslFloat(VERTICAL_DRAG_UP)};
-            const float uVerticalDragDown = ${glslFloat(VERTICAL_DRAG_DOWN)};
-            const float uFlockVyDamp = ${glslFloat(FLOCK_VERTICAL_DAMP)};
+            ${knob('uVerticalDragUp', VERTICAL_DRAG_UP)}
+            ${knob('uVerticalDragDown', VERTICAL_DRAG_DOWN)}
+            ${knob('uFlockVyDamp', FLOCK_VERTICAL_DAMP)}
             uniform vec3 uBoundarySoftWeight;
             uniform vec3 uBoundarySoftStart;
 
@@ -7197,7 +7287,7 @@ ${DONOR_UV_GLSL}
             uniform float uSecretCamDist;     // camera-to-artwork distance along the view axis
             uniform vec2 uSecretCamOff;       // camera's lateral footprint in the plane frame
 
-            #define MAX_FORCE ${MAX_FORCE.toFixed(2)}
+            #define MAX_FORCE ${knobOr('uMaxForce', MAX_FORCE.toFixed(2))}
             #define MAX_CHECKS ${checks}
             #define WINDOW_HALF ${win.half}
             #define WINDOW_CHECKS ${win.half * 2}
@@ -7206,10 +7296,10 @@ ${DONOR_UV_GLSL}
             #define NUM_NEIGHBORS ${neighbors}
             
             
-            #define SEPARATION_WEIGHT ${SEPARATION_WEIGHT.toFixed(2)}
+            #define SEPARATION_WEIGHT ${knobOr('uSepWeight', SEPARATION_WEIGHT.toFixed(2))}
             #define BIRD_SIZE_VARIANCE ${BIRD_SIZE_VARIANCE.toFixed(3)}
             #define WINGSPAN_HALF ${BIRD_WINGSPAN_HALF.toFixed(2)}
-            #define ALIGNMENT_WEIGHT ${ALIGNMENT_WEIGHT.toFixed(2)}
+            #define ALIGNMENT_WEIGHT ${knobOr('uAlignWeight', ALIGNMENT_WEIGHT.toFixed(2))}
             #define MAX_BANKING ${MAX_BANKING.toFixed(2)}
             #define BANK_PHYS_MAX ${(BANK_PHYS_MAX_DEG * Math.PI / 180).toFixed(4)}
             #define BANK_COUPLING ${BANK_COUPLING.toFixed(3)}
@@ -7231,16 +7321,15 @@ ${DONOR_UV_GLSL}
             #define FLAP_DIVE_STOP_SIN ${FLAP_DIVE_STOP_SIN.toFixed(3)}
             #define FLAP_SLOW_START ${FLAP_SLOW_START.toFixed(3)}
             #define MORPH_FOLD_START ${MORPH_FOLD_START.toFixed(3)}
-            #define COHESION_WEIGHT ${COHESION_WEIGHT.toFixed(2)}
             #define COHESION_PEAK_MAG 1.0
             #define BOUNDARY_WEIGHT ${BOUNDARY_WEIGHT.toFixed(4)}
             #define BOUNDARY_STRICTNESS ${BOUNDARY_STRICTNESS.toFixed(4)}
             #define BOUNDARY_BACK ${glslFloat(BOUNDARY_BACK)}
             #define BOUNDARY_BACK_WIDEN ${glslFloat(BOUNDARY_BACK_WIDEN)}
-            #define TARGET_WEIGHT ${TARGET_WEIGHT.toFixed(2)}
+            #define TARGET_WEIGHT ${knobOr('uTargetWeight', TARGET_WEIGHT.toFixed(2))}
             #define DISTRACT_MAX ${DISTRACT_MAX}
             #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
-            #define DISTRACT_FOLLOW_WEIGHT ${DISTRACT_FOLLOW_WEIGHT.toFixed(2)}
+            #define DISTRACT_FOLLOW_WEIGHT ${knobOr('uFollowWeight', DISTRACT_FOLLOW_WEIGHT.toFixed(2))}
             #define DISTRACT_FOLLOW_ALIGN ${DISTRACT_FOLLOW_ALIGN.toFixed(3)}
             #define STEER_HOLD_BAND ${(STEER_HOLD_BAND_DEG * Math.PI / 180).toFixed(5)}
             #define BANK_ASTERN_COS ${Math.cos(BANK_ASTERN_DEG * Math.PI / 180).toFixed(5)}
@@ -7259,7 +7348,7 @@ ${DONOR_UV_GLSL}
             const float uTurbXZTop = ${glslFloat(TURBULENCE_XZ_AT_TOP)};
             const float uTurbYBottom = ${glslFloat(TURBULENCE_Y_AT_BOTTOM)};
             const float uTurbYTop = ${glslFloat(TURBULENCE_Y_AT_TOP)};
-            #define PREDATOR_WEIGHT ${PREDATOR_WEIGHT.toFixed(2)}
+            #define PREDATOR_WEIGHT ${knobOr('uPredatorWeight', PREDATOR_WEIGHT.toFixed(2))}
             #define SUN_BRIGHTNESS ${SUN_BRIGHTNESS.toFixed(2)}
             #define SECRET_CLEARANCE ${SECRET_CLEARANCE.toFixed(2)}
             #define SECRET_HARD_FLOOR ${SECRET_HARD_FLOOR.toFixed(2)}
@@ -9973,12 +10062,12 @@ ${DEBUG_DISTRACT ? `
             // previously left radiusComp out, so the panel reported a radius the shader never used
             // - at PRETTY_NUMBER birds it under-reported separation by nearly a factor of two.
             const wingUnit = 2.0 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
-            SEPARATION_DIST_SQ = Math.pow(SEPARATION_WINGSPANS * radiusComp * countSpacing * wingUnit, 2);
-            COHESION_DIST_SQ = Math.pow(Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) * radiusComp * countSpacing * wingUnit, 2);
+            SEPARATION_DIST_SQ = Math.pow(birdKnobs.sepReach * radiusComp * countSpacing * wingUnit, 2);
+            COHESION_DIST_SQ = Math.pow(Math.max(birdKnobs.cohReach, birdKnobs.sepReach) * radiusComp * countSpacing * wingUnit, 2);
 
             // Was flat. The pivot now trades cohesion's SHARE of the blend against separation and
             // alignment either side of PRETTY_BIRDS, where it is 1.0 and this is a no-op.
-            COHESION_WEIGHT = COHESION_WEIGHT_BASE * countCohesion;
+            COHESION_WEIGHT = birdKnobs.cohStrength * countCohesion;
 
             // Volumetric shadows. Light penetrates deeper in large flocks with small birds.
             // (Identical to the previous 1.0 + 7.0 * birdSizeFactor, with the endpoints named.)
@@ -9998,8 +10087,8 @@ ${DEBUG_DISTRACT ? `
             const maxSpeedMax = 2.5;
             MAX_SPEED = maxSpeedMax - (maxSpeedMax - maxSpeedMin) * (1 - birdSizeFactor);
 
-            MIN_SPEED *= SPEED_MULT;
-            MAX_SPEED *= SPEED_MULT;
+            MIN_SPEED *= birdKnobs.speed;     // SPEED_MULT, unless the Birds tab moved it (as below)
+            MAX_SPEED *= birdKnobs.speed;
 
             // Pivot speed trim. Applied before bankGEff() below, which calibrates the bank mapping
             // against the live speed band and so has to see the final numbers.
@@ -10012,8 +10101,8 @@ ${DEBUG_DISTRACT ? `
             // Turbulence weight: less turbulence for larger murmurations (smaller birds)
             // Same bird-count rescale the single weight had, applied to each group.
             const turbCountScale = (w) => (w + 0.05 * (1 - numBirdFactor)) * countTurbulence;
-            TURBULENCE_XZ_WEIGHT_LIVE = turbCountScale(TURBULENCE_XZ_WEIGHT);
-            TURBULENCE_Y_WEIGHT_LIVE = turbCountScale(TURBULENCE_Y_WEIGHT);
+            TURBULENCE_XZ_WEIGHT_LIVE = turbCountScale(birdKnobs.turbSide);
+            TURBULENCE_Y_WEIGHT_LIVE = turbCountScale(birdKnobs.turbUp);
 
             // Update uniforms if initialized
             if (gpuInitialized) {
@@ -10026,10 +10115,10 @@ ${DEBUG_DISTRACT ? `
                 // (count-independent) resolving distance.
                 // countSpacing scales all three together, so the profile keeps its shape: cohesion
                 // still starts exactly where separation stops and COH stays above SEP.
-                velocityUniforms["uSepWingspans"].value = SEPARATION_WINGSPANS * radiusComp * countSpacing;
+                velocityUniforms["uSepWingspans"].value = birdKnobs.sepReach * radiusComp * countSpacing;
                 velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
-                velocityUniforms["uCohWingspans"].value = Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) * radiusComp * countSpacing;
-                velocityUniforms["uAlignWingspans"].value = ALIGNMENT_WINGSPANS * radiusComp * countSpacing;
+                velocityUniforms["uCohWingspans"].value = Math.max(birdKnobs.cohReach, birdKnobs.sepReach) * radiusComp * countSpacing;
+                velocityUniforms["uAlignWingspans"].value = birdKnobs.alignReach * radiusComp * countSpacing;
                 velocityUniforms["uFollowWingspans"].value = DISTRACT_FOLLOW_WINGSPANS * radiusComp * countSpacing;
                 velocityUniforms["uReactionHop"].value = REACTION_HOP_WINGSPANS * radiusComp * countSpacing;
                 velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
@@ -10183,6 +10272,8 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
             velocityUniforms["uSecretCamDist"] = { value: 500.0 };
             velocityUniforms["uSecretCamOff"] = { value: new THREE.Vector2(0, 0) };
+
+            pushBirdKnobs();        // the Birds tab's, as they stand (a restored context keeps them)
 
             positionUniforms = positionVariable.material.uniforms;
             positionUniforms["time"] = { value: 0.0 };
@@ -11229,7 +11320,7 @@ ${DEBUG_DISTRACT ? `
                 qualityFadeStart = -1;
                 // And the shaders built ahead with it (see stepTierWarm and stepPrebuild): all
                 // again, after the restore.
-                tierWarmJob = null;
+                tierWarmJob = birdShaderJob = null;
                 tierWarmPending = null;
                 tierWarmed.clear();
                 prebuild = null;
@@ -12673,7 +12764,7 @@ ${DEBUG_DISTRACT ? `
         // distracted: the shader tests the slot uniform before it samples, so a stale texture is
         // never read.
         function updateDistractState() {
-            if (DISTRACT_FOLLOW_WEIGHT <= 0.0 && !DEBUG_DISTRACT) return;
+            if (birdKnobs.follow <= 0.0 && !DEBUG_DISTRACT) return;
             if (!renderer || !gpuInitialized || !birdMesh) return;
             if (!distractSlots.some(d => d.id >= 0)) return;
             distractEnsureState();
@@ -13788,6 +13879,7 @@ ${DEBUG_DISTRACT ? `
                 if (qualitySwitch && !startup) stepQualitySwitch();
 
                 const now = performance.now();
+                if (birdShaderCheck && !startup) stepBirdKnobs(now);
                 // The frame's own time: the refresh requestAnimationFrame started it for, which
                 // is when it will be seen, where now is however late the callback ran. A direct
                 // call (a resume) has none, nor does a browser whose stamps are on another clock.
@@ -14805,6 +14897,7 @@ ${DEBUG_DISTRACT ? `
                     samples: scene3d.samples,
                     coarse: isMobile,
                     view: scene3dView(),
+                    settings: birdSettings(),   // the panel's Birds tab
                     yieldFrame: nextFrame,
                     onProgress: (done, total) => { if (mine()) scene3d.built = done / total; },
                     cancelled: () => !mine(),
@@ -15127,7 +15220,8 @@ ${DEBUG_DISTRACT ? `
         }
 
         // ?debug's third button: the 3D scene's own settings panel, as on the scene's own page
-        // (its tabs for sky, light, water, land, plants, mills, camera and quality), built by
+        // (its tabs for sky, light, water, land, plants, mills, camera and quality, and before them
+        // the page's own for the birds: see BIRD_KNOBS), built by
         // the scene into #scene3d-panel. The button shows while the 3D scene is on; one panel
         // is open at a time. What the tier decides (the level, the picture's size, the edge
         // smoothing) is not in it.
@@ -15155,6 +15249,7 @@ ${DEBUG_DISTRACT ? `
                 }
                 isDebugVisible = false;
             }
+            if (to) birdShaderAhead = birdShaderCheck = true;   // see stepBirdKnobs
             scene3d.panel.setOpen(to);
             return to;
         }
@@ -15190,8 +15285,8 @@ ${DEBUG_DISTRACT ? `
         // The velocity material of tier q: built before, or built now from
         // getFragmentShaderVelocity(q) with the sampler declarations GPUComputationRenderer.init()
         // gave the first - one per dependency, prepended in the same order - on the same uniforms.
-        function velocityFragmentSource(q) {
-            let src = getFragmentShaderVelocity(q);
+        function velocityFragmentSource(q, live) {
+            let src = getFragmentShaderVelocity(q, live);
             for (const dep of velocityVariable.dependencies) src = '\nuniform sampler2D ' + dep.name + ';\n' + src;
             return src;
         }
@@ -15304,12 +15399,12 @@ ${DEBUG_DISTRACT ? `
         // program cache - Chrome's is shared by every program in the GPU process. Best effort:
         // without the extension, or without the read-back, the switch compiles at the commit as
         // it would have anyway, and a cache that misses costs the same.
-        function startShaderPrecompile(q) {
+        function startShaderPrecompile(q, live) {
             if (!gpuInitialized) return null;
             const gl = renderer.getContext();
             const ext = gl.getExtension('KHR_parallel_shader_compile');
             if (!ext) return null;
-            const next = velocityFragmentSource(q);
+            const next = velocityFragmentSource(q, live);
             if (velocityMaterials.has(next)) return null;   // flown before: compiled already
             const cur = velocityVariable.material;
             const prog = renderer.properties.get(cur).currentProgram;
@@ -15356,6 +15451,49 @@ ${DEBUG_DISTRACT ? `
             gl.deleteProgram(job.program);
             gl.deleteShader(job.vs);
             gl.deleteShader(job.fs);
+        }
+
+        // --- The Birds tab's flight shader ---
+        // With a slider moved the velocity shader needs its constants as uniforms, and with all of
+        // them back it does not (see BIRD_KNOBS). The tier's other version is compiled in the
+        // background, the flock flying on with the one it has, and put in between two frames.
+        // Opening the scene's panel has the one with uniforms compiled ahead, so that the first
+        // slider moved acts at once too: its own compile then comes out of the driver's cache.
+        let birdShaderAhead = false;        // the panel was opened: compile it ahead for this tier
+        let birdShaderCheck = false;        // a slider moved: see whether the right one is in
+        let birdShaderJob = null;           // its background compile, or null
+        function stepBirdKnobs(now) {
+            if (!gpuInitialized || qualitySwitch || swap) return;   // a switch builds the right one itself
+            const src = velocityFragmentSource(Q);
+            if (velocityVariable.material.fragmentShader !== src) {
+                if (birdShaderJob && birdShaderJob.src !== src && shaderPrecompileDone(birdShaderJob)) {
+                    endShaderPrecompile(birdShaderJob);
+                    birdShaderJob = null;
+                }
+                if (!birdShaderJob && !velocityMaterials.has(src)) {
+                    try { birdShaderJob = startShaderPrecompile(Q); }
+                    catch (e) { birdShaderJob = null; }
+                }
+                if (birdShaderJob && !velocityMaterials.has(src)) {
+                    tierWarmBusyAt = now;   // the governor takes no birds for these frames
+                    if (!shaderPrecompileDone(birdShaderJob) && now - birdShaderJob.t0 < QUALITY_PRECOMPILE_MAX_MS) return;
+                }
+                velocityVariable.material = velocityMaterialFor(Q);
+                markFrameAsOutlier();       // its first draw links it, which takes a moment
+            }
+            if (birdShaderJob && shaderPrecompileDone(birdShaderJob)) {
+                endShaderPrecompile(birdShaderJob);
+                birdShaderJob = null;
+            }
+            if (birdShaderAhead && !birdShaderJob) {
+                birdShaderAhead = false;
+                if (!birdKnobsLive()) {
+                    try { birdShaderJob = startShaderPrecompile(Q, true); }     // null: flown already
+                    catch (e) { birdShaderJob = null; }
+                }
+            }
+            if (birdShaderJob) tierWarmBusyAt = now;
+            birdShaderCheck = !!birdShaderJob;
         }
 
         // --- The other tiers' flight shaders, built ahead ---
@@ -16175,7 +16313,7 @@ ${DEBUG_DISTRACT ? `
                                          [quadScene, fullScreenQuad, blurOnePassMaterial, quadCamera],
                                          [quadScene, fullScreenQuad, birdCompositeMaterial, quadCamera]];
                 case 'distract':
-                    if ((DISTRACT_FOLLOW_WEIGHT <= 0.0 && !DEBUG_DISTRACT) || !gpuInitialized || !birdMesh) return [];
+                    if ((birdKnobs.follow <= 0.0 && !DEBUG_DISTRACT) || !gpuInitialized || !birdMesh) return [];
                     distractEnsureState();
                     return [[distractLocScene, distractLocPoints, distractLocMaterial]];
             }

@@ -9,6 +9,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-29
+
+### Added
+
+- A Birds tab in the 3D scene's settings panel (`?debug`), before Sky, with the flight's main variables on
+  sliders: reach and strength of alignment, cohesion and separation, the dual force (strength, spacing, push at
+  contact, pull ramp), and the settings for neighbors, flight, up and down, turbulence and what leads the flock.
+  They change the flying flock, stay as set when the scene or the quality is switched, and are part of Copy
+  settings and Reset. With no slider moved the flight costs what it did before.
+
+### Changed
+
+- The flock's flight, on every quality level, tuned with the new tab: birds line up with neighbors from further
+  away (alignment reach 30 wingspans, was 14), the dual force aims for a closer spacing (2.2 wingspans, was
+  3.5), and birds steer harder by their neighbors (strength of the three together 10.1, was 5).
+
 ## [0.81.2] - 2026-12-28
 
 ### Fixed
@@ -1118,6 +1134,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.82.0]: https://github.com/elammertsma/Starlings-Art/pull/139
 [0.81.2]: https://github.com/elammertsma/Starlings-Art/pull/137
 [0.81.1]: https://github.com/elammertsma/Starlings-Art/pull/135
 [0.81.0]: https://github.com/elammertsma/Starlings-Art/pull/134

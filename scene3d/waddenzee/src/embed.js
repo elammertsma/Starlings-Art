@@ -80,6 +80,7 @@ export async function create(host) {
   const shared = createShared();
   const u = shared.uniforms;
   const params = createParams();
+  for (const def of host.settings || []) params.define(def); // the host's own, on the panel's Birds tab
 
   // The renderer while the scene draws, and as the host had it (see the top of this file).
   const hostHad = { taken: false, color: new THREE.Color(), alpha: 1, autoClear: true, autoReset: true, toneMapping: THREE.NoToneMapping, target: null };
@@ -167,7 +168,7 @@ export async function create(host) {
   defineCoreParams(ctx);
   // The shared uniforms start out with the Kinderdijk scene's values (its core/shared.js): every
   // setting hands them this scene's own.
-  for (const def of params.list()) if (def.onChange && def.type !== 'button') def.onChange(def.value);
+  for (const def of params.list()) if (def.onChange && def.tab !== 'Birds' && def.type !== 'button') def.onChange(def.value);
   let leveling = false;
   ctx.leveling = () => leveling;
   ctx.showQuality = (id, value) => {
@@ -349,6 +350,7 @@ export async function create(host) {
   params.on('quality.drawScale', gathering);
 
   params.onAny((id) => {
+    if (id.startsWith('birds.')) return; // the host's: nothing in the scene's picture hangs on them
     ctx.invalidate();
     if (!id.startsWith('cam.')) ctx.lookEpoch++;
     if (id.startsWith('light.sun') || id.startsWith('sky.') || id === 'light.ambient') ctx.envDirty = true;

@@ -1,14 +1,17 @@
 // Parameter registry. Modules define their debug parameters here; the panel draws them.
 //
-// define({ id, tab, label, type, value, min, max, step, options, group, order, onChange })
+// define({ id, tab, label, type, value, default, min, max, step, options, group, order, note, onChange })
 //   type: 'range' (default) | 'color' | 'select' | 'toggle' | 'button' | 'readout'
 //   id:   '<module>.<name>', unique. tab: one of TABS.
 //   order: place within the tab (lower first; equal ones stay in the order they were defined), for
 //          a tab that several modules add to.
+//   default: what Reset goes back to, where that is not the value it starts at.
+//   note: a line of explanation under the control.
 // get(id) / set(id, value) / on(id, fn) / onAny(fn) / reset(tab?) / exportValues()
 // setDefault(id, value): what Reset goes back to (the Quality tab's controls follow the quality level).
 
-export const TABS = ['Sky', 'Lighting', 'Water', 'Terrain', 'Foliage', 'Windmills', 'Camera', 'Quality', 'Tools'];
+// Birds is the host's tab: the scene has no settings of its own for it (host.settings, embed.js).
+export const TABS = ['Birds', 'Sky', 'Lighting', 'Water', 'Terrain', 'Foliage', 'Windmills', 'Camera', 'Quality', 'Tools'];
 
 export function createParams() {
   const defs = new Map();
@@ -19,7 +22,7 @@ export function createParams() {
     if (defs.has(def.id)) throw new Error(`Parameter defined twice: ${def.id}`);
     if (!TABS.includes(def.tab)) throw new Error(`Unknown tab "${def.tab}" for ${def.id}`);
     const d = { type: 'range', ...def };
-    d.default = clone(d.value);
+    d.default = clone(def.default !== undefined ? def.default : d.value);
     defs.set(d.id, d);
     if (d.onChange) on(d.id, d.onChange);
     return d;
