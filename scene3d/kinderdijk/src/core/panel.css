@@ -136,6 +136,11 @@
 .kd-group:first-child {
   margin-top: 4px;
 }
+.kd-note {
+  margin: 0 0 6px;
+  color: var(--kd-ink-dim);
+  font-size: 12px;
+}
 .kd-empty {
   margin: 14px 0;
   color: var(--kd-ink-dim);

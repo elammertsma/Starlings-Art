@@ -67,7 +67,8 @@ commit both.
 - One picture with the host: the host sizes its canvas by the scene's rule (`pictureScale`), hands
   over its own edge smoothing (`samples`) and caps the picture's size (`view.most`).
 - The settings panel (`core/panel.js`, `core/panel.css`) is opened by the host (`panel()`), and
-  leaves out what the host decides: the level, the picture's size and the edge smoothing.
+  leaves out what the host decides: the level, the picture's size and the edge smoothing. Its first
+  tab, Birds, holds the host's own settings (`settings` in `create()`).
 - The host's birds are mirrored in the water (`setFlock`), from the host's picture of them.
 - `setting(id, value)` reads or sets one of the panel's settings from a script.
 - Textures are WebP.
