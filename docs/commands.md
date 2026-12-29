@@ -356,13 +356,23 @@ The flock is in the scene, not laid over a picture of it. A frame is made in thi
    of a pixel only (`veil()`): laid over the birds too, it made dark birds look see-through against
    bright clouds. What the scene sharpens after gathering its frames leaves the birds out.
 
-One space: `scene3dMeters()` is how many meters of the scene a unit of the flock's space is, along the
-camera's rays. It moves the flock nearer or farther among the mills without changing its size or place
-on the screen, and is worked out so that a bird is true to size: at its distance, a bird as large as it
-is on the screen has a real starling's wingspan, 0.40 m (`REAL_STARLING_WINGSPAN_M`). The birds are
-drawn smaller in a larger flock, which then flies farther off. At the flock a screen starts with, the
-birds on screen are some 35 to 170 m away: on both sides of Kinderdijk's near mill (100 m) and in front
-of the four behind it (225 to 720 m along the view).
+One space, one lens: over the 3D scene the flock is seen through the scene's own lens and tilt
+(`aimFlockCamera`: 43 degrees, looking up 14), not the page's 90 degree lens it has over the photo. So the
+flock's space lies in the scene unstretched: a meter is a meter in every direction, and up is up. To keep
+the flock framed, the camera stands farther back by the ratio of the two lenses (2.56, more on an
+ultrawide), less 5% (`SCENE3D_FLOCK_CLOSER`), which keeps the average bird as large as through the wide
+lens. The flight and its box are the same with either. What was tuned at the page's own distances and
+angles (the birds' haze, sheen and glow toward the sun) reads them through `uLensReach` and `uLensRatio`.
+Until 0.83.0 the flock kept the wide lens and was stretched 2.56 times in depth to fit; the Birds tab's
+"Same lens as the scene" switches back to that, to compare.
+
+`scene3dMeters()` is how many meters of the scene a unit of the flock's space is. It moves the flock
+nearer or farther among the mills without changing its size or place on the screen, and is worked out so
+that a bird is true to size: at its distance, a bird as large as it is on the screen has a real
+starling's wingspan, 0.40 m (`REAL_STARLING_WINGSPAN_M`). The birds are drawn smaller in a larger flock,
+which then flies farther off. At the flock a screen starts with, the birds are some 65 to 125 m away: on
+both sides of Kinderdijk's near mill (100 m) and in front of the four behind it (225 to 720 m along the
+view).
 
 One light: the scene's sun, sky light and haze light the birds (`lightFlockByScene3d`). The sun's
 direction is the scene's; its color, the sky light and the haze are the values `SCENES` tuned against
@@ -393,7 +403,7 @@ One scene graph: everything the flock's passes draw (the page's scene with the b
 the floating artwork, the two small scenes that read the flock back, and the cameras that look at
 them) hangs from one node, the flock's stage (`flockStage`). With the 3D backdrop on, that node is a
 child of the 3D scene's own tree (`adopt()`), placed so that the page's camera stands where the
-scene's does and a unit of the flock's space is `scene3dMeters()` of the scene along the camera's rays
+scene's does and a unit of the flock's space is `scene3dMeters()` of the scene
 (`followScene3dCamera`). Every bird then has a place in the scene's world, and the cameras' world
 matrices are the scene's. The stage is marked invisible, which keeps the scene's own cameras (its
 view, its mirror image, its stored still parts, its shadows) from drawing it; the flock's passes draw

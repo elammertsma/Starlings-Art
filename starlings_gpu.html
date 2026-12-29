@@ -1916,6 +1916,12 @@
             uSceneSun: { value: new THREE.Vector3() },
             uSceneAmbient: { value: new THREE.Vector3() },
             uSceneGlow: { value: new THREE.Vector3() },
+            // How many times farther from the flock the camera stands than the page's own, whose
+            // distances the haze and the plumage's fades were tuned at (see aimFlockCamera).
+            uLensReach: { value: 1.0 },
+            // How many times longer the camera's lens is than the page's own: the birds' glow
+            // around the sun was tuned by its spread on the screen.
+            uLensRatio: { value: 1.0 },
             uReflMask: { value: new THREE.Vector4() },
             uSkyMask: { value: new THREE.Vector3() },
             uSkyMaskOn: { value: 0.0 },
@@ -4041,6 +4047,10 @@
         const CAMERA_FOV = 90; // 90
         const CAMERA_Y = 10;
         const CAMERA_Z = 180;
+        const CAMERA_NEAR = 0.1;
+        const CAMERA_FAR = 1600; // Far enough for birds that overshoot the back wall, about 950 away along the view.
+        // Over a 3D backdrop the camera takes that scene's lens and tilt instead, and stands back
+        // so that the flock keeps its place and size on the screen: see aimFlockCamera.
         
         
         
@@ -5315,7 +5325,7 @@
         // A clone of the bird material (clone() deep-copies its uniforms) pointed back at the
         // scene's light and fog, so the copy follows a scene switch and the tuning panel too.
         function shareSceneUniforms(birdMaterial) {
-            for (const name of ['uSceneSun', 'uSceneAmbient', 'uSceneGlow']) birdMaterial.uniforms[name] = sceneUniforms[name];
+            for (const name of ['uSceneSun', 'uSceneAmbient', 'uSceneGlow', 'uLensReach', 'uLensRatio']) birdMaterial.uniforms[name] = sceneUniforms[name];
             birdMaterial.uniforms.fogColor = material.uniforms.fogColor;
             birdMaterial.uniforms.fogDensity = material.uniforms.fogDensity;
         }
@@ -6487,9 +6497,8 @@
                     side: THREE.DoubleSide
                 });
                 secretMesh = new THREE.Mesh(geo, mat);
-                // Billboarded to the camera's fixed pitch: screen-parallel, so the design
-                // shows no keystone distortion and matches the corridor's plane exactly.
-                secretMesh.rotation.x = -CAMERA_ANGLE * Math.PI / 180;
+                // Billboarded to the camera's pitch (updateSecretPlacement turns it): screen-parallel,
+                // so the design shows no keystone distortion and matches the corridor's plane exactly.
                 secretMesh.renderOrder = -1; // before the flock within the transparent pass
                 secretMesh.layers.set(1);
                 secretMesh.frustumCulled = false;
@@ -6520,16 +6529,18 @@
         // size moves materially the distance field is rebuilt, so the clearance stays in
         // true plane units at any size.
         // The camera's central view axis and the artwork plane's in-plane "up" (screen-up).
-        // The camera never moves, so these are constants; the artwork is billboarded onto
-        // the plane through its anchor perpendicular to this axis, which is what makes it
+        // They follow the camera's tilt, the page's own or the 3D backdrop's (aimFlockCamera
+        // places the artwork again when it changes); the artwork is billboarded onto the plane
+        // through its anchor perpendicular to this axis, which is what makes it
         // "a ray straight out of the screen": screen-parallel, no keystone distortion, and
         // uniform pixels-per-world-unit across the whole design.
-        const SECRET_VIEW_DIR = (() => {
-            const rx = -CAMERA_ANGLE * Math.PI / 180; // camera.rotation.x at init
-            return { y: Math.sin(rx), z: -Math.cos(rx) };
-        })();
+        const secretViewDir = { y: 0, z: -1 };
 
         function updateSecretPlacement() {
+            const pitch = camera ? camera.rotation.x : -CAMERA_ANGLE * Math.PI / 180;
+            secretViewDir.y = Math.sin(pitch);
+            secretViewDir.z = -Math.cos(pitch);
+            if (secretMesh) secretMesh.rotation.x = pitch;      // screen-parallel (see initSecretAssets)
             const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
             const tiltAngle = BOUNDARY_TILT_ANGLE * Math.PI / 180;
             const cT = Math.cos(tiltAngle);
@@ -6541,7 +6552,7 @@
             // tilted screen-parallel, so its bottom edge drop in world Y is worldH/2
             // scaled by the in-plane up's Y component.
             const centerZ = zFromMin * cT + BOUNDARY_Z_MIN;
-            const upY = -SECRET_VIEW_DIR.z; // in-plane screen-up = (0, -dz, dy)
+            const upY = -secretViewDir.z; // in-plane screen-up = (0, -dz, dy)
             const anchorY = () => BOUNDARY_Y_OFFSET + SECRET_BOTTOM_LIFT + secretWorldH * 0.5 * upY;
             secretCenter.set(0, anchorY(), centerZ);
 
@@ -6559,7 +6570,7 @@
                     if (ch <= cw) {
                         // Landscape: the artwork's HEIGHT is the fraction of the screen height.
                         // One unit along the plane's screen-up:
-                        projectFlock(_secretProj1.set(0, secretCenter.y + upY, secretCenter.z + SECRET_VIEW_DIR.y), camera);
+                        projectFlock(_secretProj1.set(0, secretCenter.y + upY, secretCenter.z + secretViewDir.y), camera);
                         const pxPerUnit = Math.abs(_secretProj1.y - _secretProj0.y) * 0.5 * ch;
                         if (pxPerUnit > 0.0001) secretWorldH = (SECRET_SCREEN_FRACTION * ch) / pxPerUnit;
                     } else {
@@ -6587,17 +6598,19 @@
         // from initComputeRenderer, whichever runs second (a context-loss re-init included).
         function secretRefreshUniforms() {
             const e = secretEllipseNorm;
-            const camDist = (secretCenter.y - CAMERA_Y) * SECRET_VIEW_DIR.y
-                          + (secretCenter.z - CAMERA_Z) * SECRET_VIEW_DIR.z;
+            const eyeY = camera ? camera.position.y : CAMERA_Y, eyeZ = camera ? camera.position.z : CAMERA_Z;
+            const camDist = (secretCenter.y - eyeY) * secretViewDir.y
+                          + (secretCenter.z - eyeZ) * secretViewDir.z;
             // The camera's own footprint in the plane frame (x lateral, y in-plane up):
             // the sight cone's apex, where the front sections converge.
-            const camOffY = (CAMERA_Y - secretCenter.y) * -SECRET_VIEW_DIR.z
-                          + (CAMERA_Z - secretCenter.z) * SECRET_VIEW_DIR.y;
+            const camOffY = (eyeY - secretCenter.y) * -secretViewDir.z
+                          + (eyeZ - secretCenter.z) * secretViewDir.y;
             [typeof velocityUniforms !== 'undefined' ? velocityUniforms : null,
              typeof positionUniforms !== 'undefined' ? positionUniforms : null].forEach((u) => {
                 if (!u || !u["uSecretCenter"]) return;
                 u["uSecretCenter"].value.copy(secretCenter);
                 u["uSecretCamDist"].value = Math.max(camDist, 50.0);
+                u["uSecretView"].value.set(secretViewDir.y, secretViewDir.z);
                 u["uSecretCamOff"].value.set(0 - secretCenter.x, camOffY);
                 if (e) {
                     u["uSecretEllC"].value.set(e.cx * secretWorldH, e.cy * secretWorldH);
@@ -6934,8 +6947,9 @@
             #define SECRET_EVICT_STEP ${SECRET_EVICT_STEP.toFixed(2)}
             #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
-            #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
-            #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
+            uniform vec2 uSecretView;     // the camera's central view axis (y, z), see secretViewDir
+            #define SECRET_VIEW_DY uSecretView.x
+            #define SECRET_VIEW_DZ uSecretView.y
             uniform float uSecretActive;
             uniform vec3 uSecretCenter;
             uniform vec2 uSecretEllC;     // fitted ellipse center in the plane, plane units
@@ -7148,6 +7162,9 @@ ${DONOR_UV_GLSL}
             ['follow', 'What leads the flock', 'Pull of a breakaway bird', '', 0, 10, 0.1, DISTRACT_FOLLOW_WEIGHT, 'uFollowWeight'],
             ['box', 'What leads the flock', 'Pull back into the frame', 'x', 0, 3, 0.05, 1, null],
             ['predator', 'What leads the flock', 'Push from a touch', '', 0, 40, 0.5, PREDATOR_WEIGHT, 'uPredatorWeight'],
+            // Not of the flight: a switch (no min, max or step), to compare the two lenses on one flock.
+            ['lens', 'Lens', 'Same lens as the scene', '', null, null, null, true, null,
+                'Off: the old wide lens, which makes the flock 2.5 times too deep among the mills.'],
         ];
         const birdKnobs = {};
         for (const row of BIRD_KNOBS) birdKnobs[row[0]] = row[7];
@@ -7176,6 +7193,7 @@ ${DONOR_UV_GLSL}
         function birdSettings() {
             return BIRD_KNOBS.map(([id, group, label, unit, min, max, step, shipped, , note]) => ({
                 id: 'birds.' + id, tab: 'Birds', group, label, unit, min, max, step, note,
+                type: typeof shipped === 'boolean' ? 'toggle' : 'range',
                 value: birdKnobs[id], default: shipped, onChange: (v) => setBirdKnob(id, v) }));
         }
 
@@ -7359,11 +7377,13 @@ ${DONOR_UV_GLSL}
             #define SECRET_DEFLECT ${SECRET_DEFLECT.toFixed(2)}
             #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
-            #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
-            #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
+            uniform vec2 uSecretView;     // the camera's central view axis (y, z), see secretViewDir
+            #define SECRET_VIEW_DY uSecretView.x
+            #define SECRET_VIEW_DZ uSecretView.y
 
             uniform float time;
             uniform vec2 mousePos;
+            uniform float cameraY;
             uniform float cameraZ;
             uniform float tanFovHalf;
             uniform float aspect;
@@ -8149,7 +8169,7 @@ ${updateNearestCode}
                     float v_wz = my * tanFovHalf * sinA - cosA;
                     
                     float t = (pos.z - cameraZ) / v_wz;
-                    vec3 effectivePredator = vec3(t * v_wx, t * v_wy, pos.z);
+                    vec3 effectivePredator = vec3(t * v_wx, cameraY + t * v_wy, pos.z);
                     
                     vec3 pd = pos - effectivePredator;
                     float pdSq = dot(pd, pd);
@@ -8189,8 +8209,7 @@ ${updateNearestCode}
                 // uSecretActive is uniform, so the texture taps stay in uniform control flow.
                 if (uSecretActive > 0.001) {
                     // Local frame: x lateral, y in-plane up (screen-up), z depth along the
-                    // camera's central view axis, positive BEHIND the artwork. The camera
-                    // never moves, so the basis is baked. The keep-out is the analytic
+                    // camera's central view axis, positive BEHIND the artwork. The keep-out is the analytic
                     // rounded cone (see secretDist and the SECRET_* config).
                     vec3 sD = vec3(0.0, SECRET_VIEW_DY, SECRET_VIEW_DZ);   // central view axis
                     vec3 sU = vec3(0.0, -SECRET_VIEW_DZ, SECRET_VIEW_DY);  // in-plane screen-up
@@ -9568,6 +9587,8 @@ ${DEBUG_DISTRACT ? `
             uniform vec3 fogColor;
             uniform float fogDensity;
             uniform vec3 uSceneSun;     // the scene's light (see sceneUniforms)
+            uniform float uLensReach;   // the camera's distance against the page's own (see sceneUniforms)
+            uniform float uLensRatio;   // the camera's lens against the page's own
             uniform vec3 uSceneAmbient;
             uniform vec3 uSceneGlow;
             uniform sampler2D uEnvMap;
@@ -9668,7 +9689,7 @@ ${DEBUG_DISTRACT ? `
                 
                 // Occlude reflection if blocking is enabled
                 if (uBlockReflections > 0.5) {
-                    float depthOcclusion = smoothstep(0.0, 500.0, vDepth);
+                    float depthOcclusion = smoothstep(0.0, 500.0, vDepth / uLensReach);
                     reflectFactor *= smoothstep(-0.2, 0.5, normal.y) * depthOcclusion;
                 }
                 
@@ -9685,7 +9706,7 @@ ${DEBUG_DISTRACT ? `
                     vec3 iridColor = mix(IRID_PURPLE, IRID_GREEN, smoothstep(0.15, 0.75, ndv));
                     float iridLobe = pow(max(dot(normal, halfDir), 0.0), 12.0) * faceMask;
                     float grazing = pow(1.0 - ndv, 2.0) * 0.22;
-                    float iridFade = smoothstep(900.0, 250.0, vDepth);
+                    float iridFade = smoothstep(900.0, 250.0, vDepth / uLensReach);
                     iridescence = iridColor * (iridLobe * lightColor + grazing * ambient)
                                 * BODY_IRIDESCENCE * iridFade;
                 }
@@ -9693,12 +9714,14 @@ ${DEBUG_DISTRACT ? `
                 // Apply volumetric occlusion only to sun-based lighting
                 vec3 finalColor = emissive + finalBase * (ambient + lightColor * diff * sunOcclusion) + specular * sunOcclusion + iridescence * sunOcclusion;
 
-                float alignment = pow(max(0.0, dot(-viewDir, lightDir)), 13.0); 
+                // How near the sun the bird is on the screen, whichever lens it is seen through.
+                vec3 glowAxis = vec3(uLensRatio, uLensRatio, 1.0);
+                float alignment = pow(max(0.0, dot(normalize(-vViewDir * glowAxis), normalize(vLightDir * glowAxis))), 13.0);
                 vec3 bloom = uSceneGlow * alignment * (1.0 + vFresnel * 4.0) * 0.45; 
                 finalColor += bloom * faceMask;
 
                 float fogDist = 1.0; 
-                float fogFactor = exp2( - pow(fogDensity, 2.0) * pow(vDepth, 2.0) * 1.12 ) * fogDist; 
+                float fogFactor = exp2( - pow(fogDensity, 2.0) * pow(vDepth / uLensReach, 2.0) * 1.12 ) * fogDist; 
                 fogFactor = clamp( fogFactor, 0.0, 1.0 );
                 
                 float finalAlpha = vAlpha * mix(1.0, vFresnel, uBlockReflections > 0.5 ? 0.05 : 0.2);
@@ -10215,7 +10238,8 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms = velocityVariable.material.uniforms;
             velocityUniforms["time"] = { value: 0.0 };
             velocityUniforms["mousePos"] = { value: new THREE.Vector2() };
-            velocityUniforms["cameraZ"] = { value: 180.0 };
+            velocityUniforms["cameraY"] = { value: CAMERA_Y };
+            velocityUniforms["cameraZ"] = { value: CAMERA_Z };
             velocityUniforms["uCameraAngle"] = { value: 0.0 };
             velocityUniforms["tanFovHalf"] = { value: Math.tan(CAMERA_FOV / 2 * Math.PI / 180) };
             velocityUniforms["aspect"] = { value: 1.0 };
@@ -10271,6 +10295,7 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uSecretEllAxes"] = { value: new THREE.Vector2(1, 1) };
             velocityUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
             velocityUniforms["uSecretCamDist"] = { value: 500.0 };
+            velocityUniforms["uSecretView"] = { value: new THREE.Vector2(0, -1) };
             velocityUniforms["uSecretCamOff"] = { value: new THREE.Vector2(0, 0) };
 
             pushBirdKnobs();        // the Birds tab's, as they stand (a restored context keeps them)
@@ -10287,6 +10312,7 @@ ${DEBUG_DISTRACT ? `
             positionUniforms["uSecretEllAxes"] = { value: new THREE.Vector2(1, 1) };
             positionUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
             positionUniforms["uSecretCamDist"] = { value: 500.0 };
+            positionUniforms["uSecretView"] = { value: new THREE.Vector2(0, -1) };
             positionUniforms["uSecretCamOff"] = { value: new THREE.Vector2(0, 0) };
             secretRefreshUniforms();
 
@@ -11259,8 +11285,7 @@ ${DEBUG_DISTRACT ? `
             // We handle fog manually in the shader, but keep it here for reference
             scene.fog = new THREE.FogExp2(rawColor(0x8C708C), 0.00);
 
-            // (Far enough for birds that overshoot the back wall, which is about 950 away along the view.)
-            camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 0.1, 1600);
+            camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, CAMERA_NEAR, CAMERA_FAR);
             camera.position.z = CAMERA_Z;
             camera.position.y = CAMERA_Y;
             // Tilt the camera up
@@ -11449,6 +11474,8 @@ ${DEBUG_DISTRACT ? `
                     uSceneSun: sceneUniforms.uSceneSun,
                     uSceneAmbient: sceneUniforms.uSceneAmbient,
                     uSceneGlow: sceneUniforms.uSceneGlow,
+                    uLensReach: sceneUniforms.uLensReach,
+                    uLensRatio: sceneUniforms.uLensRatio,
                     // Glossiness Uniforms (Modify constants at the top of the script to change these)
                     uBodyShininess: { value: BODY_SHININESS },
                     uBodySpecStrength: { value: BODY_SPEC_STRENGTH },
@@ -12385,6 +12412,7 @@ ${DEBUG_DISTRACT ? `
             uniform vec2 uTapNdc;
             uniform vec2 uScreenPx;
             uniform float uTanFovHalf;
+            uniform float uLensReach;
             uniform float uMinTapPx;
             uniform float uMinAlpha;
             varying vec4 vOut;
@@ -12426,7 +12454,7 @@ ${DEBUG_DISTRACT ? `
                     if (distPx > hitPx) return;
                     // Depth carries the ranking: nearest to the camera wins outright, and
                     // among equals the one nearest the tap.
-                    float score = clamp(viewDist / 1000.0, 0.0, 1.0) * 0.998
+                    float score = clamp(viewDist / (1000.0 * uLensReach), 0.0, 1.0) * 0.998
                                 + clamp(distPx / max(hitPx, 1.0), 0.0, 1.0) * 0.002;
                     gl_Position = vec4(-0.5, 0.0, score * 2.0 - 1.0, 1.0);
                     vOut = vec4(pos, spawnId + 1.0); // +1 so the cleared target reads as "no hit"
@@ -12550,6 +12578,7 @@ ${DEBUG_DISTRACT ? `
                         uTapNdc: { value: new THREE.Vector2() },
                         uScreenPx: { value: new THREE.Vector2(1, 1) },
                         uTanFovHalf: { value: 1.0 },
+                        uLensReach: sceneUniforms.uLensReach,
                         uMinTapPx: { value: TAP_MIN_RADIUS_PX },
                         uMinAlpha: { value: INSPECT_PICK_MIN_ALPHA }
                     },
@@ -14083,6 +14112,7 @@ ${DEBUG_DISTRACT ? `
                         velocityUniforms["time"].value = time;
                         velocityUniforms["uBirdTime"].value = birdClock;
                         velocityUniforms["mousePos"].value.copy(mouse);
+                        velocityUniforms["cameraY"].value = camera.position.y;
                         velocityUniforms["cameraZ"].value = camera.position.z;
                         velocityUniforms["uCameraAngle"].value = camera.rotation.x;
                         velocityUniforms["tanFovHalf"].value = Math.tan((camera.fov / 2) * Math.PI / 180);
@@ -15037,19 +15067,65 @@ ${DEBUG_DISTRACT ? `
             return sceneFadesIn ? Math.min(motionPace, 1 - qualityFadeMaterial.blendAlpha) : motionPace;
         }
 
-        // Meters of the scene to a unit of the flock's space, along the view: as many as make a
-        // bird as large as a real starling beside the mills. A bird is as large on the screen
-        // as the flight has it, whatever this is; what it sets is how far away the bird is, and
-        // so how large it must be to look like that. The scene's lens is longer than the page's
-        // 90 degrees, and across the view a unit is that much shorter than along it (see
-        // followScene3dCamera): so the wingspan in units times the two lenses' ratio. The drawn
-        // wingspan shrinks as the flock grows, and the flock then moves off to match. At the
-        // flock a screen starts with it is 0.18 (0.24 on an ultrawide, whose picture is cropped
-        // closer), and Kinderdijk's birds are some 35 to 170 m away (50 to 220): on both sides
-        // of the near mill (100 m), and in front of the others (225 m on).
+        // Meters of the scene to a unit of the flock's space: as many as make a bird as large as a
+        // real starling beside the mills. The flock is drawn through the scene's own lens (see
+        // aimFlockCamera), so it is one number, the same in every direction: a bird flying away
+        // covers the scene's meters as fast as one flying across. A bird is as large on the
+        // screen as the flight has it, whatever this is; what it sets is how far away the bird
+        // is. The drawn wingspan shrinks as the flock grows, and the flock then moves off to match.
+        // At the flock a screen starts with it is 0.07, and the birds are some 65 to 125 m away,
+        // about half of them nearer than Kinderdijk's near mill (100 m).
+        // (With the old wide lens, to compare, a unit is the two lenses' ratio longer along the
+        // view than across it, which is what the last factor is; it is 1 otherwise.)
         function scene3dMeters() {
             const pageLens = 1 / Math.tan(camera.fov * Math.PI / 360);      // as projectionMatrix has it, before a zoom of the scene's
             return REAL_STARLING_WINGSPAN_M / wingspanUnits() * scene3d.api.lens.y / pageLens;
+        }
+
+        // One lens. Over the photo the flock is seen by the page's own camera: 90 degrees,
+        // tilted 34 degrees up, close by. The 3D scene's camera has a longer lens (43 degrees) and
+        // looks up only 14: seen through two such lenses, the flock's space can only be laid
+        // into the scene stretched, 2.56 times deeper than wide, and birds shrank with distance
+        // that much faster than the mills. So over a 3D scene the page's camera takes the scene's
+        // lens and tilt, and the flock's space goes into the scene whole: meters are meters in
+        // every direction, and up is up.
+        // It stands farther back by the lenses' ratio, where the middle of the flock's box is on
+        // the same pixel and equally large through either, less SCENE3D_FLOCK_CLOSER: birds near
+        // the front no longer loom, so at the full ratio the average bird was 5% smaller. The
+        // flight and its box know nothing of it: they are the same over the photo and in the
+        // scene.
+        // api: the scene, or null for the page's own camera.
+        const SCENE3D_FLOCK_CLOSER = 0.95; // 0.95. The distance against the lenses' ratio: lower is closer, with larger birds, more of them in front of the near mill and more off screen.
+        const _flockEye = { fov: 0, y: 0, z: 0, pitch: 0 };
+        function aimFlockCamera(api) {
+            const own = -CAMERA_ANGLE * Math.PI / 180;
+            let fov = CAMERA_FOV, y = CAMERA_Y, z = CAMERA_Z, pitch = own, reach = 1, ratio = 1;
+            if (api && birdKnobs.lens) {
+                const c = boxCentre();
+                // The middle of the box as the page's own camera sees it: how far off, how high.
+                const away = (c.y - CAMERA_Y) * Math.sin(own) - (c.z - CAMERA_Z) * Math.cos(own);
+                const high = (c.y - CAMERA_Y) * Math.cos(own) + (c.z - CAMERA_Z) * Math.sin(own);
+                ratio = api.lens.y * Math.tan(CAMERA_FOV * Math.PI / 360);
+                reach = ratio * SCENE3D_FLOCK_CLOSER;
+                fov = 2 * Math.atan(1 / api.lens.y) * 180 / Math.PI;
+                pitch = Math.asin(-api.built.camera[9]);        // its forward (minus its z axis), y
+                y = c.y - high * SCENE3D_FLOCK_CLOSER * Math.cos(pitch) - away * reach * Math.sin(pitch);
+                z = c.z - high * SCENE3D_FLOCK_CLOSER * Math.sin(pitch) + away * reach * Math.cos(pitch);
+            }
+            const e = _flockEye;
+            if (fov === e.fov && y === e.y && z === e.z && pitch === e.pitch) return;
+            e.fov = fov; e.y = y; e.z = z; e.pitch = pitch;
+            camera.fov = fov;
+            camera.near = CAMERA_NEAR * reach;
+            camera.far = CAMERA_FAR * reach;
+            camera.position.set(0, y, z);
+            camera.rotation.x = pitch;
+            camera.matrixAutoUpdate = true;
+            camera.updateMatrix();
+            camera.updateProjectionMatrix();
+            sceneUniforms.uLensReach.value = reach;
+            sceneUniforms.uLensRatio.value = ratio;
+            updateSecretPlacement();            // the floating artwork stands square to the camera
         }
 
         // Step 1. false: the scene failed and was dropped, and this frame is the photo's.
@@ -15074,10 +15150,10 @@ ${DEBUG_DISTRACT ? `
                 const u = scene3dUniforms;
                 u.tS3Open.value = light;
                 u.tS3Depth.value = depth;
-                u.uS3.value.set(1, scene3dMeters(), api.depth.near, api.depth.far);
                 u.uS3Size.value.set(1 / birdRenderTarget.width, 1 / birdRenderTarget.height,
                                     1 / Math.max(1, api.depth.width), 1 / Math.max(1, api.depth.height));
                 followScene3dCamera(api);
+                u.uS3.value.set(1, scene3dMeters(), api.depth.near, api.depth.far);
                 lightFlockByScene3d(api);
             } catch (e) {
                 failScene3d(e);
@@ -15154,7 +15230,7 @@ ${DEBUG_DISTRACT ? `
             if (camera.matrixAutoUpdate) camera.updateMatrix();
             _s3Sun.set(light.sunView[0] * lens.x / p[0], light.sunView[1] * lens.y / p[5], light.sunView[2])
                   .normalize().transformDirection(camera.matrix);
-            scene3d.sunPos.setFromMatrixPosition(camera.matrix).addScaledVector(_s3Sun, 2500);
+            scene3d.sunPos.setFromMatrixPosition(camera.matrix).addScaledVector(_s3Sun, 2500 * sceneUniforms.uLensReach.value);
             material.uniforms.uLightPos.value = scene3d.sunPos;
         }
 
@@ -15163,11 +15239,12 @@ ${DEBUG_DISTRACT ? `
         // same move in the flock's space, so the flock stays where it is in the scene's world
         // and is seen from the new place. null: the page's own camera again.
         //
-        // One graph: the same numbers place the flock's stage in the scene's world. The
-        // scene's view space is the flock's, stretched: meters to a unit along the view, and
-        // across it by the two lenses' ratio, so a bird is on the same pixel through either
-        // lens. So the stage's matrix is (the scene's camera as it was built) x (that stretch)
-        // x (the page's own view matrix): it takes a point of the flock's space to its place
+        // One graph: the same numbers place the flock's stage in the scene's world. The scene's
+        // view space is the flock's in meters (scene3dMeters), the same in every direction since
+        // both cameras have one lens (aimFlockCamera; with the old wide lens it is stretched along
+        // the view by the lenses' ratio, so a bird is on the same pixel through either). So the
+        // stage's matrix is (the scene's camera as it was built) x (that scale) x (the page's
+        // own view matrix): it takes a point of the flock's space to its place
         // in the scene, in meters. It does not change when the scene's camera is moved, since
         // the page's camera then makes the same move inside the stage.
         const _s3Move = new THREE.Matrix4(), _s3Scale = new THREE.Matrix4(), _s3View = new THREE.Matrix4();
@@ -15177,6 +15254,7 @@ ${DEBUG_DISTRACT ? `
                 if (flockStage.parent) flockStage.removeFromParent();
                 flockStage.matrix.identity();
             }
+            aimFlockCamera(api);
             const moved = api ? api.cameraMoved : null;
             if (scene3d.slaved || moved) {
                 // The page's own pose and lens.

@@ -9,6 +9,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.83.0] - 2026-12-30
+
+### Changed
+
+- In the 3D scenes the birds are seen through the scene's own lens, so birds and scene share one even space.
+  They were drawn with the photo's wide lens and stretched 2.56 times in depth to fit, so a bird flying toward
+  or away from you passed the mills that much too fast, and shrank and grew too quickly. The flight is
+  unchanged, and so are the photo and Low.
+
+### Added
+
+- "Same lens as the scene" on the Birds tab of the 3D scene's settings (`?debug`): off is the old wide lens, to
+  compare the two on the same flock.
+
 ## [0.82.1] - 2026-12-29
 
 ### Changed
@@ -1141,6 +1155,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143
 [0.82.1]: https://github.com/elammertsma/Starlings-Art/pull/141
 [0.82.0]: https://github.com/elammertsma/Starlings-Art/pull/139
 [0.81.2]: https://github.com/elammertsma/Starlings-Art/pull/137
