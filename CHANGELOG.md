@@ -9,6 +9,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.82.1] - 2026-12-29
+
+### Changed
+
+- The flock's flight, on every quality level, tuned further: a shorter alignment reach (20 wingspans, was 30), a
+  stronger dual force (1.5, was 1), and the strength of the three together at 10 (was 10.1).
+
 ## [0.82.0] - 2026-12-29
 
 ### Added
