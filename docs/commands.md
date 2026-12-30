@@ -356,15 +356,23 @@ The flock is in the scene, not laid over a picture of it. A frame is made in thi
    of a pixel only (`veil()`): laid over the birds too, it made dark birds look see-through against
    bright clouds. What the scene sharpens after gathering its frames leaves the birds out.
 
-One space, one lens: over the 3D scene the flock is seen through the scene's own lens and tilt
-(`aimFlockCamera`: 43 degrees, looking up 14), not the page's 90 degree lens it has over the photo. So the
-flock's space lies in the scene unstretched: a meter is a meter in every direction, and up is up. To keep
-the flock framed, the camera stands farther back by the ratio of the two lenses (2.56, more on an
-ultrawide), less 5% (`SCENE3D_FLOCK_CLOSER`), which keeps the average bird as large as through the wide
-lens. The flight and its box are the same with either. What was tuned at the page's own distances and
-angles (the birds' haze, sheen and glow toward the sun) reads them through `uLensReach` and `uLensRatio`.
-Until 0.83.0 the flock kept the wide lens and was stretched 2.56 times in depth to fit; the Birds tab's
-"Same lens as the scene" switches back to that, to compare.
+One space, one lens, one camera, on every quality and in every scene: the flock is seen through one
+camera (`aimFlockCamera`: `FLOCK_FOV` 43 degrees, `FLOCK_PITCH` 14 degrees up), the lens and tilt the
+photos were taken with, as solved for the 3D scenes. So a flock is on the same place of the screen on
+Low and on Ultra, over the photo and in the scene, and its space lies in a scene unstretched: a meter
+is a meter in every direction, and up is up. The flight was tuned through a 90 degree lens tilted 34
+degrees up (`CAMERA_FOV`, `CAMERA_ANGLE`), which the page used until 0.83.0. To keep the flock framed as
+it was, the camera stands farther back by the ratio of the two lenses (2.56, more on an ultrawide), less
+5% (`FLOCK_CLOSER`), which keeps the average bird as large. The flight and its box know nothing of it.
+What was tuned at the old distances and angles (the birds' sheen and glow toward the sun) reads them
+through `uLensReach` and `uLensRatio`, and the photo's water plane, laid against the photo through the
+old lens, is put on the same pixels by `placeOnPhoto`. The Birds tab's "Same lens as the scene" switches
+back to the old lens, to compare.
+
+`placeFlock()` puts the flock in its scene at the start of every frame, by one rule for a photo and a 3D
+scene: its place, the direction and strength of the light, the haze and the sun its shadow maps are drawn
+from. A 3D scene tells those of itself through its api; for a photo they come from the scene's `space` in
+`SCENES`, which holds the numbers of its 3D scene as built.
 
 `scene3dMeters()` is how many meters of the scene a unit of the flock's space is. It moves the flock
 nearer or farther among the mills without changing its size or place on the screen, and is worked out so
@@ -374,15 +382,33 @@ which then flies farther off. At the flock a screen starts with, the birds are s
 both sides of Kinderdijk's near mill (100 m) and in front of the four behind it (225 to 720 m along the
 view).
 
-One light: the scene's sun, sky light and haze light the birds (`lightFlockByScene3d`). The sun's
-direction is the scene's; its color, the sky light and the haze are the values `SCENES` tuned against
-the photo, scaled by how far the scene's own have moved from the scene as built. So with the scene as
-built the birds look as they do over the photo, and a change to the scene's sun changes them too.
+One light: the scene's sun, sky light and haze light the birds (`lightFlockByScene`). The sun's
+direction is the scene's, for the light on the birds and for the shade inside the flock
+(`aimSunCamera`); its color and the sky light are the values `SCENES` tuned against the photo, scaled by
+how far the scene's own have moved from the scene as built. In a 3D scene the plumage reflects a small
+copy of the scene's own picture (`drawFlockSky`), so its sheen follows the clouds.
 
-One camera: the scene's camera was solved from the photo and follows the photo's cover fit, so the
-flock and everything placed against the photo stay where they were. Where the scene's camera is moved
-(its settings panel), the page's camera makes the same move in the flock's space
-(`followScene3dCamera`).
+One haze: a bird fades as a mill does at its distance and height, by the scene's formula and settings
+(`hazeFlockByScene`, `drawHazeColor`). The Sky tab's "Haze: half hidden at" sets it for all of the scene:
+sky and clouds, mills, plants, land, water and birds. As built almost nothing is hidden at the birds' 65 to
+125 m.
+
+One mirror: the water shows the birds where a mirror would (`drawFlockMirror`): they are drawn again from
+the camera's place under the water, at half the size and every other frame, since ripples blur them.
+
+Mills are solid where the scene names them (`api.solids`, Kinderdijk's two nearest): birds turn away and
+fly around the tower and the disc of the sails (`SOLID_*`, `placeSolids`).
+
+The Birds tab's group "In the scene" switches haze, mirror and mills off one by one.
+
+Where a 3D scene's camera is moved (its settings panel), the page's camera makes the same move in the
+flock's space (`followSceneCamera`).
+
+**A new scene** gets all of this by its `space` entry in `SCENES` and, for a 3D scene, by the api the two
+scenes have in `embed.js` (`lens`, `built`, `cameraMoved`, `light`, `grade`, `depth`, `ctx.uniforms`,
+`setting('sky.hazeHeight')`; listed at `placeFlock`), with its water at height 0 and its materials hazed with
+Kinderdijk's `kd_haze` chunk. `solids` is optional. Its lens and tilt may differ: the flock stays on the
+same pixels.
 
 One clock: the scene's time runs at the flock's speed setting (`scene3dClockRate`). On 0.5x and 0.1x
 the mills, reeds, clouds and ripples slow down with the birds, and on pause they stand still;
@@ -404,7 +430,7 @@ the floating artwork, the two small scenes that read the flock back, and the cam
 them) hangs from one node, the flock's stage (`flockStage`). With the 3D backdrop on, that node is a
 child of the 3D scene's own tree (`adopt()`), placed so that the page's camera stands where the
 scene's does and a unit of the flock's space is `scene3dMeters()` of the scene
-(`followScene3dCamera`). Every bird then has a place in the scene's world, and the cameras' world
+(`followSceneCamera`). Every bird then has a place in the scene's world, and the cameras' world
 matrices are the scene's. The stage is marked invisible, which keeps the scene's own cameras (its
 view, its mirror image, its stored still parts, its shadows) from drawing it; the flock's passes draw
 their part of the tree as the root they hand to `renderer.render()`. The birds keep a pass of their
@@ -414,10 +440,10 @@ them: shaders take a point of the flock's space to the view with `modelViewMatri
 script reads a camera's place from `camera.matrix` and projects with `projectFlock()`, not from
 `camera.matrixWorld` or with `Vector3.project()`; and a camera of the stage is made one with
 `stageCamera()` and aimed with `aimInFlock()`. Over a photo the stage is a tree of its own at the
-identity, and the page draws exactly what it drew before.
+identity.
 
-Not shared yet: the water mirrors the flock of the frame before, the birds cast no shadow on the
-scene, and the swarm's own shadow maps keep their own sun direction.
+Not shared: the birds cast no shadow on the scene. (The sun is under the horizon, and nothing else in the
+scenes casts one either.)
 
 One setting decides both. The tier names the 3D level and nothing else changes it: the frame-rate
 governor works on the flock as it always has, and a device that cannot hold a tier's 3D level belongs on
@@ -462,17 +488,18 @@ From the console: `starlingsDebug.sceneChoice` for the scene, why it was chosen 
 `default`) and its values, and `starlingsDebug.tuneScene({ water: { tilt: 9 } })` for what a slider does.
 
 **Wireframes.** The tuning panel's first section, shut until it is clicked, has a checkbox for each
-thing a scene is tuned against, drawn as lines over the photo from the values in force:
+thing a scene is tuned against, drawn as lines over the photo or the 3D scene from the values in force:
 
 | Checkbox | Draws |
 | --- | --- |
-| Water plane | The plane the reflections are drawn on, as a cyan grid. It follows the Water sliders as they move, and shows on Low too, which has no water. |
-| Flight box | The box the flock is held in, in green, as the flight shader has it. It resizes with the window. |
+| Water plane | The plane the reflections are drawn on, as a cyan grid. It follows the Water sliders as they move, and shows on Low too, which has no water. Grayed out in a 3D scene, which has its own water. |
+| Flight box | The box the flock is held in, in green, as the flight shader has it. It resizes with the window. "Show the box" on the Birds tab is the same switch, above the sliders for the box's near and far width and height, depth, distance, elevation and tilt (`flightBox`). |
 | Sun | Where the light comes from, as a yellow ball. |
 | Flock targets | The two points the flock is drawn to, red and blue, as they travel. Their orbit runs outside the flight box, so each is in view for only part of a lap. |
 | Turbulence | The turbulence field's turning, as a faint ball with its axes. |
 
-They are drawn under the birds and kept out of the water's reflection. From the console:
+Over a photo they are drawn under the birds and kept out of the water's reflection; in a 3D scene, over the
+finished picture. From the console:
 `starlingsDebug.wireframes` for which are on and `starlingsDebug.setWireframe('water', true)` for what a
 checkbox does. `DEBUG_WATER`, `DEBUG_SUN`, `DEBUG_TARGETS` and `DEBUG_TURBULENCE_BALL` in
 `starlings_gpu.html` choose which start ticked.

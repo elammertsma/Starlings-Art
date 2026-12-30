@@ -162,11 +162,13 @@ vec3 wzSky(vec3 d, float smoothly) {
   }
   // The lowest sliver of sky is not sky: the far shore stands there with the sea haze over it
   // (see VEIL_FRAG), and the farthest water mirrors those.
+  col = kdHazeSky(col, d);
   float veil = max(1.0 - d.y / uVeil.y, 0.0);
-  col = mix(col, uVeilColor, uVeil.x * veil * veil);
+  vec3 veilLight = kdHazeSky(uVeilColor, d);
+  col = mix(col, veilLight, uVeil.x * veil * veil);
   // What mirrors the very lowest of it is water far off, seen through that same haze: it shows the
   // haze and none of the shapes of the clouds.
-  col = mix(col, uVeilColor, 0.4 * (1.0 - smoothstep(0.015, 0.045, d.y)));
+  col = mix(col, veilLight, 0.4 * (1.0 - smoothstep(0.015, 0.045, d.y)));
   // Water this shallow gives the sky back a little dimmer and warmer than it is.
   // Sand that is only damp is a rough mirror: what it gives back is drawn from much more of the
   // sky than the strip low over the horizon, so it has that strip's brightness and less of its
@@ -469,9 +471,10 @@ ${sandTaps}
     }
   }
 
-  col = kdApplyHaze(col, vView, viewMatrix);
+  col = kdHazeOver(col, vView, viewMatrix, uHaze.x - kdHazeAdded());
   // The farthest of the flat dissolves in the sea haze that stands on the horizon.
   col = mix(col, uVeilColor, uVeil.x * (0.5 * smoothstep(8.0, 60.0, fwd) + 0.5 * smoothstep(30.0, 400.0, fwd)));
+  if (uHazeSky > 0.0) col = kdHazeOver(col, vView, viewMatrix, kdHazeAdded());
   gl_FragColor = vec4(col, 1.0);
 }`;
 }
@@ -507,18 +510,27 @@ export const VEIL_VERT = /* glsl */ `
 uniform vec2 uVeil;
 uniform float uVeilFar;
 varying float vUp;
+varying vec3 vView;
 void main() {
   vec3 p = position;
   vUp = p.y;
   p.y *= uVeil.y * uVeilFar;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vView = mv.xyz;
+  gl_Position = projectionMatrix * mv;
 }`;
 
 export const VEIL_FRAG = /* glsl */ `
+#include <kd_shared_pars>
+#include <kd_atmosphere>
+#include <kd_haze>
+varying vec3 vView;
 uniform vec2 uVeil;
 uniform vec3 uVeilColor;
 varying float vUp;
 void main() {
   float veil = 1.0 - vUp;
-  gl_FragColor = vec4(uVeilColor, uVeil.x * veil * veil);
+  vec3 col = uVeilColor;
+  if (uHazeSky > 0.0) col = kdHazeOver(col, vView, viewMatrix, kdHazeAdded());
+  gl_FragColor = vec4(col, uVeil.x * veil * veil);
 }`;

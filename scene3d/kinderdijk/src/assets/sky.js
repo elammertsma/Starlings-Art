@@ -174,7 +174,7 @@ void main() {
       }
     }
   }
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(kdHazeSky(col, d), 1.0);
 }`;
 
 const envFrag = (withClouds) => /* glsl */ `
@@ -408,8 +408,9 @@ export async function create(ctx) {
     const l = Math.hypot(s.x, s.z) || 1;
     cu.uCloudD.value.x = s.x / l;
     cu.uCloudD.value.y = s.z / l;
-    // Distant cloud fades into the air: 70 km visibility at the default haze, less when the haze slider goes up.
-    cu.uCloudD.value.z = (1 / 70) * (0.35 + 0.65 * (uniforms.uHaze.value.x / ctx.CONFIG.ATMOSPHERE.hazeDensity));
+    // Distant cloud fades into the air: 70 km visibility at the default haze, more with less of it. Haze
+    // beyond the default lies near the ground, in front of the whole sky (kdHazeSky).
+    cu.uCloudD.value.z = (1 / 70) * (0.35 + 0.65 * Math.min(1, uniforms.uHaze.value.x / ctx.CONFIG.ATMOSPHERE.hazeDensity));
   }
 
   function setCamera(cam) {

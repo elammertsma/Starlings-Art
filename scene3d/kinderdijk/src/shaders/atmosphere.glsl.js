@@ -84,4 +84,11 @@ vec3 kdHazeColor(vec3 dir) {
   vec3 d = normalize(vec3(dir.x, 0.035 + 0.25 * abs(dir.y), dir.z));
   return kdAtmosphere(d) * vec3(0.9, 0.72, 0.52) * uHazeTint;
 }
+
+// The sky in the direction dir through the haze the slider added: a layer over the land, so it
+// hides the sky just over the horizon first and least of it overhead.
+vec3 kdHazeSky(vec3 sky, vec3 dir) {
+  if (uHazeSky <= 0.0) return sky;
+  return mix(kdHazeColor(dir), sky, exp(-uHazeSky / max(dir.y, 0.01)));
+}
 `;

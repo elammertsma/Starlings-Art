@@ -7,6 +7,8 @@
 //          a tab that several modules add to.
 //   default: what Reset goes back to, where that is not the value it starts at.
 //   note: a line of explanation under the control.
+//   curve: a range whose slider moves finely at the low end: its place is the value's curve-th root.
+//   show: (value) => text, what a range says beside its slider in place of the number.
 // get(id) / set(id, value) / on(id, fn) / onAny(fn) / reset(tab?) / exportValues()
 // setDefault(id, value): what Reset goes back to (the Quality tab's controls follow the quality level).
 
