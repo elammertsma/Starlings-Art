@@ -24,9 +24,24 @@ export function createShared() {
     uGlowShape: { value: new THREE.Vector2(ATMOSPHERE.glowWidthDeg * DEG, Math.sin(ATMOSPHERE.glowHeightDeg * DEG)) },
     uHaze: { value: new THREE.Vector2(ATMOSPHERE.hazeDensity, ATMOSPHERE.hazeHeight) },
     uHazeTint: { value: new THREE.Color(1, 1, 1) },
+    uHazeSky: { value: 0 }, // haze over the sky, straight up; 0 as built (see setHaze)
     uGroundScale: { value: 1.0 }, // land heights above water are multiplied by this (bank height slider)
   };
   return { uniforms };
+}
+
+// The haze slider and the height the haze thins out over. The skies are drawn with the haze of the
+// scene as built already in them; what the slider adds to that also lies over the sky and its
+// clouds (kdHazeSky), so that thick haze takes the far mills and the sky behind them alike.
+export function setHaze(u, density, height, built) {
+  u.uHaze.value.set(density, height);
+  u.uHazeSky.value = Math.max(0, density - built) * height;
+}
+// A haze slider's way of saying how thick it is: how far off a thing at the ground is half hidden.
+export function hazeReach(density) {
+  if (!(density > 0)) return 'no haze';
+  const m = Math.LN2 / density;
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 }
 
 // --- GLSL chunks -----------------------------------------------------------
@@ -51,6 +66,7 @@ uniform vec3 uGlowColor;
 uniform vec2 uGlowShape;
 uniform vec2 uHaze;
 uniform vec3 uHazeTint;
+uniform float uHazeSky;
 uniform float uGroundScale;
 #endif
 `;
@@ -108,7 +124,7 @@ vec3 kdWindBend(vec3 root, float h01, float flex, float phase) {
 const HAZE_GLSL = /* glsl */ `
 #ifndef KD_HAZE
 #define KD_HAZE
-vec3 kdApplyHaze(vec3 color, vec3 viewPos, mat4 vm) {
+vec3 kdHazeOver(vec3 color, vec3 viewPos, mat4 vm, float density) {
   float dist = length(viewPos);
   vec3 wdir = normalize(viewPos * mat3(vm));
   float y0 = abs(cameraPosition.y);
@@ -116,10 +132,14 @@ vec3 kdApplyHaze(vec3 color, vec3 viewPos, mat4 vm) {
   float H = max(uHaze.y, 1.0);
   float dy = (y1 - y0) / H;
   float falloff = abs(dy) > 1e-3 ? (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-y0 / H);
-  float tau = uHaze.x * dist * falloff;
+  float tau = density * dist * falloff;
   float keep = exp(-tau);
   return mix(kdHazeColor(wdir), color, keep);
 }
+vec3 kdApplyHaze(vec3 color, vec3 viewPos, mat4 vm) { return kdHazeOver(color, viewPos, vm, uHaze.x); }
+// Of uHaze.x, what the slider added to the haze as built (see setHaze). For a scene with a veil of
+// its own in the distance: the haze as built goes under that veil, what the slider adds over it.
+float kdHazeAdded() { return uHazeSky / max(uHaze.y, 1.0); }
 #endif
 `;
 

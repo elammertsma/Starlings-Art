@@ -22,7 +22,7 @@
 // bird is never hidden, as over the photo.
 import * as THREE from 'three';
 import * as CONFIG from './config.js';
-import { createShared, registerChunks, makeRng } from '../../kinderdijk/src/core/shared.js';
+import { createShared, registerChunks, makeRng, setHaze, hazeReach } from '../../kinderdijk/src/core/shared.js';
 import { createParams } from '../../kinderdijk/src/core/params.js';
 import { createPanel } from '../../kinderdijk/src/core/panel.js';
 import PANEL_CSS from '../../kinderdijk/src/core/panel.css';
@@ -669,8 +669,9 @@ function defineCoreParams(ctx) {
   P({ id: 'sky.glow', tab: 'Sky', group: 'Horizon glow', label: 'Glow strength', min: 0, max: 3, step: 0.01, value: ATMOSPHERE.glowStrength, onChange: (v) => u.uGlowColor.value.setRGB(...params.get('sky.glowColor')).multiplyScalar(v) });
   P({ id: 'sky.glowWidth', tab: 'Sky', group: 'Horizon glow', label: 'Glow width', unit: 'deg', min: 5, max: 120, step: 1, value: ATMOSPHERE.glowWidthDeg, onChange: (v) => (u.uGlowShape.value.x = v * DEG) });
   P({ id: 'sky.glowHeight', tab: 'Sky', group: 'Horizon glow', label: 'Glow height', unit: 'deg', min: 1, max: 40, step: 0.5, value: ATMOSPHERE.glowHeightDeg, onChange: (v) => (u.uGlowShape.value.y = Math.sin(v * DEG)) });
-  P({ id: 'sky.hazeDensity', tab: 'Sky', group: 'Haze', label: 'Haze density', min: 0, max: 4, step: 0.01, value: ATMOSPHERE.haze, onChange: (v) => (u.uHaze.value.x = ATMOSPHERE.hazeDensity * v) });
-  P({ id: 'sky.hazeHeight', tab: 'Sky', group: 'Haze', label: 'Haze layer height', unit: 'm', min: 5, max: 400, step: 1, value: ATMOSPHERE.hazeHeight, onChange: (v) => (u.uHaze.value.y = v) });
+  const haze = () => setHaze(u, ATMOSPHERE.hazeDensity * params.get('sky.hazeDensity'), params.get('sky.hazeHeight'), ATMOSPHERE.hazeDensity * ATMOSPHERE.haze);
+  P({ id: 'sky.hazeDensity', tab: 'Sky', group: 'Haze', label: 'Haze: half hidden at', min: 0, max: 100, step: 0.01, curve: 4, value: ATMOSPHERE.haze, show: (v) => hazeReach(ATMOSPHERE.hazeDensity * v), note: 'How far off the haze half hides a thing on the ground: mills, bushes, reeds, land, water, birds and the low sky alike. Right is thicker.', onChange: haze });
+  P({ id: 'sky.hazeHeight', tab: 'Sky', group: 'Haze', label: 'Haze layer height', unit: 'm', min: 5, max: 400, step: 1, value: ATMOSPHERE.hazeHeight, onChange: haze });
   P({ id: 'sky.hazeColor', tab: 'Sky', group: 'Haze', label: 'Haze tint', type: 'color', value: col(ATMOSPHERE.hazeTint), onChange: (v) => u.uHazeTint.value.setRGB(...v) });
 
   const sun = () => {

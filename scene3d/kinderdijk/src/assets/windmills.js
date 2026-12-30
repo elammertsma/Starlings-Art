@@ -170,7 +170,7 @@ export async function create(ctx) {
         triangles += b.triangles;
         calls++;
       }
-    mills.push({ m, f, root, cap, sails, mats, uDetail, uHaze, uSag, uMill, haze: va.haze, triangles, calls, set: { speed: 1, angle: 0, turn: 0, bright: 1, detail: 1 }, spin: 0 });
+    mills.push({ m, f, root, cap, sails, mats, uDetail, uHaze, uSag, uMill, uMillShape, haze: va.haze, triangles, calls, set: { speed: 1, angle: 0, turn: 0, bright: 1, detail: 1 }, spin: 0 });
   }
   scene.add(group);
 
@@ -219,13 +219,24 @@ export async function create(ctx) {
 
   return {
     group,
+    // The mills as simple solid shapes in the world, in meters, for a host whose birds should not fly
+    // through them: a round tower (foot, its radius there and at the top, the top's height and the
+    // cap's) and the disc the sails sweep (hub, the axis they turn about, radius).
+    solids: () =>
+      mills.map((k) => {
+        const s = k.uMillShape.value, e = k.sails.matrixWorld.elements;
+        return { foot: k.root.position.toArray(), base: s.x, neck: s.y, top: s.z, cap: s.w, hub: [e[12], e[13], e[14]], axis: [e[8], e[9], e[10]], sails: k.m.radius };
+      }),
     rotors: mills.map((k) => k.sails), // turning about their own z axis
     stats: mills.map(({ m, triangles, calls }) => ({ id: m.id, triangles, calls })),
     update(dt, t) {
       const wind = uniforms.uWindSpeed.value / CONFIG.WIND.speed;
       const ground = uniforms.uGroundScale.value;
       for (const k of mills) {
-        k.uHaze.value.set(uniforms.uHaze.value.x * k.haze, uniforms.uHaze.value.y);
+        // A mill's share of the haze (see VARIANT) is the photo's, so it goes for the haze as built.
+        // What the slider adds lies on every mill alike.
+        const haze = uniforms.uHaze.value.x, built = CONFIG.ATMOSPHERE.hazeDensity;
+        k.uHaze.value.set(Math.min(haze, built) * k.haze + Math.max(0, haze - built), uniforms.uHaze.value.y);
         const rate = ((k.m.rpm * 2 * Math.PI) / 60) * k.set.speed * wind;
         k.spin = ctx.isShot ? rate * t : (k.spin + rate * dt) % (2 * Math.PI);
         k.sails.rotation.z = (k.m.bladeDeg + k.set.angle) * DEG + k.spin;

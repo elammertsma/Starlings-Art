@@ -9,6 +9,57 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-30
+
+### Changed
+
+- In a short, wide window, such as a phone held sideways, the flock flies about a fifth closer and has half as many
+  birds again. Birds are drawn in proportion to the window's height, so there they were often barely visible. It is
+  the same on every quality and in every scene. Upright phones and computer screens are unchanged, and so is what
+  the calibration measures: if the frame rate drops, birds are taken away again as ever.
+
+## [0.83.0] - 2026-12-30
+
+### Changed
+
+- The birds and the scene share one even space, seen through one camera on every quality, Low included, and in
+  every scene. The birds were drawn with a lens
+  of their own, twice as wide, and stretched 2.56 times in depth to fit a 3D scene, so a bird flying toward or
+  away from you passed the mills that much too fast. The flock now has the photos' own lens and tilt. It looks
+  flatter, since it is seen from 14 degrees below instead of 34. The flight itself is unchanged.
+- The birds fade in the distance by the scene's own haze, as the mills do. Their old one was about 30 times as
+  thick, so they are now darker and more solid.
+- The birds are lit, and shade each other, from where the scene's sun is, over the photos too. In the 3D scenes
+  their feathers reflect the scene's moving sky instead of the photo's.
+- The water in the 3D scenes mirrors each bird where a mirror would show it, half as sharp and every other frame.
+- Birds fly around Kinderdijk's two nearest mills and their sails instead of through them.
+- The birds have a much deeper box to fly in, from close by to twice as far off as before, and gather in the nearer
+  third of it instead of in the middle, so they come closer.
+- The flock's flight, on every quality level, tuned further: birds line up with neighbors from further away
+  (alignment reach 40 wingspans, was 20), every neighbor a bird follows counts alike instead of the closest most,
+  a bird with few neighbors steers more gently (full strength at 5, was 3), and the dual force pushes less at
+  contact (1, was 10) and pulls in more gradually (ramp 30, was 20).
+- Kinderdijk's water mirrors the scene more sharply on Medium (0.4 of the picture's size, was 0.2) and High (0.5,
+  was 0.4).
+- Kinderdijk has more haze, over the sky too, in a lower layer: half hidden at 1.5 km, was 5.8 km.
+
+### Added
+
+- "Haze: half hidden at" on the 3D settings' Sky tab (`?debug`) now sets the haze for everything: sky, clouds,
+  mills, plants, land, water and birds, in both scenes.
+- Flight box sliders on the Birds tab: near and far width, near and far height, depth, distance, elevation and
+  tilt, where along the depth the birds gather and how far around it they fly freely, with a switch that shows
+  the box.
+- The wireframes of the tuning panel show over the 3D scenes too. The photo's water plane is grayed out there: the
+  3D scenes have their own water.
+- Switches on the Birds tab to compare with before: the lens, the haze, the mirror image and the mills.
+
+## [0.82.2] - 2026-12-30
+
+### Fixed
+
+- The info panel's introduction named the Waddenzee twice in one sentence.
+
 ## [0.82.1] - 2026-12-29
 
 ### Changed
@@ -1141,6 +1192,9 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145
+[0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143
+[0.82.2]: https://github.com/elammertsma/Starlings-Art/pull/144
 [0.82.1]: https://github.com/elammertsma/Starlings-Art/pull/141
 [0.82.0]: https://github.com/elammertsma/Starlings-Art/pull/139
 [0.81.2]: https://github.com/elammertsma/Starlings-Art/pull/137
