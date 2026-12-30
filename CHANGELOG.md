@@ -9,6 +9,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.82.2] - 2026-12-30
+
+### Fixed
+
+- The info panel's introduction named the Waddenzee twice in one sentence.
+
 ## [0.82.1] - 2026-12-29
 
 ### Changed
@@ -1141,6 +1147,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.82.2]: https://github.com/elammertsma/Starlings-Art/pull/144
 [0.82.1]: https://github.com/elammertsma/Starlings-Art/pull/141
 [0.82.0]: https://github.com/elammertsma/Starlings-Art/pull/139
 [0.81.2]: https://github.com/elammertsma/Starlings-Art/pull/137
