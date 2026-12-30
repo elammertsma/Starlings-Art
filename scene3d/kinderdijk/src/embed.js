@@ -875,9 +875,10 @@ function defineCoreParams(ctx) {
   P({ id: 'sky.glowWidth', tab: 'Sky', group: 'Horizon glow', label: 'Glow width', unit: 'deg', min: 5, max: 120, step: 1, value: ATMOSPHERE.glowWidthDeg, onChange: (v) => (u.uGlowShape.value.x = v * DEG) });
   P({ id: 'sky.glowHeight', tab: 'Sky', group: 'Horizon glow', label: 'Glow height', unit: 'deg', min: 1, max: 40, step: 0.5, value: ATMOSPHERE.glowHeightDeg, onChange: (v) => (u.uGlowShape.value.y = Math.sin(v * DEG)) });
   const haze = () => setHaze(u, ATMOSPHERE.hazeDensity * params.get('sky.hazeDensity'), params.get('sky.hazeHeight'), ATMOSPHERE.hazeDensity);
-  P({ id: 'sky.hazeDensity', tab: 'Sky', group: 'Haze', label: 'Haze: half hidden at', min: 0, max: 100, step: 0.01, curve: 4, value: 1, show: (v) => hazeReach(ATMOSPHERE.hazeDensity * v), note: 'How far off the haze half hides a thing on the ground: mills, bushes, reeds, land, water, birds and the low sky alike. Right is thicker.', onChange: haze });
+  P({ id: 'sky.hazeDensity', tab: 'Sky', group: 'Haze', label: 'Haze: half hidden at', min: 0, max: 100, step: 0.01, curve: 4, value: ATMOSPHERE.haze, show: (v) => hazeReach(ATMOSPHERE.hazeDensity * v), note: 'How far off the haze half hides a thing on the ground: mills, bushes, reeds, land, water, birds and the low sky alike. Right is thicker.', onChange: haze });
   P({ id: 'sky.hazeHeight', tab: 'Sky', group: 'Haze', label: 'Haze layer height', unit: 'm', min: 5, max: 400, step: 1, value: ATMOSPHERE.hazeHeight, onChange: haze });
   P({ id: 'sky.hazeColor', tab: 'Sky', group: 'Haze', label: 'Haze tint', type: 'color', value: [1, 1, 1], onChange: (v) => u.uHazeTint.value.setRGB(...v) });
+  haze();
 
   const sun = () => {
     const el = params.get('light.sunHeight');

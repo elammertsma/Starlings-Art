@@ -372,15 +372,16 @@ back to the old lens, to compare.
 `placeFlock()` puts the flock in its scene at the start of every frame, by one rule for a photo and a 3D
 scene: its place, the direction and strength of the light, the haze and the sun its shadow maps are drawn
 from. A 3D scene tells those of itself through its api; for a photo they come from the scene's `space` in
-`SCENES`, which holds the numbers of its 3D scene as built.
+`SCENES`, which holds the numbers of its 3D scene at the settings it ships with.
 
 `scene3dMeters()` is how many meters of the scene a unit of the flock's space is. It moves the flock
 nearer or farther among the mills without changing its size or place on the screen, and is worked out so
 that a bird is true to size: at its distance, a bird as large as it is on the screen has a real
 starling's wingspan, 0.40 m (`REAL_STARLING_WINGSPAN_M`). The birds are drawn smaller in a larger flock,
-which then flies farther off. At the flock a screen starts with, the birds are some 65 to 125 m away: on
+which then flies farther off. At the flock a screen starts with, the birds are some 40 to 140 m away: on
 both sides of Kinderdijk's near mill (100 m) and in front of the four behind it (225 to 720 m along the
-view).
+view). How near they fly is set by where they gather in the flight box (`BOUNDARY_GATHER`), which they are
+drawn back to from both sides, and not by where its near side is.
 
 One light: the scene's sun, sky light and haze light the birds (`lightFlockByScene`). The sun's
 direction is the scene's, for the light on the birds and for the shade inside the flock
@@ -390,8 +391,8 @@ copy of the scene's own picture (`drawFlockSky`), so its sheen follows the cloud
 
 One haze: a bird fades as a mill does at its distance and height, by the scene's formula and settings
 (`hazeFlockByScene`, `drawHazeColor`). The Sky tab's "Haze: half hidden at" sets it for all of the scene:
-sky and clouds, mills, plants, land, water and birds. As built almost nothing is hidden at the birds' 65 to
-125 m.
+sky and clouds, mills, plants, land, water and birds. At the shipped settings a few percent of a bird
+is hidden at 100 m.
 
 One mirror: the water shows the birds where a mirror would (`drawFlockMirror`): they are drawn again from
 the camera's place under the water, at half the size and every other frame, since ripples blur them.
@@ -493,7 +494,7 @@ thing a scene is tuned against, drawn as lines over the photo or the 3D scene fr
 | Checkbox | Draws |
 | --- | --- |
 | Water plane | The plane the reflections are drawn on, as a cyan grid. It follows the Water sliders as they move, and shows on Low too, which has no water. Grayed out in a 3D scene, which has its own water. |
-| Flight box | The box the flock is held in, in green, as the flight shader has it. It resizes with the window. "Show the box" on the Birds tab is the same switch, above the sliders for the box's near and far width and height, depth, distance, elevation and tilt (`flightBox`). |
+| Flight box | The box the flock is held in, in green, as the flight shader has it. It resizes with the window. "Show the box" on the Birds tab is the same switch, above the sliders for the box's near and far width and height, depth, distance, elevation and tilt, where along the depth the birds gather and how far around it they fly freely (`flightBox`). |
 | Sun | Where the light comes from, as a yellow ball. |
 | Flock targets | The two points the flock is drawn to, red and blue, as they travel. Their orbit runs outside the flight box, so each is in view for only part of a lap. |
 | Turbulence | The turbulence field's turning, as a faint ball with its axes. |

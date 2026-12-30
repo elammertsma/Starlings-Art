@@ -99,8 +99,9 @@ export const ATMOSPHERE = {
   glow: [0.78, 0.52, 0.19],
   glowWidthDeg: 17,
   glowHeightDeg: 6,
-  hazeDensity: 0.00012, // per meter at ground level
-  hazeHeight: 60, // meters, scale height of the haze layer
+  hazeDensity: 0.00012, // per meter at ground level, at the haze setting's 1: the haze the scene was built with
+  haze: 3.96, // the haze setting; over 1 it also lies over the sky (see setHaze)
+  hazeHeight: 40, // meters, scale height of the haze layer
 };
 
 // Light that does not come from the visible sunset sky. `fill` is the brightness (scene units) of the

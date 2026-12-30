@@ -1653,7 +1653,7 @@
         //                (m), tilt up and lens (vertical field of view of the whole photo), in
         //                degrees; sun, its degrees left of the middle of the picture and above the
         //                horizon; haze, per meter at the ground, and the height (m) it thins out
-        //                over. The numbers of the scene's 3D scene as built (its config.js), so the
+        //                over. The numbers the 3D scene ships with (its config.js), so the
         //                birds have one place, light and haze on every quality (see placeFlock).
         //   scene3d    : optional. The same view as a real 3D scene, drawn in place of the photo
         //                on the tiers that name a level for it (QUALITY_MODES scene3d; see "The 3D
@@ -1668,7 +1668,7 @@
                 water: { width: 2500, length: 400, x: 0, y: -47, z: 0, rotation: 0, tilt: 19.6, opacity: 0.86 },
                 reflection: { blurH: 2, blurV: 24, yellow: [0, 0.49], lum: [0, 0.505] },
                 skyMask: { lo: 0.12, hi: 0.2, cool: 1.5 },
-                space: { eye: 2.6, pitch: 13.73, fov: 42.69, sun: [3.12, -2.5], haze: 0.00012, hazeHeight: 60 },
+                space: { eye: 2.6, pitch: 13.73, fov: 42.69, sun: [3.12, -2.5], haze: 0.0004752, hazeHeight: 40 },
                 scene3d: { script: 'scene3d/kinderdijk3d.js', global: 'KinderdijkScene', textures: 'scene3d/kinderdijk/' },
                 light: { sun: [0.922, 0.478, 0.357], ambient: [0.29, 0.16, 0.29], glow: [1, 0.639, 0.302],
                          fog: 0xeb7a5b, fogDensity: 0.0012 },
@@ -3033,9 +3033,9 @@
         // summed over the tracked neighbors and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 1.5;        // 1.0 / Test 0.4-2.0.
+        const PAIR_FORCE_WEIGHT = 2.0;        // 1.0 / Test 0.4-2.0.
         const PAIR_FORCE_EQ_WINGSPANS = 2.2;  // 3.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 10.0;     // 10.0 / Repulsion at contact, relative to the far pull of 1.
+        const PAIR_FORCE_CORE_GAIN = 2.0;      // 2.0 / Repulsion at contact, relative to the far pull of 1.
         const PAIR_FORCE_ATTRACT_RAMP = 20.0;  // 20.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
 
@@ -4033,7 +4033,7 @@
         const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // 4.0 / depth centering strength.
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.6;   // 0.6. vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.3;   // 0.3. depth free-zone fraction.
+        const BOUNDARY_SOFT_START_Z = 0.3;   // 0.3. depth free-zone fraction, of half the depth, either side of where the flock gathers (a slider, see BIRD_KNOBS).
         // The box: a front wall near the viewer and a back wall far off, each of its own width and
         // height, tilted about the box's own middle. Every one of these is a slider on the Birds tab
         // (see BIRD_KNOBS). The widths and heights are times the size updateBoundaries fits to the
@@ -4042,13 +4042,18 @@
         // looks, and birds near the front leave the screen soonest. How much of the flock is on
         // screen for a given shape: tools/flock-metrics/room.mjs.
         const BOUNDARY_NEAR_WIDTH = 1.0;  // 1.0. The front wall's width.
-        const BOUNDARY_FAR_WIDTH = 1.2;   // 1.2. The back wall's. As near = straight sides; at 1.3 the flock spreads about as fast as the view does.
+        const BOUNDARY_FAR_WIDTH = 1.4;   // 1.4. The back wall's. As near = straight sides.
         const BOUNDARY_NEAR_HEIGHT = 1.0; // 1.0. The front wall's height.
         const BOUNDARY_FAR_HEIGHT = 1.0;  // 1.0. The back wall's.
-        const BOUNDARY_DEPTH = 910;       // 910. From the front wall to the back wall.
-        const BOUNDARY_DISTANCE = 0;      // 0. How much farther off the whole box stands than where it was tuned.
+        const BOUNDARY_DEPTH = 2500;      // 2500. From the front wall to the back wall.
+        const BOUNDARY_DISTANCE = -500;   // -500. How much farther off the whole box stands than where it was first tuned; below 0 nearer.
         const BOUNDARY_ELEVATION = 0;     // 0. How much higher.
-        const BOUNDARY_TILT_ANGLE = -8;   // -8. Degrees: above 0 the front is lower than the back.
+        const BOUNDARY_TILT_ANGLE = 0;    // 0. Degrees: above 0 the front is lower than the back.
+        // Where along its depth the flock is drawn to: 0 is the front wall, 1 the back wall. This,
+        // and not the front wall, is what sets how near the birds fly: they are drawn back to it
+        // from either side. At 0.5, the middle, a deeper box sends the flock farther off, however
+        // near its front comes.
+        const BOUNDARY_GATHER = 0.3;      // 0.3.
         // Where it was tuned: the front wall's place along the view while the box is level, and
         // the rise of the box's middle over that of its walls.
         const BOUNDARY_NEAR_Z = 147.6;
@@ -4061,7 +4066,7 @@
         // from the sliders and the screen's size. The flight shader measures from a hinge on the box's
         // depth axis, BOX_FRONT behind the front wall.
         const BOX_FRONT = 700;
-        const flightBox = { halfNear: 1, halfFar: 1, heightNear: 1, heightFar: 1, depth: 1, back: 0,
+        const flightBox = { halfNear: 1, halfFar: 1, heightNear: 1, heightFar: 1, depth: 1, back: 0, gather: 0,
                             hingeY: 0, hingeZ: 0, tilt: 0, middleY: 0, middleZ: 0 };
         function updateFlightBox() {
             const b = flightBox, k = birdKnobs;
@@ -4071,6 +4076,7 @@
             b.heightFar = BOUNDARY_HEIGHT * k.boxFarHeight;
             b.depth = k.boxDepth;
             b.back = BOX_FRONT - b.depth;       // the back wall, from the hinge
+            b.gather = BOX_FRONT - b.depth * k.boxGather; // where the flock is drawn to, from the hinge
             b.tilt = k.boxTilt * Math.PI / 180;
             b.middleY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5 + FLOCK_MIDDLE_UP + k.boxElevation;
             b.middleZ = BOUNDARY_NEAR_Z - k.boxDistance - b.depth * 0.5;
@@ -4083,11 +4089,14 @@
             const b = flightBox, u = velocityUniforms;
             u["boundsData"].value.set(b.halfNear, b.hingeY - b.heightNear * 0.5, b.hingeY + b.heightNear * 0.5, b.hingeZ);
             u["boundsZMax"].value = b.hingeZ + BOX_FRONT;
-            u["boundsFar"].value.set(b.halfFar / b.halfNear, b.heightFar / b.heightNear, b.back);
+            u["boundsFar"].value.set(b.halfFar / b.halfNear, b.heightFar / b.heightNear, b.back, b.gather);
             u["boundsTiltAngle"].value = b.tilt;
         }
-        // The middle of the box in the flock's space, where the containment draws the flock.
-        function boxCentre() { return { y: flightBox.middleY, z: flightBox.middleZ }; }
+        // The place in the flock's space that the containment draws the flock to.
+        function boxCentre() {
+            const b = flightBox;
+            return { y: b.hingeY - b.gather * Math.sin(b.tilt), z: b.hingeZ + b.gather * Math.cos(b.tilt) };
+        }
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
         // BOUNDARY_HEIGHT is the total height of the box.
@@ -4610,10 +4619,10 @@
             const b = flightBox;
             const halfX = Math.max(b.halfNear, b.halfFar / 1.2);
             const height = Math.max(b.heightNear, b.heightFar);
-            const front = b.hingeZ + BOX_FRONT, depth = b.depth * BOX_FRONT / 910;
+            const front = b.hingeZ + BOX_FRONT, depth = BOX_FRONT + b.depth - 910;
             const padX = halfX * 0.6 + 200;
             const padY = height * 1.5 + 200;
-            const padZ = depth * 1.5 + 200;
+            const padZ = 1250; // the same for any depth: a wider grid is a coarser one
             const minX = -halfX - padX;
             const minY = b.hingeY - height * 0.5 - padY;
             const minZ = front - depth - padZ;
@@ -7329,6 +7338,10 @@ ${SOLID_GLSL}
                 'From the near side back. 1,000 is about 70 m in the scene.'],
             ['boxDistance', 'Flight box', 'Distance', '', -500, 1500, 10, BOUNDARY_DISTANCE, null,
                 'How much farther away than as built. 1,000 is about 70 m.'],
+            ['boxGather', 'Flight box', 'Where the birds gather', '', 0, 1, 0.01, BOUNDARY_GATHER, null,
+                'Along the depth: 0 is the near side, 1 the far side. This sets how close the flock flies.'],
+            ['boxFree', 'Flight box', 'Free flight around it', '', 0, 0.95, 0.05, BOUNDARY_SOFT_START_Z, null,
+                'How far in front of and behind that place the birds fly before they are drawn back, in halves of the depth.'],
             ['boxElevation', 'Flight box', 'Elevation', '', -200, 600, 5, BOUNDARY_ELEVATION, null,
                 'How much higher than as built. 100 is about 7 m.'],
             ['boxTilt', 'Flight box', 'Tilt', '°', -60, 60, 0.5, BOUNDARY_TILT_ANGLE, null,
@@ -7360,6 +7373,7 @@ ${SOLID_GLSL}
             }
             const k = birdKnobs.box;
             velocityUniforms["uBoundarySoftWeight"].value.set(BOUNDARY_SOFT_WEIGHT_X * k, BOUNDARY_SOFT_WEIGHT_Y * k, BOUNDARY_SOFT_WEIGHT_Z * k);
+            velocityUniforms["uBoundarySoftStart"].value.z = birdKnobs.boxFree;
         }
         // The rest is read every frame by updateDynamicParameters and every step by the flight.
         function setBirdKnob(id, value) {
@@ -7570,7 +7584,7 @@ ${SOLID_GLSL}
             uniform vec3 tilt;
             uniform vec4 boundsData; // x: boundsX (at the front wall), y, z: the front wall's floor and top, level with the hinge, w: the hinge (see flightBox)
             uniform float boundsZMax;
-            uniform vec3 boundsFar;  // the back wall: x, y: its width and height against the front wall's, z: where it is, from the hinge
+            uniform vec4 boundsFar;  // the back wall: x, y: its width and height against the front wall's, z: where it is, from the hinge; w: where the flock gathers, from the hinge
             uniform float boundsTiltAngle;
             uniform vec3 targetA;
             uniform vec3 targetB;
@@ -8271,7 +8285,9 @@ ${updateNearestCode}
                     float softHalfX = max(boxHalfX, 0.001);
                     float softCenterY = (boundsData.y + boundsData.z) * 0.5;
                     float softHalfY = max((boxTop - boxFloor) * 0.5, 0.001);
-                    float softCenterZ = (boxFront + boundsFar.z) * 0.5;
+                    // Along the depth the flock has its own place to gather (see BOUNDARY_GATHER),
+                    // drawn to it alike from in front and from behind.
+                    float softCenterZ = boundsFar.w;
                     float softHalfZ = max((boxFront - boundsFar.z) * 0.5, 0.001);
 
                     vec3 nrm = vec3(
@@ -8316,7 +8332,7 @@ ${updateNearestCode}
 
                 if (uBoundariesOn > 0.5 && distOutside > 0.0001) {
                     // Calculate center of the bounding box in local space
-                    vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, (boxFront + boundsFar.z) * 0.5);
+                    vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, boundsFar.w);
                     
                     // Direction toward the center in local space
                     vec3 dirToCenterLocal = centerLocal - boxLocalPos;
@@ -10476,7 +10492,7 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["tilt"] = { value: new THREE.Vector3() };
             velocityUniforms["boundsData"] = { value: new THREE.Vector4() };
             velocityUniforms["boundsZMax"] = { value: 0 };
-            velocityUniforms["boundsFar"] = { value: new THREE.Vector3() };
+            velocityUniforms["boundsFar"] = { value: new THREE.Vector4() };
             velocityUniforms["boundsTiltAngle"] = { value: 0 };
             pushFlightBox();
             velocityUniforms["targetA"] = { value: new THREE.Vector3() };
