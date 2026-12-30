@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-30
+
+### Changed
+
+- In a short, wide window, such as a phone held sideways, the flock flies about a fifth closer and has half as many
+  birds again. Birds are drawn in proportion to the window's height, so there they were often barely visible. It is
+  the same on every quality and in every scene. Upright phones and computer screens are unchanged, and so is what
+  the calibration measures: if the frame rate drops, birds are taken away again as ever.
+
 ## [0.83.0] - 2026-12-30
 
 ### Changed
@@ -1183,6 +1192,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145
 [0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143
 [0.82.2]: https://github.com/elammertsma/Starlings-Art/pull/144
 [0.82.1]: https://github.com/elammertsma/Starlings-Art/pull/141
