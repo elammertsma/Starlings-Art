@@ -81,7 +81,7 @@ for (let k = 0; ; k++) {
 }
 
 // The box as the page has it for this screen. The back wall's place and widening are constants
-// of the page (BOUNDARY_BACK_EXTRA, BOUNDARY_BACK_WIDEN); a page from before them has neither.
+// of the page (flightBox); a page from before them has neither.
 const box = await page.evaluate(() => {
   const D = window.starlingsDebug, u = D.velocityUniforms, b = u.boundsData.value;
   const shape = D.flockBox || null;

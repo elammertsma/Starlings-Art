@@ -220,13 +220,19 @@ export function createPanel(root, params, opts = {}) {
       rows.get(d.id)();
       return el('div', { class: 'kd-row kd-row-color' }, [label, swatch, sliders]);
     }
-    const input = el('input', { type: 'range', id, class: 'kd-range', min: d.min, max: d.max, step: d.step ?? 0.01 });
+    const bent = d.curve || 0;
+    const input = el('input', { type: 'range', id, class: 'kd-range', ...(bent ? { min: 0, max: 1, step: 0.002 } : { min: d.min, max: d.max, step: d.step ?? 0.01 }) });
     const out = el('output', { class: 'kd-value', for: id });
-    input.addEventListener('input', () => params.set(d.id, parseFloat(input.value)));
+    const step = d.step ?? 0.01;
+    input.addEventListener('input', () => {
+      const at = parseFloat(input.value);
+      params.set(d.id, bent ? Math.round((d.min + (d.max - d.min) * at ** bent) / step) * step : at);
+    });
     rows.set(d.id, () => {
       const v = params.get(d.id);
-      input.value = v;
-      out.textContent = fmt(v, d.step ?? 0.01) + (d.unit ? ` ${d.unit}` : '');
+      // (While it is dragged a bent slider stays under the finger: its value is rounded to a step.)
+      if (!bent || document.activeElement !== input) input.value = bent ? ((v - d.min) / (d.max - d.min)) ** (1 / bent) : v;
+      out.textContent = d.show ? d.show(v) : fmt(v, step) + (d.unit ? ` ${d.unit}` : '');
     });
     rows.get(d.id)();
     return el('div', { class: 'kd-row kd-row-range' }, [label, input, out]);

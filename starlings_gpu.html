@@ -1622,7 +1622,7 @@
         // fly the same in every scene: nothing here reaches the flight shaders. What every scene
         // shares stays out of this table - the horizon (every photo must put it ~0.8125 of the way
         // down, as both do; see updateBoundaries), the camera and the flight box, which are all
-        // aligned to it, SUN_BRIGHTNESS (also compiled into the flight shader) and SUN_POSITION.
+        // aligned to it, SUN_BRIGHTNESS (also compiled into the flight shader) and the flock's camera.
         // The settings list the scenes in this table's order. The <head> script chooses the scene a
         // load opens on (DEFAULT_SCENE when nothing names one); picking another switches it on the
         // running page (see switchScene). Only the blur is compiled into a shader - the rest reach
@@ -1649,6 +1649,12 @@
         //                with none, whose composite then skips the mask and its photo read.
         //   light      : the birds' light, as 0-1 rgb: sun (times SUN_BRIGHTNESS), ambient (times
         //                2), glow (the bloom looking into the sun); fog, its colour and density.
+        //   space      : where the photo was taken from, for the birds over it: the camera's height
+        //                (m), tilt up and lens (vertical field of view of the whole photo), in
+        //                degrees; sun, its degrees left of the middle of the picture and above the
+        //                horizon; haze, per meter at the ground, and the height (m) it thins out
+        //                over. The numbers the 3D scene ships with (its config.js), so the
+        //                birds have one place, light and haze on every quality (see placeFlock).
         //   scene3d    : optional. The same view as a real 3D scene, drawn in place of the photo
         //                on the tiers that name a level for it (QUALITY_MODES scene3d; see "The 3D
         //                backdrop"): its script, the global that script defines, and the folder
@@ -1662,6 +1668,7 @@
                 water: { width: 2500, length: 400, x: 0, y: -47, z: 0, rotation: 0, tilt: 19.6, opacity: 0.86 },
                 reflection: { blurH: 2, blurV: 24, yellow: [0, 0.49], lum: [0, 0.505] },
                 skyMask: { lo: 0.12, hi: 0.2, cool: 1.5 },
+                space: { eye: 2.6, pitch: 13.73, fov: 42.69, sun: [3.12, -2.5], haze: 0.0004752, hazeHeight: 40 },
                 scene3d: { script: 'scene3d/kinderdijk3d.js', global: 'KinderdijkScene', textures: 'scene3d/kinderdijk/' },
                 light: { sun: [0.922, 0.478, 0.357], ambient: [0.29, 0.16, 0.29], glow: [1, 0.639, 0.302],
                          fog: 0xeb7a5b, fogDensity: 0.0012 },
@@ -1682,6 +1689,7 @@
                 water: { width: 2510, length: 855, x: 0, y: -300, z: 0, rotation: 0, tilt: 43.3, opacity: 0.7 },
                 reflection: { blurH: 2, blurV: 30, yellow: [0.15, 0.55], lum: [0.34, 1] },
                 skyMask: null,
+                space: { eye: 0.35, pitch: 13.92, fov: 42.69, sun: [0.87, -2.65], haze: 0.000072, hazeHeight: 40 },
                 // The flat as a 3D scene (scene3d/waddenzee/). It has no textures to fetch: its
                 // pictures of sand and water are drawn when it is built.
                 scene3d: { script: 'scene3d/waddenzee3d.js', global: 'WaddenzeeScene', textures: 'scene3d/waddenzee/' },
@@ -1749,7 +1757,9 @@
             base: null,         // its picture as scene light, of the frame being drawn (the scene's own texture)
             merge: null,        // the scene's light with the flock drawn in it (half floats)
             outW: 0, outH: 0,   // the finished picture's size as last asked for: the canvas's
-            sunPos: new THREE.Vector3(),    // the scene's sun, in the flock's space (uLightPos)
+            mirror: null,       // the flock as the water sees it (see drawFlockMirror)
+            sky: null,          // the scene's picture, small, for the birds' plumage to reflect (see drawFlockSky)
+            hazeColor: null,    // the colour its haze fades things to, over the picture (see drawHazeColor)
             slaved: false,      // the page's camera is following the scene's (it was moved)
             panel: null,        // its own settings panel (?debug), once it has been opened
         };
@@ -1760,7 +1770,7 @@
         // distraction's whereabouts), and the cameras that look at them. Over a photo the stage
         // is a tree of its own, and its space is the flock's. With the 3D backdrop on it is a
         // node of the 3D scene's own tree (api.adopt), placed in that scene's world by
-        // followScene3dCamera: every bird then has a place in the scene, in meters, and the
+        // followSceneCamera: every bird then has a place in the scene, in meters, and the
         // cameras' world matrices are the scene's.
         // The stage is marked invisible, which is what keeps the scene's own cameras (its view,
         // its mirror image, its stored still parts, its shadows) from drawing it: the flock's
@@ -1791,7 +1801,7 @@
         // parents: left out, the flock would be seen from the scene's world and drawn as if in
         // its own. So while the stage is in the scene's tree these cameras take the plain
         // inverse of their world matrix, which is also what a camera that follows the scene's
-        // (followScene3dCamera: its matrix is not a plain turn and shift) needs. Over a photo
+        // (followSceneCamera: its matrix is not a plain turn and shift) needs. Over a photo
         // they are three's own cameras, to the bit.
         function stageCamera(cam) {
             const world = cam.updateMatrixWorld, up = cam.updateWorldMatrix;
@@ -1819,11 +1829,20 @@
         //   uS3       x: 1 while it is on; y: meters of the scene to a unit of the flock's space;
         //             z, w: the scene camera's near and far, in meters
         //   uS3Size   xy: 1 / the bird layer's size in pixels; zw: one texel of the depth
+        //   uHaze     the scene's haze for the birds in it (see hazeFlockByScene): x: its density
+        //             at the water, per meter, or below 0 for the page's own fog; y: the camera's
+        //             height in meters; z: 1 / the height over which it thins out
+        //   uHazeUp, uHazeSize  a view-space vector's rise, and its length on each axis, in meters
+        //   tHaze     what the haze fades things to, over the picture (see drawHazeColor)
         const scene3dUniforms = {
             tS3Depth: { value: null },
             tS3Open: { value: null },
             uS3: { value: new THREE.Vector4(0, 1, 0.25, 12000) },
             uS3Size: { value: new THREE.Vector4(1, 1, 0, 0) },
+            uHaze: { value: new THREE.Vector3(-1, 0, 0) },
+            uHazeUp: { value: new THREE.Vector3(0, 1, 0) },
+            uHazeSize: { value: new THREE.Vector3(1, 1, 1) },
+            tHaze: { value: null },
         };
         // A fragment is s3Visible() of itself: all of it where it is nearer than everything
         // the scene has at that pixel and around it, else the pixel's open share - which is the
@@ -1895,16 +1914,20 @@
         function scene3dDepthTested(fragmentShader) {
             const found = fragmentShader.match(/void\s+main\s*\(\s*\)/g);
             if (!found || found.length !== 1) return fragmentShader;
+            fragmentShader = fragmentShader.replace(/uniform vec4 uS3Size;/, '');    // SCENE3D_DEPTH_GLSL has it
             return fragmentShader.replace(/void\s+main\s*\(\s*\)/, SCENE3D_DEPTH_GLSL + '\nvoid s3Main()') +
                 '\nvoid main() { s3Main(); gl_FragColor.a *= s3Visible(); }\n';
         }
 
         // A clone of the bird material that draws somewhere else than into the scene (the zoom
-        // panel, the selection's white marker): never depth tested, whenever it was cloned.
+        // panel, the selection's white marker): never depth tested and never in the scene's haze,
+        // whenever it was cloned.
         function scene3dUntested(birdMaterial) {
             birdMaterial.uniforms.uS3 = { value: new THREE.Vector4(0, 1, 0.25, 12000) };
             birdMaterial.uniforms.tS3Depth = { value: null };
             birdMaterial.uniforms.tS3Open = { value: null };
+            birdMaterial.uniforms.uHaze = { value: new THREE.Vector3(-1, 0, 0) };
+            birdMaterial.uniforms.tHaze = { value: null };
         }
 
         // The scene's light and masks reach the shaders as these uniforms, not as literals, so
@@ -1916,6 +1939,12 @@
             uSceneSun: { value: new THREE.Vector3() },
             uSceneAmbient: { value: new THREE.Vector3() },
             uSceneGlow: { value: new THREE.Vector3() },
+            // How many times farther from the flock the camera stands than the page's own, whose
+            // distances the haze and the plumage's fades were tuned at (see aimFlockCamera).
+            uLensReach: { value: 1.0 },
+            // How many times longer the camera's lens is than the page's own: the birds' glow
+            // around the sun was tuned by its spread on the screen.
+            uLensRatio: { value: 1.0 },
             uReflMask: { value: new THREE.Vector4() },
             uSkyMask: { value: new THREE.Vector3() },
             uSkyMaskOn: { value: 0.0 },
@@ -2892,7 +2921,7 @@
         // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
         // it has no inner deadzone - a bird should match the heading of its closest neighbors most
         // of all - so it is full strength out to half the radius and tapers to zero at the radius.
-        const ALIGNMENT_WINGSPANS = 20.0; // 30.0 / Test 4.0-40.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 40.0; // 20.0 / Test 4.0-40.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -3006,8 +3035,8 @@
         // alone (the contact override still fires from the separation weights). 0.0 = off.
         const PAIR_FORCE_WEIGHT = 1.5;        // 1.0 / Test 0.4-2.0.
         const PAIR_FORCE_EQ_WINGSPANS = 2.2;  // 3.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 10.0;     // 10.0 / Repulsion at contact, relative to the far pull of 1.
-        const PAIR_FORCE_ATTRACT_RAMP = 20.0;  // 20.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
+        const PAIR_FORCE_CORE_GAIN = 1.0;      // 10.0 / Repulsion at contact, relative to the far pull of 1.
+        const PAIR_FORCE_ATTRACT_RAMP = 30.0;  // 20.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
 
 
@@ -3022,7 +3051,7 @@
         // the outer radii are compensated.
         const NEIGHBOR_RADIUS_ABSOLUTE = 1.0; // 1.0 / Test 0.0-1.0.
 
-        const NEIGHBOR_FALLOFF_POWER = 0.8; // 2.0 / Sharpness: w = 0.5 at the mean neighbor distance. Test 2.0-6.0; higher = only the very closest matter.
+        const NEIGHBOR_FALLOFF_POWER = 0.0; // 0.8 / Sharpness: w = 0.5 at the mean neighbor distance. 0 = every tracked neighbor counts alike. Test 2.0-6.0; higher = only the very closest matter.
 
 
 
@@ -3180,7 +3209,7 @@
         // steers proportionally more gently, so a bird with one distant neighbor does not haul on
         // the controls as hard as one packed among seven. In units of neighbors, so it is
         // independent of what the three weights are set to.
-        const NEIGHBOR_URGENCY_REFERENCE = 3.0; // 1.0 / 2.5. Test 1.0-5.0. Lower = more decisive when isolated.
+        const NEIGHBOR_URGENCY_REFERENCE = 5.0; // 3.0 / 2.5. Test 1.0-5.0. Lower = more decisive when isolated.
         // Inside the wing-tip radius, separation stops being one voice among three and becomes the
         // only one. A collision is not a preference to be averaged against the others: however the
         // ratios are set, a bird about to hit another should be doing exactly one thing. Without
@@ -4004,24 +4033,69 @@
         const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // 4.0 / depth centering strength.
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.6;   // 0.6. vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.3;   // 0.3. depth free-zone fraction.
-        const BOUNDARY_Z_MIN = -550; // -550 / The hinge the box tilts about, and its far end before BACK_EXTRA
-        const BOUNDARY_Z_MAX = 150; // -100 / Closest
-        // More room at the back than at the front. The camera sees more the further away it looks,
-        // and birds near the front leave the screen soonest, so the box goes on behind the hinge
-        // and widens toward its back wall. The front wall, the hinge and the tilt stay as they
-        // are: moving BOUNDARY_Z_MIN instead would swing the front wall up or down. How much of
-        // the flock is on screen for a given shape: tools/flock-metrics/room.mjs.
-        const BOUNDARY_BACK_EXTRA = 0.3; // 0.3. Room behind the hinge, as a share of the depth in front of it. 0 = none.
-        const BOUNDARY_BACK_WIDEN = 1.2; // 1.2. The back wall's width against the front wall's. 1 = straight sides; at 1.3 the flock spreads about as fast as the view does.
-        // The back wall along the box's own depth axis: the hinge is 0, so it is behind that.
-        const BOUNDARY_BACK = -(BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * BOUNDARY_BACK_EXTRA;
-        // The middle of the box in the flock's space, where the containment draws the flock.
+        const BOUNDARY_SOFT_START_Z = 0.3;   // 0.3. depth free-zone fraction, of half the depth, either side of where the flock gathers (a slider, see BIRD_KNOBS).
+        // The box: a front wall near the viewer and a back wall far off, each of its own width and
+        // height, tilted about the box's own middle. Every one of these is a slider on the Birds tab
+        // (see BIRD_KNOBS). The widths and heights are times the size updateBoundaries fits to the
+        // screen, the lengths are units of the flock's space (1,000 are about 70 m of a 3D scene).
+        // More room at the back than at the front: the camera sees more the further away it
+        // looks, and birds near the front leave the screen soonest. How much of the flock is on
+        // screen for a given shape: tools/flock-metrics/room.mjs.
+        const BOUNDARY_NEAR_WIDTH = 1.0;  // 1.0. The front wall's width.
+        const BOUNDARY_FAR_WIDTH = 1.4;   // 1.4. The back wall's. As near = straight sides.
+        const BOUNDARY_NEAR_HEIGHT = 1.0; // 1.0. The front wall's height.
+        const BOUNDARY_FAR_HEIGHT = 1.0;  // 1.0. The back wall's.
+        const BOUNDARY_DEPTH = 2500;      // 2500. From the front wall to the back wall.
+        const BOUNDARY_DISTANCE = -500;   // -500. How much farther off the whole box stands than where it was first tuned; below 0 nearer.
+        const BOUNDARY_ELEVATION = 0;     // 0. How much higher.
+        const BOUNDARY_TILT_ANGLE = 0;    // 0. Degrees: above 0 the front is lower than the back.
+        // Where along its depth the flock is drawn to: 0 is the front wall, 1 the back wall. This,
+        // and not the front wall, is what sets how near the birds fly: they are drawn back to it
+        // from either side. At 0.5, the middle, a deeper box sends the flock farther off, however
+        // near its front comes.
+        const BOUNDARY_GATHER = 0.3;      // 0.3.
+        // Where it was tuned: the front wall's place along the view while the box is level, and
+        // the rise of the box's middle over that of its walls.
+        const BOUNDARY_NEAR_Z = 147.6;
+        // The point of the flock's space that the flock's camera is placed by (see
+        // aimFlockCamera): the middle of the box as it was tuned. Its height is over the middle
+        // of the screen's box. The sliders move the box and never the camera.
+        const FLOCK_MIDDLE_Z = -307.4;
+        const FLOCK_MIDDLE_UP = 34.1;
+        // The box as it stands, for the flight and all that follows it: made by updateFlightBox
+        // from the sliders and the screen's size. The flight shader measures from a hinge on the box's
+        // depth axis, BOX_FRONT behind the front wall.
+        const BOX_FRONT = 700;
+        const flightBox = { halfNear: 1, halfFar: 1, heightNear: 1, heightFar: 1, depth: 1, back: 0, gather: 0,
+                            hingeY: 0, hingeZ: 0, tilt: 0, middleY: 0, middleZ: 0 };
+        function updateFlightBox() {
+            const b = flightBox, k = birdKnobs;
+            b.halfNear = BOUNDARY_X * k.boxNearWidth;
+            b.halfFar = BOUNDARY_X * k.boxFarWidth;
+            b.heightNear = BOUNDARY_HEIGHT * k.boxNearHeight;
+            b.heightFar = BOUNDARY_HEIGHT * k.boxFarHeight;
+            b.depth = k.boxDepth;
+            b.back = BOX_FRONT - b.depth;       // the back wall, from the hinge
+            b.gather = BOX_FRONT - b.depth * k.boxGather; // where the flock is drawn to, from the hinge
+            b.tilt = k.boxTilt * Math.PI / 180;
+            b.middleY = BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5 + FLOCK_MIDDLE_UP + k.boxElevation;
+            b.middleZ = BOUNDARY_NEAR_Z - k.boxDistance - b.depth * 0.5;
+            const along = BOX_FRONT - b.depth * 0.5;
+            b.hingeY = b.middleY + along * Math.sin(b.tilt);
+            b.hingeZ = b.middleZ - along * Math.cos(b.tilt);
+        }
+        // The box as the flight shader reads it.
+        function pushFlightBox() {
+            const b = flightBox, u = velocityUniforms;
+            u["boundsData"].value.set(b.halfNear, b.hingeY - b.heightNear * 0.5, b.hingeY + b.heightNear * 0.5, b.hingeZ);
+            u["boundsZMax"].value = b.hingeZ + BOX_FRONT;
+            u["boundsFar"].value.set(b.halfFar / b.halfNear, b.heightFar / b.heightNear, b.back, b.gather);
+            u["boundsTiltAngle"].value = b.tilt;
+        }
+        // The place in the flock's space that the containment draws the flock to.
         function boxCentre() {
-            const localZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN + BOUNDARY_BACK) * 0.5;
-            const tilt = BOUNDARY_TILT_ANGLE * Math.PI / 180;
-            return { y: BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5 - localZ * Math.sin(tilt),
-                     z: BOUNDARY_Z_MIN + localZ * Math.cos(tilt) };
+            const b = flightBox;
+            return { y: b.hingeY - b.gather * Math.sin(b.tilt), z: b.hingeZ + b.gather * Math.cos(b.tilt) };
         }
         // Vertical boundaries
         // BOUNDARY_Y_OFFSET is the Y position of the bottom of the box.
@@ -4033,7 +4107,6 @@
         let BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
         const BOUNDARY_WIDTH_MULT = 1.4; // 1.2. X% of screen width (e.g., for mobile)
         const BOUNDARY_HEIGHT_CAP_MULT = 1.7; // 1.7. Cap width at X% of screen height (for ultra-wide screens)
-        const BOUNDARY_TILT_ANGLE = -8; // -10. Positive values tilt the bounding box down at the front (degrees)
 
         // -- Camera Configuration -- //
         // The camera is very carefully positioned to align with the horizon in the background photo. Don't change unless you have debug wireframes on.
@@ -4041,6 +4114,23 @@
         const CAMERA_FOV = 90; // 90
         const CAMERA_Y = 10;
         const CAMERA_Z = 180;
+        const CAMERA_NEAR = 0.1;
+        const CAMERA_FAR = 1600; // Far enough for birds that overshoot the back wall, about 950 away along the view.
+        // That camera is what the flight, its box and the photo's water plane were tuned with, and
+        // no longer what the flock is drawn with. The flock has one camera of its own, the same on
+        // every quality and in every scene: the lens and tilt of the photos, as solved for the 3D
+        // scenes, standing back so that the flock keeps its place and size on the screen (see
+        // aimFlockCamera). A scene seen through another lens or tilt has the flock on the same
+        // pixels all the same: followSceneCamera sees to that.
+        const FLOCK_FOV = 42.69;    // 42.69 / degrees, of the whole height of a photo (see coverFov)
+        const FLOCK_PITCH = 13.73;  // 13.73 / degrees up
+        const FLOCK_CLOSER = 0.95;  // 0.95. The distance against the two lenses' ratio: lower is closer, with larger birds, more of them in front of Kinderdijk's near mill and more off screen.
+        const PHOTO_ASPECT = 2752 / 1536;
+        // A field of view for a window of this shape: a window wider than the photos cuts them at
+        // the top and bottom, and sees that much less.
+        function coverFov(fov, aspect) {
+            return aspect > PHOTO_ASPECT ? 2 * Math.atan(Math.tan(fov * Math.PI / 360) * PHOTO_ASPECT / aspect) * 180 / Math.PI : fov;
+        }
         
         
         
@@ -4205,7 +4295,9 @@
 
         // -- Sun -- //
         const SUN_BRIGHTNESS = 2.0; // 1.0 / Can go higher than 1.0
-        const SUN_POSITION = new THREE.Vector3(0.0, WATER_Y, -2500.0);
+        const SUN_DISTANCE = 2500.0;    // from the flock's camera, before it is stood back (uLensReach)
+        const sunPosition = new THREE.Vector3();    // in the flock's space: set from the scene every frame (lightFlockByScene)
+        const toSun = new THREE.Vector3(0, 0, -1);  // the direction to it
 
 
         // --- Spatial sort (Morton / Z-order) ---
@@ -4336,7 +4428,7 @@
         // large the responsive sizing makes the artwork, it grows UPWARD from just above
         // the windmill line into the sunset glow, and never sinks into the trees.
         const SECRET_BOTTOM_LIFT = 18.0;
-        const SECRET_Z_FRACTION = 0.5;     // depth anchor in the flight box: 0 = far wall, 1 = near wall (0.5 lands it at screen center)
+        const SECRET_Z = -203.4;        // its place along the view, in the flight box as it was tuned (lands it at screen center)
         const SECRET_FADE_SECONDS = 1.6;   // fade in/out of both the artwork and its keep-out force
         const SECRET_INK = '#221c17';      // near-black warm ink, matching the birds against the sunset
 
@@ -4369,8 +4461,8 @@
             
             const aspect = width / height;
             const fovRad = (80 * Math.PI) / 180;
-            // Use a distance that represents the middle of the flock's Z range (approx 370 units from camera)
-            const avgDist = 180 - (BOUNDARY_Z_MIN + BOUNDARY_Z_MAX) / 2; // 180 - (BOUNDARY_Z_MIN etc.)
+            // The width is fitted at the middle of the box as it once was, 380 units from the wide camera
+            const avgDist = 380;
             const visibleHeight = 2 * avgDist * Math.tan(fovRad / 2);
             const visibleWidth = visibleHeight * aspect;
             
@@ -4389,6 +4481,8 @@
             currentVarYoffset = (2752 / 1536) >= (width / height) ? 0 : (((2752 / 1536) - (width / height)) / (width / height) * 230);
             BOUNDARY_Y_OFFSET = BASE_BOUNDARY_Y_MIN + currentVarYoffset * 0.5;
             
+            updateFlightBox();
+
             WATER_Y = SCENE.water.y + currentVarYoffset * 1.0;
 
             if (waterReflector) {
@@ -4425,17 +4519,11 @@
             }
 
             if (DEBUG_BOUNDARIES && window.boundaryHelper) {
-                const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
-                // BOUNDARY_X is the half-width in the shader. 
-                // The debug box scale should be BOUNDARY_X * 2 to match the shader's [-BOUNDARY_X, BOUNDARY_X] range.
-                // DO NOT CHANGE THIS
-                window.boundaryLine.scale.set(BOUNDARY_X, BOUNDARY_HEIGHT * 2, depth * 2);
-                
-                // Hinge at BOUNDARY_Z_MIN, Y is centered at BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2
-                window.boundaryHelper.position.set(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2, BOUNDARY_Z_MIN);
-                // Move the box forward by half depth so its rear face is at the hinge
-                window.boundaryLine.position.set(0, 0, depth / 2);
-                window.boundaryHelper.rotation.x = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+                const b = flightBox;
+                window.boundaryLine.scale.set(b.halfNear, b.heightNear * 2, b.depth * 2);
+                window.boundaryHelper.position.set(0, b.middleY, b.middleZ);
+                window.boundaryLine.position.set(0, 0, 0);
+                window.boundaryHelper.rotation.x = b.tilt;
             }
         }
 
@@ -4528,12 +4616,16 @@
         // would otherwise all collapse into the same edge cell and sort as if co-located.
         function updateSortBounds() {
             if (!sortMaterial) return;
-            const padX = BOUNDARY_X * 0.6 + 200;
-            const padY = BOUNDARY_HEIGHT * 1.5 + 200;
-            const padZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) * 1.5 + 200;
-            const minX = -BOUNDARY_X - padX;
-            const minY = BOUNDARY_Y_OFFSET - padY;
-            const minZ = BOUNDARY_Z_MIN - padZ;
+            const b = flightBox;
+            const halfX = Math.max(b.halfNear, b.halfFar / 1.2);
+            const height = Math.max(b.heightNear, b.heightFar);
+            const front = b.hingeZ + BOX_FRONT, depth = BOX_FRONT + b.depth - 910;
+            const padX = halfX * 0.6 + 200;
+            const padY = height * 1.5 + 200;
+            const padZ = 1250; // the same for any depth: a wider grid is a coarser one
+            const minX = -halfX - padX;
+            const minY = b.hingeY - height * 0.5 - padY;
+            const minZ = front - depth - padZ;
             // Slow drift of the Morton grid origin, about one level-6 cell in amplitude over
             // ~20-40s periods. The bit-planes of the grid are where window blindness concentrates;
             // drifting the origin sweeps those planes through space so nothing can anchor on them -
@@ -4541,17 +4633,17 @@
             // transposition recomputes keys every pass, so it simply chases the moving target;
             // the per-frame movement is a tiny fraction of a cell.
             const tDrift = performance.now() * 0.001;
-            const dAx = (BOUNDARY_X + padX) * 2.0 / 64.0;
-            const dAy = (BOUNDARY_HEIGHT + padY * 2.0) / 64.0;
-            const dAz = ((BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) + padZ * 2.0) / 64.0;
+            const dAx = (halfX + padX) * 2.0 / 64.0;
+            const dAy = (height + padY * 2.0) / 64.0;
+            const dAz = (depth + padZ * 2.0) / 64.0;
             sortMaterial.uniforms.uBoxMin.value.set(
                 minX + dAx * Math.sin(tDrift * 0.23),
                 minY + dAy * Math.sin(tDrift * 0.31 + 2.1),
                 minZ + dAz * Math.sin(tDrift * 0.17 + 4.2));
             sortMaterial.uniforms.uBoxSize.value.set(
-                (BOUNDARY_X + padX) * 2.0,
-                BOUNDARY_HEIGHT + padY * 2.0,
-                (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) + padZ * 2.0
+                (halfX + padX) * 2.0,
+                height + padY * 2.0,
+                depth + padZ * 2.0
             );
         }
 
@@ -5315,7 +5407,7 @@
         // A clone of the bird material (clone() deep-copies its uniforms) pointed back at the
         // scene's light and fog, so the copy follows a scene switch and the tuning panel too.
         function shareSceneUniforms(birdMaterial) {
-            for (const name of ['uSceneSun', 'uSceneAmbient', 'uSceneGlow']) birdMaterial.uniforms[name] = sceneUniforms[name];
+            for (const name of ['uSceneSun', 'uSceneAmbient', 'uSceneGlow', 'uLensReach', 'uLensRatio']) birdMaterial.uniforms[name] = sceneUniforms[name];
             birdMaterial.uniforms.fogColor = material.uniforms.fogColor;
             birdMaterial.uniforms.fogDensity = material.uniforms.fogDensity;
         }
@@ -6303,13 +6395,13 @@
             const wy = 0.75 * Math.sin(tSec * (2.0 * Math.PI / TARGET_ORBIT_Y_PERIOD) + yPhase)
                      + 0.25 * Math.sin(tSec * (2.0 * Math.PI / (TARGET_ORBIT_Y_PERIOD * 0.61)) + yPhase * 1.9);
             const ly = halfY * TARGET_ORBIT_Y_AMPLITUDE * wy;
-            // Back to world space. The box hinges about its centre in Y and its far edge in Z, so
-            // Z is re-measured from BOUNDARY_Z_MIN before the tilt, matching the compute shader.
-            const zFromMin = lzFromCenter + halfZ + BOUNDARY_BACK;
+            // Back to world space. The box turns about its hinge (see flightBox), so
+            // Z is re-measured from there before the tilt, matching the compute shader.
+            const zFromMin = lzFromCenter + halfZ + flightBox.back;
             out.set(
                 lx,
                 centerY + ly * cTilt - zFromMin * sTilt,
-                ly * sTilt + zFromMin * cTilt + BOUNDARY_Z_MIN
+                ly * sTilt + zFromMin * cTilt + flightBox.hingeZ
             );
         }
 
@@ -6487,9 +6579,8 @@
                     side: THREE.DoubleSide
                 });
                 secretMesh = new THREE.Mesh(geo, mat);
-                // Billboarded to the camera's fixed pitch: screen-parallel, so the design
-                // shows no keystone distortion and matches the corridor's plane exactly.
-                secretMesh.rotation.x = -CAMERA_ANGLE * Math.PI / 180;
+                // Billboarded to the camera's pitch (updateSecretPlacement turns it): screen-parallel,
+                // so the design shows no keystone distortion and matches the corridor's plane exactly.
                 secretMesh.renderOrder = -1; // before the flock within the transparent pass
                 secretMesh.layers.set(1);
                 secretMesh.frustumCulled = false;
@@ -6520,28 +6611,26 @@
         // size moves materially the distance field is rebuilt, so the clearance stays in
         // true plane units at any size.
         // The camera's central view axis and the artwork plane's in-plane "up" (screen-up).
-        // The camera never moves, so these are constants; the artwork is billboarded onto
-        // the plane through its anchor perpendicular to this axis, which is what makes it
+        // They follow the camera's tilt, the page's own or the 3D backdrop's (aimFlockCamera
+        // places the artwork again when it changes); the artwork is billboarded onto the plane
+        // through its anchor perpendicular to this axis, which is what makes it
         // "a ray straight out of the screen": screen-parallel, no keystone distortion, and
         // uniform pixels-per-world-unit across the whole design.
-        const SECRET_VIEW_DIR = (() => {
-            const rx = -CAMERA_ANGLE * Math.PI / 180; // camera.rotation.x at init
-            return { y: Math.sin(rx), z: -Math.cos(rx) };
-        })();
+        const secretViewDir = { y: 0, z: -1 };
 
         function updateSecretPlacement() {
-            const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN;
-            const tiltAngle = BOUNDARY_TILT_ANGLE * Math.PI / 180;
-            const cT = Math.cos(tiltAngle);
-            const zFromMin = SECRET_Z_FRACTION * depth;
+            const pitch = camera ? camera.rotation.x : -CAMERA_ANGLE * Math.PI / 180;
+            secretViewDir.y = Math.sin(pitch);
+            secretViewDir.z = -Math.cos(pitch);
+            if (secretMesh) secretMesh.rotation.x = pitch;      // screen-parallel (see initSecretAssets)
             // Depth from the box (tilt applied at its vertical middle); the Y anchor is
             // bottom-anchored: the artwork's lowest edge floats SECRET_BOTTOM_LIFT above
             // the box bottom (which tracks the photo's horizon), so the design grows
             // upward into the sunset glow and never sinks into the trees. The plane is
             // tilted screen-parallel, so its bottom edge drop in world Y is worldH/2
             // scaled by the in-plane up's Y component.
-            const centerZ = zFromMin * cT + BOUNDARY_Z_MIN;
-            const upY = -SECRET_VIEW_DIR.z; // in-plane screen-up = (0, -dz, dy)
+            const centerZ = SECRET_Z;
+            const upY = -secretViewDir.z; // in-plane screen-up = (0, -dz, dy)
             const anchorY = () => BOUNDARY_Y_OFFSET + SECRET_BOTTOM_LIFT + secretWorldH * 0.5 * upY;
             secretCenter.set(0, anchorY(), centerZ);
 
@@ -6559,7 +6648,7 @@
                     if (ch <= cw) {
                         // Landscape: the artwork's HEIGHT is the fraction of the screen height.
                         // One unit along the plane's screen-up:
-                        projectFlock(_secretProj1.set(0, secretCenter.y + upY, secretCenter.z + SECRET_VIEW_DIR.y), camera);
+                        projectFlock(_secretProj1.set(0, secretCenter.y + upY, secretCenter.z + secretViewDir.y), camera);
                         const pxPerUnit = Math.abs(_secretProj1.y - _secretProj0.y) * 0.5 * ch;
                         if (pxPerUnit > 0.0001) secretWorldH = (SECRET_SCREEN_FRACTION * ch) / pxPerUnit;
                     } else {
@@ -6587,17 +6676,19 @@
         // from initComputeRenderer, whichever runs second (a context-loss re-init included).
         function secretRefreshUniforms() {
             const e = secretEllipseNorm;
-            const camDist = (secretCenter.y - CAMERA_Y) * SECRET_VIEW_DIR.y
-                          + (secretCenter.z - CAMERA_Z) * SECRET_VIEW_DIR.z;
+            const eyeY = camera ? camera.position.y : CAMERA_Y, eyeZ = camera ? camera.position.z : CAMERA_Z;
+            const camDist = (secretCenter.y - eyeY) * secretViewDir.y
+                          + (secretCenter.z - eyeZ) * secretViewDir.z;
             // The camera's own footprint in the plane frame (x lateral, y in-plane up):
             // the sight cone's apex, where the front sections converge.
-            const camOffY = (CAMERA_Y - secretCenter.y) * -SECRET_VIEW_DIR.z
-                          + (CAMERA_Z - secretCenter.z) * SECRET_VIEW_DIR.y;
+            const camOffY = (eyeY - secretCenter.y) * -secretViewDir.z
+                          + (eyeZ - secretCenter.z) * secretViewDir.y;
             [typeof velocityUniforms !== 'undefined' ? velocityUniforms : null,
              typeof positionUniforms !== 'undefined' ? positionUniforms : null].forEach((u) => {
                 if (!u || !u["uSecretCenter"]) return;
                 u["uSecretCenter"].value.copy(secretCenter);
                 u["uSecretCamDist"].value = Math.max(camDist, 50.0);
+                u["uSecretView"].value.set(secretViewDir.y, secretViewDir.z);
                 u["uSecretCamOff"].value.set(0 - secretCenter.x, camOffY);
                 if (e) {
                     u["uSecretEllC"].value.set(e.cx * secretWorldH, e.cy * secretWorldH);
@@ -6916,6 +7007,82 @@
             }
         `;
 
+        // --- Solid mills ---
+        // In a 3D scene the birds fly around its mills. The scene names them as simple shapes in
+        // meters (api.solids): a round tower with its cap, and the disc its sails sweep, which is
+        // solid as a whole, whether a blade is there or not: no starling flies between turning
+        // sails. Built like the floating artwork's keep-out (see the SECRET_* config): the
+        // velocity shader bends a bird's path along and around the shape as it comes near, and the
+        // position shader holds the last meter, so that no bird is ever inside. The distances are
+        // worked out in the scene's meters (uSolidSpace carries a place in the flock's space
+        // there). uSolids is 0 over a photo, and nothing of it runs.
+        const SOLID_MAX = 2;                // the mills the flock can reach: Kinderdijk's first two (the third is 400 m away)
+        const SOLID_CLEARANCE = 2.0;        // 2.0 / meters. The nearest a bird means to come.
+        const SOLID_FLOOR = 0.6;            // 0.6 / meters. The nearest it can: about its own wings and its neighbor's.
+        const SOLID_SOFTNESS = 11.0;        // 11 / meters over which paths bend. A bird covers it in 1.2 s, and turns in some 6 m.
+        const SOLID_DEFLECT = 0.75;         // 0.75. How much a bird that heads straight at it slides along instead of turning back.
+        const SOLID_AVOID_WEIGHT = 3.0;     // 3.0. The bending, against MAX_FORCE.
+        const SOLID_HARD_WEIGHT = 8.0;      // 8.0. Rising to this at the floor.
+        const SOLID_SAIL_HALF = 0.8;        // 0.8 / meters. Half the thickness of the sails' disc.
+        const SOLID_EVICT_STEP = 6.0;       // 6 / units a step. How fast a bird caught inside is moved out.
+        const SOLID_GLSL = `
+            uniform float uSolids;                      // how many there are, 0 to ${SOLID_MAX}
+            uniform mat4 uSolidSpace;                   // the flock's space to the scene's meters
+            uniform vec4 uSolidFoot[${SOLID_MAX}];      // xyz: the tower's foot, w: its radius there
+            uniform vec4 uSolidTower[${SOLID_MAX}];     // x: radius at the neck, y: height, cap and all
+            uniform vec4 uSolidHub[${SOLID_MAX}];       // xyz: the sails' hub, w: their radius
+            uniform vec4 uSolidAxis[${SOLID_MAX}];      // xyz: the axis they turn about
+            // Meters to the nearest mill, below 0 inside.
+            float solidDist(vec3 p) {
+                float d = 1e6;
+                for (int i = 0; i < ${SOLID_MAX}; i++) {
+                    if (float(i) >= uSolids) break;
+                    // The tower: a stack of balls that narrows upward.
+                    vec3 q = p - uSolidFoot[i].xyz;
+                    float top = uSolidTower[i].y - uSolidTower[i].x;
+                    float up = clamp(q.y, 0.0, top);
+                    d = min(d, length(vec3(q.x, q.y - up, q.z)) - mix(uSolidFoot[i].w, uSolidTower[i].x, up / top));
+                    // The sails' disc.
+                    q = p - uSolidHub[i].xyz;
+                    float along = dot(q, uSolidAxis[i].xyz);
+                    vec2 e = vec2(length(q - along * uSolidAxis[i].xyz) - uSolidHub[i].w, abs(along) - ${SOLID_SAIL_HALF.toFixed(2)});
+                    d = min(d, length(max(e, 0.0)) + min(max(e.x, e.y), 0.0));
+                }
+                return d;
+            }
+            // The way out, in the flock's space.
+            vec3 solidOut(vec3 p) {
+                vec2 h = vec2(0.15, 0.0);
+                vec3 g = vec3(solidDist(p + h.xyy) - solidDist(p - h.xyy),
+                              solidDist(p + h.yxy) - solidDist(p - h.yxy),
+                              solidDist(p + h.yyx) - solidDist(p - h.yyx));
+                g = g * mat3(uSolidSpace);
+                float l = length(g);
+                return l > 1e-9 ? g / l : vec3(0.0, 1.0, 0.0);
+            }
+        `;
+        function addSolidUniforms(u) {
+            const four = () => ({ value: Array.from({ length: SOLID_MAX }, () => new THREE.Vector4(0, 0, 1, 1)) });
+            u.uSolids = { value: 0 };
+            u.uSolidSpace = { value: new THREE.Matrix4() };
+            for (const name of ['uSolidFoot', 'uSolidTower', 'uSolidHub', 'uSolidAxis']) u[name] = four();
+        }
+        // solids: the scene's (api.solids), nearest first, or null for none.
+        function placeSolids(solids) {
+            for (const u of [velocityUniforms, positionUniforms]) {
+                if (!u || !u.uSolids) continue;
+                const n = u.uSolids.value = solids ? Math.min(SOLID_MAX, solids.length) : 0;
+                if (n) u.uSolidSpace.value.copy(_flockPlace);
+                for (let i = 0; i < n; i++) {
+                    const m = solids[i];
+                    u.uSolidFoot.value[i].set(...m.foot, m.base);
+                    u.uSolidTower.value[i].set(m.neck, m.top + m.cap, 0, 0);
+                    u.uSolidHub.value[i].set(...m.hub, m.sails);
+                    u.uSolidAxis.value[i].set(...m.axis, 0);
+                }
+            }
+        }
+
         const fragmentShaderPosition = `
             uniform float time;
             uniform float activeBoids;
@@ -6934,8 +7101,9 @@
             #define SECRET_EVICT_STEP ${SECRET_EVICT_STEP.toFixed(2)}
             #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
-            #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
-            #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
+            uniform vec2 uSecretView;     // the camera's central view axis (y, z), see secretViewDir
+            #define SECRET_VIEW_DY uSecretView.x
+            #define SECRET_VIEW_DZ uSecretView.y
             uniform float uSecretActive;
             uniform vec3 uSecretCenter;
             uniform vec2 uSecretEllC;     // fitted ellipse center in the plane, plane units
@@ -6992,6 +7160,7 @@
 
 ${ID_HASH_GLSL}
 ${DONOR_UV_GLSL}
+${SOLID_GLSL}
 
             // How far a parked bird sits from its donor. Roughly a comfortable neighbor spacing:
             // close enough to be inside the flock on thaw, far enough not to arrive as a collision.
@@ -7083,6 +7252,17 @@ ${DONOR_UV_GLSL}
                     }
                 }
 
+                // The scene's mills (see SOLID_*): a bird that ends the step too near one is moved
+                // out to the floor, and slides on.
+                if (uSolids > 0.5) {
+                    vec3 inScene = (uSolidSpace * vec4(pos, 1.0)).xyz;
+                    float room = solidDist(inScene);
+                    if (room < ${SOLID_FLOOR.toFixed(2)}) {
+                        float unit = length(uSolidSpace[0].xyz);    // meters
+                        pos += solidOut(inScene) * min((${SOLID_FLOOR.toFixed(2)} - room) / unit, ${SOLID_EVICT_STEP.toFixed(1)} * uDelta);
+                    }
+                }
+
                 gl_FragColor = vec4(pos, spawnId);
             }
         `;
@@ -7147,7 +7327,36 @@ ${DONOR_UV_GLSL}
             ['leaders', 'What leads the flock', 'Birds breaking away at a time', '', 0, 3, 0.1, DISTRACT_MEAN_CONCURRENT, null],
             ['follow', 'What leads the flock', 'Pull of a breakaway bird', '', 0, 10, 0.1, DISTRACT_FOLLOW_WEIGHT, 'uFollowWeight'],
             ['box', 'What leads the flock', 'Pull back into the frame', 'x', 0, 3, 0.05, 1, null],
+            // The box (see flightBox). Its wireframe is a switch here too.
+            ['boxShow', 'Flight box', 'Show the box', '', null, null, null, false, null],
+            ['boxNearWidth', 'Flight box', 'Near width', 'x', 0.1, 2, 0.05, BOUNDARY_NEAR_WIDTH, null,
+                'Times the width fitted to the screen, which is a good deal wider than it.'],
+            ['boxFarWidth', 'Flight box', 'Far width', 'x', 0.1, 3, 0.05, BOUNDARY_FAR_WIDTH, null],
+            ['boxNearHeight', 'Flight box', 'Near height', 'x', 0.1, 4, 0.05, BOUNDARY_NEAR_HEIGHT, null],
+            ['boxFarHeight', 'Flight box', 'Far height', 'x', 0.1, 4, 0.05, BOUNDARY_FAR_HEIGHT, null],
+            ['boxDepth', 'Flight box', 'Depth', '', 100, 2500, 10, BOUNDARY_DEPTH, null,
+                'From the near side back. 1,000 is about 70 m in the scene.'],
+            ['boxDistance', 'Flight box', 'Distance', '', -500, 1500, 10, BOUNDARY_DISTANCE, null,
+                'How much farther away than as built. 1,000 is about 70 m.'],
+            ['boxGather', 'Flight box', 'Where the birds gather', '', 0, 1, 0.01, BOUNDARY_GATHER, null,
+                'Along the depth: 0 is the near side, 1 the far side. This sets how close the flock flies.'],
+            ['boxFree', 'Flight box', 'Free flight around it', '', 0, 0.95, 0.05, BOUNDARY_SOFT_START_Z, null,
+                'How far in front of and behind that place the birds fly before they are drawn back, in halves of the depth.'],
+            ['boxElevation', 'Flight box', 'Elevation', '', -200, 600, 5, BOUNDARY_ELEVATION, null,
+                'How much higher than as built. 100 is about 7 m.'],
+            ['boxTilt', 'Flight box', 'Tilt', '°', -60, 60, 0.5, BOUNDARY_TILT_ANGLE, null,
+                'About the middle of the box. Below 0 the near side is the higher one.'],
             ['predator', 'What leads the flock', 'Push from a touch', '', 0, 40, 0.5, PREDATOR_WEIGHT, 'uPredatorWeight'],
+            // Not of the flight: a switch (no min, max or step), to compare the two lenses on one flock.
+            ['lens', 'Lens', 'Same lens as the scene', '', null, null, null, true, null,
+                'Off: the old wide lens, which makes the flock 2.5 times too deep among the mills.'],
+            // Two more of the kind: what the birds share with the scene, and what they had before.
+            ['haze', 'In the scene', 'Same haze as the mills', '', null, null, null, true, null,
+                'Off: the birds\' old fog of their own, about 30 times as thick.'],
+            ['mirror', 'In the scene', 'Water mirrors each bird where it is', '', null, null, null, true, null,
+                'Off: the old mirror image, the picture of the birds turned over, one frame late.'],
+            ['solid', 'In the scene', 'Fly around the mills', '', null, null, null, true, null,
+                'Off: birds fly through the mills and their sails.'],
         ];
         const birdKnobs = {};
         for (const row of BIRD_KNOBS) birdKnobs[row[0]] = row[7];
@@ -7164,11 +7373,14 @@ ${DONOR_UV_GLSL}
             }
             const k = birdKnobs.box;
             velocityUniforms["uBoundarySoftWeight"].value.set(BOUNDARY_SOFT_WEIGHT_X * k, BOUNDARY_SOFT_WEIGHT_Y * k, BOUNDARY_SOFT_WEIGHT_Z * k);
+            velocityUniforms["uBoundarySoftStart"].value.z = birdKnobs.boxFree;
         }
         // The rest is read every frame by updateDynamicParameters and every step by the flight.
         function setBirdKnob(id, value) {
             if (birdKnobs[id] === value) return;
             birdKnobs[id] = value;
+            if (id === 'boxShow') { setWireframe('box', value); refreshTunePanel(); return; }
+            if (id.startsWith('box')) updateFlightBox();
             birdShaderCheck = true;
             pushBirdKnobs();
         }
@@ -7176,6 +7388,7 @@ ${DONOR_UV_GLSL}
         function birdSettings() {
             return BIRD_KNOBS.map(([id, group, label, unit, min, max, step, shipped, , note]) => ({
                 id: 'birds.' + id, tab: 'Birds', group, label, unit, min, max, step, note,
+                type: typeof shipped === 'boolean' ? 'toggle' : 'range',
                 value: birdKnobs[id], default: shipped, onChange: (v) => setBirdKnob(id, v) }));
         }
 
@@ -7324,8 +7537,6 @@ ${DONOR_UV_GLSL}
             #define COHESION_PEAK_MAG 1.0
             #define BOUNDARY_WEIGHT ${BOUNDARY_WEIGHT.toFixed(4)}
             #define BOUNDARY_STRICTNESS ${BOUNDARY_STRICTNESS.toFixed(4)}
-            #define BOUNDARY_BACK ${glslFloat(BOUNDARY_BACK)}
-            #define BOUNDARY_BACK_WIDEN ${glslFloat(BOUNDARY_BACK_WIDEN)}
             #define TARGET_WEIGHT ${knobOr('uTargetWeight', TARGET_WEIGHT.toFixed(2))}
             #define DISTRACT_MAX ${DISTRACT_MAX}
             #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
@@ -7359,18 +7570,21 @@ ${DONOR_UV_GLSL}
             #define SECRET_DEFLECT ${SECRET_DEFLECT.toFixed(2)}
             #define SECRET_TIP_BEHIND ${SECRET_TIP_BEHIND.toFixed(2)}
             #define SECRET_TIP_ROUND ${SECRET_TIP_ROUND.toFixed(3)}
-            #define SECRET_VIEW_DY ${SECRET_VIEW_DIR.y.toFixed(5)}
-            #define SECRET_VIEW_DZ ${SECRET_VIEW_DIR.z.toFixed(5)}
+            uniform vec2 uSecretView;     // the camera's central view axis (y, z), see secretViewDir
+            #define SECRET_VIEW_DY uSecretView.x
+            #define SECRET_VIEW_DZ uSecretView.y
 
             uniform float time;
             uniform vec2 mousePos;
+            uniform float cameraY;
             uniform float cameraZ;
             uniform float tanFovHalf;
             uniform float aspect;
             uniform float uCameraAngle;
             uniform vec3 tilt;
-            uniform vec4 boundsData; // x: boundsX (at the front wall), y: boundsYMin, z: boundsYMax, w: boundsZMin (the hinge)
+            uniform vec4 boundsData; // x: boundsX (at the front wall), y, z: the front wall's floor and top, level with the hinge, w: the hinge (see flightBox)
             uniform float boundsZMax;
+            uniform vec4 boundsFar;  // the back wall: x, y: its width and height against the front wall's, z: where it is, from the hinge; w: where the flock gathers, from the hinge
             uniform float boundsTiltAngle;
             uniform vec3 targetA;
             uniform vec3 targetB;
@@ -7506,6 +7720,7 @@ ${DONOR_UV_GLSL}
 ${ID_HASH_GLSL}
 ${FLAP_DRIVE_GLSL}
 ${DONOR_UV_GLSL}
+${SOLID_GLSL}
 
             void main() {
                 float myIndex = floor(gl_FragCoord.y) * resolution.x + floor(gl_FragCoord.x);
@@ -7990,11 +8205,14 @@ ${updateNearestCode}
                 boxLocalPos.y = localY + hingeY;
                 boxLocalPos.z = localZ;
                 
-                // The box is wider at the back (BOUNDARY_BACK_WIDEN): its half-width at this bird's
-                // depth, held at the walls' own widths beyond them.
+                // The two walls have their own sizes (see flightBox): the box's half-width, floor
+                // and top at this bird's depth, held at the walls' own beyond them.
                 float boxFront = boundsZMax - boundsData.w;
-                float boxHalfX = boundsData.x * mix(BOUNDARY_BACK_WIDEN, 1.0,
-                    clamp((boxLocalPos.z - BOUNDARY_BACK) / (boxFront - BOUNDARY_BACK), 0.0, 1.0));
+                float boxNear = clamp((boxLocalPos.z - boundsFar.z) / (boxFront - boundsFar.z), 0.0, 1.0);
+                float boxHalfX = boundsData.x * mix(boundsFar.x, 1.0, boxNear);
+                float boxTaller = (boundsData.z - boundsData.y) * 0.5 * (boundsFar.y - 1.0) * (1.0 - boxNear);
+                float boxFloor = boundsData.y - boxTaller;
+                float boxTop = boundsData.z + boxTaller;
 
                 // Turbulence (Box-Aligned)
                 // We use a slightly different coordinate system for turbulence to ensure it's present at the top.
@@ -8066,9 +8284,11 @@ ${updateNearestCode}
                 if (uBoundariesOn > 0.5 && max(max(uBoundarySoftWeight.x, uBoundarySoftWeight.y), uBoundarySoftWeight.z) > 0.0001) {
                     float softHalfX = max(boxHalfX, 0.001);
                     float softCenterY = (boundsData.y + boundsData.z) * 0.5;
-                    float softHalfY = max((boundsData.z - boundsData.y) * 0.5, 0.001);
-                    float softCenterZ = (boxFront + BOUNDARY_BACK) * 0.5;
-                    float softHalfZ = max((boxFront - BOUNDARY_BACK) * 0.5, 0.001);
+                    float softHalfY = max((boxTop - boxFloor) * 0.5, 0.001);
+                    // Along the depth the flock has its own place to gather (see BOUNDARY_GATHER),
+                    // drawn to it alike from in front and from behind.
+                    float softCenterZ = boundsFar.w;
+                    float softHalfZ = max((boxFront - boundsFar.z) * 0.5, 0.001);
 
                     vec3 nrm = vec3(
                         boxLocalPos.x / softHalfX,
@@ -8106,13 +8326,13 @@ ${updateNearestCode}
                 // Boundaries
                 float distOutside = 0.0;
                 distOutside = max(distOutside, abs(boxLocalPos.x) - boxHalfX);
-                if (boxLocalPos.y < boundsData.y) distOutside = max(distOutside, boundsData.y - boxLocalPos.y);
-                if (boxLocalPos.y > boundsData.z) distOutside = max(distOutside, boxLocalPos.y - boundsData.z);
-                distOutside = max(distOutside, max(BOUNDARY_BACK - boxLocalPos.z, boxLocalPos.z - boxFront));
+                if (boxLocalPos.y < boxFloor) distOutside = max(distOutside, boxFloor - boxLocalPos.y);
+                if (boxLocalPos.y > boxTop) distOutside = max(distOutside, boxLocalPos.y - boxTop);
+                distOutside = max(distOutside, max(boundsFar.z - boxLocalPos.z, boxLocalPos.z - boxFront));
 
                 if (uBoundariesOn > 0.5 && distOutside > 0.0001) {
                     // Calculate center of the bounding box in local space
-                    vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, (boxFront + BOUNDARY_BACK) * 0.5);
+                    vec3 centerLocal = vec3(0.0, (boundsData.y + boundsData.z) * 0.5, boundsFar.w);
                     
                     // Direction toward the center in local space
                     vec3 dirToCenterLocal = centerLocal - boxLocalPos;
@@ -8149,7 +8369,7 @@ ${updateNearestCode}
                     float v_wz = my * tanFovHalf * sinA - cosA;
                     
                     float t = (pos.z - cameraZ) / v_wz;
-                    vec3 effectivePredator = vec3(t * v_wx, t * v_wy, pos.z);
+                    vec3 effectivePredator = vec3(t * v_wx, cameraY + t * v_wy, pos.z);
                     
                     vec3 pd = pos - effectivePredator;
                     float pdSq = dot(pd, pd);
@@ -8189,8 +8409,7 @@ ${updateNearestCode}
                 // uSecretActive is uniform, so the texture taps stay in uniform control flow.
                 if (uSecretActive > 0.001) {
                     // Local frame: x lateral, y in-plane up (screen-up), z depth along the
-                    // camera's central view axis, positive BEHIND the artwork. The camera
-                    // never moves, so the basis is baked. The keep-out is the analytic
+                    // camera's central view axis, positive BEHIND the artwork. The keep-out is the analytic
                     // rounded cone (see secretDist and the SECRET_* config).
                     vec3 sD = vec3(0.0, SECRET_VIEW_DY, SECRET_VIEW_DZ);   // central view axis
                     vec3 sU = vec3(0.0, -SECRET_VIEW_DZ, SECRET_VIEW_DY);  // in-plane screen-up
@@ -8245,6 +8464,33 @@ ${updateNearestCode}
                             acc += sForce;
                             accBehav += sForce; // dodging the artwork is deliberate - it may flare
                         }
+                    }
+                }
+
+                // Fly around the scene's mills (see SOLID_*): the artwork's three zones, in meters.
+                if (uSolids > 0.5) {
+                    vec3 inScene = (uSolidSpace * vec4(pos, 1.0)).xyz;
+                    float room = solidDist(inScene);
+                    const float SOLID_OUTER = ${(SOLID_CLEARANCE + SOLID_SOFTNESS).toFixed(2)};
+                    if (room < SOLID_OUTER) {
+                        vec3 outDir = solidOut(inScene);
+                        float spd = length(vel);
+                        vec3 vDir = spd > 0.0001 ? vel / spd : vec3(1.0, 0.0, 0.0);
+                        float approach = clamp(-dot(vDir, outDir), 0.0, 1.0);
+                        // Along the wall, the way the bird is already going; straight at it, over the
+                        // side it leans to by its own number.
+                        vec3 tang = vDir - outDir * dot(vDir, outDir);
+                        float tl = length(tang);
+                        tang = tl > 0.05 ? tang / tl : normalize(cross(outDir, vec3(0.0, idHash(spawnId, 21.0) > 0.5 ? 1.0 : -1.0, 0.001)));
+                        vec3 slide = normalize(mix(outDir, tang, ${SOLID_DEFLECT.toFixed(2)} * approach));
+                        float nigh = clamp((SOLID_OUTER - room) / ${SOLID_SOFTNESS.toFixed(2)}, 0.0, 1.0);
+                        // A bird that is leaving, or passing by, is let go.
+                        float push = nigh * nigh * (3.0 - 2.0 * nigh) * smoothstep(-0.1, 0.35, approach);
+                        float hard = clamp((${SOLID_CLEARANCE.toFixed(2)} - room) / ${(SOLID_CLEARANCE - SOLID_FLOOR).toFixed(2)}, 0.0, 1.0);
+                        vec3 dodge = steerToward(slide, vel, visHeading, MAX_FORCE) * (${SOLID_AVOID_WEIGHT.toFixed(2)} * push)
+                                   + steerToward(outDir, vel, visHeading, MAX_FORCE) * (${SOLID_HARD_WEIGHT.toFixed(2)} * hard * hard);
+                        acc += dodge;
+                        accBehav += dodge;
                     }
                 }
 
@@ -9568,6 +9814,13 @@ ${DEBUG_DISTRACT ? `
             uniform vec3 fogColor;
             uniform float fogDensity;
             uniform vec3 uSceneSun;     // the scene's light (see sceneUniforms)
+            uniform float uLensReach;   // the camera's distance against the page's own (see sceneUniforms)
+            uniform float uLensRatio;   // the camera's lens against the page's own
+            uniform vec3 uHaze;         // the 3D scene's haze, or x below 0 (see scene3dUniforms)
+            uniform vec3 uHazeUp;
+            uniform vec3 uHazeSize;
+            uniform sampler2D tHaze;
+            uniform vec4 uS3Size;
             uniform vec3 uSceneAmbient;
             uniform vec3 uSceneGlow;
             uniform sampler2D uEnvMap;
@@ -9668,7 +9921,7 @@ ${DEBUG_DISTRACT ? `
                 
                 // Occlude reflection if blocking is enabled
                 if (uBlockReflections > 0.5) {
-                    float depthOcclusion = smoothstep(0.0, 500.0, vDepth);
+                    float depthOcclusion = smoothstep(0.0, 500.0, vDepth / uLensReach);
                     reflectFactor *= smoothstep(-0.2, 0.5, normal.y) * depthOcclusion;
                 }
                 
@@ -9685,7 +9938,7 @@ ${DEBUG_DISTRACT ? `
                     vec3 iridColor = mix(IRID_PURPLE, IRID_GREEN, smoothstep(0.15, 0.75, ndv));
                     float iridLobe = pow(max(dot(normal, halfDir), 0.0), 12.0) * faceMask;
                     float grazing = pow(1.0 - ndv, 2.0) * 0.22;
-                    float iridFade = smoothstep(900.0, 250.0, vDepth);
+                    float iridFade = smoothstep(900.0, 250.0, vDepth / uLensReach);
                     iridescence = iridColor * (iridLobe * lightColor + grazing * ambient)
                                 * BODY_IRIDESCENCE * iridFade;
                 }
@@ -9693,13 +9946,28 @@ ${DEBUG_DISTRACT ? `
                 // Apply volumetric occlusion only to sun-based lighting
                 vec3 finalColor = emissive + finalBase * (ambient + lightColor * diff * sunOcclusion) + specular * sunOcclusion + iridescence * sunOcclusion;
 
-                float alignment = pow(max(0.0, dot(-viewDir, lightDir)), 13.0); 
+                // How near the sun the bird is on the screen, whichever lens it is seen through.
+                vec3 glowAxis = vec3(uLensRatio, uLensRatio, 1.0);
+                float alignment = pow(max(0.0, dot(normalize(-vViewDir * glowAxis), normalize(vLightDir * glowAxis))), 13.0);
                 vec3 bloom = uSceneGlow * alignment * (1.0 + vFresnel * 4.0) * 0.45; 
                 finalColor += bloom * faceMask;
 
                 float fogDist = 1.0; 
-                float fogFactor = exp2( - pow(fogDensity, 2.0) * pow(vDepth, 2.0) * 1.12 ) * fogDist; 
+                float fogFactor = exp2( - pow(fogDensity, 2.0) * pow(vDepth / uLensReach, 2.0) * 1.12 ) * fogDist; 
                 fogFactor = clamp( fogFactor, 0.0, 1.0 );
+                if (uHaze.x >= 0.0) {
+                    // In a 3D scene, the scene's own haze, as it lies on the mills
+                    // (kdApplyHaze in scene3d/kinderdijk/src/core/shared.js): thickest at the
+                    // water and thinning with height, added up along the way to the bird.
+                    float y0 = abs(uHaze.y);
+                    float dy = (abs(uHaze.y - dot(vViewDir, uHazeUp)) - y0) * uHaze.z;
+                    float thinned = exp(-y0 * uHaze.z) * (abs(dy) > 1e-3 ? (1.0 - exp(-dy)) / dy : 1.0);
+                    fogFactor = exp(-uHaze.x * length(vViewDir * uHazeSize) * thinned);
+                    // Mixed as light, as the scene does it, not as the screen's colours.
+                    vec3 hazeColor = texture2D(tHaze, gl_FragCoord.xy * uS3Size.xy).rgb;
+                    finalColor = pow(mix(pow(hazeColor, vec3(2.2)), pow(clamp(finalColor, 0.0, 1.0), vec3(2.2)), fogFactor), vec3(1.0 / 2.2));
+                    fogFactor = 1.0;
+                }
                 
                 float finalAlpha = vAlpha * mix(1.0, vFresnel, uBlockReflections > 0.5 ? 0.05 : 0.2);
                 gl_FragColor = vec4( mix( fogColor, finalColor, fogFactor ), finalAlpha );
@@ -10215,15 +10483,18 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms = velocityVariable.material.uniforms;
             velocityUniforms["time"] = { value: 0.0 };
             velocityUniforms["mousePos"] = { value: new THREE.Vector2() };
-            velocityUniforms["cameraZ"] = { value: 180.0 };
+            velocityUniforms["cameraY"] = { value: CAMERA_Y };
+            velocityUniforms["cameraZ"] = { value: CAMERA_Z };
             velocityUniforms["uCameraAngle"] = { value: 0.0 };
             velocityUniforms["tanFovHalf"] = { value: Math.tan(CAMERA_FOV / 2 * Math.PI / 180) };
             velocityUniforms["aspect"] = { value: 1.0 };
             velocityUniforms["predatorActive"] = { value: 0.0 };
             velocityUniforms["tilt"] = { value: new THREE.Vector3() };
-            velocityUniforms["boundsData"] = { value: new THREE.Vector4(BOUNDARY_X, BOUNDARY_Y_OFFSET, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT, BOUNDARY_Z_MIN) };
-            velocityUniforms["boundsZMax"] = { value: BOUNDARY_Z_MAX };
-            velocityUniforms["boundsTiltAngle"] = { value: BOUNDARY_TILT_ANGLE * Math.PI / 180 };
+            velocityUniforms["boundsData"] = { value: new THREE.Vector4() };
+            velocityUniforms["boundsZMax"] = { value: 0 };
+            velocityUniforms["boundsFar"] = { value: new THREE.Vector4() };
+            velocityUniforms["boundsTiltAngle"] = { value: 0 };
+            pushFlightBox();
             velocityUniforms["targetA"] = { value: new THREE.Vector3() };
             velocityUniforms["targetB"] = { value: new THREE.Vector3() };
             velocityUniforms["uTargetAWeight"] = { value: targetAWeight };
@@ -10265,12 +10536,14 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uBoundarySoftStart"] = { value: new THREE.Vector3(BOUNDARY_SOFT_START_X, BOUNDARY_SOFT_START_Y, BOUNDARY_SOFT_START_Z) };
             // Secret mode (dormant until the long-press builds the assets; survives a
             // context-loss re-init because secretRefreshUniforms re-reads the built state).
+            addSolidUniforms(velocityUniforms);
             velocityUniforms["uSecretActive"] = { value: 0.0 };
             velocityUniforms["uSecretCenter"] = { value: new THREE.Vector3() };
             velocityUniforms["uSecretEllC"] = { value: new THREE.Vector2(0, 0) };
             velocityUniforms["uSecretEllAxes"] = { value: new THREE.Vector2(1, 1) };
             velocityUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
             velocityUniforms["uSecretCamDist"] = { value: 500.0 };
+            velocityUniforms["uSecretView"] = { value: new THREE.Vector2(0, -1) };
             velocityUniforms["uSecretCamOff"] = { value: new THREE.Vector2(0, 0) };
 
             pushBirdKnobs();        // the Birds tab's, as they stand (a restored context keeps them)
@@ -10281,12 +10554,14 @@ ${DEBUG_DISTRACT ? `
             positionUniforms["uDelta"] = { value: SIM_STEP_MS / (1000 / 60) };
             
             // Secret mode clearance constraint (see fragmentShaderPosition).
+            addSolidUniforms(positionUniforms);
             positionUniforms["uSecretActive"] = { value: 0.0 };
             positionUniforms["uSecretCenter"] = { value: new THREE.Vector3() };
             positionUniforms["uSecretEllC"] = { value: new THREE.Vector2(0, 0) };
             positionUniforms["uSecretEllAxes"] = { value: new THREE.Vector2(1, 1) };
             positionUniforms["uSecretEllRot"] = { value: new THREE.Vector2(1, 0) };
             positionUniforms["uSecretCamDist"] = { value: 500.0 };
+            positionUniforms["uSecretView"] = { value: new THREE.Vector2(0, -1) };
             positionUniforms["uSecretCamOff"] = { value: new THREE.Vector2(0, 0) };
             secretRefreshUniforms();
 
@@ -10449,7 +10724,7 @@ ${DEBUG_DISTRACT ? `
                     const reflectionPlane = new THREE.Plane();
                     const planeNormal = new THREE.Vector3();
                     const planePoint = new THREE.Vector3();
-                    const planeRotation = new THREE.Matrix4();
+                    const planeTurn = new THREE.Matrix3();
                     const dropMatrix = new THREE.Matrix4();
                     // Clip space runs -1..1, texture space 0..1.
                     const uvBias = new THREE.Matrix4().set(
@@ -10485,8 +10760,8 @@ ${DEBUG_DISTRACT ? `
                         renderer.setClearColor(blackColor, 0);
 
                         // The water plane in camera space, as height(X) = normal.X + constant.
-                        planeRotation.extractRotation(waterReflector.matrixWorld);
-                        planeNormal.set(0, 0, 1).applyMatrix4(planeRotation);
+                        // (its matrix is not a plain turn and shift: see placeOnPhoto)
+                        planeNormal.set(0, 0, 1).applyNormalMatrix(planeTurn.getNormalMatrix(waterReflector.matrixWorld));
                         planePoint.setFromMatrixPosition(waterReflector.matrixWorld);
                         reflectionPlane.setFromNormalAndCoplanarPoint(planeNormal, planePoint)
                                        .applyMatrix4(camera.matrixWorldInverse);
@@ -10638,7 +10913,7 @@ ${DEBUG_DISTRACT ? `
             sceneUniforms.uSceneSun.value.fromArray(light.sun);
             sceneUniforms.uSceneAmbient.value.fromArray(light.ambient);
             sceneUniforms.uSceneGlow.value.fromArray(light.glow);
-            // (With the 3D backdrop on, lightFlockByScene3d scales the glow by the scene's
+            // (With the 3D backdrop on, lightFlockByScene scales the glow by the scene's
             // lens glare, every frame.)
             sceneUniforms.uReflMask.value.set(refl.yellow[0], refl.yellow[1], refl.lum[0], refl.lum[1]);
             const sky = SCENE.skyMask;
@@ -10824,7 +11099,7 @@ ${DEBUG_DISTRACT ? `
         function sceneEntryText() {
             const n = (v) => String(+(+v).toFixed(4));
             const list = (a) => `[${a.map(n).join(', ')}]`;
-            const w = SCENE.water, r = SCENE.reflection, m = SCENE.skyMask, l = SCENE.light;
+            const w = SCENE.water, r = SCENE.reflection, m = SCENE.skyMask, l = SCENE.light, p = SCENE.space;
             return [
                 `            // ${buildRowText()}: ${SCENE_ID}, tuned in ?debug`,
                 `            ${SCENE_ID}: {`,
@@ -10833,6 +11108,7 @@ ${DEBUG_DISTRACT ? `
                 `                water: { width: ${n(w.width)}, length: ${n(w.length)}, x: ${n(w.x)}, y: ${n(w.y)}, z: ${n(w.z)}, rotation: ${n(w.rotation)}, tilt: ${n(w.tilt)}, opacity: ${n(w.opacity)} },`,
                 `                reflection: { blurH: ${r.blurH}, blurV: ${r.blurV}, yellow: ${list(r.yellow)}, lum: ${list(r.lum)} },`,
                 `                skyMask: ${m ? `{ lo: ${n(m.lo)}, hi: ${n(m.hi)}, cool: ${n(m.cool)} }` : 'null'},`,
+                `                space: { eye: ${n(p.eye)}, pitch: ${n(p.pitch)}, fov: ${n(p.fov)}, sun: ${list(p.sun)}, haze: ${+(+p.haze).toFixed(7)}, hazeHeight: ${n(p.hazeHeight)} },`,
                 `                light: { sun: ${list(l.sun)}, ambient: ${list(l.ambient)}, glow: ${list(l.glow)},`,
                 `                         fog: 0x${l.fog.toString(16).padStart(6, '0')}, fogDensity: ${n(l.fogDensity)} },`,
                 `            },`,
@@ -10844,16 +11120,16 @@ ${DEBUG_DISTRACT ? `
         //   water      - the plane the reflections are drawn on, as a grid: its size, place and
         //                slant are the Water sliders, and it follows them as they move. Drawn
         //                from the scene's values, so it is there on Low too, which has no water.
-        //   box        - the box the flock is held in, as the flight shader has it: BOUNDARY_X
-        //                either side at the front and BOUNDARY_BACK_WIDEN times that at the back,
-        //                BOUNDARY_HEIGHT tall from BOUNDARY_Y_OFFSET, from BOUNDARY_BACK
-        //                behind the hinge at BOUNDARY_Z_MIN to BOUNDARY_Z_MAX, tilted about
-        //                that hinge.
-        //   sun        - where the light comes from (SUN_POSITION), brought inside the far plane.
+        //   box        - the box the flock is held in, as the flight shader has it (flightBox).
+        //   sun        - where the light comes from (sunPosition), brought inside the far plane.
         //   targets    - the two points the flock is drawn to and driven from, red and blue.
         //   turbulence - the turbulence field's turning, as a ball with its axes.
-        // They are on layer 0 with the photo and the water, so they are drawn in the background
-        // pass, under the birds, and kept out of the water's reflection (see initWaterReflector).
+        // They are on layer 0 with the photo and the water, so over a photo they are drawn in the
+        // background pass, under the birds, and kept out of the water's reflection (see
+        // initWaterReflector). A 3D scene has no such pass: there they are drawn over the finished
+        // picture, by the same camera as the birds (drawWireframesOver), and mills do not hide
+        // them. The water plane is the photo's alone: a 3D scene has its own water, at its own
+        // level, so its box is grayed out there.
         // Nothing is built until a box is ticked. Four of them were constants to edit and reload
         // for (DEBUG_WATER and the rest), which now only say what starts ticked.
         const WIREFRAMES = [
@@ -10918,14 +11194,9 @@ ${DEBUG_DISTRACT ? `
                         ruled(points, [s, t, -h], [s, t, h], 16);
                     }
                 }
-                // A unit box that updateWireframes scales to the front wall's width, so the back
-                // (z = -h) is drawn out to its own here.
-                for (let i = 0; i < points.length; i += 3) {
-                    points[i] *= 1 + (BOUNDARY_BACK_WIDEN - 1) * (h - points[i + 2]);
-                }
-                const hinge = new THREE.Group();
-                hinge.add(segments(points, 0x00ff00, 0.7));
-                return hinge;
+                const box = segments(points, 0x00ff00, 0.7);
+                box.userData.unit = points;     // updateWireframes gives the two walls their sizes
+                return box;
             }
             if (key === 'sun') return ball(50, 0xffff00, 0.9);
             if (key === 'targets') {
@@ -10945,7 +11216,7 @@ ${DEBUG_DISTRACT ? `
         function updateWireframes() {
             if (!scene) return;
             for (const [key] of WIREFRAMES) {
-                const on = wireframeOn[key];
+                const on = wireframeOn[key] && !(key === 'water' && scene3d.state === 'on');
                 let wire = wireframeObjects[key];
                 if (on && !wire) {
                     if (!wireframeGroup) {
@@ -10964,18 +11235,26 @@ ${DEBUG_DISTRACT ? `
                     wire.position.set(WATER_X, WATER_Y, WATER_Z);
                     wire.rotation.set(-Math.PI / 2 + WATER_TILT * Math.PI / 180, 0, WATER_ROTATION * Math.PI / 180);
                     wire.scale.set(WATER_WIDTH, WATER_LENGTH, 1);
+                    placeOnPhoto(wire);
                 } else if (key === 'box') {
-                    // As the flight shader has it (boxLocalPos): x from -BOUNDARY_X to BOUNDARY_X at
-                    // the front wall, wider toward the back, y from the offset up by the height, z
-                    // from BOUNDARY_BACK to the front wall, turned about x through the hinge at
-                    // BOUNDARY_Z_MIN.
-                    const depth = BOUNDARY_Z_MAX - BOUNDARY_Z_MIN - BOUNDARY_BACK;
-                    wire.position.set(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT / 2, BOUNDARY_Z_MIN);
-                    wire.rotation.x = BOUNDARY_TILT_ANGLE * Math.PI / 180;
-                    wire.children[0].scale.set(BOUNDARY_X * 2, BOUNDARY_HEIGHT, depth);
-                    wire.children[0].position.set(0, 0, depth / 2 + BOUNDARY_BACK);
+                    // As the flight shader has it: each wall its own width and height, tilted
+                    // about the middle.
+                    const b = flightBox, at = wire.geometry.attributes.position, unit = wire.userData.unit;
+                    const size = [b.halfNear, b.halfFar, b.heightNear, b.heightFar, b.depth].join();
+                    if (wire.userData.size !== size) {
+                        wire.userData.size = size;
+                        for (let i = 0; i < at.count; i++) {
+                            const near = unit[i * 3 + 2] + 0.5;
+                            at.setXYZ(i, unit[i * 3] * 2 * (b.halfFar + (b.halfNear - b.halfFar) * near),
+                                         unit[i * 3 + 1] * (b.heightFar + (b.heightNear - b.heightFar) * near),
+                                         unit[i * 3 + 2] * b.depth);
+                        }
+                        at.needsUpdate = true;
+                    }
+                    wire.position.set(0, b.middleY, b.middleZ);
+                    wire.rotation.x = b.tilt;
                 } else if (key === 'sun') {
-                    wire.position.copy(SUN_POSITION).normalize().multiplyScalar(900);
+                    wire.position.copy(camera.position).addScaledVector(toSun, 900 * sceneUniforms.uLensReach.value);
                 } else if (key === 'targets') {
                     if (velocityUniforms) {
                         wire.children[0].position.copy(velocityUniforms['targetA'].value);
@@ -10984,6 +11263,23 @@ ${DEBUG_DISTRACT ? `
                 } else {
                     wire.quaternion.copy(turbRotation);
                 }
+            }
+        }
+
+        // With a 3D backdrop: the ones showing, over the picture as it is on the screen.
+        function drawWireframesOver(target) {
+            updateWireframes();
+            if (!wireframeGroup || !wireframeGroup.children.some(wire => wire.visible)) return;
+            const background = scene.background, clear = renderer.autoClear;
+            try {
+                scene.background = null;
+                renderer.autoClear = false;
+                camera.layers.set(0);
+                renderer.setRenderTarget(target);
+                renderer.render(scene, camera);
+            } finally {
+                scene.background = background;
+                renderer.autoClear = clear;
             }
         }
 
@@ -11092,6 +11388,10 @@ ${DEBUG_DISTRACT ? `
             wires.addEventListener('change', (event) => {
                 const key = event.target.dataset && event.target.dataset.wire;
                 if (key) setWireframe(key, event.target.checked);
+                if (key === 'box') {        // the Birds tab has the same switch
+                    if (scene3d.api) scene3d.api.setting('birds.boxShow', event.target.checked);
+                    else birdKnobs.boxShow = event.target.checked;
+                }
             });
             panel.appendChild(wires);
             let section = null;
@@ -11142,6 +11442,13 @@ ${DEBUG_DISTRACT ? `
                 const decimals = (String(input.step).split('.')[1] || '').length;
                 input.nextElementSibling.textContent = (+v).toFixed(decimals);
             }
+            for (const box of panel.querySelectorAll('input[data-wire]')) box.checked = wireframeOn[box.dataset.wire];
+            const water = panel.querySelector('input[data-wire="water"]');
+            if (water) {        // the photo's plane (see WIREFRAMES)
+                water.disabled = scene3d.state === 'on';
+                water.parentElement.style.opacity = water.disabled ? 0.45 : '';
+                water.parentElement.title = water.disabled ? 'Only over the photo: the 3D scene has its own water' : '';
+            }
             const css = (rgb) => `rgb(${rgb.map(c => Math.round(Math.min(1, Math.max(0, c)) * 255)).join(',')})`;
             for (const swatch of panel.querySelectorAll('.tune-swatch')) {
                 const key = swatch.dataset.colour;
@@ -11156,7 +11463,7 @@ ${DEBUG_DISTRACT ? `
             if (INSTANT_FLOCK) {
                 // The whole count (see INSTANT_FLOCK), in a sphere that fits the box's height.
                 const all = Math.max(1, Math.min(MAX_BIRDS, birdBudget()));
-                return Math.min(START_SPACING * Math.cbrt(3 * all / (4 * Math.PI)), BOUNDARY_HEIGHT * 0.45);
+                return Math.min(START_SPACING * Math.cbrt(3 * all / (4 * Math.PI)), Math.min(flightBox.heightNear, flightBox.heightFar) * 0.45);
             }
             const n = Math.max(1, Math.min(STARTING_BIRDS, activeBoids, birdBudget()));
             return START_SPACING * Math.cbrt(3 * n / (4 * Math.PI));
@@ -11241,9 +11548,8 @@ ${DEBUG_DISTRACT ? `
             flockStage.add(scene);      // see flockStage: the flock's part of the one scene graph
             
             // Sun Setup
-            sunCamera = new THREE.OrthographicCamera(-1200, 1200, 600, -600, -SUN_POSITION.z - 2000, -SUN_POSITION.z + 2000); // left, right, top, bottom, near, far
-            sunCamera.position.set(SUN_POSITION.x, SUN_POSITION.y - 100.0, SUN_POSITION.z);
-            sunCamera.lookAt(0, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT, (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN) / 2 + BOUNDARY_Z_MIN);
+            sunCamera = new THREE.OrthographicCamera(-1200, 1200, 600, -600, SUN_DISTANCE - 2000, SUN_DISTANCE + 2000); // left, right, top, bottom, near, far
+            // Where it stands: aimSunCamera, every frame.
             sunCamera.layers.set(1); // ONLY see the birds on layer 1
             scene.add(stageCamera(sunCamera));
             
@@ -11259,13 +11565,9 @@ ${DEBUG_DISTRACT ? `
             // We handle fog manually in the shader, but keep it here for reference
             scene.fog = new THREE.FogExp2(rawColor(0x8C708C), 0.00);
 
-            // (Far enough for birds that overshoot the back wall, which is about 950 away along the view.)
-            camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, 0.1, 1600);
-            camera.position.z = CAMERA_Z;
-            camera.position.y = CAMERA_Y;
-            // Tilt the camera up
-            camera.rotation.x = -CAMERA_ANGLE * Math.PI / 180;
+            camera = new THREE.PerspectiveCamera(CAMERA_FOV, width / height, CAMERA_NEAR, CAMERA_FAR);
             scene.add(stageCamera(camera));
+            aimFlockCamera();
 
             // The canvas is multisampled only where the bird inspection can run: its white marker
             // is the one thing drawn onto the canvas as geometry. Everything else reaches it as a
@@ -11442,13 +11744,15 @@ ${DEBUG_DISTRACT ? `
                     uRevealCount: { value: 0.0 },        // the spawn IDs it covers: the starting flock
                     time: { value: 0.0 },
                     resolution: { value: new THREE.Vector2(WIDTH, WIDTH) },
-                    uLightPos: { value: SUN_POSITION }, // Directional light postion
+                    uLightPos: { value: sunPosition }, // where the sun stands (lightFlockByScene)
                     fogColor: { value: rawColor(SCENE.light.fog) }, // Kinderdijk's warm peach 0xeb7a5b, the colour of its sun; was cloud lavender 0x8C708C
                     fogDensity: { value: FOG_DENSITY }, 
                     uEnvMap: { value: scene.background },
                     uSceneSun: sceneUniforms.uSceneSun,
                     uSceneAmbient: sceneUniforms.uSceneAmbient,
                     uSceneGlow: sceneUniforms.uSceneGlow,
+                    uLensReach: sceneUniforms.uLensReach,
+                    uLensRatio: sceneUniforms.uLensRatio,
                     // Glossiness Uniforms (Modify constants at the top of the script to change these)
                     uBodyShininess: { value: BODY_SHININESS },
                     uBodySpecStrength: { value: BODY_SPEC_STRENGTH },
@@ -12028,7 +12332,7 @@ ${DEBUG_DISTRACT ? `
             setWireframe: function (key, on) { return setWireframe(key, on); },
             // The box's back wall: where it is along the box's own depth (the hinge is 0) and half
             // its width. The rest of the box is in velocityUniforms (boundsData, boundsZMax).
-            get flockBox()        { return { back: BOUNDARY_BACK, backHalfWidth: BOUNDARY_X * BOUNDARY_BACK_WIDEN }; },
+            get flockBox()        { return { back: flightBox.back, backHalfWidth: flightBox.halfFar, ...flightBox }; },
             // The scene list's choice, switched in place (see switchScene). False when nothing
             // happens - an unknown scene, the one in force, the wallpaper or TV, a start running.
             setScene: function (id) { return switchScene(id); },
@@ -12165,7 +12469,7 @@ ${DEBUG_DISTRACT ? `
             scene3dPanel: function (open) { return toggleScene3dPanel(open); },
             // One setting of the 3D scene by its id, as its panel names them ('cam.yaw',
             // 'light.sunHeight'): its value, after setting it when one is given. The flock follows
-            // the scene's sun and camera (see lightFlockByScene3d, followScene3dCamera).
+            // the scene's sun and camera (see lightFlockByScene, followSceneCamera).
             scene3dSetting: function (id, value) { return scene3d.api ? scene3d.api.setting(id, value) : null; },
             // Read back a sample of the per-bird pose textures. xAxisBanked must be unit length
             // and the morph weights must sit in range; all-zero means the pass is not running or
@@ -12385,6 +12689,7 @@ ${DEBUG_DISTRACT ? `
             uniform vec2 uTapNdc;
             uniform vec2 uScreenPx;
             uniform float uTanFovHalf;
+            uniform float uLensReach;
             uniform float uMinTapPx;
             uniform float uMinAlpha;
             varying vec4 vOut;
@@ -12426,7 +12731,7 @@ ${DEBUG_DISTRACT ? `
                     if (distPx > hitPx) return;
                     // Depth carries the ranking: nearest to the camera wins outright, and
                     // among equals the one nearest the tap.
-                    float score = clamp(viewDist / 1000.0, 0.0, 1.0) * 0.998
+                    float score = clamp(viewDist / (1000.0 * uLensReach), 0.0, 1.0) * 0.998
                                 + clamp(distPx / max(hitPx, 1.0), 0.0, 1.0) * 0.002;
                     gl_Position = vec4(-0.5, 0.0, score * 2.0 - 1.0, 1.0);
                     vOut = vec4(pos, spawnId + 1.0); // +1 so the cleared target reads as "no hit"
@@ -12550,6 +12855,7 @@ ${DEBUG_DISTRACT ? `
                         uTapNdc: { value: new THREE.Vector2() },
                         uScreenPx: { value: new THREE.Vector2(1, 1) },
                         uTanFovHalf: { value: 1.0 },
+                        uLensReach: sceneUniforms.uLensReach,
                         uMinTapPx: { value: TAP_MIN_RADIUS_PX },
                         uMinAlpha: { value: INSPECT_PICK_MIN_ALPHA }
                     },
@@ -12579,13 +12885,13 @@ ${DEBUG_DISTRACT ? `
                 // deep-copies them) and kept in sync by the animate loop.
                 inspectWhiteMaterial = cloneMaterial(material);
                 inspectWhiteMaterial.uniforms.uSelectedOnly.value = 1.0;
-                inspectWhiteMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
+                inspectWhiteMaterial.uniforms.uEnvMap = material.uniforms.uEnvMap;     // the photo, or the 3D scene's sky
                 shareDistractUniform(inspectWhiteMaterial);
                 shareSceneUniforms(inspectWhiteMaterial);
                 scene3dUntested(inspectWhiteMaterial);     // a marker shows through everything
                 inspectPanelMaterial = cloneMaterial(material);
                 inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
-                inspectPanelMaterial.uniforms.uEnvMap.value = material.uniforms.uEnvMap.value;
+                inspectPanelMaterial.uniforms.uEnvMap = material.uniforms.uEnvMap;
                 shareDistractUniform(inspectPanelMaterial);
                 shareSceneUniforms(inspectPanelMaterial);
                 scene3dUntested(inspectPanelMaterial);     // the panel's own camera, its own picture
@@ -13268,6 +13574,8 @@ ${DEBUG_DISTRACT ? `
                 : target === mainSceneRenderTarget ? 'background and water'
                 : (target === sunDepthRenderTarget || target === sunDensityRenderTarget) ? 'swarm shadows'
                 : target === distractLocTarget ? 'distraction state'
+                : target === scene3d.mirror ? 'birds in the water'
+                : (target === scene3d.sky || target === scene3d.hazeColor) ? 'sky and haze on the birds'
                 : (waterReflector && target === waterReflector.getRenderTarget()) ? 'water reflection'
                 : (target === inspectPickTarget || target === inspectPanelTarget) ? 'inspection'
                 : 'other';
@@ -14083,16 +14391,15 @@ ${DEBUG_DISTRACT ? `
                         velocityUniforms["time"].value = time;
                         velocityUniforms["uBirdTime"].value = birdClock;
                         velocityUniforms["mousePos"].value.copy(mouse);
+                        velocityUniforms["cameraY"].value = camera.position.y;
                         velocityUniforms["cameraZ"].value = camera.position.z;
                         velocityUniforms["uCameraAngle"].value = camera.rotation.x;
                         velocityUniforms["tanFovHalf"].value = Math.tan((camera.fov / 2) * Math.PI / 180);
                         velocityUniforms["aspect"].value = camera.aspect;
                         velocityUniforms["predatorActive"].value = predatorFactor;
                         velocityUniforms["tilt"].value.copy(tiltVector);
-                        velocityUniforms["boundsData"].value.set(BOUNDARY_X, BOUNDARY_Y_OFFSET, BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT, BOUNDARY_Z_MIN);
-                        velocityUniforms["boundsZMax"].value = BOUNDARY_Z_MAX;
+                        pushFlightBox();
                         velocityUniforms["uTurbBoxScaleX"].value = TURB_BOX_SCALE_X;
-                        velocityUniforms["boundsTiltAngle"].value = BOUNDARY_TILT_ANGLE * Math.PI / 180;
                         
 
                         // --- Target reversals (orbit direction) and flips (attract <-> repel) ---
@@ -14116,16 +14423,16 @@ ${DEBUG_DISTRACT ? `
                             targetBReverseTimer = randRange(TARGET_REVERSE_LOW, TARGET_REVERSE_HIGH);
                         }
 
-                        const tiltAngle = BOUNDARY_TILT_ANGLE * Math.PI / 180;
+                        const tiltAngle = flightBox.tilt;
                         const sTilt = Math.sin(tiltAngle);
                         const cTilt = Math.cos(tiltAngle);
 
                         // Box half-extents and centre, for placing each target's path.
-                        // (The back wall's width, the widest part: the orbit has to clear all of it.)
-                        const halfX = BOUNDARY_X * BOUNDARY_BACK_WIDEN;
-                        const halfY = BOUNDARY_HEIGHT * 0.5;
-                        const halfZ = (BOUNDARY_Z_MAX - BOUNDARY_Z_MIN - BOUNDARY_BACK) * 0.5;
-                        const boxCenterY = BOUNDARY_Y_OFFSET + halfY;
+                        // (The larger wall's width and height: the orbit has to clear all of the box.)
+                        const halfX = Math.max(flightBox.halfNear, flightBox.halfFar);
+                        const halfY = Math.max(flightBox.heightNear, flightBox.heightFar) * 0.5;
+                        const halfZ = flightBox.depth * 0.5;
+                        const boxCenterY = flightBox.hingeY;
 
                         // Orbit geometry, re-derived each step so the paths resize with the window.
                         const orbitAx = orbitSemiAxisX(halfX);
@@ -14507,6 +14814,10 @@ ${DEBUG_DISTRACT ? `
                 secretMesh.material.uniforms.uOpacity.value = so;
             }
 
+            // The flock takes its place in the scene first, a photo or a 3D one: what follows is
+            // drawn from the scene's sun and by its light (see placeFlock).
+            const entered = placeFlock();
+
             // 0. Render volumetric swarm shadows from sun's perspective
             if (SWARM_SHADOWS) {
                 // Update sun matrix
@@ -14575,7 +14886,7 @@ ${DEBUG_DISTRACT ? `
 
             // The 3D backdrop draws first: the flock is drawn INTO it, tested against its depth
             // and lit by its sun (see beginScene3dFrame). false: the photo's frame, as ever.
-            const in3d = scene3d.state === 'on' && beginScene3dFrame(now);
+            const in3d = entered && beginScene3dFrame(now);
 
             // 1. Render birds to birdRenderTarget
             const oldBackground = scene.background;
@@ -14641,7 +14952,7 @@ ${DEBUG_DISTRACT ? `
 
             // 5. Composite background and blurred birds to the screen
             if (BIRD_SHADOWS) {
-                const sunPos = projectFlock(_scratchSunProjected.copy(SUN_POSITION), camera);
+                const sunPos = projectFlock(_scratchSunProjected.copy(sunPosition), camera);
                 // Shadow moves away from sun. Offset is in UV space (0 to 1)
                 // sunPos is in NDC (-1 to 1)
                 const shadowOffset = _scratchShadowOffset.set(sunPos.x * 0.0015, sunPos.y * 0.0015); // (sunPos.x * 0.015, sunPos.y * 0.015)
@@ -14658,6 +14969,7 @@ ${DEBUG_DISTRACT ? `
             // The 3D backdrop: the flock goes into the scene's light, the scene finishes the
             // picture, and that is what reaches the screen (see finishScene3dFrame).
             if (!(in3d && finishScene3dFrame(finalTarget))) renderer.render(quadScene, quadCamera);
+            else drawWireframesOver(finalTarget);
             lastFrameOnScreen = finalTarget === null;   // what a crossfade can capture (captureQualityFade)
             if (finalTarget === null && pictureHeld) drawQualityFade();     // under the held picture (see holdPicture)
         }
@@ -14688,7 +15000,7 @@ ${DEBUG_DISTRACT ? `
         //     its blur: the scene has real water, and mirrors the flock in it itself;
         //   - the sky mask guessed from the photo's dark shapes: each bird is tested against
         //     the scene's own depth instead;
-        //   - the page's sun (SUN_POSITION, uSceneSun, uSceneAmbient, the fog): the scene's sun,
+        //   - the photo's light (SCENES space, uSceneSun, uSceneAmbient, the fog): the scene's sun,
         //     sky light and haze light the birds;
         //   - the composite's blend over a finished picture: the flock goes into the scene's
         //     light, and the scene's one tone curve, vignette and grain run over both.
@@ -14991,12 +15303,16 @@ ${DEBUG_DISTRACT ? `
                 }
                 scene3d.base = null;
                 if (scene3d.merge) { scene3d.merge.dispose(); scene3d.merge = null; }
-                // The flock is out of the scene: its depth test off, its own sun, fog and camera back.
+                // The flock is out of the scene: its depth test off, and its place over the photo.
                 scene3dUniforms.uS3.value.x = 0;
                 scene3dUniforms.tS3Depth.value = scene3dUniforms.tS3Open.value = null;
-                if (material) material.uniforms.uLightPos.value = SUN_POSITION;
-                applySceneFog();
-                followScene3dCamera(null);
+                if (material) material.uniforms.uEnvMap.value = scene.background;
+                if (scene3d.mirror) { scene3d.mirror.dispose(); scene3d.mirror = null; }
+                if (scene3d.sky) { scene3d.sky.dispose(); scene3d.sky = null; }
+                if (scene3d.hazeColor) { scene3d.hazeColor.dispose(); scene3d.hazeColor = null; }
+                if (hazeMaterial) { hazeMaterial.dispose(); hazeMaterial = null; }     // it reads this scene's settings
+                flockStage.removeFromParent();
+                placeFlock();
                 try { api.dispose(); } catch (e) { console.warn(e); }  // (on a lost context its GL calls do nothing)
                 syncSceneUniforms();
                 if (!lost && wantsWaterReflector() && !waterReflector) initWaterReflector();
@@ -15010,7 +15326,7 @@ ${DEBUG_DISTRACT ? `
         //   1. the scene draws itself and gathers its frames, and stops before its glare and
         //      final pass (api.world). Its picture is light now, not yet a screen colour.
         //   2. the flock is drawn as ever, but tested against the scene's depth (s3Visible)
-        //      and lit by the scene's sun, sky light and haze (lightFlockByScene3d).
+        //      and lit by the scene's sun, sky light and haze (lightFlockByScene).
         //   3. the flock is laid into the scene's light (the composite, uScene3d 1), and the
         //      scene finishes the picture: its glare, tone curve, vignette and grain run once,
         //      over both (api.finish). That picture goes to the screen (uScene3d 2).
@@ -15018,7 +15334,7 @@ ${DEBUG_DISTRACT ? `
         // the flock's space (scene3dMeters), along the camera's own rays, so a bird is in front
         // of what lies farther along its ray and behind what lies nearer. The scene's camera is
         // the camera: where it is moved (the scene's settings panel), the page's follows it
-        // (followScene3dCamera).
+        // (followSceneCamera).
         // How fast the scene's time runs against the wall clock: the flock's own dial (see
         // SIMULATION TIME SCALE). 1 at the speed setting's 1.0x - the scene as it was built, in
         // real time - less on the slower settings, 0 while the flock is paused, and with
@@ -15037,31 +15353,340 @@ ${DEBUG_DISTRACT ? `
             return sceneFadesIn ? Math.min(motionPace, 1 - qualityFadeMaterial.blendAlpha) : motionPace;
         }
 
-        // Meters of the scene to a unit of the flock's space, along the view: as many as make a
-        // bird as large as a real starling beside the mills. A bird is as large on the screen
-        // as the flight has it, whatever this is; what it sets is how far away the bird is, and
-        // so how large it must be to look like that. The scene's lens is longer than the page's
-        // 90 degrees, and across the view a unit is that much shorter than along it (see
-        // followScene3dCamera): so the wingspan in units times the two lenses' ratio. The drawn
-        // wingspan shrinks as the flock grows, and the flock then moves off to match. At the
-        // flock a screen starts with it is 0.18 (0.24 on an ultrawide, whose picture is cropped
-        // closer), and Kinderdijk's birds are some 35 to 170 m away (50 to 220): on both sides
-        // of the near mill (100 m), and in front of the others (225 m on).
-        function scene3dMeters() {
+        // Meters of the scene to a unit of the flock's space: as many as make a bird as large as a
+        // real starling beside the mills. The flock is drawn through the scene's own lens (see
+        // aimFlockCamera), so it is one number, the same in every direction: a bird flying away
+        // covers the scene's meters as fast as one flying across. A bird is as large on the
+        // screen as the flight has it, whatever this is; what it sets is how far away the bird
+        // is. The drawn wingspan shrinks as the flock grows, and the flock then moves off to match.
+        // At the flock a screen starts with it is 0.07, and the birds are some 65 to 125 m away,
+        // about half of them nearer than Kinderdijk's near mill (100 m).
+        // (With the old wide lens, to compare, a unit is the two lenses' ratio longer along the
+        // view than across it, which is what the last factor is; it is 1 otherwise.)
+        function scene3dMeters(view) {
             const pageLens = 1 / Math.tan(camera.fov * Math.PI / 360);      // as projectionMatrix has it, before a zoom of the scene's
-            return REAL_STARLING_WINGSPAN_M / wingspanUnits() * scene3d.api.lens.y / pageLens;
+            return REAL_STARLING_WINGSPAN_M / wingspanUnits() * view.lens.y / pageLens;
+        }
+
+        // One lens, on every quality and in every scene. The flight was tuned through a camera with
+        // a wide lens: 90 degrees, tilted 34 degrees up, close by. The photos, and the 3D scenes
+        // solved from them, were taken through a longer one (43 degrees) that looks up only 14:
+        // seen through two such lenses, the flock's space can only be laid into the scene
+        // stretched, 2.56 times deeper than wide, and birds shrank with distance that much faster
+        // than the mills. So the flock is drawn by a camera with the photos' lens and tilt, and
+        // its space goes into the scene whole: meters are meters in every direction, and up is up.
+        // It stands farther back by the lenses' ratio, where the middle of the flock's box is on
+        // the same pixel and equally large through either, less FLOCK_CLOSER: birds near the front
+        // no longer loom, so at the full ratio the average bird was 5% smaller. The flight and its
+        // box know nothing of it.
+        // (The Birds tab's switch goes back to the wide one, to compare.)
+        const _flockEye = { fov: 0, y: 0, z: 0, pitch: 0 };
+        // From the wide camera's view space to this one's: each point where it is on the same pixel.
+        const _wideToFlock = new THREE.Matrix4();
+        function aimFlockCamera() {
+            const own = -CAMERA_ANGLE * Math.PI / 180;
+            let fov = CAMERA_FOV, y = CAMERA_Y, z = CAMERA_Z, pitch = own, reach = 1, ratio = 1, closer = 1;
+            if (birdKnobs.lens) {
+                const c = { y: BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5 + FLOCK_MIDDLE_UP, z: FLOCK_MIDDLE_Z };
+                // The middle of the box, as it was tuned, as the wide camera sees it: how far off, how high.
+                const away = (c.y - CAMERA_Y) * Math.sin(own) - (c.z - CAMERA_Z) * Math.cos(own);
+                const high = (c.y - CAMERA_Y) * Math.cos(own) + (c.z - CAMERA_Z) * Math.sin(own);
+                fov = coverFov(FLOCK_FOV, camera.aspect);
+                pitch = FLOCK_PITCH * Math.PI / 180;
+                closer = FLOCK_CLOSER;
+                ratio = Math.tan(CAMERA_FOV * Math.PI / 360) / Math.tan(fov * Math.PI / 360);
+                reach = ratio * closer;
+                y = c.y - high * closer * Math.cos(pitch) - away * reach * Math.sin(pitch);
+                z = c.z - high * closer * Math.sin(pitch) + away * reach * Math.cos(pitch);
+            }
+            const e = _flockEye;
+            if (fov === e.fov && y === e.y && z === e.z && pitch === e.pitch) return;
+            e.fov = fov; e.y = y; e.z = z; e.pitch = pitch;
+            camera.fov = fov;
+            camera.near = CAMERA_NEAR * reach;
+            camera.far = CAMERA_FAR * reach;
+            camera.position.set(0, y, z);
+            camera.rotation.x = pitch;
+            camera.matrixAutoUpdate = true;
+            camera.updateMatrix();
+            camera.updateProjectionMatrix();
+            sceneUniforms.uLensReach.value = reach;
+            sceneUniforms.uLensRatio.value = ratio;
+            // (this camera's place) x (the scaling) x (the wide camera's view)
+            _wideToFlock.makeRotationX(own).setPosition(0, CAMERA_Y, CAMERA_Z).invert()
+                        .premultiply(_s3Scale.makeScale(closer, closer, reach)).premultiply(camera.matrix);
+            updateSecretPlacement();            // the floating artwork stands square to the camera
+        }
+
+        // The photo's water plane was laid against the photo through the wide camera: this puts it
+        // (or its wireframe) on the same pixels through the flock's, and the birds' reflections
+        // with it.
+        function placeOnPhoto(plane) {
+            plane.matrixAutoUpdate = false;
+            plane.updateMatrix();
+            plane.matrix.premultiply(_wideToFlock);
+            plane.matrixWorldNeedsUpdate = true;
+        }
+
+        // The photo as placeFlock() takes a scene: the parts of a 3D scene's api that place and
+        // light the flock, from what SCENES says of the photo. Its light is as built, always.
+        const _photoAt = new THREE.Matrix4(), _photoUp = new THREE.Matrix4();
+        const photoView = { lens: { x: 1, y: 1 }, built: { camera: [] }, cameraMoved: null, solids: null,
+                            light: { sun: [1, 1, 1], ambient: 1, glare: 1, haze: 0, sunView: [0, 0, -1], was: null },
+                            setting: () => SCENE.space.hazeHeight };
+        photoView.light.was = photoView.light;
+        function photoAsScene() {
+            const at = SCENE.space, rad = Math.PI / 180, light = photoView.light;
+            photoView.lens.y = 1 / Math.tan(coverFov(at.fov, camera.aspect) * rad / 2);
+            photoView.lens.x = photoView.lens.y / camera.aspect;
+            _photoAt.makeRotationX(at.pitch * rad).setPosition(0, at.eye, 0).toArray(photoView.built.camera);
+            light.haze = at.haze;
+            const left = at.sun[0] * rad, up = at.sun[1] * rad;
+            _toSunView.set(-Math.sin(left) * Math.cos(up), Math.sin(up), -Math.cos(left) * Math.cos(up))
+                      .transformDirection(_photoUp.makeRotationX(-at.pitch * rad)).toArray(light.sunView);
+            return photoView;
+        }
+        const _toSunView = new THREE.Vector3();
+
+        // The flock takes its place in the scene, before anything of this frame is drawn. One rule
+        // for every quality and scene, a photo or a 3D one: the flock's camera is the same, and its
+        // place, sun, light and haze are the scene's. What a 3D scene tells of itself for it:
+        //   lens          { x, y } the scene camera's, as its projection matrix has them
+        //   built.camera  that camera's matrix as built (meters, y up, the water at 0)
+        //   cameraMoved   null, or how far it was moved from there (see followSceneCamera)
+        //   light         its sun, sky, haze and glare now, and as built (was)
+        //   setting(id)   'sky.hazeHeight'; and grade, depth and ctx.uniforms for the picture
+        //   solids        optional: what the birds fly around (see placeSolids)
+        // true: they are a 3D scene's, and this frame is drawn into it.
+        function placeFlock() {
+            if (scene3d.state === 'on') {
+                const api = scene3d.api;
+                try {
+                    // The finished picture follows the canvas, whatever resized it.
+                    const cv = renderer.domElement;
+                    if (scene3d.outW !== cv.width || scene3d.outH !== cv.height) sizeScene3d();
+                    placeFlockIn(api);
+                    if (birdKnobs.haze) drawHazeColor(api);
+                    return true;
+                } catch (e) {
+                    failScene3d(e);
+                }
+            }
+            placeFlockIn(photoAsScene());
+            scene3dUniforms.tHaze.value = photoHaze();
+            if (waterReflector) placeOnPhoto(waterReflector);
+            return false;
+        }
+        function placeFlockIn(view) {
+            followSceneCamera(view);
+            lightFlockByScene(view);
+            hazeFlockByScene(view);
+            aimSunCamera();
+            placeSolids(birdKnobs.solid ? view.solids : null);
+        }
+
+        // What the haze fades a bird to over the photo: the photo's own haze, one colour.
+        let photoHazeTexture = null;
+        function photoHaze() {
+            const c = SCENE.light.fog;
+            if (!photoHazeTexture) photoHazeTexture = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+            if (photoHazeTexture.userData.colour !== c) {
+                photoHazeTexture.userData.colour = c;
+                photoHazeTexture.image.data.set([c >> 16 & 255, c >> 8 & 255, c & 255, 255]);
+                photoHazeTexture.needsUpdate = true;
+            }
+            return photoHazeTexture;
+        }
+
+        // The sun that looks at the flock for its shadow maps stands where the scene's sun is.
+        const _sunCameraAt = new THREE.Vector3();
+        function aimSunCamera() {
+            if (!sunCamera) return;
+            const c = boxCentre();
+            _sunCameraAt.set(0, c.y, c.z);
+            // The flock is in the middle of its near and far.
+            sunCamera.position.copy(_sunCameraAt).addScaledVector(toSun, (sunCamera.near + sunCamera.far) / 2);
+            aimInFlock(sunCamera, _sunCameraAt);
+        }
+
+        // One haze: a bird fades as a mill does at its distance and height, by the scene's own
+        // formula and settings (see birdFS). The birds had a fog of their own, tuned against the
+        // photo, which hid about a third of a bird at 100 m, where the scene's haze hides one
+        // part in a hundred. The Birds tab switches it back.
+        const _s3InWorld = new THREE.Matrix4();
+        function hazeFlockByScene(view) {
+            const u = scene3dUniforms;
+            if (!birdKnobs.haze) { u.uHaze.value.x = -1; return; }
+            // The camera's view space, carried into the scene's world: meters, y up.
+            const e = _s3InWorld.multiplyMatrices(_flockPlace, camera.matrix).elements;
+            u.uHaze.value.set(view.light.haze, e[13], 1 / Math.max(1, view.setting('sky.hazeHeight')));
+            u.uHazeUp.value.set(e[1], e[5], e[9]);
+            u.uHazeSize.value.set(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]));
+        }
+
+        // What the haze fades a thing to: the colour of the sky low behind it, as the scene has it
+        // (kdHazeColor), worked out for a coarse grid over the picture. It is the scene's own
+        // shader code and settings, and then its grade, since the birds are drawn in the
+        // screen's colours.
+        let hazeMaterial = null;
+        function drawHazeColor(api) {
+            if (!scene3d.hazeColor) {
+                scene3d.hazeColor = new THREE.WebGLRenderTarget(32, 18, { depthBuffer: false, generateMipmaps: false,
+                    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+            }
+            if (!hazeMaterial) {
+                hazeMaterial = new THREE.ShaderMaterial({
+                    uniforms: { ...api.ctx.uniforms, uGrade3d: birdCompositeMaterial.uniforms.uGrade3d,
+                                uToWorld: { value: new THREE.Matrix3() }, uLens3d: { value: new THREE.Vector2() } },
+                    vertexShader: blurVS,
+                    fragmentShader: `
+                        varying vec2 vUv;
+                        #include <kd_shared_pars>
+                        #include <kd_atmosphere>
+                        ${SCENE3D_GRADE_GLSL}
+                        uniform mat3 uToWorld;
+                        uniform vec2 uLens3d;
+                        void main() {
+                            vec3 dir = normalize(uToWorld * vec3((vUv * 2.0 - 1.0) / uLens3d, -1.0));
+                            gl_FragColor = vec4(s3Grade(kdHazeColor(dir) * uGrade3d.x), 1.0);
+                        }
+                    `,
+                    depthTest: false, depthWrite: false, toneMapped: false });
+            }
+            const grade = api.grade, p = camera.projectionMatrix.elements, quad = fullScreenQuad.material;
+            hazeMaterial.uniforms.uGrade3d.value.set(grade.exposure, grade.contrast, grade.saturation);
+            hazeMaterial.uniforms.uToWorld.value.setFromMatrix4(_s3InWorld.multiplyMatrices(_flockPlace, camera.matrix));
+            hazeMaterial.uniforms.uLens3d.value.set(p[0], p[5]);
+            fullScreenQuad.material = hazeMaterial;
+            renderer.setRenderTarget(scene3d.hazeColor);
+            renderer.render(quadScene, quadCamera);
+            renderer.setRenderTarget(null);
+            fullScreenQuad.material = quad;
+            scene3dUniforms.tHaze.value = scene3d.hazeColor.texture;
+        }
+
+        // The flock as the water sees it, for its mirror image: this frame's birds from the camera's
+        // place mirrored in the water, as far under it as the camera is above. The scene finds a
+        // bird's image by its direction alone, along the ray the water throws back, and from this
+        // place those rays run straight through the birds. So a bird's image lies where its ripples
+        // would be, mirrored about the water itself. (Before, the water had the layer of the frame
+        // before as the camera sees it: right for birds infinitely far away, and in Kinderdijk
+        // some three degrees too high for ones 100 m off.) Nothing of the scene hides birds here:
+        // what is mirrored in front of them is drawn over them by the scene.
+        // Small, coarse and drawn every other frame on purpose: the water blurs and ripples it.
+        const SCENE3D_MIRROR_SCALE = 0.5;   // 0.5. Its size against the bird layer's.
+        const SCENE3D_MIRROR_EVERY = 2;     // 2. Frames from one drawing of it to the next.
+        const _s3Mirrored = new THREE.Vector3(), _s3Flat = new THREE.Matrix4();
+        function drawFlockMirror() {
+            const w = Math.max(1, Math.round(birdRenderTarget.width * SCENE3D_MIRROR_SCALE));
+            const h = Math.max(1, Math.round(birdRenderTarget.height * SCENE3D_MIRROR_SCALE));
+            let target = scene3d.mirror;
+            if (target && target.samples === birdRenderTarget.samples && target.width === w && target.height === h &&
+                renderFrameCounter % SCENE3D_MIRROR_EVERY !== 0) return target.texture;
+            if (target && target.samples !== birdRenderTarget.samples) { target.dispose(); target = null; }
+            if (!target) target = scene3d.mirror = new THREE.WebGLRenderTarget(w, h, { samples: birdRenderTarget.samples });
+            else if (target.width !== w || target.height !== h) target.setSize(w, h);
+            // Straight down in the scene's world by twice the camera's height above the water
+            // (y 0 in both scenes), as the flock's space has it.
+            const eye = _s3InWorld.multiplyMatrices(_flockPlace, camera.matrix).elements[13];
+            _s3Flat.copy(_flockPlace).invert();
+            const d = _s3Flat.elements;
+            _s3Mirrored.set(d[4], d[5], d[6]).multiplyScalar(-2 * eye);
+            const u = material.uniforms, haze = scene3dUniforms.uHaze.value, size = scene3dUniforms.uS3Size.value, auto = camera.matrixAutoUpdate;
+            const m = camera.matrix.elements, at = [m[12], m[13], m[14]];
+            const was = { visible: scene3dUniforms.uS3.value.x, background: scene.background, geometry: birdMesh.geometry, hazeY: haze.y,
+                          resY: u.uScreenResolution.value.y, sizeX: size.x, sizeY: size.y };
+            const coarse = birdLodGeometries[0];
+            try {
+                camera.matrixAutoUpdate = false;
+                m[12] += _s3Mirrored.x; m[13] += _s3Mirrored.y; m[14] += _s3Mirrored.z;
+                scene3dUniforms.uS3.value.x = 0;
+                haze.y = -haze.y;
+                u.uCullSlack.value = BIRD_CULL_SLACK;       // most of the flock is outside this view
+                u.uScreenResolution.value.y = h;
+                size.x = 1 / w;
+                size.y = 1 / h;
+                coarse.instanceCount = was.geometry.instanceCount;
+                birdMesh.geometry = coarse;
+                scene.background = null;
+                camera.layers.set(1);
+                renderer.setRenderTarget(target);
+                renderer.setClearColor(0x000000, 0);
+                renderer.clear();
+                renderer.render(scene, camera);
+            } finally {
+                m[12] = at[0]; m[13] = at[1]; m[14] = at[2];
+                camera.matrixAutoUpdate = auto;
+                scene3dUniforms.uS3.value.x = was.visible;
+                haze.y = was.hazeY;
+                u.uCullSlack.value = 0;
+                u.uScreenResolution.value.y = was.resY;
+                size.x = was.sizeX;
+                size.y = was.sizeY;
+                birdMesh.geometry = was.geometry;
+                scene.background = was.background;
+                renderer.setRenderTarget(null);
+                flockStage.updateMatrixWorld(true);
+            }
+            return target.texture;
+        }
+
+        // What the birds' plumage reflects: the scene's own picture of this frame, small and
+        // softened, in the place of the photo. So the sheen on a back or a belly has the sky that
+        // is there, and moves with its clouds and its sun.
+        const SCENE3D_SKY_WIDTH = 128;      // 128 / pixels across; three makes the smaller sizes of it
+        let skyMaterial = null;
+        function drawFlockSky(api) {
+            const w = SCENE3D_SKY_WIDTH, h = Math.max(16, Math.min(2 * w, Math.round(w * birdRenderTarget.height / birdRenderTarget.width)));
+            if (!scene3d.sky) {
+                scene3d.sky = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, generateMipmaps: true,
+                    minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+            } else if (scene3d.sky.height !== h) scene3d.sky.setSize(w, h);
+            if (!skyMaterial) {
+                skyMaterial = new THREE.ShaderMaterial({
+                    uniforms: { tScene3d: { value: null }, uTexel: { value: new THREE.Vector2() },
+                                uGrade3d: birdCompositeMaterial.uniforms.uGrade3d },
+                    vertexShader: blurVS,
+                    fragmentShader: `
+                        varying vec2 vUv;
+                        uniform sampler2D tScene3d;
+                        uniform vec2 uTexel;
+                        ${SCENE3D_GRADE_GLSL}
+                        void main() {
+                            // Sixteen looks over the pixel, each as the screen will show it.
+                            vec3 sum = vec3(0.0);
+                            for (int i = 0; i < 16; i++) {
+                                vec2 at = vec2(mod(float(i), 4.0), floor(float(i) / 4.0)) / 4.0 - 0.375;
+                                sum += s3Grade(texture2D(tScene3d, vUv + at * uTexel).rgb * uGrade3d.x);
+                            }
+                            gl_FragColor = vec4(sum / 16.0, 1.0);
+                        }
+                    `,
+                    depthTest: false, depthWrite: false });
+            }
+            const grade = api.grade, quad = fullScreenQuad.material;
+            skyMaterial.uniforms.uGrade3d.value.set(grade.exposure, grade.contrast, grade.saturation);
+            skyMaterial.uniforms.uTexel.value.set(1 / w, 1 / h);
+            skyMaterial.uniforms.tScene3d.value = scene3d.base;
+            fullScreenQuad.material = skyMaterial;
+            renderer.setRenderTarget(scene3d.sky);
+            renderer.render(quadScene, quadCamera);
+            renderer.setRenderTarget(null);
+            fullScreenQuad.material = quad;
+            skyMaterial.uniforms.tScene3d.value = null;
+            material.uniforms.uEnvMap.value = scene3d.sky.texture;
         }
 
         // Step 1. false: the scene failed and was dropped, and this frame is the photo's.
         function beginScene3dFrame(now) {
             const api = scene3d.api;
             try {
-                // The flock's layer of the frame before, for its mirror image in the water (once
-                // there is one: a target never drawn to reads as opaque black).
-                api.setFlock(!speedOff.mirror && renderer.properties.get(blurRenderTarget2.texture).__webglTexture ? blurRenderTarget2.texture : null);
-                // The finished picture follows the canvas, whatever resized it.
-                const cv = renderer.domElement;
-                if (scene3d.outW !== cv.width || scene3d.outH !== cv.height) sizeScene3d();
+                // The flock's mirror image in the water. With the Birds tab's switch off, the
+                // flock's layer of the frame before (once there is one: a target never drawn to
+                // reads as opaque black).
+                if (speedOff.mirror) api.setFlock(null);
+                else if (birdKnobs.mirror) api.setFlock(drawFlockMirror());
+                else api.setFlock(renderer.properties.get(blurRenderTarget2.texture).__webglTexture ? blurRenderTarget2.texture : null);
                 // One clock: the scene's time runs at the flock's speed setting (see
                 // scene3dClockRate), so the mills, reeds, clouds and ripples slow down and
                 // stop with the birds. A frame is never more than a tenth of a second of it.
@@ -15074,11 +15699,13 @@ ${DEBUG_DISTRACT ? `
                 const u = scene3dUniforms;
                 u.tS3Open.value = light;
                 u.tS3Depth.value = depth;
-                u.uS3.value.set(1, scene3dMeters(), api.depth.near, api.depth.far);
                 u.uS3Size.value.set(1 / birdRenderTarget.width, 1 / birdRenderTarget.height,
                                     1 / Math.max(1, api.depth.width), 1 / Math.max(1, api.depth.height));
-                followScene3dCamera(api);
-                lightFlockByScene3d(api);
+                followSceneCamera(api);
+                u.uS3.value.set(1, scene3dMeters(api), api.depth.near, api.depth.far);
+                lightFlockByScene(api);
+                hazeFlockByScene(api);
+                drawFlockSky(api);
             } catch (e) {
                 failScene3d(e);
                 return false;
@@ -15133,9 +15760,8 @@ ${DEBUG_DISTRACT ? `
         // strong the sun, the sky and the haze are against how the scene was built - so with
         // the scene as built the birds are lit as SCENES tuned them against the photo, and
         // whatever changes the scene's light changes theirs with it.
-        const _s3Sun = new THREE.Vector3();
-        function lightFlockByScene3d(api) {
-            const light = api.light, was = light.was, tuned = SCENE.light;
+        function lightFlockByScene(view) {
+            const light = view.light, was = light.was, tuned = SCENE.light;
             const ratio = (now, then) => then > 1e-6 ? now / then : 1;
             sceneUniforms.uSceneSun.value.set(tuned.sun[0] * ratio(light.sun[0], was.sun[0]),
                                               tuned.sun[1] * ratio(light.sun[1], was.sun[1]),
@@ -15150,34 +15776,33 @@ ${DEBUG_DISTRACT ? `
             sceneUniforms.uSceneGlow.value.set(tuned.glow[0] * glow, tuned.glow[1] * glow, tuned.glow[2] * glow);
             // The sun's direction, from the scene's view space into the page's: the same place
             // on the screen through each lens.
-            const lens = api.lens, p = camera.projectionMatrix.elements;
+            const lens = view.lens, p = camera.projectionMatrix.elements;
             if (camera.matrixAutoUpdate) camera.updateMatrix();
-            _s3Sun.set(light.sunView[0] * lens.x / p[0], light.sunView[1] * lens.y / p[5], light.sunView[2])
-                  .normalize().transformDirection(camera.matrix);
-            scene3d.sunPos.setFromMatrixPosition(camera.matrix).addScaledVector(_s3Sun, 2500);
-            material.uniforms.uLightPos.value = scene3d.sunPos;
+            toSun.set(light.sunView[0] * lens.x / p[0], light.sunView[1] * lens.y / p[5], light.sunView[2])
+                 .normalize().transformDirection(camera.matrix);
+            sunPosition.setFromMatrixPosition(camera.matrix).addScaledVector(toSun, SUN_DISTANCE * sceneUniforms.uLensReach.value);
         }
 
         // One camera. The flock's stage was placed against the scene's camera as built (the
         // photo's). Where the scene's camera has been moved since, the page's camera makes the
         // same move in the flock's space, so the flock stays where it is in the scene's world
-        // and is seen from the new place. null: the page's own camera again.
+        // and is seen from the new place.
         //
-        // One graph: the same numbers place the flock's stage in the scene's world. The
-        // scene's view space is the flock's, stretched: meters to a unit along the view, and
-        // across it by the two lenses' ratio, so a bird is on the same pixel through either
-        // lens. So the stage's matrix is (the scene's camera as it was built) x (that stretch)
-        // x (the page's own view matrix): it takes a point of the flock's space to its place
+        // One graph: the same numbers place the flock's stage in the scene's world. The scene's
+        // view space is the flock's in meters (scene3dMeters), the same in every direction since
+        // both cameras have one lens (aimFlockCamera; with the old wide lens it is stretched along
+        // the view by the lenses' ratio, so a bird is on the same pixel through either). So the
+        // stage's matrix is (the scene's camera as it was built) x (that scale) x (the page's
+        // own view matrix): it takes a point of the flock's space to its place
         // in the scene, in meters. It does not change when the scene's camera is moved, since
         // the page's camera then makes the same move inside the stage.
         const _s3Move = new THREE.Matrix4(), _s3Scale = new THREE.Matrix4(), _s3View = new THREE.Matrix4();
-        function followScene3dCamera(api) {
-            if (!api) {
-                // Out of the scene's tree: the stage is a tree of its own again, in the flock's space.
-                if (flockStage.parent) flockStage.removeFromParent();
-                flockStage.matrix.identity();
-            }
-            const moved = api ? api.cameraMoved : null;
+        // Over a photo the stage is a tree of its own, in the flock's space, and only _flockPlace
+        // knows where in the photo's world that is: the haze asks it.
+        const _flockPlace = new THREE.Matrix4();
+        function followSceneCamera(view) {
+            aimFlockCamera();
+            const moved = view.cameraMoved;
             if (scene3d.slaved || moved) {
                 // The page's own pose and lens.
                 camera.matrixAutoUpdate = true;
@@ -15185,23 +15810,23 @@ ${DEBUG_DISTRACT ? `
             }
             scene3d.slaved = !!moved;
             camera.updateMatrix();
-            if (api) {
-                const lens = api.lens, p = camera.projectionMatrix.elements, k = scene3dMeters();
-                _s3Scale.makeScale(k * p[0] / lens.x, k * p[5] / lens.y, k);
-                _s3View.copy(camera.matrix).invert();                               // the page's own view matrix
-                flockStage.matrix.fromArray(api.built.camera).multiply(_s3Scale).multiply(_s3View);
-                if (moved) {
-                    // The move, made in the flock's space.
-                    _s3Move.fromArray(moved.view).multiply(_s3Scale);               // D S
-                    _s3Scale.invert();
-                    _s3View.premultiply(_s3Move).premultiply(_s3Scale);             // S^-1 D S V
-                    camera.matrixAutoUpdate = false;
-                    camera.matrix.copy(_s3View).invert();
-                    p[0] *= moved.zoom;
-                    p[5] *= moved.zoom;
-                    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-                }
+            const lens = view.lens, p = camera.projectionMatrix.elements, k = scene3dMeters(view);
+            _s3Scale.makeScale(k * p[0] / lens.x, k * p[5] / lens.y, k);
+            _s3View.copy(camera.matrix).invert();                               // the page's own view matrix
+            _flockPlace.fromArray(view.built.camera).multiply(_s3Scale).multiply(_s3View);
+            if (moved) {
+                // The move, made in the flock's space.
+                _s3Move.fromArray(moved.view).multiply(_s3Scale);               // D S
+                _s3Scale.invert();
+                _s3View.premultiply(_s3Move).premultiply(_s3Scale);             // S^-1 D S V
+                camera.matrixAutoUpdate = false;
+                camera.matrix.copy(_s3View).invert();
+                p[0] *= moved.zoom;
+                p[5] *= moved.zoom;
+                camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
             }
+            if (flockStage.parent) flockStage.matrix.copy(_flockPlace);
+            else flockStage.matrix.identity();
             flockStage.updateMatrixWorld(true);     // the stage, the flock's scenes and their cameras
         }
 
@@ -15217,6 +15842,7 @@ ${DEBUG_DISTRACT ? `
             const row = document.getElementById('val-scene');
             if (row && row.textContent !== '--') row.textContent = sceneRowText();
             refreshScene3dButton();
+            refreshTunePanel();
         }
 
         // ?debug's third button: the 3D scene's own settings panel, as on the scene's own page

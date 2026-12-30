@@ -39,7 +39,7 @@
 //     drawing into the picture. The glare and the final pass then run once, over both.
 import * as THREE from 'three';
 import * as CONFIG from './config.js';
-import { createShared, registerChunks, applyHaze, addSharedUniforms, makeRng, windStrengthAt } from './core/shared.js';
+import { createShared, registerChunks, applyHaze, addSharedUniforms, makeRng, windStrengthAt, setHaze, hazeReach } from './core/shared.js';
 import { createParams } from './core/params.js';
 import { createPanel } from './core/panel.js';
 import PANEL_CSS from './core/panel.css';
@@ -670,6 +670,10 @@ export async function create(host) {
       const now = readLight();
       return { ...now, was: light0 };
     },
+    // What stands solid in the scene, for a host's birds to fly around (see windmills.js).
+    get solids() {
+      return ctx.modules.windmills ? ctx.modules.windmills.solids() : [];
+    },
     // The camera now against the camera the scene was built with (the photo's): null while it is
     // that one, else { view: this view matrix times the inverse of that one (16 numbers, column
     // major), zoom: how much larger things are drawn }. A host that placed its own things
@@ -870,9 +874,11 @@ function defineCoreParams(ctx) {
   P({ id: 'sky.glow', tab: 'Sky', group: 'Horizon glow', label: 'Glow strength', min: 0, max: 3, step: 0.01, value: 1, onChange: (v) => u.uGlowColor.value.setRGB(...params.get('sky.glowColor')).multiplyScalar(v) });
   P({ id: 'sky.glowWidth', tab: 'Sky', group: 'Horizon glow', label: 'Glow width', unit: 'deg', min: 5, max: 120, step: 1, value: ATMOSPHERE.glowWidthDeg, onChange: (v) => (u.uGlowShape.value.x = v * DEG) });
   P({ id: 'sky.glowHeight', tab: 'Sky', group: 'Horizon glow', label: 'Glow height', unit: 'deg', min: 1, max: 40, step: 0.5, value: ATMOSPHERE.glowHeightDeg, onChange: (v) => (u.uGlowShape.value.y = Math.sin(v * DEG)) });
-  P({ id: 'sky.hazeDensity', tab: 'Sky', group: 'Haze', label: 'Haze density', min: 0, max: 4, step: 0.01, value: 1, onChange: (v) => (u.uHaze.value.x = ATMOSPHERE.hazeDensity * v) });
-  P({ id: 'sky.hazeHeight', tab: 'Sky', group: 'Haze', label: 'Haze layer height', unit: 'm', min: 5, max: 400, step: 1, value: ATMOSPHERE.hazeHeight, onChange: (v) => (u.uHaze.value.y = v) });
+  const haze = () => setHaze(u, ATMOSPHERE.hazeDensity * params.get('sky.hazeDensity'), params.get('sky.hazeHeight'), ATMOSPHERE.hazeDensity);
+  P({ id: 'sky.hazeDensity', tab: 'Sky', group: 'Haze', label: 'Haze: half hidden at', min: 0, max: 100, step: 0.01, curve: 4, value: ATMOSPHERE.haze, show: (v) => hazeReach(ATMOSPHERE.hazeDensity * v), note: 'How far off the haze half hides a thing on the ground: mills, bushes, reeds, land, water, birds and the low sky alike. Right is thicker.', onChange: haze });
+  P({ id: 'sky.hazeHeight', tab: 'Sky', group: 'Haze', label: 'Haze layer height', unit: 'm', min: 5, max: 400, step: 1, value: ATMOSPHERE.hazeHeight, onChange: haze });
   P({ id: 'sky.hazeColor', tab: 'Sky', group: 'Haze', label: 'Haze tint', type: 'color', value: [1, 1, 1], onChange: (v) => u.uHazeTint.value.setRGB(...v) });
+  haze();
 
   const sun = () => {
     const el = params.get('light.sunHeight');
