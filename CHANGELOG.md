@@ -14,7 +14,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 ### Changed
 
 - The birds and the scene share one even space, seen through one camera on every quality, Low included, and in
-  every scene ([#143](https://github.com/elammertsma/Starlings-Art/pull/143)). The birds were drawn with a lens
+  every scene. The birds were drawn with a lens
   of their own, twice as wide, and stretched 2.56 times in depth to fit a 3D scene, so a bird flying toward or
   away from you passed the mills that much too fast. The flock now has the photos' own lens and tilt. It looks
   flatter, since it is seen from 14 degrees below instead of 34. The flight itself is unchanged.
@@ -34,6 +34,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - The wireframes of the tuning panel show over the 3D scenes too. The photo's water plane is grayed out there: the
   3D scenes have their own water.
 - Switches on the Birds tab to compare with before: the lens, the haze, the mirror image and the mills.
+
+## [0.82.2] - 2026-12-30
+
+### Fixed
+
+- The info panel's introduction named the Waddenzee twice in one sentence.
 
 ## [0.82.1] - 2026-12-29
 
@@ -1168,6 +1174,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
 [0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143
+[0.82.2]: https://github.com/elammertsma/Starlings-Art/pull/144
 [0.82.1]: https://github.com/elammertsma/Starlings-Art/pull/141
 [0.82.0]: https://github.com/elammertsma/Starlings-Art/pull/139
 [0.81.2]: https://github.com/elammertsma/Starlings-Art/pull/137
