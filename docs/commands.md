@@ -364,6 +364,10 @@ is a meter in every direction, and up is up. The flight was tuned through a 90 d
 degrees up (`CAMERA_FOV`, `CAMERA_ANGLE`), which the page used until 0.83.0. To keep the flock framed as
 it was, the camera stands farther back by the ratio of the two lenses (2.56, more on an ultrawide), less
 5% (`FLOCK_CLOSER`), which keeps the average bird as large. The flight and its box know nothing of it.
+In a short, wide window (a phone on its side; `shortWindowFor`: all of it up to 450 CSS pixels high, none
+from 620) the camera comes closer still (`SHORT_WINDOW_CLOSER`) and the pretty flock is 1.5 times as large
+(`SHORT_WINDOW_FLOCK`), since birds are drawn in proportion to the window's height. The device probe times
+the flock without those extra birds (`probeFlock`), so a phone gets the same tier either way up.
 What was tuned at the old distances and angles (the birds' sheen and glow toward the sun) reads them
 through `uLensReach` and `uLensRatio`, and the photo's water plane, laid against the photo through the
 old lens, is put on the same pixels by `placeOnPhoto`. The Birds tab's "Same lens as the scene" switches

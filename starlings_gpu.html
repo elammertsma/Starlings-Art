@@ -4125,6 +4125,15 @@
         const FLOCK_FOV = 42.69;    // 42.69 / degrees, of the whole height of a photo (see coverFov)
         const FLOCK_PITCH = 13.73;  // 13.73 / degrees up
         const FLOCK_CLOSER = 0.95;  // 0.95. The distance against the two lenses' ratio: lower is closer, with larger birds, more of them in front of Kinderdijk's near mill and more off screen.
+        // A short, wide window, such as a phone on its side. Birds are drawn in proportion to the
+        // window's height, so there each was about half as large as on the phone held upright, in
+        // about as small a flock, in a much wider picture: often barely visible. So the flock
+        // comes closer there, and is a larger one. By the window's shape alone, so it is the same
+        // on every quality and in every scene (see shortWindowFor).
+        const SHORT_WINDOW_FULL = 450;      // 450. CSS pixels high: at this and below, all of it
+        const SHORT_WINDOW_NONE = 620;      // 620. ...and at this and above, none
+        const SHORT_WINDOW_CLOSER = 0.75;   // 0.75. FLOCK_CLOSER there. At 0.6 a quarter of the birds were off screen, half in one run of three.
+        const SHORT_WINDOW_FLOCK = 1.5;     // 1.5. Times the pretty flock there
         const PHOTO_ASPECT = 2752 / 1536;
         // A field of view for a window of this shape: a window wider than the photos cuts them at
         // the top and bottom, and sees that much less.
@@ -4446,6 +4455,15 @@
             return Math.round(prettyRatio * PRETTY_NUMBER * q.prettyScale);
         }
 
+        // How much of a short, wide window this is (see SHORT_WINDOW_FULL): 0 for an upright or
+        // square one and for a computer's usual ones, 1 for a phone on its side.
+        function shortWindowFor(width, height) {
+            const clamp01 = (v) => Math.max(0, Math.min(1, v));
+            return clamp01((SHORT_WINDOW_NONE - height) / (SHORT_WINDOW_NONE - SHORT_WINDOW_FULL))
+                 * clamp01((width / height - 1) / 0.5);
+        }
+        let shortWindow = 0;    // this window's, set in updateBoundaries()
+
         function updateBoundaries() {
             const container = document.getElementById('webgl-container');
             let width = window.innerWidth;
@@ -4504,7 +4522,8 @@
             // pixel density (dpr) so we *do* need to factor that in to avoid crazy numbers of birds
             // on lower-powered devices.
             const oldPretty = PRETTY_BIRDS;
-            PRETTY_BIRDS = prettyBirdsFor(width, height);
+            shortWindow = shortWindowFor(width, height);
+            PRETTY_BIRDS = Math.round(prettyBirdsFor(width, height) * (1 + (SHORT_WINDOW_FLOCK - 1) * shortWindow));
 
             if (PRETTY_BIRDS !== oldPretty) {
                 PERF_CAP_HIT = false; // Screen size changed, reset cap
@@ -15376,8 +15395,8 @@ ${DEBUG_DISTRACT ? `
         // than the mills. So the flock is drawn by a camera with the photos' lens and tilt, and
         // its space goes into the scene whole: meters are meters in every direction, and up is up.
         // It stands farther back by the lenses' ratio, where the middle of the flock's box is on
-        // the same pixel and equally large through either, less FLOCK_CLOSER: birds near the front
-        // no longer loom, so at the full ratio the average bird was 5% smaller. The flight and its
+        // the same pixel and equally large through either, less FLOCK_CLOSER
+        // (SHORT_WINDOW_CLOSER in a short, wide window): birds near the front no longer loom, so at the full ratio the average bird was 5% smaller. The flight and its
         // box know nothing of it.
         // (The Birds tab's switch goes back to the wide one, to compare.)
         const _flockEye = { fov: 0, y: 0, z: 0, pitch: 0 };
@@ -15393,7 +15412,7 @@ ${DEBUG_DISTRACT ? `
                 const high = (c.y - CAMERA_Y) * Math.cos(own) + (c.z - CAMERA_Z) * Math.sin(own);
                 fov = coverFov(FLOCK_FOV, camera.aspect);
                 pitch = FLOCK_PITCH * Math.PI / 180;
-                closer = FLOCK_CLOSER;
+                closer = FLOCK_CLOSER + (SHORT_WINDOW_CLOSER - FLOCK_CLOSER) * shortWindow;
                 ratio = Math.tan(CAMERA_FOV * Math.PI / 360) / Math.tan(fov * Math.PI / 360);
                 reach = ratio * closer;
                 y = c.y - high * closer * Math.cos(pitch) - away * reach * Math.sin(pitch);
@@ -16422,11 +16441,13 @@ ${DEBUG_DISTRACT ? `
         // loading bar moves between them.
         let deviceProbeState = null;
 
-        // The screen's pretty flock on the running tier. Whether a run probes is decided before
-        // init() has set PRETTY_BIRDS (see the boot at the end), so until then it is worked out
-        // from the screen the same way updateBoundaries() will.
-        function prettyBirdsNow() {
-            if (PRETTY_BIRDS > 0) return PRETTY_BIRDS;
+        // The flock the probe times: the screen's pretty flock on the running tier, without what a
+        // short window adds to it (SHORT_WINDOW_FLOCK). A phone's tier is then the same whichever
+        // way up it was held on its first run, and what it stored stands both ways up. The birds
+        // a short window adds are the governor's to take away again where the frame rate drops.
+        // Worked out from the screen, since whether a run probes is decided before init() has set
+        // PRETTY_BIRDS (see the boot at the end).
+        function probeFlock() {
             const c = document.getElementById('webgl-container');
             const w = c && c.clientWidth > 0 ? c.clientWidth : window.innerWidth;
             const h = c && c.clientHeight > 0 ? c.clientHeight : window.innerHeight;
@@ -16456,7 +16477,7 @@ ${DEBUG_DISTRACT ? `
             if (WALLPAPER_MODE && QUALITY_SOURCE === 'url') return null;
             const tier = QUALITY_SOURCE === 'default' && !!probeTopTier && probeTopTier !== 'low';
             const flock = PRETTY_MODE && URL_BIRD_COUNT === null;
-            if (!tier && flock && knownFlock(prettyBirdsNow())) return null;
+            if (!tier && flock && knownFlock(probeFlock())) return null;
             return (tier || flock) ? { tier, flock } : null;
         }
 
@@ -16465,9 +16486,9 @@ ${DEBUG_DISTRACT ? `
         // after a probe (see deviceProbeFinish).
         function applyKnownFlock() {
             if (!DEVICE_PROBE || !PRETTY_MODE || URL_BIRD_COUNT !== null) return;
-            const f = knownFlock(prettyBirdsNow());
+            const f = knownFlock(probeFlock());
             if (!f) return;
-            activeBoids = f.cap !== undefined ? f.cap : Math.max(activeBoids, Math.round(prettyBirdsNow()));
+            activeBoids = f.cap !== undefined ? f.cap : Math.max(activeBoids, Math.round(probeFlock()));
             showDeviceProbeReport((readDeviceProbeRecord() || {}).report);
             deviceProbeResult = { stored: true, tier: QUALITY, want: f.want, cap: f.cap, build: f.build, steps: [] };
             const el = document.getElementById('val-device');
@@ -16787,7 +16808,7 @@ ${DEBUG_DISTRACT ? `
                     const w = Math.max(1, size.x), h = Math.max(1, size.y);
                     if (!st.target) st.target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
                     else if (st.target.width !== w || st.target.height !== h) st.target.setSize(w, h);
-                    const want = Math.max(1, Math.round(plan.flock ? PRETTY_BIRDS : userBirdCount));
+                    const want = Math.max(1, Math.round(plan.flock ? probeFlock() : userBirdCount));
                     st.step = { tier: QUALITY, want, points: [], budgetMs: probeBudgetMs(QUALITY), canvas: [w, h],
                         level3d: scene3d.state === 'on' ? scene3d.level : null, failed3d: scene3d.failed };
                     if (!r.budgetMs) r.budgetMs = st.step.budgetMs;
