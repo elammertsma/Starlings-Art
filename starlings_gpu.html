@@ -2921,7 +2921,7 @@
         // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
         // it has no inner deadzone - a bird should match the heading of its closest neighbors most
         // of all - so it is full strength out to half the radius and tapers to zero at the radius.
-        const ALIGNMENT_WINGSPANS = 20.0; // 30.0 / Test 4.0-40.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 40.0; // 20.0 / Test 4.0-40.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -3033,10 +3033,10 @@
         // summed over the tracked neighbors and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 2.0;        // 1.0 / Test 0.4-2.0.
+        const PAIR_FORCE_WEIGHT = 1.5;        // 1.0 / Test 0.4-2.0.
         const PAIR_FORCE_EQ_WINGSPANS = 2.2;  // 3.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 2.0;      // 2.0 / Repulsion at contact, relative to the far pull of 1.
-        const PAIR_FORCE_ATTRACT_RAMP = 20.0;  // 20.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
+        const PAIR_FORCE_CORE_GAIN = 1.0;      // 10.0 / Repulsion at contact, relative to the far pull of 1.
+        const PAIR_FORCE_ATTRACT_RAMP = 30.0;  // 20.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
 
 
@@ -3051,7 +3051,7 @@
         // the outer radii are compensated.
         const NEIGHBOR_RADIUS_ABSOLUTE = 1.0; // 1.0 / Test 0.0-1.0.
 
-        const NEIGHBOR_FALLOFF_POWER = 0.8; // 2.0 / Sharpness: w = 0.5 at the mean neighbor distance. Test 2.0-6.0; higher = only the very closest matter.
+        const NEIGHBOR_FALLOFF_POWER = 0.0; // 0.8 / Sharpness: w = 0.5 at the mean neighbor distance. 0 = every tracked neighbor counts alike. Test 2.0-6.0; higher = only the very closest matter.
 
 
 
@@ -3209,7 +3209,7 @@
         // steers proportionally more gently, so a bird with one distant neighbor does not haul on
         // the controls as hard as one packed among seven. In units of neighbors, so it is
         // independent of what the three weights are set to.
-        const NEIGHBOR_URGENCY_REFERENCE = 3.0; // 1.0 / 2.5. Test 1.0-5.0. Lower = more decisive when isolated.
+        const NEIGHBOR_URGENCY_REFERENCE = 5.0; // 3.0 / 2.5. Test 1.0-5.0. Lower = more decisive when isolated.
         // Inside the wing-tip radius, separation stops being one voice among three and becomes the
         // only one. A collision is not a preference to be averaged against the others: however the
         // ratios are set, a bird about to hit another should be doing exactly one thing. Without

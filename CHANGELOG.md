@@ -26,7 +26,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - Birds fly around Kinderdijk's two nearest mills and their sails instead of through them.
 - The birds have a much deeper box to fly in, from close by to twice as far off as before, and gather in the nearer
   third of it instead of in the middle, so they come closer.
-- The dual force between birds is stronger (2, was 1.5) and pushes less at contact (2, was 10).
+- The flock's flight, on every quality level, tuned further: birds line up with neighbors from further away
+  (alignment reach 40 wingspans, was 20), every neighbor a bird follows counts alike instead of the closest most,
+  a bird with few neighbors steers more gently (full strength at 5, was 3), and the dual force pushes less at
+  contact (1, was 10) and pulls in more gradually (ramp 30, was 20).
+- Kinderdijk's water mirrors the scene more sharply on Medium (0.4 of the picture's size, was 0.2) and High (0.5,
+  was 0.4).
 - Kinderdijk has more haze, over the sky too, in a lower layer: half hidden at 1.5 km, was 5.8 km.
 
 ### Added
