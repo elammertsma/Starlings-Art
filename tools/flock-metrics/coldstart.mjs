@@ -6,17 +6,11 @@
 // device's starting flock be before the start turns back into the old mess?". Shares the page
 // boot with run.mjs (see boot.mjs).
 //
-// Usage: node coldstart.mjs --birds 1500 [--pivot count|screen] [--start N] [--w 1366 --h 768 --dpr 1
+// Usage: node coldstart.mjs --birds 1500 [--start N] [--w 1366 --h 768 --dpr 1
 //        --mobile] [--quality low] [--checks N] [--at 0.5,1,2,3,4,6,8,12,16,20]
 //        [--renderEvery 15] [--seed 1] [--name LABEL]
 //   --birds N       the flock's count: what it grows to from STARTING_BIRDS. 0 = the screen's own
 //                   pretty count (pretty mode, which is what a visitor gets).
-//   --pivot screen  the count-tuning pivot (PRETTY_BIRDS) is the screen's pretty count, as for a
-//                   visitor, and the flock is pinned at --birds with ?birds=N (the default). `count`
-//                   makes the pivot the count itself. A small flock behaves very differently against
-//                   the two, so measure against `screen` unless you mean otherwise: a 250-bird
-//                   flock tuned for its own size against a 3,727 pivot loses local alignment within
-//                   seconds, where against a pivot of 250 it holds.
 //   --start N       the count the flock goes live with (STARTING_BIRDS, 250 in the page). Set it to
 //                   --birds to go live at full count, as the page did before the 250 start.
 //   --checks N      override the tier's maxChecks (the harness patches Low to 30; Low ships 20).
@@ -37,12 +31,11 @@ const args = parseArgs(process.argv.slice(2));
 const variantName = args.variant || 'baseline';
 const BIRDS = args.birds === undefined ? 1500 : +args.birds;
 const START = args.start ? +args.start : 0;
-const PIVOT = args.pivot || 'screen';
 const MOBILE = !!args.mobile;
 const W = +(args.w || 1366), H = +(args.h || 768), DPR = +(args.dpr || 1);
 const QUALITY = args.quality || 'low';
 const AT = String(args.at || '0.5,1,2,3,4,6,8,12,16,20').split(',').map(Number);
-const NAME = args.name || `cold${START ? `_from${START}` : ''}_${BIRDS || 'pretty'}_${PIVOT}_${W}x${H}${MOBILE ? '_m' : ''}${args.probe ? '_probe' : ''}`;
+const NAME = args.name || `cold${START ? `_from${START}` : ''}_${BIRDS || 'pretty'}_${W}x${H}${MOBILE ? '_m' : ''}${args.probe ? '_probe' : ''}`;
 const OUT = args.out || path.join(__dirname, 'results', 'coldstart');
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -53,11 +46,9 @@ const extraPatches = [['const edgeDist = effectiveTarget - smoothActiveBoids; //
   '                        const edgeDist = effectiveTarget - smoothActiveBoids; // signed']];
 if (args.checks) extraPatches.push([new RegExp(`(${QUALITY}:\\s+\\{.*?)maxChecks: \\d+,`), `$1maxChecks: ${+args.checks},`]);
 if (START) extraPatches.push([/const STARTING_BIRDS = \d+;/, `const STARTING_BIRDS = ${START};`]);
-// Pretty mode with the pivot pinned: the count the flock is tuned at is the count it flies.
-if (PIVOT === 'count' && BIRDS) extraPatches.push([/PRETTY_BIRDS = Math\.round\([^;]*\);/, `PRETTY_BIRDS = ${BIRDS};`]);
 
 const { page, t0, close } = await bootPage({
-  variantName, pageName: NAME, birds: PIVOT === 'count' ? 0 : BIRDS, quality: QUALITY,
+  variantName, pageName: NAME, birds: BIRDS, quality: QUALITY,
   width: W, height: H, dpr: DPR, mobile: MOBILE, freezeGovernor: true,
   renderEvery: +(args.renderEvery || 15), seed: +(args.seed || 1), extraPatches, waitRamp: false, probe: !!args.probe,
   stopAtMs: 50 });
@@ -111,7 +102,7 @@ for (const a of AT) {
     `(${((Date.now() - t0) / 1000).toFixed(0)}s wall)`);
 }
 
-const result = { name: NAME, variant: variantName, birds: BIRDS, start: START || null, pivot: PIVOT,
+const result = { name: NAME, variant: variantName, birds: BIRDS, start: START || null,
   width: W, height: H, dpr: DPR, mobile: MOBILE, quality: QUALITY, checks: args.checks ? +args.checks : null,
   liveAtSec: tLive, wallSec: (Date.now() - t0) / 1000, rows };
 fs.writeFileSync(path.join(OUT, `${NAME}.json`), JSON.stringify(result, null, 1));

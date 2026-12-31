@@ -9,6 +9,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.85.0] - 2026-12-31
+
+### Changed
+
+- The flock a screen starts with is half as large: 6,000 birds on an ultrawide monitor, where it was 12,000, and in
+  the same proportion on smaller screens. Each device times itself once more on its next visit, since it may fly the
+  smaller flock on a higher quality level.
+- Birds are as large and fly the same whatever the bird count. A small flock used to have larger, faster birds that
+  held closer together, and a large flock smaller, slower ones. Every flock now has the size, reach, speed, turns,
+  turbulence and shade that the screen's own starting flock had.
+
+### Removed
+
+- The debug panel's PIVOT_U and PIVOT_SPACING rows, which showed how far the count had moved those values.
+
 ## [0.84.0] - 2026-12-30
 
 ### Changed

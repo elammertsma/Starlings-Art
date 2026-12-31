@@ -849,8 +849,6 @@
                 <div>SEP_DIST_SQ: <span id="val-sep-dist">--</span></div>
                 <div>COH_DIST_SQ: <span id="val-coh-dist">--</span></div>
                 <div>COH_WEIGHT: <span id="val-coh-weight">--</span></div>
-                <div>PIVOT_U: <span id="val-pivot-u">--</span></div>
-                <div>PIVOT_SPACING: <span id="val-pivot-spacing">--</span></div>
                 <div>MIN_SPEED: <span id="val-min-speed">--</span></div>
                 <div>MAX_SPEED: <span id="val-max-speed">--</span></div>
                 <div>MAX_TURN: <span id="val-max-turn">--</span></div>
@@ -1441,6 +1439,8 @@
         // own: what fits in two thirds of the device is not what the page should fly. Versioned:
         // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
+        // 12: the screen's pretty flock is half what it was (PRETTY_NUMBER 6000, was 12000), so a tier
+        // or a cap that 11 stored may be lower than the device needs.
         // 11: a count is timed only once its frame time has settled, however long that takes, without
         // the screen's pace in it, and one over the budget is timed a second time (see
         // DEVICE_PROBE_SETTLE_FRAMES); 10 could time a 3D scene's slow first frames, from its
@@ -1465,7 +1465,7 @@
         // phone before it had clocked up, and picked a tier below what a reload after clearing its
         // data did. 3: frames timed as the loop flies them; 2 read each
         // one back before the next and picked tiers below what a phone could fly.
-        const DEVICE_PROBE_VERSION = 11;
+        const DEVICE_PROBE_VERSION = 12;
 
         // What the probe stored on an earlier run, or null.
         // A scene that opens on a 3D backdrop (see "The 3D backdrop") is another load than a
@@ -2387,7 +2387,7 @@
         // The flock a cold start begins with is STARTING_BIRDS, in the Start-up block below.
         const FPS_CAP_START = MAX_BIRDS / 10; // 6.0
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
-        const PRETTY_NUMBER = 12000; // 22000 / The target number of birds that looks good at large resolutions.
+        const PRETTY_NUMBER = 6000; // 12000 / The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
         // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
@@ -2466,12 +2466,8 @@
         // front of the viewer: the edge above grew from one bird, at 50 birds/s and then 20%/s, so
         // 22,000 birds took ~27 s to arrive and the flock was out of equilibrium for all of it.
         // Each newcomer thawed beside a random donor with none of its real neighbors in its sort
-        // window, and every count-tuned value swept from its one-bird end to its PRETTY_BIRDS end
-        // as the count rose. A small flock holds station at the pair force's spacing (3.5 cores,
-        // ~25 units at 200 birds - it scales with bird size, not with COUNT_TUNING_SPACING), while
-        // the count tuning shrinks alignment's reach to ~20 units, full weight only inside ~10: the
-        // birds keep their distance but can barely see each other. Measured at 4,093 birds, 4 s in:
-        // 201 birds on screen, polarisation 0.16, nearest neighbor 19 units away.
+        // window. Measured at 4,093 birds, 4 s in: 201 birds on screen, polarisation 0.16, nearest
+        // neighbor 19 units away.
         // Now the flock goes live as a cluster of STARTING_BIRDS already at flight spacing and
         // heading one way, all of them flying from the first step, and fades in bird by bird,
         // scattered through a flock that is already organised (see START_REVEAL_SECONDS). From the
@@ -2479,10 +2475,9 @@
         // BIRD_SLIDER_MIN_DELTA birds/s, then BIRD_SLIDER_DELTA of the flock a second - so the sky
         // still fills in front of the viewer, from a flock instead of from one bird.
         // The flock a cold start goes live with, on every device and in every mode - also where the
-        // old start's 50 birds/s handed over to 20%/s. Tuned as the flock it grows into (below), 250
-        // birds hold local alignment 0.91-0.97 from half a second in, where the flock grown from one
-        // bird measured 0.10-0.24 (tools/flock-metrics/coldstart.mjs, 1366x768, Low, against the
-        // screen's 3,727-bird pretty count).
+        // old start's 50 birds/s handed over to 20%/s. 250 birds hold local alignment 0.91-0.97 from
+        // half a second in, where the flock grown from one bird measured 0.10-0.24
+        // (tools/flock-metrics/coldstart.mjs, 1366x768, Low).
         const STARTING_BIRDS = 250;
         // ?instant=1, for measuring: the whole flock at once. A start goes live with every bird
         // of its count flying and drawn, no reveal and nothing left to grow, so a run at 18,000
@@ -2499,15 +2494,6 @@
         const COVER_FLY_MS = 3000;
         const INSTANT_FLOCK = COVERED_START ||
             (STARLINGS_PARAMS.has('instant') && STARLINGS_PARAMS.get('instant') !== '0');
-        // While it grows, a cold start is tuned as the flock it is growing into: the count-tuned
-        // values (bird size, neighbor radii, speed, turbulence - see updateDynamicParameters) come
-        // from its target, not from the birds it has so far, until it reaches that target and the
-        // two agree. Tuned for its own size, a starting flock far below PRETTY_BIRDS is the small
-        // flock the count tuning makes on purpose for a low slider - bigger birds with a shorter
-        // reach - and that is the old start's mess again: the birds keep their distance but can
-        // barely see each other. Measured, same setup: 250 birds tuned for themselves fall to local
-        // alignment 0.60 within 3 s, and ~0.3 by 20 s if held there; tuned as the target, 0.91-0.97.
-        // See startTuneTarget.
         // Mean spacing of the start-up cluster, world units, sized against the count it starts
         // with (see startupSpawnRadius). The old fixed sphere - FPS_CAP_START / 500, so 52 units
         // on desktop and 13 on mobile - would pack a phone's 6,554 starting birds ~1 unit apart.
@@ -2686,28 +2672,15 @@
 
         // == Bird Properties == //
         // -- Bird size -- //
-        let BIRD_SIZE = 1.0;
+        // The same for a flock of any size, like everything else about how the birds look and fly
+        // (see "The same flock at every bird count"). It used to run from 2.0 at one bird to 0.5
+        // at 262,144.
+        const BIRD_SIZE = 1.0;
         const BIRD_SIZE_FACTOR = 0.7 // 1.0 / Multiplier for the bird size
-        // How far the drawn bird moves either side of BIRD_SIZE_FACTOR as the flock grows, as a
-        // multiple of it. The curve is anchored at three points: MAX at a single bird, exactly
-        // 1.0 at PRETTY_BIRDS, and MIN at BIRD_SIZE_MAX_COUNT.
-        //
-        // The top anchor is an ABSOLUTE bird count, not the device's MAX_BIRDS, and that is the
-        // point of it. The old curve normalised against the device cap, so a phone (cap 65,536)
-        // and a desktop (cap 262,144) drew the same 8,000-bird flock at different sizes - the
-        // phone's birds were bigger because 8,000 is a larger fraction of its cap. Against a
-        // fixed count, a given flock size looks the same everywhere and only the reachable
-        // range differs.
-        const MIN_BIRD_SIZE = 0.5; // at BIRD_SIZE_MAX_COUNT birds
-        const MAX_BIRD_SIZE = 2.0; // at one bird
-        const BIRD_SIZE_MAX_COUNT = 262144; // the desktop cap, used on every device
-        // The bird size the neighbor weights were tuned against. NEIGHBOR_SCALE_BY_SIZE measures
-        // against this, so scaling is a no-op here and only takes effect as the drawn size moves.
-        const NEIGHBOR_REFERENCE_BIRD_SIZE = BIRD_SIZE * BIRD_SIZE_FACTOR;
         // g_eff for the physical bank mapping (see BANKING_PHYSICAL): calibrated so a sustained
         // turn of BANK_TURN_RATE_REF_DEG/s at the middle of the CURRENT speed band reads as
         // BANK_AT_REF_DEG of bank. Depends on the live speed band, so it is re-evaluated in
-        // updateDynamicParameters() whenever the band moves.
+        // updateDynamicParameters(): the Birds tab's speed slider moves the band.
         function bankGEff() {
             const vMid = (MIN_SPEED + MAX_SPEED) / 2;                        // units per 60fps frame
             const omegaRef = (BANK_TURN_RATE_REF_DEG * Math.PI / 180) / 60;  // rad per 60fps frame
@@ -2721,8 +2694,8 @@
         // independent properties of the flock agree with the scale it gives: the minimum turn
         // radius at the speed cap comes out at 7.8-10.3 m against the 8.5 m the bank reference
         // was derived from, and a 1,200-bird flock measures ~50 m across against the 20-80 m of
-        // Ballerini et al. (2008). The DRAWN bird does not agree - the mesh spans 1.13-1.26 m
-        // across the count range where a starling spans 0.40 m - but that oversize is deliberate
+        // Ballerini et al. (2008). The DRAWN bird does not agree - the mesh spans about 1.2 m
+        // where a starling spans 0.40 m - but that oversize is deliberate
         // (a life-size bird is invisible at flock distance) and it is the mesh that is stylised,
         // not the flight model.
         //
@@ -2739,8 +2712,7 @@
         // does. Raising the speed to close that is the wrong lever - it would be a claim that
         // starlings fly at 80 mph, and it multiplies every turn radius by k^2 (see below).
         // Closing it properly is a SIZE change, and mechanically a small one: the effective
-        // neighbor radius works out to WINGSPANS x BIRD_SIZE_FACTOR x countSpacing (the
-        // NEIGHBOR_RADIUS_ABSOLUTE compensation cancels BIRD_SIZE out entirely), so dividing
+        // neighbor radius works out to WINGSPANS x BIRD_SIZE_FACTOR, so dividing
         // BIRD_SIZE_FACTOR by 3 and multiplying every *_WINGSPANS constant by 3 leaves every
         // flocking radius identical in world units and shrinks only what is drawn. It is a
         // taste decision, not a physics one, and it would also want the BIRD_LOD pixel
@@ -2752,7 +2724,7 @@
         // makes the world smaller, while multiplying every turn radius (v^2 / MAX_FORCE) by k^2.
         const GRAVITY_MS2 = 9.80665;
         const MPS_TO_MPH = 2.2369363;
-        // Re-derived on demand: bankGEff() tracks the live speed band, which moves with flock size.
+        // Re-derived on demand: bankGEff() tracks the live speed band, which the speed slider moves.
         // The TIME_SCALE^2 is not cosmetic. g_eff is an acceleration, so running the clock k
         // times faster makes it k^2 larger per REAL second, and holding it to real gravity then
         // implies a world k^2 smaller. Which is the honest statement of the trade: you cannot
@@ -2805,11 +2777,14 @@
         // You can adjust this to adjust the overall speed of the flock. It does cause behavior
         // changes since the forces are tuned for a certain speed range. Maybe something to fix.
         const SPEED_MULT = 1.0; // 1.0
-        let MIN_SPEED = 1.2; // 0.7
-        let MAX_SPEED = 1.5; // 1.4
+        // The speed band, for a flock of any size: what the old one, which was faster for a small
+        // flock than for a large one, came to at the screen's pretty flock.
+        const MIN_SPEED_BASE = 0.6; // 0.6
+        const MAX_SPEED_BASE = 1.3667; // 1.3667
+        let MIN_SPEED = MIN_SPEED_BASE; // live: times the speed slider (see updateDynamicParameters)
+        let MAX_SPEED = MAX_SPEED_BASE;
         const MAX_FORCE = 0.05; // 0.05
-        const MAX_TURN_ANGLE_BASE = 0.07; // 0.06 / Lower = tighter turns.
-        let MAX_TURN_ANGLE = 0.04; // 0.06
+        const MAX_TURN_ANGLE = 0.0767; // 0.0767 / Higher = tighter turns.
 
         // -- Flight realism (new; each reverts to old behavior at the "neutral" value noted) -- //
         // Change 1: longitudinal speed momentum. Fixes instant "X-wing" speed changes by
@@ -2832,9 +2807,9 @@
         // and every band-normalised threshold in this file (FLAP_SLOW/FAST, MORPH_FOLD, the
         // per-second speed caps, qDyn) re-tuned around it. A separate ceiling costs none of that.
         //
-        // The number: metresPerUnit() puts the cruise cap at ~37 mph at every flock size, so
-        // 1.33x is 50 mph (22.4 m/s). It is deliberately a multiple of MAX_SPEED rather than an
-        // absolute speed, so it tracks the band as the flock size moves it.
+        // The number: metresPerUnit() puts the cruise cap at ~37 mph, so 1.33x is 50 mph
+        // (22.4 m/s). It is deliberately a multiple of MAX_SPEED rather than an absolute speed,
+        // so it tracks the band as the speed slider moves it.
         const BURST_CEILING = 1.33;  // burst ceiling, as a multiple of MAX_SPEED. 1.0 = off (neutral).
         // Opening the ceiling is permission, not a reason: every steering force builds its
         // desired velocity from uMaxSpeed, so the along-track pull vanishes exactly as a bird
@@ -2928,16 +2903,13 @@
         // 1 - 0.7*numBirdFactor are the SAME variable, so once the radii scale with bird size
         // (NEIGHBOR_SCALE_BY_SIZE) the ramp was a second compensation pulling the other way. The
         // two partly cancelled: the effective radius was base * numBirdFactor * BIRD_SIZE^2.
-        // Values chosen to reproduce the old effective radii exactly at PRETTY_NUMBER birds, which
-        // is where the weights were tuned, so this is behaviour-neutral there and only differs
-        // where the two compensations used to disagree.
         // NOTE this fixes a real bug at the low end: SEP_COH_DIST_MIN was 0, so separation's radius
         // squared ramped to ZERO at small flock sizes - the gate is `dist < uSeparationDistSq`, so
         // separation switched off entirely and only cohesion remained. That is clumping by
         // construction, and it is worst exactly where clumping was reported.
         // Interaction radii as MULTIPLES OF WINGSPAN, measured per pair from the two birds' own
         // sizes, so the whole radial profile scales with the birds automatically and there is no
-        // absolute distance left to re-tune when bird size or count changes.
+        // absolute distance left to re-tune when the bird size changes.
         //
         // The profile, in wingspans from bird centre:
         //     1x            separation at FULL strength (wing tips just touching - the collision floor)
@@ -2983,17 +2955,7 @@
         const SEPARATION_WEIGHT = 0.0; // 4.0 / Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
-        // COHESION_WEIGHT: high at 1 bird, low at max birds.
-        let COHESION_WEIGHT = 0.0; // effective value; set from COHESION_WEIGHT_BASE below.
-        // One value, no longer a min/max ramp over bird count. Same reasoning as the distance
-        // constants above: the ramp (0.0 at max birds -> 3.0 at min birds) was compensating for
-        // density, and COHESION_DIST_SQ now does that on its own by scaling with BIRD_SIZE^2. At
-        // max birds the cohesion radius is already down to sqrt(470 * 0.09) ~ 6.5 units, so the
-        // force is confined to immediate neighbors without needing the weight crushed to zero -
-        // which is what the old ramp did, switching cohesion OFF entirely at the top of the range
-        // exactly as SEP_COH_DIST_MIN = 0 switched separation off at the bottom.
-        // 1.18 is what the old ramp produced at PRETTY_NUMBER birds, where the flock was tuned.
-        // To restore the old behaviour: COHESION_WEIGHT = 0.0 + 3.0 * (1 - numBirdFactor).
+        // One value for a flock of any size.
         const COHESION_WEIGHT_BASE = 0.0; // 2.0 / Causes clumping if too high, scatters if too low. Test 0.4-3.0.
 
 
@@ -3041,15 +3003,6 @@
 
 
 
-
-        // Under random sampling the distance to the tracked nearest neighbors is roughly
-        // COUNT-INDEPENDENT in absolute units (it depends on flock volume / MAX_CHECKS, not N),
-        // while pure wingspan-proportional radii SHRINK with count as birds get smaller. That
-        // mismatch is why a radius tuned at one bird count failed at others. This interpolates the
-        // effective radii from fully wingspan-proportional (0.0) to fully absolute-at-reference
-        // (1.0). The per-pair collision floor (core) stays wingspan-based regardless - only
-        // the outer radii are compensated.
-        const NEIGHBOR_RADIUS_ABSOLUTE = 1.0; // 1.0 / Test 0.0-1.0.
 
         const NEIGHBOR_FALLOFF_POWER = 0.0; // 0.8 / Sharpness: w = 0.5 at the mean neighbor distance. 0 = every tracked neighbor counts alike. Test 2.0-6.0; higher = only the very closest matter.
 
@@ -3230,85 +3183,13 @@
 
 
 
-        // TUNING BY BIRD COUNT //
-
-        // == Flock density vs. bird count (the PRETTY_BIRDS pivot) == //
-        // The three neighbor radii read as "wingspans", but they are NOT wingspan-proportional in
-        // practice: NEIGHBOR_RADIUS_ABSOLUTE = 1.0 multiplies them by 1 / BIRD_SIZE, which exactly
-        // cancels the per-pair wingspan they are then multiplied by in the shader. The outer radii
-        // are therefore CONSTANT in world units at every flock size - 52 / 62 / 166 units for
-        // separation / alignment / cohesion - and only the collision floor (core) is a real
-        // wingspan. Bird size, meanwhile, falls from 1.0 to 0.3 across the count range, so the same
-        // 52 units reads as 5 wingspans at one bird and 16.7 wingspans at max: measured in the unit
-        // the eye actually uses, the flock is told to hold THREE TIMES more space when it is large.
-        //
-        // Nothing in the old knob set can correct that. NEIGHBOR_RADIUS_ABSOLUTE is the only control
-        // that couples radii to count and it fails on both axes: it is anchored at BIRD_SIZE = 1.0
-        // (one bird), so moving it moves the pretty-bird look too, and lowering it makes the radii
-        // shrink as the flock grows - the opposite of what a large flock needs.
-        //
-        // So: an explicit pivot. Every factor below is exactly 1.0 at PRETTY_BIRDS - the count the
-        // flock is tuned at, and the dynamic per-device value, not the PRETTY_NUMBER constant - and
-        // interpolates geometrically away from it in both directions along a LOG count axis, the
-        // same axis the slider uses. u = -1 at one bird, 0 at PRETTY_BIRDS, +1 at MAX_BIRDS.
-        //
-        //   factor(u < 0) = AT_ONE ^ (|u| ^ EXP)      factor(u > 0) = AT_MAX ^ (|u| ^ EXP)
-        //
-        // Geometric rather than linear so the pivot is exact by construction (anything ^ 0 = 1) and
-        // the two halves meet with no kink. Set AT_ONE = AT_MAX = 1.0 to switch a factor off; the
-        // whole block is then a no-op and the flock behaves exactly as it did before.
-        //
-        // Shared shape control. 1.0 = linear in log-count, which is the honest starting point: the
-        // factor moves by the same proportion for every doubling of the flock. Above 1.0 the curve
-        // flattens near the pivot and steepens at the extremes, so a wider band around the tuned
-        // count keeps the tuned look and only the far ends are pushed hard. Below 1.0 does the
-        // reverse - most of the correction is spent right next to the pivot - which is rarely what
-        // you want. Raise this to 1.5-2.0 first if the mid-range drifts before the ends are right.
-        const COUNT_TUNING_EXPONENT = 1.5; // 1.0 = linear. Test 1.0-3.0.
-        // SPACING - the primary knob, multiplying all three outer radii together. Scaling them as a
-        // set preserves the designed profile (cohesion starts exactly where separation stops, and
-        // COH stays above SEP), so this reads purely as "hold proportionally tighter or looser
-        // station" rather than reshaping the force curve.
-        // Below 1.0 at the low end: separation's zero-crossing moves inward, so cohesion keeps
-        // pulling until birds are closer together. That is the fix for a loose small flock.
-        // Above 1.0 at the high end: separation stays engaged out to a longer range and cohesion
-        // switches on later, so a large flock spreads.
-        // NOTE the high end SATURATES. At max count the birds sit around 4 units apart against a
-        // 52-unit target, so every tracked neighbor is already deep inside the separation radius
-        // and its weight is pinned near 1.0 - widening the radius further cannot push any harder.
-        // What actually confines a flock that dense is the boundary box, which does not grow with
-        // count. Expect AT_MAX to bite through the middle of the range and fade out at the very
-        // top. Also watch for banding as you raise it: separation range is pressure, and a
-        // pressurised dense flock is what stratifies into horizontal sheets.
-        const COUNT_TUNING_SPACING_AT_ONE = 0.01; // 0.01 / Radius multiplier at 1 bird. <1 = tighter. Test 0.4-1.0.
-        const COUNT_TUNING_SPACING_AT_MAX = 2.00; // 1.20 / Radius multiplier at MAX_BIRDS. >1 = looser. Test 1.0-2.0.
-        // COHESION - biases the pull-together share of the blend. There
-        // the three weights are RATIOS, not magnitudes, so this trades cohesion against separation
-        // and alignment rather than adding force. Real authority at the low end, where neighbors
-        // sit in the cohesion envelope; little at the top, where they are all inside SEP and
-        // cohesion is switched off by construction - it only starts to matter up there once
-        // COUNT_TUNING_SPACING_AT_MAX has widened the envelope enough to let neighbors back in.
-        const COUNT_TUNING_COHESION_AT_ONE = 1.00; // 1.00 / Test 1.0-2.5.
-        const COUNT_TUNING_COHESION_AT_MAX = 0.40; // 0.50 / Test 0.5-1.0.
-        // TURBULENCE - wander, which reads directly as looseness. This multiplies the existing
-        // count ramp (BASE + 0.05 * (1 - numBirdFactor)), and that ramp already pushes the WRONG
-        // way for this goal: it hands a small flock ~47% more turbulence than a large one, so a
-        // sparse flock is both spread out and being stirred. The default AT_ONE below roughly
-        // cancels that bump, leaving a small flock at about the turbulence the tuned count sees.
-        const COUNT_TUNING_TURBULENCE_AT_ONE = 0.60; // 1.00 / Test 0.5-1.0.
-        const COUNT_TUNING_TURBULENCE_AT_MAX = 1.00; // 1.00 / Test 1.0-1.5.
-        // SPEED - off by default, and the strongest single lever on the low end if the radii are
-        // not enough. A bird's minimum turn radius is v^2 / MAX_FORCE, and the speed band is tied
-        // to bird size: a small flock cruises at ~2.1 units/frame against ~0.8 at max count, so its
-        // turn radius is comparable to or larger than the 52-unit spacing target while a large
-        // flock's is a small fraction of it. A bird that cannot turn inside its own spacing
-        // overshoots station-keeping every time, and no radius change fixes that - which is why a
-        // small flock reads as loose even when the forces are asking it to close up.
-        // Lowering AT_ONE shrinks the turn radius quadratically and is very effective. It does
-        // change the CHARACTER though - "flocks of larger birds move faster" is a deliberate look -
-        // so it ships neutral and is yours to spend. Try 0.85 before touching anything else.
-        const COUNT_TUNING_SPEED_AT_ONE = 1.00; // 0.85 / Test 0.75-1.0. Lower = tighter turns at low counts.
-        const COUNT_TUNING_SPEED_AT_MAX = 1.00; // 1.20 / Test 1.0-1.25. Higher = wider turns at high counts.
+        // == The same flock at every bird count == //
+        // A bird is drawn as large, and flies by the same numbers, whether 250 fly or 100,000: its
+        // size, its neighbor radii, its speed and turns, the turbulence and how deep the light
+        // reaches into the flock are all constants. Each used to follow the count, away from what it
+        // was at the screen's pretty flock (PRETTY_BIRDS), which is what the constants are now.
+        // What more birds still change is only what follows from there being more of them:
+        // neighbors closer by, and a fuller sky.
 
 
 
@@ -3572,7 +3453,7 @@
         //
         // The two fields are only evaluated separately when their SPEED or FREQUENCY differ -
         // see TURB_TWO_FIELDS - so leaving them matched costs nothing.
-        const TURBULENCE_XZ_WEIGHT = 0.02; // 0.02. Horizontal turbulence, before the bird-count scaling.
+        const TURBULENCE_XZ_WEIGHT = 0.02; // 0.02. Horizontal turbulence, on top of TURBULENCE_BASE.
         const TURBULENCE_XZ_SPEED = 0.1;   // 0.1. How fast the horizontal undulation travels.
         const TURBULENCE_XZ_FREQUENCY = 0.003; // 0.003. Spatial scale: lower = broader, slower swells.
         const TURBULENCE_Y_WEIGHT = 0.003;  // 0.004. Vertical turbulence - the rise and fall.
@@ -3586,10 +3467,10 @@
         const TURBULENCE_XZ_AT_TOP = 1.5;    // 1.5
         const TURBULENCE_Y_AT_BOTTOM = 0.0;  // 0.0
         const TURBULENCE_Y_AT_TOP = 1.0;     // 1.0
-        // Live values, rescaled by flock size in updateDynamicParameters() exactly as the single
-        // TURBULENCE_WEIGHT was. 0.12 - 0.18 is a nice balance of undulations; more is chaos.
-        let TURBULENCE_XZ_WEIGHT_LIVE = 0.0;
-        let TURBULENCE_Y_WEIGHT_LIVE = 0.0;
+        // Added to both weights, for a flock of any size. It used to shrink as the flock grew, from
+        // 0.05 at one bird to 0; this is what a phone's 1,900 birds had.
+        const TURBULENCE_BASE = 0.029; // 0.029
+
         // Evaluating one noise field is 3 sin/cos; two is 6. Only pay for the second when the
         // two groups actually describe different fields.
         const TURB_TWO_FIELDS = (TURBULENCE_Y_SPEED !== TURBULENCE_XZ_SPEED) ||
@@ -4251,16 +4132,11 @@
         // How many birds between you and the sun it takes to reach 0% direct light. The shader
         // divides by this, so it MUST be > 0 - and for the whole life of this effect it was 0.0,
         // because birdFS is a top-level template literal built during script evaluation, long
-        // before updateDynamicParameters() first assigns the value. The shader therefore compiled
+        // before the value was first assigned. The shader therefore compiled
         // with a literal 0.00 divisor and `1.0 - birdsInFront / 0.0` saturated for every shaded
         // bird: the in-swarm shadow was a hard binary on/off, not the gradient it reads as. It is
-        // a uniform now (see uVolumetricShadowDepth in birdFS) so the live value actually arrives.
-        //
-        // Interpolated by bird size, because light penetrates a given COUNT of small birds
-        // further than the same count of large ones.
-        const VOLUMETRIC_SHADOW_DEPTH_FEW = 2.0;  // 1.0. Value at the largest birds (fewest of them). Test 1.0-8.0. Higher = softer, shallower shading.
-        const VOLUMETRIC_SHADOW_DEPTH_MANY = 10.0; // 8.0. Value at the smallest birds (most of them). Test 3.0-20.0. Lower = darker, harsher shading. Must stay > 0.
-        let VOLUMETRIC_SHADOW_DEPTH = VOLUMETRIC_SHADOW_DEPTH_FEW; // Live value; updateDynamicParameters recomputes it from the flock size every frame.
+        // a uniform now (see uVolumetricShadowDepth in birdFS) so the value actually arrives.
+        const VOLUMETRIC_SHADOW_DEPTH = 7.33; // 7.33. Test 2.0-20.0. Lower = darker, harsher shading. Must stay > 0.
         
         // --- Water Configuration ---
         // The scene's (see SCENES).
@@ -4886,11 +4762,9 @@
         const BODY_RING_SEGMENTS = 8;
 
         // --- Mesh detail (LOD) ----------------------------------------------------------------
-        // ONE mesh for the whole flock, swapped as the birds get smaller. Bird size is a pure
-        // function of the flock's fraction of MAX_BIRDS (see BIRD_SIZE in
-        // updateDynamicParameters), so that fraction is the dial: at 8% of capacity a bird is
-        // 0.55 units across, at 34% it is 0.42, and past half capacity it is a mark a pixel or
-        // two wide - with 76 triangles inside it. Measured at 20,000 birds: the flock covers
+        // ONE mesh for the whole flock, swapped by how many pixels a bird covers (see
+        // birdApparentWingspanPx): in a small window it is a mark a pixel or two wide - with 76
+        // triangles inside it. Measured at 20,000 birds: the flock covers
         // 4,680 pixels of a 576x324 bird buffer, about a fifth of a pixel each.
         //
         // Why one global level rather than per-bird bands by distance: an instanced draw has a
@@ -5011,7 +4885,7 @@
             // clone() left behind. clone() deep-copies uniform VALUES, and the per-frame loop
             // only re-shares the handful it knows about - everything written straight to
             // birdMesh.material.uniforms stayed frozen at clone time on this copy. uBirdSize
-            // is the one that showed: it tracks the flock size, so the ghosts were drawn at
+            // is the one that showed: it tracked the flock size then, so the ghosts were drawn at
             // whatever size the flock happened to be during init while the real bird shrank
             // away from them, which is the ~2x oversized translucent copy. uMinSpeed,
             // uMaxSpeed, uFlapRate and uTimeScale were stale the same way, so the speed
@@ -7341,7 +7215,7 @@ ${SOLID_GLSL}
             ['bounceDamp', 'Up and down', 'Damping of the shared bounce', '', 0, 0.2, 0.005, FLOCK_VERTICAL_DAMP, 'uFlockVyDamp'],
             ['turbSide', 'Turbulence', 'Sideways turbulence', '', 0, 0.2, 0.001, TURBULENCE_XZ_WEIGHT, null],
             ['turbUp', 'Turbulence', 'Up and down turbulence', '', 0, 0.05, 0.0005, TURBULENCE_Y_WEIGHT, null,
-                'A small flock gets some of both on top of this, so 0 is not quite still air.'],
+                'Both have some more on top of this, so 0 is not quite still air.'],
             ['target', 'What leads the flock', 'Pull of the moving target', '', 0, 1.5, 0.01, TARGET_WEIGHT, 'uTargetWeight'],
             ['leaders', 'What leads the flock', 'Birds breaking away at a time', '', 0, 3, 0.1, DISTRACT_MEAN_CONCURRENT, null],
             ['follow', 'What leads the flock', 'Pull of a breakaway bird', '', 0, 10, 0.1, DISTRACT_FOLLOW_WEIGHT, 'uFollowWeight'],
@@ -7450,7 +7324,7 @@ ${SOLID_GLSL}
             uniform float uBirdSize;
             uniform float uCohWingspans;
             uniform float uAlignWingspans;
-            uniform float uFollowWingspans;   // DISTRACT_FOLLOW_WINGSPANS, count-scaled like the three above
+            uniform float uFollowWingspans;   // DISTRACT_FOLLOW_WINGSPANS
             // Every knob declared const float from here on is baked into the shader source
             // rather than passed as a uniform. Each one is set once at start-up from a
             // module-level constant and never written again, so as a uniform it was opaque to the
@@ -7620,7 +7494,7 @@ ${SOLID_GLSL}
             uniform sampler2D uDistractState;
             uniform float uDistractRow;       // the history row written this step (see REACTION_TIME_MS)
             uniform float uReactionSteps;     // physics steps per hop of reaction time
-            uniform float uReactionHop;       // one hop, in the count-scaled wingspan
+            uniform float uReactionHop;       // one hop, in wingspans
             uniform float predatorActive;
             uniform float activeBoids;
             uniform mat3 turbRotationMatrix;
@@ -10262,41 +10136,9 @@ ${DEBUG_DISTRACT ? `
         }
 
         function updateDynamicParameters() {
-            // Here, we set the dynamic parameters that depend on the number of active birds, 
-            // which can change if the user adjusts the slider or if we are in a fade-in after 
-            // a fresh start.
-
-            // scaleFactor of 0.5 is square root.
-            const scaleFactor = 0.5 * 0.35;
-
-            // A growing cold start is tuned as the flock it grows into (see startTuneTarget).
-            const effectiveBoids = Math.min(MAX_BIRDS, Math.max(1, smoothActiveBoids, startTuneTarget));
-            // Fraction of an ABSOLUTE count, not of the device's MAX_BIRDS - the same fix BIRD_SIZE
-            // got (see BIRD_SIZE_MAX_COUNT). Its only consumer is the turbulence ramp below, and
-            // against the device cap a phone (cap 65,536) read its flock as 4x further up the
-            // ramp than a desktop flying the same count. Each at its own pretty count, a phone got
-            // 12% (against an ultrawide) to 21% (against 1080p) less horizontal turbulence and
-            // 21-35% less vertical, and the turbulence is what keeps the flock from shuttling
-            // wall to wall. Identical on desktop, where MAX_BIRDS already is this count.
-            const t = Math.max(0, Math.min(1, (effectiveBoids - 1) / (BIRD_SIZE_MAX_COUNT - 1)));
-
-            // BIRD_SIZE: MAX_BIRD_SIZE at one bird, exactly 1.0 at PRETTY_BIRDS, MIN_BIRD_SIZE
-            // at BIRD_SIZE_MAX_COUNT. Geometric interpolation on a LOG count axis either side of
-            // the pivot, which is the same shape the COUNT_TUNING_* factors use - bird count is
-            // a quantity you perceive logarithmically, so a linear axis spends almost all of its
-            // resolution on flocks nobody runs.
-            //
-            // Being exactly 1.0 at the pivot is worth having: NEIGHBOR_REFERENCE_BIRD_SIZE is
-            // BIRD_SIZE_FACTOR (it reads BIRD_SIZE at its initial 1.0), so the neighbor radii
-            // are now referenced against precisely the size the flock is drawn at where it was
-            // tuned, instead of against a value the old curve happened to pass through.
-            const sizePivot = PRETTY_BIRDS > 0 ? PRETTY_BIRDS : PRETTY_NUMBER;
-            const sizeOffset = Math.log(effectiveBoids / sizePivot);
-            const sizeU = Math.max(-1, Math.min(1, sizeOffset / (sizeOffset < 0
-                ? Math.max(Math.log(sizePivot), 1e-6)
-                : Math.max(Math.log(BIRD_SIZE_MAX_COUNT / sizePivot), 1e-6))));
-            BIRD_SIZE = sizeU < 0 ? Math.pow(Math.max(MAX_BIRD_SIZE, 1e-4), -sizeU)
-                                  : Math.pow(Math.max(MIN_BIRD_SIZE, 1e-4), sizeU);
+            // What the flock flies and is drawn by, from the constants and the Birds tab's sliders.
+            // None of it depends on how many birds there are (see "The same flock at every bird
+            // count").
 
             // Mesh detail follows how big a bird actually is on screen. See the BIRD_LOD block.
             if (BIRD_LOD_ENABLED) {
@@ -10305,115 +10147,28 @@ ${DEBUG_DISTRACT ? `
                                                    : birdLodLevelFor(birdLodPixels, birdLodLevel));
             }
             
-            // Set factors for bird params based on size and number of birds
-            const numBirdFactor = t ** scaleFactor;
-            // Normalised position of BIRD_SIZE in its own range: 1.0 at a single bird, 0.0 at
-            // BIRD_SIZE_MAX_COUNT. Same meaning and same endpoints the old (BIRD_SIZE - 0.3)/0.7
-            // had, so everything downstream of it - the speed band, MAX_TURN_ANGLE, the
-            // volumetric shadow depth - keeps reading the value it was tuned against. Only the
-            // SHAPE of the curve between the endpoints has moved, from a power of the linear
-            // count to a geometric interpolation on the log count.
-            const birdSizeFactor = Math.max(0, Math.min(1,
-                (BIRD_SIZE - MIN_BIRD_SIZE) / Math.max(MAX_BIRD_SIZE - MIN_BIRD_SIZE, 1e-6)));
+            // Debug readout only; the shader derives its own per pair, from the birds' own wingspans.
+            const wingUnit = wingspanUnits();
+            const cohWingspans = Math.max(birdKnobs.cohReach, birdKnobs.sepReach);
+            SEPARATION_DIST_SQ = Math.pow(birdKnobs.sepReach * wingUnit, 2);
+            COHESION_DIST_SQ = Math.pow(cohWingspans * wingUnit, 2);
 
-            // -- The PRETTY_BIRDS pivot (see the COUNT_TUNING_* block) --
-            // Signed, normalised position of the current flock on a LOG count axis, measured from
-            // the count the flock is actually tuned at: -1 at one bird, 0 at PRETTY_BIRDS, +1 at
-            // MAX_BIRDS. PRETTY_BIRDS is per-device and starts at 0 until the first resize has run,
-            // so fall back to the PRETTY_NUMBER constant until it is set.
-            const countPivot = PRETTY_BIRDS > 0 ? PRETTY_BIRDS : PRETTY_NUMBER;
-            const pivotSpanLow = Math.max(Math.log(countPivot), 1e-6);              // pivot down to 1 bird
-            const pivotSpanHigh = Math.max(Math.log(MAX_BIRDS / countPivot), 1e-6); // pivot up to MAX_BIRDS
-            const countOffset = Math.log(effectiveBoids / countPivot);
-            const countU = Math.max(-1, Math.min(1, countOffset /
-                (countOffset < 0 ? pivotSpanLow : pivotSpanHigh)));
-            // Exponent shaping. Sign-preserving so the two halves stay symmetric in shape.
-            const countShaped = Math.sign(countU) * Math.abs(countU) ** COUNT_TUNING_EXPONENT;
-            // Geometric interpolation away from the pivot: exactly 1.0 at countShaped = 0, AT_ONE
-            // at -1, AT_MAX at +1. Guarded so a zero or negative multiplier cannot produce NaN.
-            const countFactor = (atOne, atMax) => countShaped < 0
-                ? Math.max(atOne, 1e-4) ** -countShaped
-                : Math.max(atMax, 1e-4) ** countShaped;
-            const countSpacing = countFactor(COUNT_TUNING_SPACING_AT_ONE, COUNT_TUNING_SPACING_AT_MAX);
-            const countCohesion = countFactor(COUNT_TUNING_COHESION_AT_ONE, COUNT_TUNING_COHESION_AT_MAX);
-            const countTurbulence = countFactor(COUNT_TUNING_TURBULENCE_AT_ONE, COUNT_TUNING_TURBULENCE_AT_MAX);
-            const countSpeed = countFactor(COUNT_TUNING_SPEED_AT_ONE, COUNT_TUNING_SPEED_AT_MAX);
-
-            // See NEIGHBOR_RADIUS_ABSOLUTE: the shader derives each radius per PAIR from the two
-            // birds' own wingspans and then re-scales it by this factor. At NEIGHBOR_RADIUS_ABSOLUTE
-            // = 1.0 it works out to 1 / BIRD_SIZE, which cancels the wingspan the shader multiplies
-            // back in - which is why the "wingspan" radii are really constants in world units.
-            const radiusComp = 1.0 + (NEIGHBOR_REFERENCE_BIRD_SIZE / (BIRD_SIZE * BIRD_SIZE_FACTOR) - 1.0) * NEIGHBOR_RADIUS_ABSOLUTE;
-
-            // Debug readout only, but it has to match what the shader actually flies to. These two
-            // previously left radiusComp out, so the panel reported a radius the shader never used
-            // - at PRETTY_NUMBER birds it under-reported separation by nearly a factor of two.
-            const wingUnit = 2.0 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
-            SEPARATION_DIST_SQ = Math.pow(birdKnobs.sepReach * radiusComp * countSpacing * wingUnit, 2);
-            COHESION_DIST_SQ = Math.pow(Math.max(birdKnobs.cohReach, birdKnobs.sepReach) * radiusComp * countSpacing * wingUnit, 2);
-
-            // Was flat. The pivot now trades cohesion's SHARE of the blend against separation and
-            // alignment either side of PRETTY_BIRDS, where it is 1.0 and this is a no-op.
-            COHESION_WEIGHT = birdKnobs.cohStrength * countCohesion;
-
-            // Volumetric shadows. Light penetrates deeper in large flocks with small birds.
-            // (Identical to the previous 1.0 + 7.0 * birdSizeFactor, with the endpoints named.)
-            VOLUMETRIC_SHADOW_DEPTH = VOLUMETRIC_SHADOW_DEPTH_MANY
-                + (VOLUMETRIC_SHADOW_DEPTH_FEW - VOLUMETRIC_SHADOW_DEPTH_MANY) * birdSizeFactor;
-
-            // Downstream effects based on BIRD_SIZE
-            // BIRD_SIZE is an average. Individual birds do not fly faster or slower based on 
-            // their own size, but the overall flock parameters shift based on the average size.
-            // MIN_SPEED: flocks of larger birds move faster
-            const minSpeedMin = 0.4;
-            const minSpeedMax = 1.0;
-            MIN_SPEED = minSpeedMax - (minSpeedMax - minSpeedMin) * (1 - birdSizeFactor);
-
-            // MAX_SPEED: flocks of larger birds move faster
-            const maxSpeedMin = 0.8;
-            const maxSpeedMax = 2.5;
-            MAX_SPEED = maxSpeedMax - (maxSpeedMax - maxSpeedMin) * (1 - birdSizeFactor);
-
-            MIN_SPEED *= birdKnobs.speed;     // SPEED_MULT, unless the Birds tab moved it (as below)
-            MAX_SPEED *= birdKnobs.speed;
-
-            // Pivot speed trim. Applied before bankGEff() below, which calibrates the bank mapping
-            // against the live speed band and so has to see the final numbers.
-            MIN_SPEED *= countSpeed;
-            MAX_SPEED *= countSpeed;
-
-            // MAX_TURN_ANGLE: largest birds turn slower
-            MAX_TURN_ANGLE = 0.1 - MAX_TURN_ANGLE_BASE * birdSizeFactor;
-
-            // Turbulence weight: less turbulence for larger murmurations (smaller birds)
-            // Same bird-count rescale the single weight had, applied to each group.
-            const turbCountScale = (w) => (w + 0.05 * (1 - numBirdFactor)) * countTurbulence;
-            TURBULENCE_XZ_WEIGHT_LIVE = turbCountScale(birdKnobs.turbSide);
-            TURBULENCE_Y_WEIGHT_LIVE = turbCountScale(birdKnobs.turbUp);
+            MIN_SPEED = MIN_SPEED_BASE * birdKnobs.speed;     // SPEED_MULT, unless the Birds tab moved it
+            MAX_SPEED = MAX_SPEED_BASE * birdKnobs.speed;
 
             // Update uniforms if initialized
             if (gpuInitialized) {
                 velocityUniforms["uMinSpeed"].value = MIN_SPEED;
                 velocityUniforms["uMaxSpeed"].value = MAX_SPEED;
-                velocityUniforms["uMaxTurnAngle"].value = MAX_TURN_ANGLE;
-                velocityUniforms["uBankGEff"].value = bankGEff(); // speed band moved with flock size
-                // radiusComp (hoisted above) scales the wingspan radii back toward absolute units
-                // as bird size shrinks, so the effective outer radii stay matched to the sampler's
-                // (count-independent) resolving distance.
-                // countSpacing scales all three together, so the profile keeps its shape: cohesion
-                // still starts exactly where separation stops and COH stays above SEP.
-                velocityUniforms["uSepWingspans"].value = birdKnobs.sepReach * radiusComp * countSpacing;
-                velocityUniforms["uBirdSize"].value = BIRD_SIZE * BIRD_SIZE_FACTOR;
-                velocityUniforms["uCohWingspans"].value = Math.max(birdKnobs.cohReach, birdKnobs.sepReach) * radiusComp * countSpacing;
-                velocityUniforms["uAlignWingspans"].value = birdKnobs.alignReach * radiusComp * countSpacing;
-                velocityUniforms["uFollowWingspans"].value = DISTRACT_FOLLOW_WINGSPANS * radiusComp * countSpacing;
-                velocityUniforms["uReactionHop"].value = REACTION_HOP_WINGSPANS * radiusComp * countSpacing;
-                velocityUniforms["uCohesionWeight"].value = COHESION_WEIGHT;
-                velocityUniforms["uTurbulenceWeightXZ"].value = TURBULENCE_XZ_WEIGHT_LIVE;
-                velocityUniforms["uTurbulenceWeightY"].value = TURBULENCE_Y_WEIGHT_LIVE;
+                velocityUniforms["uBankGEff"].value = bankGEff(); // follows the speed band
+                velocityUniforms["uSepWingspans"].value = birdKnobs.sepReach;
+                velocityUniforms["uCohWingspans"].value = cohWingspans;
+                velocityUniforms["uAlignWingspans"].value = birdKnobs.alignReach;
+                velocityUniforms["uCohesionWeight"].value = birdKnobs.cohStrength;
+                velocityUniforms["uTurbulenceWeightXZ"].value = birdKnobs.turbSide + TURBULENCE_BASE;
+                velocityUniforms["uTurbulenceWeightY"].value = birdKnobs.turbUp + TURBULENCE_BASE;
             }
             if (birdMesh) {
-                birdMesh.material.uniforms.uBirdSize.value = BIRD_SIZE * BIRD_SIZE_FACTOR;
                 // The flapping model normalises effort against this band, so it has to track the
                 // same values the compute shader is flying to.
                 birdMesh.material.uniforms.uMinSpeed.value = MIN_SPEED;
@@ -10429,8 +10184,6 @@ ${DEBUG_DISTRACT ? `
                 const sepDistEl = document.getElementById('val-sep-dist');
                 const cohDistEl = document.getElementById('val-coh-dist');
                 const cohWeightEl = document.getElementById('val-coh-weight');
-                const pivotUEl = document.getElementById('val-pivot-u');
-                const pivotSpacingEl = document.getElementById('val-pivot-spacing');
                 const minSpeedEl = document.getElementById('val-min-speed');
                 const maxSpeedEl = document.getElementById('val-max-speed');
                 const maxTurnEl = document.getElementById('val-max-turn');
@@ -10444,11 +10197,7 @@ ${DEBUG_DISTRACT ? `
                 setText(birdSizeEl, BIRD_SIZE.toFixed(3));
                 setText(sepDistEl, SEPARATION_DIST_SQ.toFixed(1));
                 setText(cohDistEl, COHESION_DIST_SQ.toFixed(1));
-                setText(cohWeightEl, COHESION_WEIGHT.toFixed(3));
-                // -1 = one bird, 0 = PRETTY_BIRDS (everything below is a no-op here), +1 = MAX_BIRDS.
-                setText(pivotUEl, countU.toFixed(3) + ' (pivot ' + Math.round(countPivot) + ')');
-                setText(pivotSpacingEl, countSpacing.toFixed(3) + 'x -> ' +
-                    Math.sqrt(SEPARATION_DIST_SQ).toFixed(1) + 'u / ' + (Math.sqrt(SEPARATION_DIST_SQ) / wingUnit).toFixed(2) + ' wing');
+                setText(cohWeightEl, birdKnobs.cohStrength.toFixed(3));
                 setText(minSpeedEl, MIN_SPEED.toFixed(3));
                 setText(maxSpeedEl, MAX_SPEED.toFixed(3));
                 setText(maxTurnEl, MAX_TURN_ANGLE.toFixed(3));
@@ -10544,9 +10293,9 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uCohWingspans"] = { value: Math.max(COHESION_WINGSPANS, SEPARATION_WINGSPANS) };
             velocityUniforms["uAlignWingspans"] = { value: ALIGNMENT_WINGSPANS };
             velocityUniforms["uFollowWingspans"] = { value: DISTRACT_FOLLOW_WINGSPANS };
-            velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT };
-            velocityUniforms["uTurbulenceWeightXZ"] = { value: TURBULENCE_XZ_WEIGHT_LIVE };
-            velocityUniforms["uTurbulenceWeightY"] = { value: TURBULENCE_Y_WEIGHT_LIVE };
+            velocityUniforms["uCohesionWeight"] = { value: COHESION_WEIGHT_BASE };
+            velocityUniforms["uTurbulenceWeightXZ"] = { value: TURBULENCE_XZ_WEIGHT + TURBULENCE_BASE };
+            velocityUniforms["uTurbulenceWeightY"] = { value: TURBULENCE_Y_WEIGHT + TURBULENCE_BASE };
             velocityUniforms["uDelta"] = { value: SIM_STEP_MS / (1000 / 60) };
             // -- Flight realism (new) -- //
             velocityUniforms["uBankGEff"] = { value: bankGEff() };
@@ -11727,12 +11476,12 @@ ${DEBUG_DISTRACT ? `
                     uActiveBoids: { value: 0 },
                     uMaxBoids: { value: 0 },
                     uUserLimit: { value: activeBoids },
-                    uBirdSize: { value: BIRD_SIZE },
+                    uBirdSize: { value: BIRD_SIZE * BIRD_SIZE_FACTOR },
                     uCullSlack: { value: 0.0 }, // raised to BIRD_CULL_SLACK for the reflection pass only
                     uBirdSizeVariance: { value: BIRD_SIZE_VARIANCE },
                     uEffortFlapGain: { value: EFFORT_FLAP_GAIN },
-                    // The flapping model measures effort against the live speed band, which shifts
-                    // with flock size - kept in sync by updateDynamicParameters().
+                    // The flapping model measures effort against the live speed band, which the
+                    // speed slider moves - kept in sync by updateDynamicParameters().
                     uMinSpeed: { value: MIN_SPEED },
                     uMaxSpeed: { value: MAX_SPEED },
                     uFlapCruiseAmp: { value: FLAP_CRUISE_AMPLITUDE },
@@ -12087,7 +11836,6 @@ ${DEBUG_DISTRACT ? `
             // that if a frame DOES leak out, it has alpha=0.
             smoothActiveBoids = 0;
             smoothFadeWindow = 0;
-            startTuneTarget = 0;
             clearDistractions();   // the flock is re-seeded; a held spawn ID means a different bird
             window.lastEffectiveTarget = 0;
             window.isMovingState = true;
@@ -14173,7 +13921,7 @@ ${DEBUG_DISTRACT ? `
 
         let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below
         let startRevealCount = 0; // > 0 while a cold start's reveal runs: the count it started at
-        let startTuneTarget = 0;  // > 0 while a cold start grows: the count it is tuned as (see STARTING_BIRDS)
+
         // Where the reveal's ramp sits (uRevealEdge / uRevealBand) - see START_REVEAL_SECONDS.
         let startRevealEdge = REVEAL_DONE;
         let startRevealBand = 1.0;
@@ -14284,9 +14032,7 @@ ${DEBUG_DISTRACT ? `
                         // by bird (see STARTING_BIRDS); the edge grows it from there once the reveal
                         // is done (below). Re-seed the sort at once rather than after
                         // SORT_RESEED_MIN_MS: the arrays are still in spawn order, so no bird's
-                        // window holds its neighbors. And re-tune now, not on the next rendered
-                        // frame, or this step flies the zero-bird values (twice the size, a
-                        // hundredth of the spacing).
+                        // window holds its neighbors.
                         // (A start with the loading bar has spawned it already, in its go-live.)
                         if (smoothActiveBoids === 0 && now >= birdFadeInAfter && !deviceProbePending) {
                             spawnStartingFlock(effectiveTarget);
@@ -14333,13 +14079,6 @@ ${DEBUG_DISTRACT ? `
                             const bandTarget = Math.min(edgeSpeed * BIRD_FADE_SECONDS, remaining);
                             if (smoothFadeWindow < bandTarget) smoothFadeWindow = Math.min(bandTarget, smoothFadeWindow + move);
                             else smoothFadeWindow = bandTarget;
-                        }
-
-                        // A growing cold start is tuned as the flock it is growing into, until it
-                        // gets there (see startTuneTarget). The target moves with the
-                        // governor and the slider, so this follows it rather than holding a number.
-                        if (startTuneTarget > 0) {
-                            startTuneTarget = smoothActiveBoids >= effectiveTarget - 0.5 ? 0 : effectiveTarget;
                         }
 
                         // Simulate the birds that are actually shown, plus a small lookahead so a
@@ -14853,10 +14592,6 @@ ${DEBUG_DISTRACT ? `
                  inspectPanelMaterial, inspectWhiteMaterial].forEach(m => {
                     if (!m) return;
                     if (m.uniforms.uSunMatrix) m.uniforms.uSunMatrix.value.copy(sunMatrix);
-                    // Tracks the flock size, so it has to be pushed every frame.
-                    if (m.uniforms.uVolumetricShadowDepth) {
-                        m.uniforms.uVolumetricShadowDepth.value = VOLUMETRIC_SHADOW_DEPTH;
-                    }
                 });
 
                 material.uniforms.uSunDepthMap.value = sunDepthRenderTarget.texture;
@@ -15377,9 +15112,9 @@ ${DEBUG_DISTRACT ? `
         // aimFlockCamera), so it is one number, the same in every direction: a bird flying away
         // covers the scene's meters as fast as one flying across. A bird is as large on the
         // screen as the flight has it, whatever this is; what it sets is how far away the bird
-        // is. The drawn wingspan shrinks as the flock grows, and the flock then moves off to match.
-        // At the flock a screen starts with it is 0.07, and the birds are some 65 to 125 m away,
-        // about half of them nearer than Kinderdijk's near mill (100 m).
+        // is. It is 0.07 for a flock of any size, since a bird is always drawn as large
+        // (BIRD_SIZE), and the birds are some 65 to 125 m away, about half of them nearer than
+        // Kinderdijk's near mill (100 m).
         // (With the old wide lens, to compare, a unit is the two lenses' ratio longer along the
         // view than across it, which is what the last factor is; it is 1 otherwise.)
         function scene3dMeters(view) {
@@ -17305,9 +17040,7 @@ ${DEBUG_DISTRACT ? `
         // The starting flock (see STARTING_BIRDS) goes live in one step and is revealed bird by
         // bird from birdFadeInAfter (see START_REVEAL_SECONDS); the edge grows it from there.
         // The sort re-seeds on its next pass rather than after SORT_RESEED_MIN_MS: the arrays
-        // are still in spawn order, so no bird's window holds its neighbors. And it is tuned
-        // now, not on the next rendered frame, or the step that flies it would fly the zero-bird
-        // values (twice the size, a hundredth of the spacing).
+        // are still in spawn order, so no bird's window holds its neighbors.
         function spawnStartingFlock(effectiveTarget) {
             if (INSTANT_FLOCK) {
                 // The whole flock, drawn from its first frame (see INSTANT_FLOCK).
@@ -17322,7 +17055,6 @@ ${DEBUG_DISTRACT ? `
             startRevealBand = INSTANT_FLOCK ? 1.0 : revealRate * START_REVEAL_BIRD_FADE;
             startRevealEdge = INSTANT_FLOCK ? REVEAL_DONE : 0;
             startRevealClock = 0;
-            startTuneTarget = effectiveTarget > startCount ? effectiveTarget : 0;
             sortSeedActive = -1;
             // The rows the physics will cover - which bound the sort's sweep (see runSortPasses).
             const sim = Math.min(MAX_BIRDS, Math.ceil(startCount + Math.max(128, startCount * 0.05)));
