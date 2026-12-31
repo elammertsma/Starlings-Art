@@ -241,7 +241,7 @@ One panel with a tab per area, on every quality level. Press and hold the bird i
 |---|---|---|
 | Info | Rows of readouts: the build and the probe's version with the time, the address, the browser, the screen and window and the FPS / Birds readout; bird size, neighbor radii, the live speed band, the flock's speed under both scale anchors; the build (BUILD), the scene (SCENE), the probe's verdict (DEVICE, CALIBRATION), PACING, PROFILE, SPEED TEST, the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy rows** puts them on the clipboard, a line each, for a bug report. | always |
 | Birds | The flight's constants and the flight box (`BIRD_KNOBS`) | always |
-| Colors | The light and haze on the birds | always |
+| Colors | The birds' own colors, shine and reflection, part by part (`PLUMAGE_ROWS`; ids `plumage.bodyColor` and so on), and the light and haze on them | always |
 | Photo | The photo's water plane, reflection and sky mask | over the photo |
 | Sky, Lighting, Water, Terrain, Foliage, Windmills, Camera, Quality | The 3D scene's own settings, those the scene has | with the 3D scene |
 | Wireframes | Lines over the picture | always |

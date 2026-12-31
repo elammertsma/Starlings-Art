@@ -9,6 +9,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.87.0] - 2026-12-31
+
+### Added
+
+- Settings for the birds' looks on the debug panel's Colors tab, on every quality and in every scene: the colors of
+  the body, the wings and the tail, each from above and from below, the two colors and the strength of the body's
+  green and purple sheen, and how strongly each part shines and reflects.
+- "Sunlit undersides on every bird" on the same tab, off as shipped. At their usual size birds have wings of a
+  single skin, and its underside was painted like the top and never saw the sun. On, it has the paler underside's
+  color and shine, and the sun behind a wing shines through it.
+
+Nothing looks different until one of these is changed.
+
 ## [0.86.0] - 2026-12-31
 
 ### Added
@@ -1207,6 +1220,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.87.0]: https://github.com/elammertsma/Starlings-Art/pull/PRNUM
 [0.86.0]: https://github.com/elammertsma/Starlings-Art/pull/148
 [0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145
 [0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143

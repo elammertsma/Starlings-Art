@@ -3875,12 +3875,69 @@
         const IRID_GREEN  = [0.12, 0.50, 0.28]; // [0.10, 0.40, 0.24]
         const IRID_PURPLE = [0.42, 0.20, 0.53]; // [0.32, 0.16, 0.40]
 
+        // Shine is the sun's highlight: how strong it is, and how small (0 lights the whole
+        // surface, 60 a glint). Reflect is how much of the sky a surface mirrors.
         const BODY_SHININESS = 0.90; // 0.0
         const BODY_SPEC_STRENGTH = 0.05; // 0.05
         const BODY_REFLECT_STRENGTH = 0.05; // 0.05
+        const WING_TOP_SHININESS = 0.90; // 0.90, as the body
+        const WING_TOP_SPEC_STRENGTH = 0.05; // 0.05
+        const WING_TOP_REFLECT_STRENGTH = 0.05; // 0.05
         const WING_BOTTOM_SHININESS = 0.0; // 0.0
         const WING_BOTTOM_SPEC_STRENGTH = 0.05; // 0.05
-        const WING_BOTTOM_REFLECT_STRENGTH = 0.25; // 0.2
+        const WING_BOTTOM_REFLECT_STRENGTH = 0.0; // 0.0. Was 0.25, which BIRDS_BLOCK_REFLECTIONS kept from showing
+        const EDGE_REFLECT_STRENGTH = 0.3; // 0.3. Added where a surface is seen edge on
+        // The smaller bird shapes (L1, L3) have wings of one skin, the top one, and L4 such a tail.
+        // From below that skin is seen from behind: painted as the top, in no sunlight. On, a skin
+        // seen from behind is the underside: its color and shine, and the sun through it.
+        const LIT_UNDERSIDE = false; // false
+        const WING_SUN_THROUGH = 0.3; // 0.3. How much of the sun behind a wing or tail comes through it. Needs LIT_UNDERSIDE
+
+        // The debug panel's rows for all of these (its Colors tab, see plumageSettings), and the
+        // uniforms the bird shader reads them from, shared by every bird material. To ship a value
+        // found there, edit its constant.
+        // Rows: [id, uniform, group, label, min, max, step, shipped, note]; without a min, a color
+        // (three numbers) or a switch.
+        const PLUMAGE_ROWS = [
+            ['bodyColor', 'uBodyColor', 'Body', 'Body color', null, null, null, BODY_COLOR],
+            ['bodyShine', 'uBodySpecStrength', 'Body', 'Shine', 0, 1, 0.01, BODY_SPEC_STRENGTH],
+            ['bodyGloss', 'uBodyShininess', 'Body', 'Shine focus (high is a small glint)', 0, 60, 0.1, BODY_SHININESS],
+            ['bodyReflect', 'uBodyReflectStrength', 'Body', 'Reflects the sky', 0, 1, 0.01, BODY_REFLECT_STRENGTH],
+            ['sheen', 'uIridescence', 'Body sheen', 'Sheen', 0, 4, 0.05, BODY_IRIDESCENCE,
+                'The green and purple gloss. It fades with distance.'],
+            ['sheenFacing', 'uIridGreen', 'Body sheen', 'Color facing you', null, null, null, IRID_GREEN],
+            ['sheenEdge', 'uIridPurple', 'Body sheen', 'Color toward the edges', null, null, null, IRID_PURPLE],
+            ['topColor', 'uWingTopColor', 'Wings and tail, top', 'Wing color', null, null, null, FEATHER_TOP_COLOR],
+            ['tailTopColor', 'uTailTopColor', 'Wings and tail, top', 'Tail color', null, null, null, FEATHER_TOP_COLOR],
+            ['topShine', 'uWingTopSpecStrength', 'Wings and tail, top', 'Shine', 0, 1, 0.01, WING_TOP_SPEC_STRENGTH],
+            ['topGloss', 'uWingTopShininess', 'Wings and tail, top', 'Shine focus (high is a small glint)', 0, 60, 0.1, WING_TOP_SHININESS],
+            ['topReflect', 'uWingTopReflectStrength', 'Wings and tail, top', 'Reflects the sky', 0, 1, 0.01, WING_TOP_REFLECT_STRENGTH],
+            ['underLit', 'uLitUnderside', 'Wings and tail, underside', 'Sunlit undersides on every bird', null, null, null, LIT_UNDERSIDE,
+                'Off: birds at their usual size have the top color and no sunlight on the underside, and the rows below only show on birds drawn large.'],
+            ['underColor', 'uWingBottomColor', 'Wings and tail, underside', 'Wing color', null, null, null, FEATHER_UNDER_COLOR],
+            ['tailUnderColor', 'uTailBottomColor', 'Wings and tail, underside', 'Tail color', null, null, null, FEATHER_UNDER_COLOR],
+            ['underThrough', 'uWingSunThrough', 'Wings and tail, underside', 'Sun shining through', 0, 2, 0.01, WING_SUN_THROUGH,
+                'Works with the switch above on.'],
+            ['underShine', 'uWingBottomSpecStrength', 'Wings and tail, underside', 'Shine', 0, 1, 0.01, WING_BOTTOM_SPEC_STRENGTH,
+                'The belly has the underside\'s shine and reflection too.'],
+            ['underGloss', 'uWingBottomShininess', 'Wings and tail, underside', 'Shine focus (high is a small glint)', 0, 60, 0.1, WING_BOTTOM_SHININESS],
+            ['underReflect', 'uWingBottomReflectStrength', 'Wings and tail, underside', 'Reflects the water and land', 0, 1, 0.01, WING_BOTTOM_REFLECT_STRENGTH],
+            ['edgeReflect', 'uEdgeReflect', 'All parts', 'Reflects at the edges', 0, 1, 0.01, EDGE_REFLECT_STRENGTH],
+        ];
+        const plumageUniforms = {};
+        for (const [, uniform, , , , , , shipped] of PLUMAGE_ROWS) {
+            plumageUniforms[uniform] = { value: Array.isArray(shipped) ? shipped.slice() : Number(shipped) };
+        }
+        // The rows as the debug panel's settings (see pageSettings).
+        function plumageSettings() {
+            return PLUMAGE_ROWS.map(([id, uniform, group, label, min, max, step, shipped, note]) => {
+                const u = plumageUniforms[uniform], toggle = typeof shipped === 'boolean', color = Array.isArray(shipped);
+                return { id: 'plumage.' + id, tab: 'Colors', group, label, min, max, step, note, shipped,
+                         type: toggle ? 'toggle' : color ? 'color' : 'range',
+                         get: () => toggle ? u.value > 0.5 : color ? u.value.slice() : u.value,
+                         set: (v) => { u.value = toggle ? Number(!!v) : color ? v.slice() : v; } };
+            });
+        }
         const FOG_DENSITY = SCENE.light.fogDensity; // 0.0012 on Kinderdijk
 
 
@@ -5286,13 +5343,14 @@
                 precision highp float;
                 varying float vAlpha;
                 varying float vFresnel;
+                uniform vec3 uBodyColor;
                 void main() {
                     if (vAlpha <= 0.001) discard;
                     // vFresnel is what softens a bird's outline - birdFS multiplies the same
                     // term into its alpha, and dropping it is what made the ghosts read as
                     // hard-edged cut-outs rather than smears. It costs nothing here: the
                     // vertex shader already computes and interpolates it either way.
-                    gl_FragColor = vec4(vec3(${BODY_COLOR.map(v => v.toFixed(3)).join(', ')}),
+                    gl_FragColor = vec4(uBodyColor,
                                         vAlpha * mix(1.0, vFresnel, 0.2));
                 }
             `);
@@ -5669,9 +5727,10 @@
         }
 
         // A clone of the bird material (clone() deep-copies its uniforms) pointed back at the
-        // scene's light and fog, so the copy follows a scene switch and the debug panel too.
+        // scene's light and fog and the plumage, so the copy follows a scene switch and the debug panel too.
         function shareSceneUniforms(birdMaterial) {
             for (const name of ['uSceneSun', 'uSceneAmbient', 'uSceneGlow', 'uLensReach', 'uLensRatio']) birdMaterial.uniforms[name] = sceneUniforms[name];
+            Object.assign(birdMaterial.uniforms, plumageUniforms);
             birdMaterial.uniforms.fogColor = material.uniforms.fogColor;
             birdMaterial.uniforms.fogDensity = material.uniforms.fogDensity;
         }
@@ -9574,8 +9633,8 @@ ${FLAP_DRIVE_GLSL}
             varying float vAlpha;
             varying float vFresnel;
             varying vec4 vSunPos;
-            // 1 on wing and tail (flight feathers), 0 on the body - the fragment shader
-            // colors the two very differently (see the plumage block in the config).
+            // 0 on the body, 1 on a wing, 2 on the tail - the fragment shader colors each
+            // its own way (see the plumage block in the config).
             varying float vFeather;
             // Solid-colour override: 1 = paint vFlatColor instead of shading this bird. Raised
             // by the inspection overlay pass (white) and, with DEBUG_DISTRACT on, by the
@@ -9760,7 +9819,7 @@ ${DEBUG_DISTRACT ? `
                 vec4 pose3 = texture2D(texturePose3, reference);
                 float hingeAng = pose3.x;
                 float flapAmpV = pose3.y;
-                vFeather = clamp(aRig.y + aRig.z, 0.0, 1.0);
+                vFeather = aRig.y + 2.0 * aRig.z;
 
                 // Heading. Derived exactly as birdPoseFS derives it, because the X axis it
                 // returns was banked against THIS zAxis - a different degenerate-velocity
@@ -10009,12 +10068,6 @@ ${DEBUG_DISTRACT ? `
             // Must match birdVS: the discard below is only reachable when motion blur makes
             // vAlpha per-vertex. See the early-Z note in birdVS.
             #define MOTION_BLUR ${MOTION_BLUR_COMPILED}
-            #define BODY_COLOR vec3(${BODY_COLOR.map(v => v.toFixed(3)).join(', ')})
-            #define FEATHER_TOP_COLOR vec3(${FEATHER_TOP_COLOR.map(v => v.toFixed(3)).join(', ')})
-            #define FEATHER_UNDER_COLOR vec3(${FEATHER_UNDER_COLOR.map(v => v.toFixed(3)).join(', ')})
-            #define BODY_IRIDESCENCE ${BODY_IRIDESCENCE.toFixed(2)}
-            #define IRID_GREEN vec3(${IRID_GREEN.map(v => v.toFixed(3)).join(', ')})
-            #define IRID_PURPLE vec3(${IRID_PURPLE.map(v => v.toFixed(3)).join(', ')})
             varying vec3 vNormal;
             varying vec3 vLightDir;
             varying vec3 vViewDir;
@@ -10026,13 +10079,27 @@ ${DEBUG_DISTRACT ? `
             varying float vFlat;
             varying vec3 vFlatColor;
 
-            // Glossiness Uniforms
+            // The plumage (see PLUMAGE_ROWS)
+            uniform vec3 uBodyColor;
+            uniform vec3 uWingTopColor;
+            uniform vec3 uTailTopColor;
+            uniform vec3 uWingBottomColor;
+            uniform vec3 uTailBottomColor;
+            uniform float uIridescence;
+            uniform vec3 uIridGreen;
+            uniform vec3 uIridPurple;
             uniform float uBodyShininess;
             uniform float uBodySpecStrength;
             uniform float uBodyReflectStrength;
+            uniform float uWingTopShininess;
+            uniform float uWingTopSpecStrength;
+            uniform float uWingTopReflectStrength;
             uniform float uWingBottomShininess;
             uniform float uWingBottomSpecStrength;
             uniform float uWingBottomReflectStrength;
+            uniform float uEdgeReflect;
+            uniform float uLitUnderside;
+            uniform float uWingSunThrough;
             
             uniform float uBirdBlur;
             uniform vec3 fogColor;
@@ -10085,25 +10152,34 @@ ${DEBUG_DISTRACT ? `
                 // surface beige - that gave the bird a pale BELLY, and a starling's belly is
                 // as dark as the rest of the body.
                 vec3 emissive = vec3(0.0);
-                vec3 baseColor = mix(BODY_COLOR, FEATHER_TOP_COLOR, vFeather);
+                // vFeather: 0 on the body, 1 on a wing, 2 on the tail. No triangle has two of them.
+                bool feather = vFeather > 0.5;
+                bool tail = vFeather > 1.5;
+                vec3 baseColor = !feather ? uBodyColor : tail ? uTailTopColor : uWingTopColor;
 
-                float currentShininess = uBodyShininess;
-                float currentSpecStrength = uBodySpecStrength;
-                float currentReflectStrength = uBodyReflectStrength;
+                float currentShininess = feather ? uWingTopShininess : uBodyShininess;
+                float currentSpecStrength = feather ? uWingTopSpecStrength : uBodySpecStrength;
+                float currentReflectStrength = feather ? uWingTopReflectStrength : uBodyReflectStrength;
+                float underReflect = 0.0;
 
-                if (vNormal.y < -0.2) {
+                // A wing or tail of one skin, seen from behind: its other side (see LIT_UNDERSIDE).
+                bool behind = uLitUnderside > 0.5 && feather && !gl_FrontFacing;
+                vec3 faceNormal = behind ? -vNormal : vNormal;
+
+                if (faceNormal.y < -0.2) {
                     // Down-facing FEATHER surfaces are the pale translucent underwing. The
                     // gloss switch stays keyed on facing alone: every down-facing surface,
                     // belly included, catches the water glint.
-                    baseColor = mix(BODY_COLOR, FEATHER_UNDER_COLOR, vFeather);
+                    baseColor = !feather ? uBodyColor : tail ? uTailBottomColor : uWingBottomColor;
 
                     currentShininess = uWingBottomShininess;
                     currentSpecStrength = uWingBottomSpecStrength;
-                    currentReflectStrength = uWingBottomReflectStrength;
+                    currentReflectStrength = 0.0;
+                    underReflect = uWingBottomReflectStrength;
                 }
 
-                vec3 normal = normalize(vNormal);
-                float faceMask = gl_FrontFacing ? 1.0 : 0.0;
+                vec3 normal = normalize(faceNormal);
+                float faceMask = gl_FrontFacing || behind ? 1.0 : 0.0;
                 
                 vec3 lightDir = normalize(vLightDir);
                 float diff = max(dot(normal, lightDir), 0.0) * faceMask;
@@ -10141,13 +10217,15 @@ ${DEBUG_DISTRACT ? `
                 vec3 reflection = texture2D(uEnvMap, envUV).rgb;
                 
                 float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0);
-                float reflectFactor = (currentReflectStrength + fresnel * 0.3) * faceMask;
+                float reflectFactor = (currentReflectStrength + fresnel * uEdgeReflect) * faceMask;
                 
                 // Occlude reflection if blocking is enabled
                 if (uBlockReflections > 0.5) {
                     float depthOcclusion = smoothstep(0.0, 500.0, vDepth / uLensReach);
                     reflectFactor *= smoothstep(-0.2, 0.5, normal.y) * depthOcclusion;
                 }
+                // (The underside's own reflection is a setting, so the blocking leaves it be.)
+                reflectFactor = min(1.0, reflectFactor + underReflect * faceMask);
                 
                 vec3 finalBase = mix(baseColor, reflection, reflectFactor); 
 
@@ -10157,18 +10235,23 @@ ${DEBUG_DISTRACT ? `
                 // sheen so it reads in ambient light too, and faded out by ~900 units so the
                 // distant flock stays a dark mass instead of glittering.
                 vec3 iridescence = vec3(0.0);
-                if (BODY_IRIDESCENCE > 0.0 && vFeather < 0.5) {
+                if (uIridescence > 0.0 && !feather) {
                     float ndv = max(dot(normal, viewDir), 0.0);
-                    vec3 iridColor = mix(IRID_PURPLE, IRID_GREEN, smoothstep(0.15, 0.75, ndv));
+                    vec3 iridColor = mix(uIridPurple, uIridGreen, smoothstep(0.15, 0.75, ndv));
                     float iridLobe = pow(max(dot(normal, halfDir), 0.0), 12.0) * faceMask;
                     float grazing = pow(1.0 - ndv, 2.0) * 0.22;
                     float iridFade = smoothstep(900.0, 250.0, vDepth / uLensReach);
                     iridescence = iridColor * (iridLobe * lightColor + grazing * ambient)
-                                * BODY_IRIDESCENCE * iridFade;
+                                * uIridescence * iridFade;
                 }
 
                 // Apply volumetric occlusion only to sun-based lighting
                 vec3 finalColor = emissive + finalBase * (ambient + lightColor * diff * sunOcclusion) + specular * sunOcclusion + iridescence * sunOcclusion;
+
+                // The sun behind a wing or the tail, through its feathers.
+                if (uLitUnderside > 0.5 && feather) {
+                    finalColor += baseColor * lightColor * max(-dot(normal, lightDir), 0.0) * uWingSunThrough * sunOcclusion * faceMask;
+                }
 
                 // How near the sun the bird is on the screen, whichever lens it is seen through.
                 vec3 glowAxis = vec3(uLensRatio, uLensRatio, 1.0);
@@ -11569,7 +11652,7 @@ ${DEBUG_DISTRACT ? `
         //   when:     a function: whether it does anything now. Left out of the panel while not.
         let pageSettingsList = null;
         function pageSettings() {
-            if (!pageSettingsList) pageSettingsList = [...birdSettings(), ...tuneSettings(), ...wireframeSettings()];
+            if (!pageSettingsList) pageSettingsList = [...birdSettings(), ...plumageSettings(), ...tuneSettings(), ...wireframeSettings()];
             return pageSettingsList;
         }
 
@@ -12234,13 +12317,7 @@ ${DEBUG_DISTRACT ? `
                     uSceneGlow: sceneUniforms.uSceneGlow,
                     uLensReach: sceneUniforms.uLensReach,
                     uLensRatio: sceneUniforms.uLensRatio,
-                    // Glossiness Uniforms (Modify constants at the top of the script to change these)
-                    uBodyShininess: { value: BODY_SHININESS },
-                    uBodySpecStrength: { value: BODY_SPEC_STRENGTH },
-                    uBodyReflectStrength: { value: BODY_REFLECT_STRENGTH },
-                    uWingBottomShininess: { value: WING_BOTTOM_SHININESS },
-                    uWingBottomSpecStrength: { value: WING_BOTTOM_SPEC_STRENGTH },
-                    uWingBottomReflectStrength: { value: WING_BOTTOM_REFLECT_STRENGTH },
+                    ...plumageUniforms,         // colors and shine (see PLUMAGE_ROWS)
                     uBirdBlur: { value: BIRD_BLUR },
                     uMotionBlurSize: { value: MOTION_BLUR_SIZE },
                     uTimeScale: { value: speedPaused ? 0.0 : TIME_SCALE }, // a mesh rebuilt while paused
