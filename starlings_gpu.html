@@ -4152,22 +4152,20 @@
         // A quick TAP selects the bird nearest the tap point (and nearest the camera when
         // several overlap); holding or dragging stays the predator, exactly as before. The
         // selected bird is painted solid white in the main view and a small zoom panel at the
-        // top-center shows it up close, drawn normally, from the same angle as the main
-        // camera, over a defocused crop of the backdrop. Selection identity is the stable
-        // spawn ID, and the bird is located on the GPU each frame (the spatial sort moves
-        // birds between texels), so the CPU only ever reads back a couple of pixels.
+        // top-center shows it up close, through a second camera: one in the main camera's own
+        // place, turned to the bird and zoomed in on it, with the scene behind it. Selection
+        // identity is the stable spawn ID, and the bird is located on the GPU each frame (the
+        // spatial sort moves birds between texels), so the CPU only ever reads back a few pixels.
         const INSPECT_ENABLED = !WALLPAPER_MODE && !IS_TV; // needs a pointer and the overlay UI
         const TAP_MAX_MS = 350;        // press longer than this = hold (predator), not a tap
         const TAP_SLOP_PX = 12;        // finger wobble allowed before a press becomes a drag
         const TAP_MIN_RADIUS_PX = 14;  // tappability floor for tiny distant birds (CSS px)
         const INSPECT_PICK_MIN_ALPHA = 0.25; // only mostly-visible birds are selectable
-        const INSPECT_FOV = 33;        // panel camera vertical FOV (long lens = close-up)
         const INSPECT_ASPECT = 4 / 3;  // panel width : height
-        // Camera distance from the bird, in that bird's own wingspans: at 3.4 wingspans with
-        // the FOV above the bird spans roughly half the panel's height, leaving room to see
-        // its neighbors around it.
-        const INSPECT_DIST_WINGSPANS = 3.4;
-        const INSPECT_MIN_DIST = 3.0;  // never closer than this (world units)
+        // How much the panel shows, top to bottom at the bird's distance, in that bird's own
+        // wingspans: the lens zooms by it, so near or far the bird spans about 40% of the height.
+        const INSPECT_VIEW_WINGSPANS = 2.4; // 2.4. Test 1.4-4: lower is closer.
+        const INSPECT_SAMPLES = 4;          // edge smoothing on every tier: the panel is small, and its birds large
         // Birds IN FRONT of the selected bird are hidden from the panel rather than blacking out
         // the close-up: gone up to half a wingspan short of its depth, fading back in over the
         // last stretch. The keep-clear zone is the panel camera's own view cone (its frustum
@@ -4177,21 +4175,19 @@
         // makes a crossing bird fade QUICKLY but not pop - it sweeps through the band in
         // roughly 50-200ms at cruise speed. Birds beside or behind the selected bird are
         // untouched: they are the "other nearby birds" the panel is meant to show. The selected
-        // bird is drawn last, over them all (see inspectRenderOverlays), and every bird's motion
+        // bird is drawn over them all (see inspectRenderOverlays), and every bird's motion
         // blur is its motion relative to the selected bird, which the camera flies with (see
         // panelVel in birdVS).
         const INSPECT_OCCLUDE_CONE_PAD = 1.05; // keep-clear cone width vs the panel's frustum
-        // How much larger the backdrop appears inside the panel than the same spot on the
-        // screen around it. The optically "correct" crop - matching the panel camera's FOV
-        // against the main camera's - reads as no zoom at all: the panel is small, so a wide
-        // crop shown small lands near 1:1 against the surrounding screen (below 1:1 on
-        // phones). A fixed on-screen magnification is what actually reads as a close-up,
-        // and it is the same on every device by construction.
-        const INSPECT_BG_ZOOM = 3.0;
-        // Backdrop defocus radius, as a fraction of the panel's width. Each of the blur's 8
-        // disc taps reads a coarse mip of the photo (see uBlurLod), so the disc fuses into
-        // one smooth defocus at any radius for 8 taps' cost - no extra passes or targets.
-        const INSPECT_BG_BLUR_FRAC = 0.03;
+        // Depth of field: the lens is focused on the bird. What lies nearer or farther is blurred,
+        // the more the farther it is from the bird, up to a disc of INSPECT_BLUR_FRAC of the
+        // panel's width in radius, reached INSPECT_BLUR_RANGE of the bird's distance away from it.
+        // One pass over the panel, of INSPECT_BLUR_TAPS looks a pixel.
+        const INSPECT_BLUR_FRAC = 0.03;     // 0.03. Test 0-0.05; 0 = all sharp.
+        const INSPECT_BLUR_RANGE = 0.35;    // 0.35. Test 0.1-1: lower blurs the bird's neighbors more.
+        const INSPECT_BLUR_TAPS = 16;
+        const INSPECT_MIN_LOD = 3;          // the simplest mesh its other birds are drawn in (see BIRD_LOD_MESHES)
+        const INSPECT_FRONT = 0.01;         // the share of the panel's depth kept for the selected bird (see birdVS)
         // Smoothing for the panel camera's PATH only. The bird itself is pinned to the panel
         // centre by a same-frame GPU re-aim (see uSelTrack in birdVS), so this can be generous
         // without the bird drifting or jittering - it only steadies the camera's orbit.
@@ -9355,12 +9351,15 @@ ${FLAP_DRIVE_GLSL}
             uniform vec3 uOccludeA;       // panel camera position
             uniform vec3 uOccludeB;       // the panel camera's aim point (eased selected position)
             uniform vec2 uOccludeC;       // x: tan of the padded keep-clear cone, y: selected wingspan
-            // The 2x1 tracking target (see inspectPreparePointPass): pixel 0 carries the
+            // The 3x1 tracking target (see inspectPreparePointPass): pixel 0 carries the
             // selected bird's position as of THIS frame's compute step, so the panel pass can
-            // re-aim on the bird with zero latency while the CPU camera runs a frame behind.
+            // re-aim on the bird with zero latency while the CPU camera runs a few frames behind;
+            // pixel 1 its velocity; pixel 2 the texel it is in, so the passes that draw nothing but
+            // that bird draw one instance, whichever it is, and not the flock to find it.
             uniform sampler2D uSelTrack;
 
             #define MAX_BANKING ${MAX_BANKING.toFixed(5)}
+            #define INSPECT_FRONT ${INSPECT_FRONT.toFixed(3)}
 
             varying vec3 vNormal;
             varying vec3 vLightDir;
@@ -9404,7 +9403,9 @@ ${DEBUG_DISTRACT ? `
                 // index: the spatial sort moves birds between texels as they fly, so keying the
                 // fade band or the per-bird size off the texel would make a bird change size and
                 // fade state simply by flying somewhere else.
-                vec4 posData = texture2D(texturePosition, reference);
+                vec2 ref = reference;
+                if (uSelectedOnly > 0.5 || uOccludeFade > 1.5) ref = texture2D(uSelTrack, vec2(5.0 / 6.0, 0.5)).xy;
+                vec4 posData = texture2D(texturePosition, ref);
                 float spawnId = posData.w;
                 // Rolling fade: birds fade in/out based on their spawn ID relative to uActiveBoids
                 // We use uFadeWindow to create a smooth transition at the leading edge
@@ -9457,13 +9458,13 @@ ${DEBUG_DISTRACT ? `
                     // every frame - zero latency, zero jitter however uneven the physics
                     // cadence - and neighbors move only by their small, smooth motion
                     // relative to it.
-                    // Two draws (see inspectRenderOverlays): the other birds, then - over them,
-                    // the depth cleared between - the selected bird alone, so nothing can hide it.
+                    // Two draws (see inspectRenderOverlays): the other birds, and the selected bird
+                    // alone, put in front of everything at the end of this shader.
                     if (uOccludeFade > 1.5 ? isSelected < 0.5 : isSelected > 0.5) vAlpha = 0.0;
-                    vec4 selNow = vAlpha > 0.001 ? texture2D(uSelTrack, vec2(0.25, 0.5)) : vec4(0.0);
+                    vec4 selNow = vAlpha > 0.001 ? texture2D(uSelTrack, vec2(1.0 / 6.0, 0.5)) : vec4(0.0);
                     if (abs(selNow.w - (uSelectedId + 1.0)) < 0.5) {
                         panelShift = uOccludeB - selNow.xyz;
-                        panelVel = texture2D(uSelTrack, vec2(0.75, 0.5)).xyz;
+                        panelVel = texture2D(uSelTrack, vec2(0.5, 0.5)).xyz;
                     }
                     if (isSelected < 0.5 && vAlpha > 0.001) {
                         // Hide birds that would block the view: anything IN FRONT of the
@@ -9544,15 +9545,15 @@ ${DEBUG_DISTRACT ? `
                         return;
                     }
                 }
-                vec4 velData = texture2D(textureVelocity, reference);
+                vec4 velData = texture2D(textureVelocity, ref);
                 vec3 rawVel = velData.xyz;
                 // Where the bird is at this frame's time (see uAhead). In the zoom panel, relative
                 // to the selected bird, which panelShift already pinned to the aim point: it stays
                 // there, and its neighbors move by their motion relative to it.
                 pos += (rawVel - panelVel) * uAhead;
-                vec4 pose1 = texture2D(texturePose1, reference);
-                vec4 pose2 = texture2D(texturePose2, reference);
-                vec4 pose3 = texture2D(texturePose3, reference);
+                vec4 pose1 = texture2D(texturePose1, ref);
+                vec4 pose2 = texture2D(texturePose2, ref);
+                vec4 pose3 = texture2D(texturePose3, ref);
                 float hingeAng = pose3.x;
                 float flapAmpV = pose3.y;
                 vFeather = clamp(aRig.y + aRig.z, 0.0, 1.0);
@@ -9795,6 +9796,11 @@ ${DEBUG_DISTRACT ? `
                 
                 vFresnel = 1.0 - pow(fresnelTerm, fresnelPower);
 
+                // The selected bird in the zoom panel: its depth is pressed into the nearest
+                // hundredth, so no neighbor, half-faded ones included, can cut it out, and the
+                // panel's depth of field knows it by it (INSPECT_FRONT).
+                if (uOccludeFade > 1.5) gl_Position.z = (gl_Position.z + gl_Position.w) * INSPECT_FRONT - gl_Position.w;
+
             }
         `;
 
@@ -9834,6 +9840,7 @@ ${DEBUG_DISTRACT ? `
             uniform float fogDensity;
             uniform vec3 uSceneSun;     // the scene's light (see sceneUniforms)
             uniform float uLensReach;   // the camera's distance against the page's own (see sceneUniforms)
+            uniform float uZoom;        // 1, or how many times the zoom panel's lens enlarges
             uniform float uLensRatio;   // the camera's lens against the page's own
             uniform vec3 uHaze;         // the 3D scene's haze, or x below 0 (see scene3dUniforms)
             uniform vec3 uHazeUp;
@@ -9957,7 +9964,7 @@ ${DEBUG_DISTRACT ? `
                     vec3 iridColor = mix(IRID_PURPLE, IRID_GREEN, smoothstep(0.15, 0.75, ndv));
                     float iridLobe = pow(max(dot(normal, halfDir), 0.0), 12.0) * faceMask;
                     float grazing = pow(1.0 - ndv, 2.0) * 0.22;
-                    float iridFade = smoothstep(900.0, 250.0, vDepth / uLensReach);
+                    float iridFade = smoothstep(900.0, 250.0, vDepth / (uLensReach * uZoom));
                     iridescence = iridColor * (iridLobe * lightColor + grazing * ambient)
                                 * BODY_IRIDESCENCE * iridFade;
                 }
@@ -11804,6 +11811,7 @@ ${DEBUG_DISTRACT ? `
                     uSelectedId: { value: -1.0 },
                     uSelectedOnly: { value: 0.0 },
                     uOccludeFade: { value: 0.0 },
+                    uZoom: { value: 1.0 },
                     uOccludeA: { value: new THREE.Vector3() },
                     uOccludeB: { value: new THREE.Vector3() },
                     uOccludeC: { value: new THREE.Vector2(0.5, 6.0) },
@@ -12526,6 +12534,10 @@ ${DEBUG_DISTRACT ? `
             get msSinceLastFrame()   { return Math.round(performance.now() - lastFrameTime); },
             get inspectPanelTarget() { return inspectPanelTarget; },
             get inspectPickTarget()  { return inspectPickTarget; },
+            get inspectSceneDrew()   { return inspectSceneDrew && { ...inspectSceneDrew }; },   // the 3D scene's share of the panel
+            // A tap at a place on the screen, and where the selected bird is on it (both -1 to 1).
+            inspectTap(x, y)         { inspectPendingPick = { x, y }; },
+            get inspectBirdAt()      { return inspectSelectedId >= 0 ? projectFlock(inspectSmoothPos.clone(), camera).toArray().slice(0, 2) : null; },
             // What the bird-count controller is actually acting on.
             get fpsTargets()      { return { min: Math.round(MIN_FPS), max: Math.round(MAX_FPS),
                                              measuredPeak: MEASURED_FPS,
@@ -12648,52 +12660,60 @@ ${DEBUG_DISTRACT ? `
         //    exactly one pixel to learn the winner's spawn ID and position.
         //  - TRACK (each frame while selected): the same point pass in a second mode finds
         //    the texel currently holding the selected spawn ID - the spatial sort moves
-        //    birds between texels constantly - and writes its position and size into two
-        //    pixels. It runs BEFORE the scene passes, so the panel pass re-aims on the
-        //    bird's same-frame position in the vertex shader (uSelTrack) - that is what
-        //    pins the bird to the panel centre without jitter - while the CPU reads the
-        //    same target back a frame later to steer the camera's (eased) path.
-        //  - WHITE OVERLAY: one extra draw of the instanced flock, clipped to the selected
-        //    bird, painted solid white straight onto the finished composite. It has to be a
-        //    separate pass: the main composite darkens (min(base, birds)), so a white bird
-        //    routed through it would vanish against the bright sky.
-        //  - ZOOM PANEL: the flock rendered again from a camera sitting on the main
-        //    camera's own sight line to the bird (same viewing angle, much closer), with
-        //    birds blocking that sight line hidden and the selected bird drawn over the rest
-        //    (see uOccludeFade in birdVS), then composited over a magnified, defocused crop of
-        //    the backdrop and masked to the rounded rectangle of the #zoom-panel DOM frame.
+        //    birds between texels constantly - and writes its position, its velocity and size,
+        //    and that texel into three pixels. It runs BEFORE the scene passes, so the panel
+        //    pass re-aims on the bird's same-frame position in the vertex shader (uSelTrack) -
+        //    that is what pins the bird to the panel centre without jitter - while the CPU gets
+        //    the same pixels a few frames later to steer the camera's (eased) path. It never
+        //    waits for them: a plain readPixels every frame holds the page up until the GPU has
+        //    drawn everything it was given, so the two can no longer work at the same time.
+        //  - WHITE OVERLAY: the selected bird alone (one instance, by the texel above), painted
+        //    solid white straight onto the finished composite. It has to be a separate pass: the
+        //    main composite darkens (min(base, birds)), so a white bird routed through it would
+        //    vanish against the bright sky.
+        //  - ZOOM PANEL: a second camera in the main camera's place, turned to the bird, with a
+        //    lens long enough that the bird nearly spans half the panel. The 3D scene draws what that
+        //    lens sees (closeUp() in the scene's api; mostly sky, whose clouds it already has),
+        //    the flock is drawn into the same view, tested against the scene's depth, and one
+        //    pass lays the two together with a depth of field and the scene's grade, masked to
+        //    the rounded rectangle of the #zoom-panel DOM frame. Birds between the camera and
+        //    the selected one are hidden (see uOccludeFade in birdVS), and so is what the scene
+        //    has there. Over a photo the same lens sees a crop of the photo.
         //
         // Everything is built lazily on the first tap, so the normal path pays nothing.
         let inspectSelectedId = -1;        // stable spawn ID, -1 = nothing selected
         let inspectPendingPick = null;     // {x, y} tap in NDC awaiting the next frame
         let inspectAssetsReady = false;
-        let inspectTrackPending = false;   // a track pass was rendered; read it back next frame
+        let inspectTrackBusy = false;      // a readback of the track pass is on its way
+        let inspectTrackCame = false;      // ... and has come: inspectTrackBuf is new
         let inspectTrackMisses = 0;
         let inspectHasSmooth = false;      // has the eased camera anchor been initialised?
         let inspectSizeMul = 1.0;          // selected bird's own size variance multiplier
         let inspectPickMaterial = null, inspectPickPoints = null, inspectPickScene = null;
-        let inspectPickTarget = null;      // 2x1 float target shared by pick (px 0) and track (px 0+1)
+        let inspectPickTarget = null;      // 3x1 float target shared by pick (px 0) and track (all three)
         let inspectPanelMaterial = null, inspectWhiteMaterial = null;
         let inspectPanelTarget = null, inspectPanelCamera = null;
+        let inspectSceneTarget = null;     // what the 3D scene shows behind the bird, as scene light
+        let inspectHazeTarget = null;      // what its haze fades birds to, over the panel
         let inspectCompositeMaterial = null, inspectQuadScene = null;
         let inspectPanelEl = null;
-        let inspectSmoothDist = 0;         // eased camera distance (zoom follows size smoothly)
+        let inspectSmoothView = 0;         // eased height of the view at the bird (zoom follows size smoothly)
+        let inspectSceneDrew = null;       // what the scene drew for the panel: { calls, triangles }
         const inspectPickBuf = new Float32Array(4);
-        const inspectTrackBuf = new Float32Array(8);
+        const inspectTrackBuf = new Float32Array(12);
         const inspectTrackedPos = new THREE.Vector3();
         const inspectSmoothPos = new THREE.Vector3();
-        const inspectCamUp = new THREE.Vector3(0, 1, 0);
         const _inspectVec1 = new THREE.Vector3();
         const _inspectVec2 = new THREE.Vector3();
 
         // The pick/track point pass. Rendered with the MAIN camera so three.js supplies its
         // view/projection matrices; gl_Position is then overridden to route each surviving
-        // bird's data to the wanted output pixel of the 2x1 target.
+        // bird's data to the wanted output pixel of the 3x1 target.
         const inspectPickVS = `
             #define WINGSPAN_HALF ${BIRD_WINGSPAN_HALF.toFixed(2)}
             #define BIRD_SIZE_VARIANCE ${BIRD_SIZE_VARIANCE.toFixed(3)}
             attribute vec2 reference;
-            attribute float aSlot;     // 0 = position pixel, 1 = velocity pixel (track mode)
+            attribute float aSlot;     // 0 = position pixel, 1 = velocity pixel, 2 = texel pixel (track mode)
             uniform sampler2D texturePosition;
             uniform sampler2D textureVelocity;
             uniform float uMode;       // 0 = pick, 1 = track
@@ -12752,20 +12772,16 @@ ${DEBUG_DISTRACT ? `
                     // among equals the one nearest the tap.
                     float score = clamp(viewDist / (1000.0 * uLensReach), 0.0, 1.0) * 0.998
                                 + clamp(distPx / max(hitPx, 1.0), 0.0, 1.0) * 0.002;
-                    gl_Position = vec4(-0.5, 0.0, score * 2.0 - 1.0, 1.0);
+                    gl_Position = vec4(-2.0 / 3.0, 0.0, score * 2.0 - 1.0, 1.0);
                     vOut = vec4(pos, spawnId + 1.0); // +1 so the cleared target reads as "no hit"
                 } else {
                     // -- TRACK: report the selected bird from whichever texel the spatial
                     //    sort has moved it to. Exactly one instance matches. --
                     if (abs(spawnId - uSelectedId) > 0.5 || spawnId >= uMaxBoids) return;
-                    if (aSlot < 0.5) {
-                        gl_Position = vec4(-0.5, 0.0, 0.0, 1.0);
-                        vOut = vec4(pos, spawnId + 1.0);
-                    } else {
-                        vec4 velData = texture2D(textureVelocity, reference);
-                        gl_Position = vec4(0.5, 0.0, 0.0, 1.0);
-                        vOut = vec4(velData.xyz, birdSizeMul(spawnId));
-                    }
+                    gl_Position = vec4((aSlot - 1.0) * 2.0 / 3.0, 0.0, 0.0, 1.0);
+                    if (aSlot < 0.5) vOut = vec4(pos, spawnId + 1.0);
+                    else if (aSlot < 1.5) vOut = vec4(texture2D(textureVelocity, reference).xyz, birdSizeMul(spawnId));
+                    else vOut = vec4(reference, 0.0, 1.0);
                 }
             }
         `;
@@ -12774,10 +12790,10 @@ ${DEBUG_DISTRACT ? `
             void main() { gl_FragColor = vOut; }
         `;
 
-        // Places the zoom panel's content on screen and composites it: a magnified crop of
-        // the backdrop around the bird's position on the MAIN screen (defocused, as through
-        // a lens focused on the bird), the panel's bird render on top, all masked to the
-        // same rounded rectangle as the DOM frame that draws the golden border above it.
+        // Lays the zoom panel's picture together and puts it on the screen: what is behind the bird
+        // (the 3D scene through the panel's lens, or the same crop of the photo), the panel's birds
+        // over it, both through one depth of field, masked to the same rounded rectangle as the DOM
+        // frame that draws the golden border above it.
         const inspectPanelVS = `
             uniform vec4 uRect; // panel rect in NDC: center xy, half-size zw
             varying vec2 vUv;
@@ -12787,24 +12803,46 @@ ${DEBUG_DISTRACT ? `
             }
         `;
         const inspectPanelFS = `
+            #define TAPS ${INSPECT_BLUR_TAPS}
             varying vec2 vUv;
-            uniform sampler2D tBackground;
+            uniform sampler2D tBackground;  // the photo, or the 3D scene through the panel's lens, as light
+            uniform sampler2D tBgDepth;
             uniform sampler2D tBirds;
+            uniform sampler2D tBirdsDepth;
             uniform vec2 uBgRepeat;
             uniform vec2 uBgOffset;
             uniform vec2 uBgCenter;    // bird's position on the main screen, in screen UV
-            uniform vec2 uBgHalfSpan;  // half-extent of the crop, in screen UV
+            uniform vec2 uBgHalfSpan;  // half of what the panel's lens sees, in screen UV
+            uniform float uBgLod;      // the mip level of the photo each look reads
             uniform vec2 uPanelPx;     // panel size in CSS px (for the corner mask)
             uniform float uCornerPx;
-            uniform vec2 uBlurUv;      // defocus radius, in screen UV
-            uniform float uBlurLod;    // mip level each tap reads (see the note below)
-            // The 3D backdrop: tBackground is the scene as light, without the flock, and comes
-            // out through the scene's own glare (tBgGlare; uBgGlare: what the picture keeps
-            // under it, 1 with a glare picture) and grade.
+            uniform vec2 uTexel;       // one pixel of the birds' picture
+            uniform vec2 uBlur;        // the widest blur's radius, in panel UV
+            uniform vec3 uBirdLens;    // the birds' near and far, against the bird's distance; 1 / the range
+            uniform vec2 uBgLens;      // the scene's
+            // The 3D backdrop comes out through the scene's own glare (tBgGlare; uBgGlare: what
+            // the picture keeps under it, 1 with a glare picture), vignette and grade.
             uniform float uBg3d;
             uniform sampler2D tBgGlare;
             uniform vec2 uBgGlare;
+            uniform float uRedLimit;
             ${SCENE3D_GRADE_GLSL}
+
+            // How blurred a thing at this depth is, 0 to 1 (the widest blur): by its distance,
+            // the bird's own being 1.
+            float blurOf(float z, vec2 lens) {
+                float d = lens.x * lens.y / (lens.y - z * (lens.y - lens.x));
+                return clamp(abs(d - 1.0) * uBirdLens.z, 0.0, 1.0);
+            }
+            // The scene's red limit (scene3d/kinderdijk/src/core/post.js), 1 = none.
+            vec3 redLimited(vec3 c) {
+                float over = (c.r - max(c.g, c.b)) / max(c.r, 1e-4), knee = 0.6 * uRedLimit;
+                if (uRedLimit > 0.998 || over <= knee) return c;
+                float room = max(uRedLimit - knee, 1e-4);
+                float pressed = knee + room * (1.0 - exp(-(over - knee) / room));
+                c.gb = c.r - (c.r - c.gb) * vec2(pressed / over, 0.5 + 0.5 * pressed / over);
+                return c;
+            }
 
             void main() {
                 // Rounded-rect mask matching the DOM frame's 8px border radius.
@@ -12814,25 +12852,55 @@ ${DEBUG_DISTRACT ? `
                 float mask = 1.0 - smoothstep(-1.0, 0.0, sdf);
                 if (mask <= 0.003) discard;
 
-                // Defocused backdrop: an 8-tap golden-angle disc over the magnified crop,
-                // with every tap biased down the photo's own mip chain (uBlurLod) so each
-                // one is already a wide smooth average. The taps shape the defocus disc,
-                // the mips fill it in - smooth at any radius, with no second pass and no
-                // intermediate target.
-                vec2 screenUv = uBgCenter + (vUv - 0.5) * 2.0 * uBgHalfSpan;
+                // One disc of looks for both layers. Each look at the scene counts where its own
+                // blur reaches this pixel, so a sharp edge does not smear into the sky beside it.
+                // Each look at the birds brings the share of that bird's light its blur spreads
+                // this far: 1 in (1 + the looks within its disc), which is 1 for a sharp bird.
                 vec3 bg = vec3(0.0);
-                for (int i = 0; i < 8; i++) {
-                    float a = float(i) * 2.39996;
-                    float r = sqrt((float(i) + 0.5) / 8.0);
-                    vec2 su = clamp(screenUv + vec2(cos(a), sin(a)) * r * uBlurUv, 0.001, 0.999);
-                    bg += texture2D(tBackground, su * uBgRepeat + uBgOffset, uBlurLod).rgb;
+                float bgSum = 0.0;
+                vec4 near = vec4(0.0), others = vec4(0.0);
+                float sharp = 0.0;
+                for (int i = 0; i <= TAPS; i++) {
+                    float r = sqrt(float(i) / float(TAPS)), a = float(i) * 2.39996;
+                    vec2 at = vUv + vec2(cos(a), sin(a)) * r * uBlur;
+                    if (uBg3d > 0.5) {
+                        float c = blurOf(texture2D(tBgDepth, at).r, uBgLens);
+                        float w = i == 0 ? 1.0 : smoothstep(r - 0.15, r + 0.05, c);
+                        bg += min(texture2D(tBackground, at).rgb, vec3(64.0)) * w;
+                        bgSum += w;
+                    } else {
+                        vec2 su = clamp(uBgCenter + (at - 0.5) * 2.0 * uBgHalfSpan, 0.001, 0.999);
+                        bg += texture2D(tBackground, su * uBgRepeat + uBgOffset, uBgLod).rgb;
+                        bgSum += 1.0;
+                    }
+                    vec4 b = texture2D(tBirds, at);
+                    if (b.a > 0.0) {
+                        float z = texture2D(tBirdsDepth, at).r;
+                        // A bird's edge pixel can carry the empty depth beside it: ask its
+                        // neighbors. Where they have none either (a wing edge on), it is sharp.
+                        if (z > 0.9999) {
+                            for (int k = 0; k < 16; k++) {
+                                float t = float(k) * 0.785398;
+                                vec2 o = vec2(cos(t), sin(t)) * (k < 8 ? 1.42 : 2.5);
+                                z = min(z, texture2D(tBirdsDepth, at + o * uTexel).r);
+                            }
+                        }
+                        float c = z < ${(INSPECT_FRONT * 1.01).toFixed(4)} || z > 0.9999 ? 0.0 : blurOf(z, uBirdLens.xy);
+                        float share = 1.0 / (1.0 + float(TAPS) * c * c);
+                        if (i == 0) { near = b * share; sharp = near.a; }
+                        else others += b * share * step(r, c);
+                    }
                 }
-                bg /= 8.0;
-                if (uBg3d > 0.5) bg = s3Grade((bg * uBgGlare.x + texture2D(tBgGlare, screenUv).rgb * uBgGlare.y) * uGrade3d.x);
+                bg /= bgSum;
+                if (uBg3d > 0.5) {
+                    vec2 su = uBgCenter + (vUv - 0.5) * 2.0 * uBgHalfSpan;
+                    bg = redLimited(s3Grade((bg * uBgGlare.x + texture2D(tBgGlare, su).rgb * uBgGlare.y) * uGrade3d.x));
+                }
 
                 // The bird pass accumulated over transparent black, so its colour is
                 // premultiplied - composite it accordingly.
-                vec4 birds = texture2D(tBirds, vUv);
+                vec4 birds = near + others * (1.0 - sharp);
+                birds /= max(birds.a, 1.0);
                 gl_FragColor = vec4(birds.rgb + bg * (1.0 - birds.a), mask);
             }
         `;
@@ -12845,11 +12913,11 @@ ${DEBUG_DISTRACT ? `
             try {
                 markFrameAsOutlier(); // three shader compiles in one frame - not a flock problem
 
-                // Pick/track: one point per bird, two point slots per instance so track mode
-                // can write position and velocity to separate pixels in a single draw.
+                // Pick/track: one point per bird, three point slots per instance so track mode
+                // can write its three pixels in a single draw.
                 const geo = new THREE.InstancedBufferGeometry();
-                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-                geo.setAttribute('aSlot', new THREE.BufferAttribute(new Float32Array([0, 1]), 1));
+                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+                geo.setAttribute('aSlot', new THREE.BufferAttribute(new Float32Array([0, 1, 2]), 1));
                 const refs = new Float32Array(MAX_BIRDS * 2);
                 for (let i = 0; i < MAX_BIRDS; i++) {
                     refs[i * 2] = ((i % WIDTH) + 0.5) / WIDTH;
@@ -12890,7 +12958,7 @@ ${DEBUG_DISTRACT ? `
                 inspectPickScene = new THREE.Scene();
                 inspectPickScene.add(inspectPickPoints);
                 flockStage.add(inspectPickScene);
-                inspectPickTarget = new THREE.WebGLRenderTarget(2, 1, {
+                inspectPickTarget = new THREE.WebGLRenderTarget(3, 1, {
                     format: THREE.RGBAFormat,
                     type: THREE.FloatType,
                     minFilter: THREE.NearestFilter,
@@ -12908,40 +12976,56 @@ ${DEBUG_DISTRACT ? `
                 shareDistractUniform(inspectWhiteMaterial);
                 shareSceneUniforms(inspectWhiteMaterial);
                 scene3dUntested(inspectWhiteMaterial);     // a marker shows through everything
+                inspectWhiteMaterial.uniforms.uSelTrack.value = inspectPickTarget.texture;   // which instance it is
                 inspectPanelMaterial = cloneMaterial(material);
                 inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
                 inspectPanelMaterial.uniforms.uEnvMap = material.uniforms.uEnvMap;
                 shareDistractUniform(inspectPanelMaterial);
                 shareSceneUniforms(inspectPanelMaterial);
-                scene3dUntested(inspectPanelMaterial);     // the panel's own camera, its own picture
+                scene3dUntested(inspectPanelMaterial);     // the panel's own camera, its own picture:
+                // tested against that one's depth instead (see inspectDrawPanel), and where the
+                // scene stands in front nothing of a bird shows.
+                const hidden = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+                hidden.needsUpdate = true;
+                inspectPanelMaterial.uniforms.tS3Open.value = hidden;
+                inspectPanelMaterial.uniforms.uCullSlack.value = BIRD_CULL_SLACK;   // most of the flock is outside this view
                 // The panel pass reads the selected bird's same-frame position from the
                 // tracking target to pin it to the panel centre (the jitter fix).
                 inspectPanelMaterial.uniforms.uSelTrack.value = inspectPickTarget.texture;
 
-                inspectPanelCamera = new THREE.PerspectiveCamera(INSPECT_FOV, INSPECT_ASPECT, 0.5, 1500);
+                inspectPanelCamera = new THREE.PerspectiveCamera(5, INSPECT_ASPECT, 1, 1500);
                 inspectPanelCamera.layers.set(1);
                 scene.add(stageCamera(inspectPanelCamera));
-                inspectCamUp.set(0, 1, 0).applyQuaternion(camera.quaternion); // main camera's world up
 
+                const samples = INSPECT_SAMPLES;
                 inspectPanelTarget = new THREE.WebGLRenderTarget(4, 3, {
-                    format: THREE.RGBAFormat, samples: Math.max(2, ANTI_ALIASING_SAMPLES) });
+                    format: THREE.RGBAFormat, samples, depthTexture: new THREE.DepthTexture(4, 3) });
+                inspectSceneTarget = new THREE.WebGLRenderTarget(4, 3, {
+                    type: THREE.HalfFloatType, samples, depthTexture: new THREE.DepthTexture(4, 3) });
+                inspectHazeTarget = hazeColorTarget();
 
                 inspectCompositeMaterial = new THREE.ShaderMaterial({
                     uniforms: {
                         tBackground: { value: null },
-                        tBirds: { value: null },
+                        tBgDepth: { value: inspectSceneTarget.depthTexture },
+                        tBirds: { value: inspectPanelTarget.texture },
+                        tBirdsDepth: { value: inspectPanelTarget.depthTexture },
                         uBgRepeat: { value: new THREE.Vector2(1, 1) },
                         uBgOffset: { value: new THREE.Vector2(0, 0) },
                         uBgCenter: { value: new THREE.Vector2(0.5, 0.5) },
                         uBgHalfSpan: { value: new THREE.Vector2(0.1, 0.1) },
                         uPanelPx: { value: new THREE.Vector2(200, 150) },
                         uCornerPx: { value: 8.0 },
-                        uBlurUv: { value: new THREE.Vector2(0.002, 0.002) },
-                        uBlurLod: { value: 2.0 },
+                        uBgLod: { value: 0.0 },
+                        uTexel: { value: new THREE.Vector2(0.01, 0.01) },
+                        uBlur: { value: new THREE.Vector2(INSPECT_BLUR_FRAC, INSPECT_BLUR_FRAC * INSPECT_ASPECT) },
+                        uBirdLens: { value: new THREE.Vector3(0.5, 10, 1 / INSPECT_BLUR_RANGE) },
+                        uBgLens: { value: new THREE.Vector2(0.5, 100) },
+                        uRedLimit: { value: 1.0 },
                         uBg3d: { value: 0.0 },
                         tBgGlare: { value: null },
                         uBgGlare: { value: new THREE.Vector2(1, 0) },
-                        uGrade3d: birdCompositeMaterial.uniforms.uGrade3d,
+                        uGrade3d: { value: new THREE.Vector3(1, 1, 1) },
                         uRect: { value: new THREE.Vector4(0, 0, 0.2, 0.2) }
                     },
                     vertexShader: inspectPanelVS,
@@ -12981,7 +13065,7 @@ ${DEBUG_DISTRACT ? `
         function inspectDeselect() {
             if (inspectSelectedId < 0) return;
             inspectSelectedId = -1;
-            inspectTrackPending = false;
+            inspectTrackCame = false;
             inspectTrackMisses = 0;
             if (inspectWhiteMaterial) inspectWhiteMaterial.uniforms.uSelectedId.value = -1.0;
             if (inspectPanelMaterial) inspectPanelMaterial.uniforms.uSelectedId.value = -1.0;
@@ -13232,15 +13316,18 @@ ${DEBUG_DISTRACT ? `
             // The selection fades out with the flock edge when the count drops below it.
             if (inspectSelectedId >= 0 && inspectSelectedId >= smoothActiveBoids) inspectDeselect();
 
-            // 1. Absorb last frame's GPU tracking result (position + per-bird size). This
+            // 1. Absorb the newest GPU tracking result there is (position + per-bird size). This
             //    only steers the camera's eased path and the liveness check - the panel
             //    pass re-aims on the bird's same-frame position in the shader.
-            if (inspectSelectedId >= 0 && inspectTrackPending) {
-                inspectTrackPending = false;
-                renderer.readRenderTargetPixels(inspectPickTarget, 0, 0, 2, 1, inspectTrackBuf);
+            if (inspectSelectedId >= 0 && inspectTrackCame) {
+                inspectTrackCame = false;
                 if (Math.abs(inspectTrackBuf[3] - (inspectSelectedId + 1)) < 0.5) {
                     inspectTrackedPos.set(inspectTrackBuf[0], inspectTrackBuf[1], inspectTrackBuf[2]);
                     if (inspectTrackBuf[7] > 0.0) inspectSizeMul = inspectTrackBuf[7];
+                    // Ahead by as long as the easing below takes: a bird flying straight on is
+                    // then where the camera looks, not a panel's height past it.
+                    inspectTrackedPos.addScaledVector(_inspectVec1.fromArray(inspectTrackBuf, 4),
+                                                      INSPECT_SMOOTH_TAU * 60 * TIME_SCALE);
                     inspectTrackMisses = 0;
                 } else if (++inspectTrackMisses > INSPECT_TRACK_GRACE_FRAMES) {
                     // The bird is genuinely gone (despawned, or stranded outside the draw
@@ -13260,11 +13347,11 @@ ${DEBUG_DISTRACT ? `
 
             if (inspectSelectedId < 0 || !inspectAssetsReady) return;
 
-            // 3. Ease the panel camera's aim onto the tracked position. The readback is a
-            //    frame old, but that only affects the camera's PATH: the panel pass re-aims
+            // 3. Ease the panel camera's aim onto the tracked position. The readback is a few
+            //    frames old, but that only affects the camera's PATH: the panel pass re-aims
             //    on the bird's same-frame GPU position (uSelTrack in birdVS), which pins the
             //    bird to the aim point exactly. So the easing here can be generous - it
-            //    steadies the camera's orbit without the bird ever drifting off centre.
+            //    steadies the camera's turning without the bird ever drifting off centre.
             const dtSec = Math.min(0.1, Math.max(0.001, frameDelta / 1000));
             if (!inspectHasSmooth) {
                 inspectSmoothPos.copy(inspectTrackedPos);
@@ -13273,24 +13360,16 @@ ${DEBUG_DISTRACT ? `
             }
 
             const wingspan = 2.0 * BIRD_WINGSPAN_HALF * material.uniforms.uBirdSize.value * inspectSizeMul;
-            _inspectVec2.copy(inspectSmoothPos).sub(camera.position);
-            const distMain = Math.max(_inspectVec2.length(), 0.001);
-            _inspectVec2.divideScalar(distMain);
-            // On the main camera's sight line, close enough for a portrait, never past the
-            // main camera itself. Eased too, so the zoom's size refinement from the first
-            // tracking readback lands as a gentle push-in rather than a cut.
-            const rawDist = Math.min(
-                Math.max(INSPECT_MIN_DIST, wingspan * INSPECT_DIST_WINGSPANS),
-                Math.max(distMain - 1.0, 1.0));
+            // The lens: from where the main camera is, long enough for a portrait. Eased, so the
+            // size refinement from the first tracking readback lands as a gentle push-in rather
+            // than a cut.
+            const viewHeight = wingspan * INSPECT_VIEW_WINGSPANS;
             if (!inspectHasSmooth) {
-                inspectSmoothDist = rawDist;
+                inspectSmoothView = viewHeight;
                 inspectHasSmooth = true;
             } else {
-                inspectSmoothDist += (rawDist - inspectSmoothDist) * (1.0 - Math.exp(-dtSec / INSPECT_ZOOM_TAU));
+                inspectSmoothView += (viewHeight - inspectSmoothView) * (1.0 - Math.exp(-dtSec / INSPECT_ZOOM_TAU));
             }
-            inspectPanelCamera.position.copy(inspectSmoothPos).addScaledVector(_inspectVec2, -inspectSmoothDist);
-            inspectPanelCamera.up.copy(inspectCamUp);
-            aimInFlock(inspectPanelCamera, inspectSmoothPos);
 
             // 4. Keep the two inspection materials in step with the live tunables (the
             //    animate loop already syncs the per-frame textures and counts).
@@ -13300,11 +13379,9 @@ ${DEBUG_DISTRACT ? `
             inspectWhiteMaterial.uniforms.uBirdSize.value = material.uniforms.uBirdSize.value;
             inspectWhiteMaterial.uniforms.uMinSpeed.value = material.uniforms.uMinSpeed.value;
             inspectWhiteMaterial.uniforms.uMaxSpeed.value = material.uniforms.uMaxSpeed.value;
-            inspectPanelMaterial.uniforms.uOccludeA.value.copy(inspectPanelCamera.position);
             inspectPanelMaterial.uniforms.uOccludeB.value.copy(inspectSmoothPos);
 
-            // 5. Size the panel's render target and composite rect from the DOM frame, and
-            //    aim the backdrop crop at the bird's spot on the main screen.
+            // 5. Size the panel's render targets and composite rect from the DOM frame.
             const container = document.getElementById('webgl-container');
             const vw = container.clientWidth || 1;
             const vh = container.clientHeight || 1;
@@ -13315,11 +13392,9 @@ ${DEBUG_DISTRACT ? `
             const th = Math.max(6, Math.round(cssH * EFFECTIVE_DPR));
             if (Math.abs(inspectPanelTarget.width - tw) > 1 || Math.abs(inspectPanelTarget.height - th) > 1) {
                 inspectPanelTarget.setSize(tw, th);
+                inspectSceneTarget.setSize(tw, th);
             }
-            if (Math.abs(inspectPanelCamera.aspect - cssW / cssH) > 0.001) {
-                inspectPanelCamera.aspect = cssW / cssH;
-                inspectPanelCamera.updateProjectionMatrix();
-            }
+            inspectPanelCamera.aspect = cssW / cssH;
             inspectPanelMaterial.uniforms.uScreenResolution.value.set(tw, th);
 
             const cu = inspectCompositeMaterial.uniforms;
@@ -13328,63 +13403,117 @@ ${DEBUG_DISTRACT ? `
                 -((rect.top + cssH / 2) / vh * 2 - 1),
                 cssW / vw, cssH / vh);
             cu.uPanelPx.value.set(cssW, cssH);
-            cu.tBirds.value = inspectPanelTarget.texture;
-            projectFlock(_inspectVec1.copy(inspectSmoothPos), camera);
-            cu.uBgCenter.value.set(_inspectVec1.x * 0.5 + 0.5, _inspectVec1.y * 0.5 + 0.5);
-            // Crop extent: a fixed on-screen magnification (INSPECT_BG_ZOOM - see the note
-            // there for why the FOV-matched crop was abandoned). The crop is panel-shaped in
-            // screen pixels, so the backdrop is never stretched.
-            const halfSpanX = cssW / (2 * INSPECT_BG_ZOOM * vw);
-            const halfSpanY = cssH / (2 * INSPECT_BG_ZOOM * vh);
-            cu.uBgHalfSpan.value.set(halfSpanX, halfSpanY);
-            // Defocus radius: INSPECT_BG_BLUR_FRAC of the panel's width, expressed in the
-            // crop's screen-UV space (so the apparent softness is zoom-independent).
-            cu.uBlurUv.value.set(INSPECT_BG_BLUR_FRAC * 2 * halfSpanX,
-                                 INSPECT_BG_BLUR_FRAC * 2 * halfSpanY * (cssW / cssH));
-            const bg = scene.background;
-            cu.uBg3d.value = 0;
-            if (scene3d.state === 'on' && birdCompositeMaterial.uniforms.tScene3d.value) {
-                // The 3D backdrop's own picture, before the flock went into it: it covers the
-                // window as it is, has no mip chain for the blur to read down, and is light
-                // still, so the panel puts the scene's glare and grade on it.
-                cu.tBackground.value = scene3d.base;
-                cu.uBgRepeat.value.set(1, 1);
-                cu.uBgOffset.value.set(0, 0);
-                cu.uBlurLod.value = 0;
-                cu.uBg3d.value = 1;
-                const glare = scene3d.api.glare, veil = glare.texture;
-                cu.tBgGlare.value = veil || null;
-                cu.uBgGlare.value.set(veil ? glare.keep : 1, veil ? 1 : 0);
-            } else if (bg && bg.isTexture) {
-                cu.tBackground.value = bg;
-                cu.uBgRepeat.value.copy(bg.repeat);
-                cu.uBgOffset.value.copy(bg.offset);
-                // The blur radius measured in the photo's own texels decides how far down
-                // the mip chain each tap reads: coarse enough that 8 taps fuse into one
-                // smooth disc, never so coarse that the disc's shape washes out.
-                const imgW = bg.image && bg.image.width ? bg.image.width : 2048;
-                const blurSrcPx = INSPECT_BG_BLUR_FRAC * 2 * halfSpanX * bg.repeat.x * imgW;
-                cu.uBlurLod.value = Math.max(0, Math.min(5, Math.log2(Math.max(blurSrcPx, 1)) - 0.5));
+            cu.uTexel.value.set(1 / inspectPanelTarget.width, 1 / inspectPanelTarget.height);
+            cu.uBlur.value.set(INSPECT_BLUR_FRAC, INSPECT_BLUR_FRAC * cssW / cssH);
+
+            // 6. Refresh the tracking target with THIS frame's position: the panel pass
+            //    re-aims from it in the vertex shader (that is the jitter fix), and its
+            //    readback, when it comes, steers the camera path. One at a time, never waited
+            //    for: the pixels are copied on the GPU here and handed over once it has.
+            inspectPreparePointPass(1.0);
+            if (!inspectTrackBusy) {
+                inspectTrackBusy = true;
+                renderer.readRenderTargetPixelsAsync(inspectPickTarget, 0, 0, 3, 1, inspectTrackBuf)
+                    .then(() => { inspectTrackCame = inspectSelectedId >= 0; })
+                    .catch(() => { /* a lost context: the next one asks again */ })
+                    .finally(() => { inspectTrackBusy = false; });
             }
+        }
+
+        // The zoom panel's second camera, and what it sees: the 3D scene into inspectSceneTarget
+        // and the flock into inspectPanelTarget, and the numbers inspectPanelFS lays them together
+        // by. After the main frame, whose camera, light and haze it shares.
+        function inspectDrawPanel(selectedOnly, photo) {
+            const cam = inspectPanelCamera, u = inspectPanelMaterial.uniforms, cu = inspectCompositeMaterial.uniforms;
+            const in3d = scene3d.state === 'on' && !!scene3d.api, view = in3d ? scene3d.api : photoAsScene();
+
+            // In the main camera's place, turned to the bird.
+            cam.position.setFromMatrixPosition(camera.matrix);
+            aimInFlock(cam, inspectSmoothPos);
+            const dist = Math.max(cam.position.distanceTo(inspectSmoothPos), 1e-3);
+            const tan = Math.min(inspectSmoothView / 2 / dist, 1);
+            cam.fov = 2 * Math.atan(tan) * 180 / Math.PI;
+            // Birds nearer than half way are not drawn, which the hiding below would do too.
+            cam.near = dist * 0.5;
+            cam.far = Math.max(camera.far, dist * 2);
+            cam.updateMatrix();
+            cam.updateProjectionMatrix();
 
             // The keep-clear cone for blockers: the panel frustum's own diagonal half-angle
             // (tanV * sqrt(1 + aspect^2)), padded so birds fade just before they edge in.
-            const tanPanelV = Math.tan((INSPECT_FOV / 2) * Math.PI / 180);
-            inspectPanelMaterial.uniforms.uOccludeC.value.set(
-                tanPanelV * Math.sqrt(1.0 + inspectPanelCamera.aspect * inspectPanelCamera.aspect)
-                          * INSPECT_OCCLUDE_CONE_PAD,
-                wingspan);
+            const wingspan = 2.0 * BIRD_WINGSPAN_HALF * material.uniforms.uBirdSize.value * inspectSizeMul;
+            u.uOccludeA.value.copy(cam.position);
+            u.uOccludeC.value.set(tan * Math.sqrt(1.0 + cam.aspect * cam.aspect) * INSPECT_OCCLUDE_CONE_PAD, wingspan);
 
-            // 6. Refresh the tracking target with THIS frame's position: the panel pass
-            //    re-aims from it in the vertex shader (that is the jitter fix), and the
-            //    next frame's readback steers the camera path.
-            inspectPreparePointPass(1.0);
-            inspectTrackPending = true;
+            // The same lens on the main screen: where it points, and how much of it it covers.
+            const p = camera.projectionMatrix.elements;
+            projectFlock(_inspectVec1.copy(inspectSmoothPos), camera);
+            cu.uBgCenter.value.set(_inspectVec1.x * 0.5 + 0.5, _inspectVec1.y * 0.5 + 0.5);
+            cu.uBgHalfSpan.value.set(tan * cam.aspect * p[0] / 2, tan * p[5] / 2);
+            cu.uBirdLens.value.set(cam.near / dist, cam.far / dist, 1 / INSPECT_BLUR_RANGE);
+            u.uZoom.value = Math.max(1, 1 / (tan * p[5]));
+
+            // The scene, from half a wingspan short of the bird on: what stands between it and
+            // the camera is left out, as the birds there are.
+            cu.uBg3d.value = in3d ? 1 : 0;
+            u.uS3.value.x = 0;
+            hazeFlockFor(view, cam, u);
+            u.tHaze.value = in3d ? inspectHazeTarget.texture : photoHaze();
+            u.uS3Size.value.set(1 / inspectPanelTarget.width, 1 / inspectPanelTarget.height,
+                                1 / inspectSceneTarget.width, 1 / inspectSceneTarget.height);
+            if (in3d) {
+                const api = view, at = _inspectVec1.copy(inspectSmoothPos).applyMatrix4(_flockPlace);
+                const away = at.distanceTo(_inspectVec2.copy(cam.position).applyMatrix4(_flockPlace));
+                const meters = away / dist, near = Math.max(api.depth.near, away - wingspan * meters / 2);
+                inspectSceneDrew = api.closeUp(inspectSceneTarget, { at: at.toArray(), fov: cam.fov, aspect: cam.aspect, near });
+                if (birdKnobs.haze) drawHazeColorFor(api, cam, inspectHazeTarget);
+                u.uS3.value.set(1, meters, near, api.depth.far);
+                u.tS3Depth.value = inspectSceneTarget.depthTexture;
+                cu.uBgLens.value.set(near / away, api.depth.far / away);
+                cu.tBackground.value = inspectSceneTarget.texture;
+                const glare = api.glare, veil = glare.texture, grade = api.grade;
+                cu.tBgGlare.value = veil || null;
+                cu.uBgGlare.value.set(veil ? glare.keep : 1, veil ? 1 : 0);
+                // The vignette as the scene's final pass has it where the bird is on the screen.
+                const c = cu.uBgCenter.value;
+                const q = Math.hypot(2 * c.x - 1, (2 * c.y - 1) * api.output.height / api.output.width);
+                const dark = 1 - api.setting('light.vignette') * THREE.MathUtils.smoothstep(q, 0.35, 1.25);
+                cu.uGrade3d.value.set(grade.exposure * dark, grade.contrast, grade.saturation);
+                cu.uRedLimit.value = grade.redLimit === undefined ? 1 : grade.redLimit;
+            } else {
+                cu.tBgGlare.value = null;
+                if (photo && photo.isTexture) {
+                    cu.tBackground.value = photo;
+                    cu.uBgRepeat.value.copy(photo.repeat);
+                    cu.uBgOffset.value.copy(photo.offset);
+                    // The blur measured in the photo's own texels decides how far down the mip
+                    // chain each look reads, so that the looks fuse into one smooth disc.
+                    const imgW = photo.image && photo.image.width ? photo.image.width : 2048;
+                    const blurSrcPx = INSPECT_BLUR_FRAC * 2 * cu.uBgHalfSpan.value.x * photo.repeat.x * imgW;
+                    cu.uBgLod.value = Math.max(0, Math.min(5, Math.log2(Math.max(blurSrcPx, 1)) - 0.5));
+                }
+            }
+
+            // The flock in that view: the other birds, less those between
+            // (uOccludeFade), and the selected bird in front of them, drawn exactly as the main
+            // view draws it - pose, flapping, plumage, iridescence and all - and in the full mesh,
+            // since here it is genuinely large.
+            renderer.setRenderTarget(inspectPanelTarget);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            birdMesh.material = inspectPanelMaterial;
+            // (Up here a bird needs a body, which the lowest two levels leave out.)
+            const flockGeo = birdMesh.geometry, others = birdLodGeometries && birdLodGeometries[Math.max(birdLodLevel, INSPECT_MIN_LOD) - 1];
+            if (others) { others.instanceCount = flockGeo.instanceCount; birdMesh.geometry = others; }
+            u.uOccludeFade.value = 1.0;
+            try { renderer.render(scene, cam); }
+            finally { birdMesh.geometry = flockGeo; }
+            u.uOccludeFade.value = 2.0;
+            selectedOnly(birdLodGeometries && birdLodGeometries[birdLodGeometries.length - 1], cam);
         }
 
         // Runs after the main composite has reached the screen: the white marker over the
-        // regular view, then the zoom panel, then the track pass that finds the bird again
-        // for the next frame.
+        // regular view, then the zoom panel.
         function inspectRenderOverlays() {
             if (!INSPECT_ENABLED || inspectSelectedId < 0 || !inspectAssetsReady || !gpuInitialized) return;
 
@@ -13402,37 +13531,23 @@ ${DEBUG_DISTRACT ? `
             renderer.autoClear = false;
             renderer.setRenderTarget(null);
             renderer.clearDepth();
+            // One instance: the shader takes the bird from uSelTrack, whichever instance it is.
+            const flockGeo = birdMesh.geometry;
+            const selectedOnly = (geometry, cam) => {
+                birdMesh.geometry = geometry || flockGeo;
+                const count = birdMesh.geometry.instanceCount;
+                birdMesh.geometry.instanceCount = 1;
+                try { renderer.render(scene, cam); }
+                finally { birdMesh.geometry.instanceCount = count; birdMesh.geometry = flockGeo; }
+            };
             birdMesh.material = inspectWhiteMaterial;
             camera.layers.set(1);
-            renderer.render(scene, camera);
+            selectedOnly(flockGeo, camera);
 
-            // 2. The zoom panel's bird pass: the flock from the panel camera, sight-line
-            //    blockers hidden (uOccludeFade), the selected bird drawn exactly as the main
-            //    view draws it - pose, flapping, plumage, iridescence and all. In two draws: the
-            //    other birds, then the selected bird alone over them, the depth cleared between,
-            //    so a neighbor half-faded at the edge of the hidden zone - which still writes
-            //    depth - cannot cut it out.
-            renderer.setRenderTarget(inspectPanelTarget);
-            renderer.setClearColor(0x000000, 0);
-            renderer.clear();
-            birdMesh.material = inspectPanelMaterial;
-            // The panel is the one place a bird is genuinely large on screen, so it always draws
-            // the full mesh whatever the flock's own level is - swapped for this pass alone, the
-            // same way the material is.
-            const panelGeo = birdMesh.geometry;
-            const panelFine = birdLodGeometries && birdLodGeometries[birdLodGeometries.length - 1];
-            if (panelFine && panelFine !== panelGeo) {
-                panelFine.instanceCount = panelGeo.instanceCount;
-                birdMesh.geometry = panelFine;
-            }
-            inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
-            renderer.render(scene, inspectPanelCamera);
-            renderer.clearDepth();
-            inspectPanelMaterial.uniforms.uOccludeFade.value = 2.0;
-            renderer.render(scene, inspectPanelCamera);
-            inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
-            birdMesh.geometry = panelGeo;
-            birdMesh.material = material;
+            // 2. The zoom panel's picture, through its own camera.
+            try { inspectDrawPanel(selectedOnly, oldBackground); }
+            catch (e) { if (scene3d.state === 'on') failScene3d(e); else throw e; }
+            finally { birdMesh.material = material; }
 
             // 3. Composite the panel onto the screen inside the DOM frame's rounded rect.
             renderer.setRenderTarget(null);
@@ -15533,11 +15648,11 @@ ${DEBUG_DISTRACT ? `
         // photo, which hid about a third of a bird at 100 m, where the scene's haze hides one
         // part in a hundred. The Birds tab switches it back.
         const _s3InWorld = new THREE.Matrix4();
-        function hazeFlockByScene(view) {
-            const u = scene3dUniforms;
+        function hazeFlockByScene(view) { hazeFlockFor(view, camera, scene3dUniforms); }
+        function hazeFlockFor(view, cam, u) {
             if (!birdKnobs.haze) { u.uHaze.value.x = -1; return; }
             // The camera's view space, carried into the scene's world: meters, y up.
-            const e = _s3InWorld.multiplyMatrices(_flockPlace, camera.matrix).elements;
+            const e = _s3InWorld.multiplyMatrices(_flockPlace, cam.matrix).elements;
             u.uHaze.value.set(view.light.haze, e[13], 1 / Math.max(1, view.setting('sky.hazeHeight')));
             u.uHazeUp.value.set(e[1], e[5], e[9]);
             u.uHazeSize.value.set(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]));
@@ -15549,10 +15664,15 @@ ${DEBUG_DISTRACT ? `
         // screen's colours.
         let hazeMaterial = null;
         function drawHazeColor(api) {
-            if (!scene3d.hazeColor) {
-                scene3d.hazeColor = new THREE.WebGLRenderTarget(32, 18, { depthBuffer: false, generateMipmaps: false,
-                    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-            }
+            if (!scene3d.hazeColor) scene3d.hazeColor = hazeColorTarget();
+            drawHazeColorFor(api, camera, scene3d.hazeColor);
+            scene3dUniforms.tHaze.value = scene3d.hazeColor.texture;
+        }
+        function hazeColorTarget() {
+            return new THREE.WebGLRenderTarget(32, 18, { depthBuffer: false, generateMipmaps: false,
+                minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+        }
+        function drawHazeColorFor(api, cam, target) {
             if (!hazeMaterial) {
                 hazeMaterial = new THREE.ShaderMaterial({
                     uniforms: { ...api.ctx.uniforms, uGrade3d: birdCompositeMaterial.uniforms.uGrade3d,
@@ -15572,16 +15692,15 @@ ${DEBUG_DISTRACT ? `
                     `,
                     depthTest: false, depthWrite: false, toneMapped: false });
             }
-            const grade = api.grade, p = camera.projectionMatrix.elements, quad = fullScreenQuad.material;
+            const grade = api.grade, p = cam.projectionMatrix.elements, quad = fullScreenQuad.material;
             hazeMaterial.uniforms.uGrade3d.value.set(grade.exposure, grade.contrast, grade.saturation);
-            hazeMaterial.uniforms.uToWorld.value.setFromMatrix4(_s3InWorld.multiplyMatrices(_flockPlace, camera.matrix));
+            hazeMaterial.uniforms.uToWorld.value.setFromMatrix4(_s3InWorld.multiplyMatrices(_flockPlace, cam.matrix));
             hazeMaterial.uniforms.uLens3d.value.set(p[0], p[5]);
             fullScreenQuad.material = hazeMaterial;
-            renderer.setRenderTarget(scene3d.hazeColor);
+            renderer.setRenderTarget(target);
             renderer.render(quadScene, quadCamera);
             renderer.setRenderTarget(null);
             fullScreenQuad.material = quad;
-            scene3dUniforms.tHaze.value = scene3d.hazeColor.texture;
         }
 
         // The flock as the water sees it, for its mirror image: this frame's birds from the camera's
@@ -15998,10 +16117,6 @@ ${DEBUG_DISTRACT ? `
             if (birdRenderTarget && birdRenderTarget.samples !== ANTI_ALIASING_SAMPLES) {
                 birdRenderTarget.samples = ANTI_ALIASING_SAMPLES;
                 birdRenderTarget.dispose();
-            }
-            if (inspectPanelTarget && inspectPanelTarget.samples !== Math.max(2, ANTI_ALIASING_SAMPLES)) {
-                inspectPanelTarget.samples = Math.max(2, ANTI_ALIASING_SAMPLES);
-                inspectPanelTarget.dispose();
             }
             onWindowResize();
 
