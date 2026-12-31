@@ -152,7 +152,7 @@ In the blend, the three weights are pure ratios: only their proportions matter, 
 | Force | Constant | Behavior |
 |---|---|---|
 | Boundary | `BOUNDARY_SOFT_WEIGHT_X/Y/Z` 4 / 6 / 6, `BOUNDARY_WEIGHT` 0.03 | The bowl that keeps the flock in. Inside the box it ramps from zero at the edge of the free zone (`BOUNDARY_SOFT_START_X/Y/Z`) to full weight at the wall. It has no backward component, so it turns a bird inward without braking it, and any slowing during the turn comes from the neighbor forces. Outside the box an exponential force (`BOUNDARY_WEIGHT`, `BOUNDARY_STRICTNESS`) is added, and that one does brake. |
-| Turbulence | `BASE_TURBULENCE_WEIGHT` 0.02 | Wind noise, scaled down as the bird count goes up. |
+| Turbulence | `TURBULENCE_BASE` 0.029, plus `TURBULENCE_XZ_WEIGHT` 0.02 sideways and `TURBULENCE_Y_WEIGHT` 0.003 up and down | Wind noise, the same for a flock of any size. |
 | Targets | `TARGET_WEIGHT` 0.2 | Two orbiting attractors that switch between attracting and repelling on their own timers. Each switch travels outward from the target at `TARGET_WAVE_SPEED_MULT` x the top speed, so nearby birds turn before distant ones. |
 | Predator | `PREDATOR_WEIGHT` 15.0 | The scatter response. It's deliberately big enough to overpower everything else while it's active. |
 

@@ -7,7 +7,7 @@
 // come out as before.
 //
 // Every pixel of that picture is the mean of TAKES drawings, each shifted by another part of a pixel, so
-// its edges are as smooth as eight samples a pixel make them. (Until 0.89 it was one drawing on a somewhat finer
+// its edges are as smooth as eight samples a pixel make them. (Until 0.92 it was one drawing on a somewhat finer
 // grid. Gathering frames, core/temporal.js, cannot smooth what is stored: every frame picks from the same
 // points, so the mills' bodies and struts had stairs along them while everything around them was smooth.)
 // Where the parts cover a pixel in part, the flat pass draws it in that share of the frames, and what is
