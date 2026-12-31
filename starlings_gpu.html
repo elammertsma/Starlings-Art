@@ -1922,10 +1922,8 @@
             // The Wadden Sea at low tide: still water and wet flats to the horizon. Nothing stands
             // above its horizon, so it has no sky mask. Its water, blur and its reflection mask's
             // brightness edges are tuned on this photo (in ?debug); a 2 x 30 blur is 1.25 times
-            // Kinderdijk's samples, and so of its water shader's cost. Its other values were
-            // measured on the rocky shore it replaced (open sea over boulders), against
-            // Kinderdijk's numbers: a redder sun with less blue, a cooler ambient, the fog the
-            // sun's colour.
+            // Kinderdijk's samples, and so of its water shader's cost. The birds' light is
+            // Kinderdijk's, so they look the same in both.
             // 0.65.2 build 458, probe v8: waddenzee, tuned in ?debug
             waddenzee: {
                 label: 'Waddenzee',
@@ -1939,8 +1937,8 @@
                 // The flat as a 3D scene (scene3d/waddenzee/). It has no textures to fetch: its
                 // pictures of sand and water are drawn when it is built.
                 scene3d: { script: 'scene3d/waddenzee3d.js', global: 'WaddenzeeScene', textures: 'scene3d/waddenzee/' },
-                light: { sun: [0.91, 0.445, 0.285], ambient: [0.28, 0.19, 0.35], glow: [1, 0.61, 0.25],
-                         fog: 0xe87248, fogDensity: 0.0012 },
+                light: { sun: [0.922, 0.478, 0.357], ambient: [0.29, 0.16, 0.29], glow: [1, 0.639, 0.302],
+                         fog: 0xeb7a5b, fogDensity: 0.0012 },
             },
         };
         // The scene a load opens on when nothing names one. Also the default in the <head>
@@ -3879,11 +3877,11 @@
             body:      { label: 'Body, top', color: [0.158, 0.154, 0.162], shine: 0.05, focus: 0.9, reflect: 0.05, edge: 0.3,
                          sheen: 1.0, sheenFacing: [0.12, 0.50, 0.28], sheenEdge: [0.42, 0.20, 0.53] },
             belly:     { label: 'Belly', color: [0.158, 0.154, 0.162], shine: 0.05, focus: 0.0, reflect: 0.0, edge: 0.0,
-                         sheen: 1.0, sheenFacing: [0.12, 0.50, 0.28], sheenEdge: [0.42, 0.20, 0.53] },
-            wingTop:   { label: 'Wings, top', color: [0.328, 0.260, 0.199], shine: 0.05, focus: 0.9, reflect: 0.05, edge: 0.3, through: 0.3 },
-            wingUnder: { label: 'Wings, underside', color: [0.385, 0.309, 0.276], shine: 0.05, focus: 0.0, reflect: 0.0, edge: 0.0, through: 0.3 },
-            tailTop:   { label: 'Tail, top', color: [0.328, 0.260, 0.199], shine: 0.05, focus: 0.9, reflect: 0.05, edge: 0.3, through: 0.3 },
-            tailUnder: { label: 'Tail, underside', color: [0.385, 0.309, 0.276], shine: 0.05, focus: 0.0, reflect: 0.0, edge: 0.0, through: 0.3 },
+                         sheen: 1.5, sheenFacing: [0.12, 0.50, 0.28], sheenEdge: [0.42, 0.20, 0.53] },
+            wingTop:   { label: 'Wings, top', color: [0.200, 0.1585, 0.1213], shine: 0.05, focus: 15.6, reflect: 0.1, edge: 0.1, through: 0.3 },
+            wingUnder: { label: 'Wings, underside', color: [0.385, 0.309, 0.276], shine: 0.25, focus: 0.8, reflect: 0.1, edge: 0.0, through: 0.15 },
+            tailTop:   { label: 'Tail, top', color: [0.328, 0.260, 0.199], shine: 0.05, focus: 15.6, reflect: 0.1, edge: 0.1, through: 0.3 },
+            tailUnder: { label: 'Tail, underside', color: [0.385, 0.309, 0.276], shine: 0.25, focus: 0.8, reflect: 0.1, edge: 0.0, through: 0.15 },
         };
         // The parts' values as the bird shaders read them, in the order above (see birdPart): one
         // set of uniforms for every bird material.
@@ -10175,8 +10173,8 @@ ${DEBUG_DISTRACT ? `
                 float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0);
                 float reflectFactor = (gloss.z + fresnel * gloss.w) * faceMask;
                 
-                // Occlude reflection if blocking is enabled. Not the undersides': they ship with none,
-                // and their sliders are there to give them some.
+                // Occlude reflection if blocking is enabled. Not the undersides': what they mirror lies
+                // below them, and is for their own sliders to say.
                 if (uBlockReflections > 0.5 && !under) {
                     float depthOcclusion = smoothstep(0.0, 500.0, vDepth / uLensReach);
                     reflectFactor *= smoothstep(-0.2, 0.5, normal.y) * depthOcclusion;

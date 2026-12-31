@@ -26,6 +26,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ### Changed
 
+- The birds' looks, tuned with these settings, in both scenes: darker wing tops, undersides of wings and tail that
+  shine more and mirror a little of the water and land, and a stronger sheen on the belly.
+- The birds over the Waddenzee are in the same light as at Kinderdijk. They had a light of their own, a little
+  redder.
 - On High and Ultra the trail behind a bird has the colors of its parts instead of the body's alone.
 
 ## [0.86.0] - 2026-12-31
