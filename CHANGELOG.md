@@ -9,7 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
-## [0.85.0] - 2026-12-31
+## [0.91.0] - 2026-12-31
 
 ### Changed
 
@@ -20,9 +20,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   held closer together, and a large flock smaller, slower ones. Every flock now has the size, reach, speed, turns,
   turbulence and shade that the screen's own starting flock had.
 
-### Removed
+## [0.86.0] - 2026-12-31
 
-- The debug panel's PIVOT_U and PIVOT_SPACING rows, which showed how far the count had moved those values.
+### Added
+
+- Press and hold the bird icon to open the debug panel, and again to close it. No `?debug` in the address is
+  needed; that still puts a button top left, for a wallpaper, which has no bird icon.
+
+### Changed
+
+- One debug panel in place of three. The panel with the tabs has taken in the other two: the rows of readouts,
+  with Profile and Speed test, are its Info tab, and the scene tuning sliders are its Colors, Photo and Wireframes
+  tabs. The light on the birds is set by color instead of by red, green and blue.
+- The panel works on every quality, Low included, so the Birds sliders do too. A tab shows only while it has
+  something to set. Copy settings copies all of them, with the build, scene and quality.
 
 ## [0.84.0] - 2026-12-30
 
@@ -1207,7 +1218,8 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
-[0.85.0]: https://github.com/elammertsma/Starlings-Art/pull/147
+[0.91.0]: https://github.com/elammertsma/Starlings-Art/pull/147
+[0.86.0]: https://github.com/elammertsma/Starlings-Art/pull/148
 [0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145
 [0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143
 [0.82.2]: https://github.com/elammertsma/Starlings-Art/pull/144

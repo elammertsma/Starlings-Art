@@ -10,7 +10,7 @@
  *   scene3d/waddenzee/src/embed.js   ->  assets/scene3d/waddenzee3d.js    (WaddenzeeScene)
  *
  * The Waddenzee scene imports what it shares with Kinderdijk (the sky, the final image chain, the
- * settings panel) from Kinderdijk's source, so each script holds what its own scene needs and the
+ * settings) from Kinderdijk's source, so each script holds what its own scene needs and the
  * page loads only the one it draws.
  *
  * three.js is NOT in the bundles. The scenes run on the page's own copy, the global `THREE` that
@@ -65,9 +65,9 @@ for (const scene of SCENES) {
     legalComments: 'eof',
     // The scenes are plain JavaScript: the app's tsconfig.json (which extends Expo's) is not theirs.
     tsconfigRaw: '{}',
-    // The settings panel's stylesheet travels in the script, and is put in the page with the panel.
-    // So does a small picture a scene needs before anything else (the Waddenzee's layout map).
-    loader: { '.css': 'text', '.png': 'dataurl' },
+    // A small picture a scene needs before anything else travels in its script (the Waddenzee's
+    // layout map).
+    loader: { '.png': 'dataurl' },
     // `import ... from 'three'` reads the page's global (see the header).
     alias: { three: path.join(ROOT, 'scene3d', 'three-global.js') },
     write: false,

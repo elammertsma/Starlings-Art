@@ -155,7 +155,7 @@ The same on a phone (360x800 @2, mobile user agent; pretty count then 4,093):
 
 So 250 birds are a flock from the first second, but only tuned as the larger flock they were growing
 into: the old tuning for a small flock, bigger birds with a fraction of the reach, had them lose each
-other within seconds. Since 0.85.0 a flock of any size flies by the same numbers, those of the screen's
+other within seconds. Since 0.91.0 a flock of any size flies by the same numbers, those of the screen's
 pretty flock, so there is nothing left to tune. Dips that land at the same moment in every run (around +12 s) are the shared
 attractor and wind schedule, not the start.
 

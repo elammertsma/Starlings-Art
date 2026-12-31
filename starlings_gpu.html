@@ -134,8 +134,7 @@
     <link rel="preload" as="script" href="vendor/three.r188.js">
     <style>
         /* The one look of everything that lies over the picture: the settings, the info panel, the
-           privacy dialog, ?debug's buttons and panels, the 3D scene's panel (core/panel.css reads
-           these too) and the loading bar.
+           privacy dialog, the debug panel and its button, and the loading bar.
            Never a backdrop-filter with it: the picture behind is a new one every frame, so the
            browser would blur it again every frame, in extra passes for each element, and the
            frame rate drops for as long as one is on screen. */
@@ -240,9 +239,10 @@
         #bird-toggle:hover, #scene-icon:hover, #quality-icon:hover, #speed-toggle:hover, #pretty-toggle:hover, #wallpaper-link:hover, #wallpaper-toggle:hover, #info-toggle:hover, #info-close:hover {
             opacity: 1;
         }
-        /* The info icon doubles as the secret-mode switch (press and hold): keep the browser's
-           own long-press behaviours - text selection, iOS callout - off it. */
-        #info-toggle {
+        /* The info icon doubles as the secret-mode switch and the bird icon opens the debug panel
+           (press and hold): keep the browser's own long-press behaviours - text selection, iOS
+           callout - off them. */
+        #info-toggle, #bird-toggle {
             -webkit-touch-callout: none;
             -webkit-user-select: none;
             user-select: none;
@@ -263,11 +263,11 @@
             align-items: center;
         }
         #slider-background, #speed-options, #scene-options, #quality-options, #info-modal, #privacy-modal,
-        #debug-toggle, #tune-toggle, #scene3d-toggle, #debug-panel, #tune-panel, #loading {
+        #debug-toggle, .dp-panel, #loading {
             background: var(--panel-shade);
             border: var(--panel-border);
         }
-        #debug-panel, #tune-panel, #scene3d-panel {
+        #debug-panel {
             text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);    /* as the info panel's text */
         }
         #slider-background, #speed-options, #scene-options, #quality-options {
@@ -514,11 +514,7 @@
             gap: 12px;
             visibility: auto;
         }
-        #debug-buttons {
-            display: flex;
-            gap: 8px;
-        }
-        #debug-toggle, #tune-toggle, #scene3d-toggle {
+        #debug-toggle {
             cursor: pointer;
             color: rgba(255, 216, 184, 0.6);
             opacity: 0.8;
@@ -526,130 +522,387 @@
             align-items: center;
             transition: opacity 0.2s;
         }
-        #debug-toggle:hover, #tune-toggle:hover, #scene3d-toggle:hover {
+        #debug-toggle:hover {
             opacity: 1;
         }
+        /* The debug panel (see createDebugPanel): one tab per area. A press and hold on the bird icon
+           opens it, and ?debug's button. No blur behind it: the browser would redo that every
+           frame. */
         #debug-panel {
-            display: none;
-            padding: 12px;
-            border-radius: 8px;
-            color: rgba(255, 216, 184, 0.9);
-            font-family: monospace;
-            font-size: 12px;
-            min-width: 180px;
-            /* Inside the screen, and scrolling there: fitDebugPanels() sets the height from
-               where the panel starts; these are for before it has run. */
-            max-width: calc(100vw - 30px);
-            max-height: calc(100vh - 90px);
-            max-height: calc(100dvh - 90px);
-            overflow-y: auto;
-            overflow-wrap: anywhere;
-            overscroll-behavior: contain;
+            --dp-ink: #f3ece4;
+            --dp-ink-dim: #dccbbb;
+            --dp-surface-2: rgba(255, 244, 230, 0.07);
+            --dp-line: rgba(255, 236, 214, 0.14);
+            --dp-accent: #ff9a52;
+            --dp-accent-ink: #2a1406;
+            position: fixed;
+            top: max(12px, env(safe-area-inset-top));
+            left: max(12px, env(safe-area-inset-left));
+            z-index: 45;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 8px;
+            max-height: calc(100% - 24px);
             pointer-events: none;
-            line-height: 1.6;
+            font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            font-size: 14px;
+            line-height: 1.35;
+            color: var(--dp-ink);
+            text-align: left;
         }
-        #debug-head {
+        #debug-panel > * {
+            pointer-events: auto;
+        }
+        .dp-tab:focus-visible,
+        .dp-btn:focus-visible,
+        .dp-close:focus-visible,
+        .dp-range:focus-visible,
+        .dp-select:focus-visible,
+        .dp-check:focus-visible,
+        .dp-color:focus-visible {
+            outline: 2px solid var(--dp-accent);
+            outline-offset: 2px;
+        }
+
+        .dp-panel {
+            width: min(360px, calc(100vw - 24px));
+            min-height: 0;
             display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 12px;
-        }
-        /* The panel's first lines (see refreshDebugAbout): the address and the browser are long
-           and the address has no spaces, so they wrap anywhere rather than widen the panel. */
-        .debug-about {
-            max-width: 72ch;
-            overflow-wrap: anywhere;
-        }
-        #val-about-fps {
-            margin-bottom: 4px;
-        }
-        /* The scene tuning panel (?debug, see buildTunePanel): the debug panel's look, but it takes
-           its own taps and drags, and scrolls when it is taller than the screen. */
-        #tune-panel {
-            display: none;
-            padding: 12px;
+            flex-direction: column;
             border-radius: 8px;
-            color: rgba(255, 216, 184, 0.9);
-            font-family: monospace;
-            font-size: 12px;
-            width: 300px;
-            max-width: calc(100vw - 30px);
-            max-height: calc(100vh - 90px);
-            max-height: calc(100dvh - 90px);
-            overflow-y: auto;
-            overscroll-behavior: contain;
-            line-height: 1.6;
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+            overflow: hidden;
         }
-        #tune-head {
+        .dp-panel[hidden] {
+            display: none;
+        }
+
+        .dp-tabs {
             display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            font-weight: bold;
-        }
-        .tune-section {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            margin-top: 8px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-            font-weight: bold;
-        }
-        /* The wireframes: a section that opens, a checkbox a row (see WIREFRAMES). */
-        .tune-wires {
-            margin-top: 8px;
-        }
-        .tune-wires summary {
-            cursor: pointer;
-            font-weight: bold;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-        }
-        .tune-wires label {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            cursor: pointer;
-        }
-        .tune-wires input {
-            accent-color: rgba(255, 216, 184, 0.8);
-        }
-        .tune-swatch {
-            width: 10px;
-            height: 10px;
-            border: 1px solid rgba(255, 216, 184, 0.5);
-        }
-        .tune-row {
-            display: grid;
-            grid-template-columns: 84px 1fr 64px;
-            align-items: center;
-            gap: 6px;
-        }
-        .tune-row input {
-            width: 100%;
+            gap: 2px;
+            padding: 6px 6px 0;
+            overflow-x: auto;
+            scrollbar-width: none;
+            flex: 1 1 auto;
             min-width: 0;
-            accent-color: rgba(255, 216, 184, 0.8);
         }
-        .tune-row output {
+        .dp-tabs::-webkit-scrollbar {
+            display: none;
+        }
+        .dp-tab {
+            flex: none;
+            min-height: 38px;
+            padding: 0 11px;
+            border: 0;
+            border-bottom: 2px solid transparent;
+            background: none;
+            color: var(--dp-ink-dim);
+            font: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .dp-tab.is-active {
+            color: var(--dp-ink);
+            border-bottom-color: var(--dp-accent);
+        }
+
+        .dp-body {
+            padding: 8px 14px 10px;
+            overflow-y: auto;
+            min-height: 0;
+            flex: 1 1 auto;
+            max-height: min(56vh, 520px);
+            overscroll-behavior: contain;
+        }
+        .dp-group {
+            margin: 12px 0 2px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.09em;
+            text-transform: uppercase;
+            color: var(--dp-accent);
+        }
+        .dp-group:first-child {
+            margin-top: 4px;
+        }
+        .dp-note {
+            margin: 0 0 6px;
+            color: var(--dp-ink-dim);
+            font-size: 12px;
+        }
+        .dp-empty {
+            margin: 14px 0;
+            color: var(--dp-ink-dim);
+            font-size: 13px;
+        }
+
+        .dp-row {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            align-items: center;
+            gap: 2px 10px;
+            padding: 5px 0;
+            min-width: 0;
+        }
+        .dp-row-range {
+            grid-template-columns: 1fr auto;
+            grid-template-areas: 'label value' 'range range';
+        }
+        .dp-row-range .dp-label {
+            grid-area: label;
+        }
+        .dp-row-range .dp-value {
+            grid-area: value;
+        }
+        .dp-row-range .dp-range {
+            grid-area: range;
+        }
+        .dp-row-button {
+            grid-template-columns: 1fr;
+        }
+        .dp-label {
+            font-size: 13px;
+            color: var(--dp-ink);
+            min-width: 0;
+        }
+        .dp-value,
+        .dp-readout {
+            font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-variant-numeric: tabular-nums;
+            color: var(--dp-ink-dim);
+            white-space: pre-line; /* a readout may hold a few lines (the speed test) */
+        }
+
+        .dp-range {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 28px;
+            margin: 0;
+            background: transparent;
+            cursor: pointer;
+            touch-action: pan-y;
+        }
+        .dp-range::-webkit-slider-runnable-track {
+            height: 4px;
+            border-radius: 2px;
+            background: var(--dp-line);
+        }
+        .dp-range::-moz-range-track {
+            height: 4px;
+            border-radius: 2px;
+            background: var(--dp-line);
+        }
+        .dp-range::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            margin-top: -7px;
+            border-radius: 50%;
+            border: 0;
+            background: var(--dp-accent);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        }
+        .dp-range::-moz-range-thumb {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            border: 0;
+            background: var(--dp-accent);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        .dp-select,
+        .dp-color {
+            min-height: 34px;
+            border-radius: 8px;
+            border: 1px solid var(--dp-line);
+            background: var(--dp-surface-2);
+            color: var(--dp-ink);
+            font: inherit;
+            font-size: 13px;
+        }
+        .dp-select {
+            padding: 0 8px;
+            max-width: 180px;
+        }
+        .dp-select option {
+            color: #1b1210;
+        }
+        .dp-color {
+            width: 52px;
+            padding: 3px;
+            cursor: pointer;
+        }
+        .dp-color-chip {
+            display: block;
+            width: 100%;
+            height: 26px;
+            border-radius: 5px;
+        }
+        /* The color's three sliders, under its row. */
+        .dp-hsb {
+            grid-column: 1 / -1;
+            display: grid;
+            grid-template-columns: auto 1fr 38px;
+            align-items: center;
+            gap: 0 10px;
+            padding: 2px 0 4px 10px;
+        }
+        .dp-hsb[hidden] {
+            display: none;
+        }
+        .dp-hsb .dp-label {
+            font-size: 12px;
+            color: var(--dp-ink-dim);
+        }
+        .dp-hsb .dp-value {
             text-align: right;
         }
-        /* The panel lets taps through to the flock; the copy button takes its own. */
-        #debug-copy, #debug-profile, #debug-speedtest, #tune-head button {
-            pointer-events: auto;
+        .dp-hsb .dp-range::-webkit-slider-runnable-track {
+            height: 8px;
+            border-radius: 4px;
+            background: var(--dp-track, var(--dp-line));
+        }
+        .dp-hsb .dp-range::-moz-range-track {
+            height: 8px;
+            border-radius: 4px;
+            background: var(--dp-track, var(--dp-line));
+        }
+        .dp-hsb .dp-range::-webkit-slider-thumb {
+            margin-top: -5px;
+            background: #fff;
+        }
+        .dp-hsb .dp-range::-moz-range-thumb {
+            background: #fff;
+        }
+        .dp-check {
+            width: 22px;
+            height: 22px;
+            accent-color: var(--dp-accent);
+        }
+
+        .dp-footer {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 10px;
+            border-top: 1px solid var(--dp-line);
+            flex: none;
+        }
+        .dp-btn {
+            min-height: 34px;
+            padding: 0 11px;
+            border-radius: 8px;
+            border: 1px solid var(--dp-line);
+            background: var(--dp-surface-2);
+            color: var(--dp-ink);
             font: inherit;
-            font-weight: normal;
-            color: inherit;
-            background: transparent;
-            border: 1px solid rgba(255, 216, 184, 0.35);
-            border-radius: 6px;
-            padding: 0 8px;
+            font-size: 12.5px;
+            font-weight: 600;
             cursor: pointer;
         }
-        #debug-copy:active, #debug-profile:active, #debug-speedtest:active, #tune-head button:active {
-            background: rgba(255, 216, 184, 0.15);
+        .dp-btn:hover {
+            background: rgba(255, 244, 230, 0.13);
+        }
+        .dp-btn-accent {
+            background: var(--dp-accent);
+            border-color: transparent;
+            color: var(--dp-accent-ink);
+            text-shadow: none;
+        }
+        .dp-btn-accent:hover {
+            background: #ffac6e;
+        }
+        .dp-btn-wide {
+            width: 100%;
+        }
+        .dp-status {
+            margin-left: auto;
+            font-size: 12px;
+            color: var(--dp-ink-dim);
+        }
+        .dp-copybox {
+            margin: 0 10px 8px;
+            border-radius: 8px;
+            border: 1px solid var(--dp-line);
+            background: rgba(0, 0, 0, 0.35);
+            color: var(--dp-ink);
+            font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            resize: none;
+        }
+
+        /* Under ?debug it opens below that button. */
+        #debug-panel.below-button {
+            top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+            max-height: calc(100% - 80px);
+        }
+        #debug-panel[hidden] {
+            display: none;
+        }
+        /* The Info tab (see #debug-readouts): the rows of numbers. */
+        #debug-readouts {
+            font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            overflow-wrap: anywhere;
+        }
+        #debug-readouts[hidden], .dp-btn[hidden] {
+            display: none;
+        }
+        #debug-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin: 4px 0 8px;
+        }
+        #val-about-gpuloss {
+            margin-bottom: 4px;
         }
         /* The speed test's report keeps its lines (see speedTestResult). */
         #val-speedtest, #val-calibration {
             white-space: pre-line;
+        }
+        .dp-top {
+            display: flex;
+            align-items: stretch;
+            border-bottom: 1px solid var(--dp-line);
+            flex: none;
+        }
+        .dp-close {
+            flex: none;
+            width: 42px;
+            border: 0;
+            border-left: 1px solid var(--dp-line);
+            background: none;
+            color: var(--dp-ink-dim);
+            font: inherit;
+            font-size: 20px;
+            line-height: 1;
+            cursor: pointer;
+        }
+
+        @media (max-width: 520px) {
+            #debug-panel {
+                left: max(8px, env(safe-area-inset-left));
+                right: max(8px, env(safe-area-inset-right));
+                top: max(8px, env(safe-area-inset-top));
+            }
+            .dp-panel {
+                width: 100%;
+            }
+            .dp-body {
+                max-height: 42vh;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #debug-panel * {
+                transition: none !important;
+                scroll-behavior: auto !important;
+            }
         }
         /* Quality: a row of the four tiers in the bottom-left settings, above the speed slider,
            and shown with it (see setSettingsRowsVisible). One icon per tier on a panel like the
@@ -812,39 +1065,26 @@
     <div id="loading" class="show" role="progressbar" aria-label="Loading"
          aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="loading-fill"></div></div>
 
-    <!-- The 3D scene builds its settings panel in here (?debug, see toggleScene3dPanel). -->
-    <div id="scene3d-panel"></div>
-
-    <div id="ui-container" class="flex justify-between items-end">
-        <div id="ui-top-left" class="flex pointer-events-auto">
-            <!-- ?debug's two buttons, side by side: the readouts, and the scene tuning panel
-                 (see buildTunePanel). Their panels share the space below, one at a time. -->
-            <div id="debug-buttons">
-                <button id="debug-toggle" class="p-2 rounded-lg w-10 h-10" title="Toggle Debug Info">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"></rect><rect width="7" height="7" x="3" y="14" rx="1"></rect><path d="M14 4h7"></path><path d="M14 9h7"></path><path d="M14 15h7"></path><path d="M14 20h7"></path></svg>
-                </button>
-                <button id="tune-toggle" class="p-2 rounded-lg w-10 h-10" title="Tune the scene">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
-                </button>
-                <!-- The 3D scene's own settings panel (see toggleScene3dPanel), while it is on. -->
-                <button id="scene3d-toggle" class="p-2 rounded-lg w-10 h-10" title="3D scene settings">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5Z"></path><path d="m3 8 9 5 9-5"></path><path d="M12 13v8"></path></svg>
-                </button>
+    <!-- The debug panel is built in here (see createDebugPanel). Its Info tab is this block, the
+         only part that is written in the page: the rows are filled in by id as the page runs,
+         open or not. -->
+    <div id="debug-panel" hidden>
+        <div id="debug-readouts" hidden>
+            <div id="debug-actions">
+                <button id="debug-profile" type="button" class="dp-btn" title="Time every pass of a frame on this device. The flock stutters while it runs, a few seconds; the PROFILE row says what it found">Profile</button>
+                <button id="debug-speedtest" type="button" class="dp-btn" title="Time the whole frame on this device, then again with one part of the birds or the 3D scene left out at a time. The picture stands still and changes while it runs, half a minute or so; the SPEED TEST row says what it found">Speed test</button>
+                <button id="debug-copy" type="button" class="dp-btn" title="Copy every row, to paste into a bug report">Copy rows</button>
             </div>
-            <div id="debug-panel" class="mt-2">
-                <div id="debug-head" class="font-bold mb-1 border-b border-white/20 pb-1">Dynamic Parameters
-                    <button id="debug-profile" type="button" title="Time every pass of a frame on this device. The flock stutters while it runs, a few seconds; the PROFILE row says what it found">Profile</button>
-                    <button id="debug-speedtest" type="button" title="Time the whole frame on this device, then again with one part of the birds or the 3D scene left out at a time. The picture stands still and changes while it runs, half a minute or so; the SPEED TEST row says what it found">Speed test</button>
-                    <button id="debug-copy" type="button" title="Copy every row, to paste into a bug report">Copy</button></div>
+            <div id="debug-rows">
                 <!-- What a report needs first, and what the wallpaper shows nowhere else: the
                      build, the address, the browser, the screen, the FPS / Birds readout. Kept
-                     current while the panel is open (see refreshDebugAbout). -->
-                <div id="val-about-build" class="debug-about">--</div>
-                <div id="val-about-url" class="debug-about">--</div>
-                <div id="val-about-ua" class="debug-about">--</div>
-                <div id="val-about-screen" class="debug-about">--</div>
-                <div id="val-about-fps" class="debug-about">--</div>
-                <div id="val-about-gpuloss" class="debug-about">--</div>
+                     current while the tab is open (see refreshDebugAbout). -->
+                <div id="val-about-build">--</div>
+                <div id="val-about-url">--</div>
+                <div id="val-about-ua">--</div>
+                <div id="val-about-screen">--</div>
+                <div id="val-about-fps">--</div>
+                <div id="val-about-gpuloss">--</div>
                 <div>BIRD_SIZE: <span id="val-bird-size">--</span></div>
                 <div>SEP_DIST_SQ: <span id="val-sep-dist">--</span></div>
                 <div>COH_DIST_SQ: <span id="val-coh-dist">--</span></div>
@@ -869,7 +1109,15 @@
                 <div>PRECISION: <span id="val-precision">--</span></div>
                 <div>FLOCK: <span id="val-flock">--</span></div>
             </div>
-            <div id="tune-panel"></div>
+        </div>
+    </div>
+
+    <div id="ui-container" class="flex justify-between items-end">
+        <div id="ui-top-left" class="flex pointer-events-auto">
+            <!-- ?debug's button for the debug panel, which a press and hold on the bird icon opens too. -->
+            <button id="debug-toggle" class="p-2 rounded-lg w-10 h-10" title="Debug panel">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"></rect><rect width="7" height="7" x="3" y="14" rx="1"></rect><path d="M14 4h7"></path><path d="M14 9h7"></path><path d="M14 15h7"></path><path d="M14 20h7"></path></svg>
+            </button>
         </div>
 
         <!-- Bird inspection zoom panel frame (content is drawn by WebGL beneath it; see the
@@ -1302,9 +1550,9 @@
 
     <script>
         // --- Configuration & Variables ---
-        // DEBUG_TURBULENCE_BALL, DEBUG_TARGETS, DEBUG_WATER and DEBUG_SUN are which of the tuning
+        // DEBUG_TURBULENCE_BALL, DEBUG_TARGETS, DEBUG_WATER and DEBUG_SUN are which of the debug
         // panel's wireframes start ticked (see WIREFRAMES): each was a constant to edit and
-        // reload for, and is a checkbox under ?debug now.
+        // reload for, and is a switch on the panel's Wireframes tab now.
         const DEBUG_TURBULENCE_BALL = false;
         const DEBUG_TARGETS = false;
         const DEBUG_DISTRACT = false;  // log every distraction as it starts and ends and highlight distracted birds
@@ -1334,9 +1582,9 @@
         // Shareable reveal link: ?mp presets the secret monogram on from the first frame,
         // no long-press needed. The long-press still toggles it off (and back) as usual.
         const SECRET_PRESET = STARLINGS_PARAMS.has('mp');
-        // Dynamic-parameter panel. The toggle button is display:none in the stylesheet - it is a
-        // development readout, not part of the piece - so ?debug is what puts it on screen. The
-        // button then opens and closes the panel as usual.
+        // A button for the debug panel, top left. It is display:none in the stylesheet - a
+        // development tool, not part of the piece - and ?debug is what puts it on screen. Without it
+        // a press and hold on the bird icon opens the panel, except in a wallpaper, which has none.
         const DEBUG_UI = STARLINGS_PARAMS.has('debug');
 
         // How long the sim can be hidden/off-screen before we re-seed the flock on return.
@@ -1716,7 +1964,7 @@
         // The scene list in the settings: not in the wallpaper, whose scene is its address's, nor
         // on TV, whose remote cannot reach it (see the D-pad block).
         const SCENE_UI = !WALLPAPER_MODE && !IS_TV;
-        // Every scene as it ships, for the tuning panel's Reset: SCENES itself takes its changes.
+        // Every scene as it ships, for the debug panel's Reset: SCENES itself takes its changes.
         const SCENES_SHIPPED = JSON.parse(JSON.stringify(SCENES));
         // The 3D backdrop's state (see "The 3D backdrop" for its story and its code). Up here
         // because syncSceneUniforms, just below, already reads it.
@@ -1761,7 +2009,6 @@
             sky: null,          // the scene's picture, small, for the birds' plumage to reflect (see drawFlockSky)
             hazeColor: null,    // the colour its haze fades things to, over the picture (see drawHazeColor)
             slaved: false,      // the page's camera is following the scene's (it was moved)
-            panel: null,        // its own settings panel (?debug), once it has been opened
         };
 
         // One scene graph. Everything the flock's passes draw hangs from one node, the flock's
@@ -1931,7 +2178,7 @@
         }
 
         // The scene's light and masks reach the shaders as these uniforms, not as literals, so
-        // another scene - or the tuning panel - changes them on the running page with nothing to
+        // another scene - or the debug panel - changes them on the running page with nothing to
         // recompile. One object each, shared by every material that reads it (three reads .value
         // at draw time), and set from SCENE by syncSceneUniforms. uSkyMaskOn is 0 for a scene
         // with no sky mask, whose composite then skips the mask and the photo read it needs.
@@ -4162,7 +4409,7 @@
         // soft and tinted, we render it below native resolution for a large fill saving with no
         // perceptible quality loss. 1.0 = native; 0.5 = quarter the pixels.
         const WATER_REFLECTION_SCALE = 0.8;
-        let REFLECTION_BLUR_H = SCENE.reflection.blurH; // 2 on Kinderdijk. Integers only. A let for the tuning panel (see rebuildWaterReflection).
+        let REFLECTION_BLUR_H = SCENE.reflection.blurH; // 2 on Kinderdijk. Integers only. A let for the debug panel (see rebuildWaterReflection).
         let REFLECTION_BLUR_V = SCENE.reflection.blurV; // 24 on Kinderdijk, matching the reflections of its reeds. 12+ looks amazing. Integers only.
         // The reflection pass renders a frustum this much wider than the screen so the vertical blur
         // still has real geometry to read at the frame edges. Without it the blur ran off the end of
@@ -4251,7 +4498,7 @@
         // constraint in the position shader - steering alone cannot promise a distance,
         // because all forces share the global acceleration cap, and a bird shoved by its
         // own flock can out-carve the push.
-        const SECRET_LONGPRESS_MS = 700;   // press-and-hold time on the info icon to toggle
+        const LONGPRESS_MS = 700;   // press-and-hold time on an icon (see onLongPress); on the info icon it toggles
         // The barrier feels like the OUTER BOUNDARIES, not a wall: birds may overfly the
         // nominal surface into the overshoot zone, where a spring force (not a position
         // clamp) decelerates them and arcs them back out - so an approaching bird dips
@@ -5298,7 +5545,7 @@
         }
 
         // A clone of the bird material (clone() deep-copies its uniforms) pointed back at the
-        // scene's light and fog, so the copy follows a scene switch and the tuning panel too.
+        // scene's light and fog, so the copy follows a scene switch and the debug panel too.
         function shareSceneUniforms(birdMaterial) {
             for (const name of ['uSceneSun', 'uSceneAmbient', 'uSceneGlow', 'uLensReach', 'uLensRatio']) birdMaterial.uniforms[name] = sceneUniforms[name];
             birdMaterial.uniforms.fogColor = material.uniforms.fogColor;
@@ -5429,6 +5676,42 @@
                 });
             }
 
+            // Press and hold: `action` after LONGPRESS_MS. The click that the release still fires is
+            // swallowed in the capture phase, so the element's own tap handlers never see it.
+            // Small pointer drifts are tolerated (a finger held on glass always wobbles a
+            // little); a real drag or an early release cancels cleanly.
+            function onLongPress(element, action) {
+                let timer = null, swallowClick = false, x = 0, y = 0;
+                const cancel = () => {
+                    if (timer) { clearTimeout(timer); timer = null; }
+                };
+                element.addEventListener('pointerdown', (event) => {
+                    cancel();
+                    swallowClick = false;
+                    x = event.clientX; y = event.clientY;
+                    timer = setTimeout(() => {
+                        timer = null;
+                        swallowClick = true;    // the pointerup's click is the long-press's tail
+                        action();
+                    }, LONGPRESS_MS);
+                });
+                element.addEventListener('pointermove', (event) => {
+                    // It became a drag, not a hold.
+                    if (timer && Math.hypot(event.clientX - x, event.clientY - y) > 12) cancel();
+                });
+                ['pointerup', 'pointerleave', 'pointercancel'].forEach((type) =>
+                    element.addEventListener(type, cancel));
+                element.addEventListener('click', (event) => {
+                    if (swallowClick) {
+                        swallowClick = false;
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                    }
+                }, { capture: true });
+                // A held touch must not summon the browser's context menu over the icon.
+                element.addEventListener('contextmenu', (event) => event.preventDefault());
+            }
+
             // --- Info modal ---
             const infoToggle = document.getElementById('info-toggle');
             const infoModal = document.getElementById('info-modal');
@@ -5484,44 +5767,7 @@
                 let openInfo, closeInfo;    // set below, per platform
 
                 // --- Secret mode: press and hold the info icon ---
-                // A long-press (SECRET_LONGPRESS_MS) toggles the mode; the click that the
-                // release still fires is swallowed in the capture phase so the tap/hover
-                // handlers below never see it and the modal stays closed. Small pointer
-                // drifts are tolerated (a finger held on glass always wobbles a little);
-                // a real drag or an early release cancels cleanly.
-                let secretPressTimer = null;
-                let secretSwallowClick = false;
-                let secretPressX = 0, secretPressY = 0;
-                const cancelSecretPress = () => {
-                    if (secretPressTimer) { clearTimeout(secretPressTimer); secretPressTimer = null; }
-                };
-                infoToggle.addEventListener('pointerdown', (event) => {
-                    cancelSecretPress();
-                    secretSwallowClick = false;
-                    secretPressX = event.clientX; secretPressY = event.clientY;
-                    secretPressTimer = setTimeout(() => {
-                        secretPressTimer = null;
-                        secretSwallowClick = true; // the pointerup's click is the long-press's tail
-                        toggleSecretMode();
-                    }, SECRET_LONGPRESS_MS);
-                });
-                infoToggle.addEventListener('pointermove', (event) => {
-                    if (secretPressTimer &&
-                        Math.hypot(event.clientX - secretPressX, event.clientY - secretPressY) > 12) {
-                        cancelSecretPress(); // it became a drag, not a hold
-                    }
-                });
-                ['pointerup', 'pointerleave', 'pointercancel'].forEach((type) =>
-                    infoToggle.addEventListener(type, cancelSecretPress));
-                infoToggle.addEventListener('click', (event) => {
-                    if (secretSwallowClick) {
-                        secretSwallowClick = false;
-                        event.preventDefault();
-                        event.stopImmediatePropagation();
-                    }
-                }, { capture: true });
-                // A held touch must not summon the browser's context menu over the icon.
-                infoToggle.addEventListener('contextmenu', (event) => event.preventDefault());
+                onLongPress(infoToggle, toggleSecretMode);
 
                 if (isMobile) {
                     // Centered, scrollable modal that stays open until explicitly dismissed.
@@ -5724,7 +5970,6 @@
             const birdSlider = document.getElementById('bird-slider');
             const birdChase = document.getElementById('bird-chase');
             const debugToggle = document.getElementById('debug-toggle');
-            const debugPanel = document.getElementById('debug-panel');
             // Speed settings (see SPEED_PRESETS / applyTimeScale). Declared here with the rest
             // because the bird toggle and the reset button both drive them.
             const speedToggleEl = document.getElementById('speed-toggle');
@@ -5851,58 +6096,22 @@
                 refreshSpeedUI();
             }
 
-            const tuneToggle = document.getElementById('tune-toggle');
-            const tunePanel = document.getElementById('tune-panel');
-            if (debugToggle && debugPanel) {
-                // The stylesheet hides the button; ?debug is what puts it on screen.
-                if (DEBUG_UI) debugToggle.style.display = 'flex';
-                debugToggle.addEventListener('click', () => {
-                    const isHidden = window.getComputedStyle(debugPanel).display === 'none';
-                    debugPanel.style.display = isHidden ? 'block' : 'none';
-                    isDebugVisible = isHidden;
-                    if (isHidden) updateDynamicParameters();
-                    if (isHidden && tunePanel) tunePanel.style.display = 'none'; // one panel at a time
-                    if (isHidden) toggleScene3dPanel(false);
-                    fitDebugPanels();
-                });
-                // While it scrolls (see fitDebugPanels), its drags are its own.
-                keepPointerIn(debugPanel);
-                window.addEventListener('resize', fitDebugPanels);
-                if (window.visualViewport) window.visualViewport.addEventListener('resize', fitDebugPanels);
+            // --- The debug panel (see createDebugPanel) ---
+            // Press and hold the bird icon to open it, and again to close it. ?debug puts a button
+            // for it on screen, for where there is no bird icon: a wallpaper.
+            if (birdToggle) onLongPress(birdToggle, () => toggleDebugPanel());
+            if (debugToggle && DEBUG_UI) {
+                debugToggle.style.display = 'flex';
+                document.getElementById('debug-panel').classList.add('below-button');
+                debugToggle.addEventListener('click', () => toggleDebugPanel());
             }
 
-            // --- The 3D scene's own settings (?debug) ---
-            const scene3dToggle = document.getElementById('scene3d-toggle');
-            if (DEBUG_UI && scene3dToggle) {
-                scene3dToggle.addEventListener('click', () => { toggleScene3dPanel(); fitDebugPanels(); });
-                refreshScene3dButton();
-            }
-
-            // --- Scene tuning (?debug) ---
-            // Its own button beside the debug one, as there is no room for both panels: a slider
-            // for each of the scene's values, applied as they move (see buildTunePanel).
-            if (DEBUG_UI && tuneToggle && tunePanel) {
-                tuneToggle.style.display = 'flex';
-                buildTunePanel(tunePanel);
-                tuneToggle.addEventListener('click', () => {
-                    const isHidden = window.getComputedStyle(tunePanel).display === 'none';
-                    tunePanel.style.display = isHidden ? 'block' : 'none';
-                    if (isHidden) refreshTunePanel();
-                    if (isHidden) toggleScene3dPanel(false);
-                    if (isHidden && debugPanel) {
-                        debugPanel.style.display = 'none';
-                        isDebugVisible = false;
-                    }
-                    fitDebugPanels();
-                });
-            }
-
-            // Copies every row of the panel as text, a line each - first the lines a bug report
+            // Copies every row of the Info tab as text, a line each - first the lines a bug report
             // needs (see refreshDebugAbout): the build and the time, the address, the browser, the
             // screen, and the FPS / Birds readout. Those and the FLOCK row are refreshed first,
             // the FLOCK row being otherwise up to a second old.
             const debugCopy = document.getElementById('debug-copy');
-            if (debugCopy && debugPanel) {
+            if (debugCopy) {
                 debugCopy.addEventListener('click', async () => {
                     try { refreshFlockHealth(performance.now(), true); } catch (e) { /* the rows as they stand */ }
                     refreshDebugAbout();
@@ -5910,11 +6119,11 @@
                     const line = (el) => !el ? '' : el.querySelector('#val-speedtest, #val-calibration')
                         ? el.textContent.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
                         : el.textContent.replace(/\s+/g, ' ').trim();
-                    const text = Array.from(debugPanel.children).slice(1).map(line)
+                    const text = Array.from(document.getElementById('debug-rows').children).map(line)
                         .filter(Boolean).join('\n');
                     const copied = await copyText(text);
                     debugCopy.textContent = copied ? 'Copied' : 'Copy failed';
-                    setTimeout(() => { debugCopy.textContent = 'Copy'; }, 1500);
+                    setTimeout(() => { debugCopy.textContent = 'Copy rows'; }, 1500);
                 });
             }
 
@@ -5950,7 +6159,7 @@
             if (debugSpeedTest) {
                 debugSpeedTest.addEventListener('click', () => { startSpeedTest(); });
                 if (DEBUG_UI && STARLINGS_PARAMS.has('speedtest') && STARLINGS_PARAMS.get('speedtest') !== '0') {
-                    if (debugToggle && debugPanel && window.getComputedStyle(debugPanel).display === 'none') debugToggle.click();
+                    toggleDebugPanel(true, 'Info');
                     startSpeedTest();
                 }
             }
@@ -7169,12 +7378,9 @@ ${SOLID_GLSL}
         }
 
 
-        // --- The Birds tab (?debug, the 3D scene's settings panel) -------------------------------
-        // The flight's main constants on sliders, on the first tab of the 3D scene's panel. The
-        // panel is the scene's and the values are the page's: the scene is handed one setting per
-        // row here when it is built (see birdSettings and buildScene3d's `settings`), so they stand
-        // in the panel's Copy settings and answer to its Reset like its own, and a scene built
-        // again, for another tier or backdrop, takes up the values as they stand.
+        // --- The Birds tab (the debug panel, see createDebugPanel) --------------------------------
+        // The flight's main constants on sliders. A 3D scene built again, for another tier or
+        // backdrop, takes up the values as they stand.
         //
         // birdKnobs holds the live values, by id; each starts at its constant, which stays the
         // shipped value and what Reset goes back to. To ship a value found here, edit the constant.
@@ -7272,17 +7478,18 @@ ${SOLID_GLSL}
         function setBirdKnob(id, value) {
             if (birdKnobs[id] === value) return;
             birdKnobs[id] = value;
-            if (id === 'boxShow') { setWireframe('box', value); refreshTunePanel(); return; }
             if (id.startsWith('box')) updateFlightBox();
             birdShaderCheck = true;
             pushBirdKnobs();
         }
-        // The rows as settings for the 3D scene's panel (core/params.js, define()).
+        // The rows as the debug panel's settings (see pageSettings). "Show the box" is the Wireframes
+        // tab's switch.
         function birdSettings() {
             return BIRD_KNOBS.map(([id, group, label, unit, min, max, step, shipped, , note]) => ({
-                id: 'birds.' + id, tab: 'Birds', group, label, unit, min, max, step, note,
+                id: 'birds.' + id, tab: 'Birds', group, label, unit, min, max, step, note, shipped,
                 type: typeof shipped === 'boolean' ? 'toggle' : 'range',
-                value: birdKnobs[id], default: shipped, onChange: (v) => setBirdKnob(id, v) }));
+                get: () => id === 'boxShow' ? wireframeOn.box : birdKnobs[id],
+                set: (v) => id === 'boxShow' ? setWireframe('box', v) : setBirdKnob(id, v) }));
         }
 
         // The velocity shader for tier q - the running one unless another is asked for. Its
@@ -10117,7 +10324,8 @@ ${DEBUG_DISTRACT ? `
         let deviceProbePending = false;
         let deviceProbeResult = null;   // what it measured and decided (starlingsDebug.deviceProbe)
         let backdropUploaded = false;   // the photo is on the GPU (see uploadBackdrop)
-        let isDebugVisible = false;
+        let debugPanel = null;          // the debug panel, once it has been opened (see createDebugPanel)
+        let isDebugVisible = false;     // its Info tab is showing: the readouts are kept current
         let lastDebugUpdate = 0;
 
         // Scratch objects for physics loop to avoid GC pressure
@@ -10585,7 +10793,7 @@ ${DEBUG_DISTRACT ? `
                         renderer.setRenderTarget(reflectionTarget);
                         renderer.state.buffers.depth.setMask(true); // So the depth buffer can clear
                         if (renderer.autoClear === false) renderer.clear();
-                        if (wireframeGroup) wireframeGroup.visible = false;    // the tuning panel's wireframes: not birds
+                        if (wireframeGroup) wireframeGroup.visible = false;    // the debug panel's wireframes: not birds
                         renderer.render(scene, reflectionCamera);
                         if (wireframeGroup) wireframeGroup.visible = true;
                         waterReflector.visible = true;
@@ -10627,7 +10835,7 @@ ${DEBUG_DISTRACT ? `
         }
 
         // --- Scene tuning and switching ---
-        // What a scene switch, the tuning panel (?debug) and starlingsDebug.tuneScene() change is
+        // What a scene switch, the debug panel (Colors, Photo) and starlingsDebug.tuneScene() change is
         // SCENE; these put each part of it on screen, without a reload.
 
         // The water plane's size: a new plane under the same reflector.
@@ -10657,7 +10865,7 @@ ${DEBUG_DISTRACT ? `
         }
 
         // The reflection's blur is compiled into the water shader's loops, so a new one is a new
-        // water reflector - at once for a scene switch, once the slider rests for the tuning
+        // water reflector - at once for a scene switch, once the slider rests for the debug
         // panel, and never during a start or a tier switch, which build their own. A tier without
         // water picks it up when its next one is built.
         let waterRebuildTimer = 0;
@@ -10716,7 +10924,7 @@ ${DEBUG_DISTRACT ? `
             r.blurH = Math.min(4, Math.max(1, Math.round(r.blurH)));
             r.blurV = Math.min(48, Math.max(1, Math.round(r.blurV)));
             applyScene(SCENE.water.width + 'x' + SCENE.water.length !== sizeWas, r.blurH + 'x' + r.blurV !== blurWas);
-            refreshTunePanel();
+            refreshDebugPanel();
             return JSON.parse(JSON.stringify(SCENE));
         }
 
@@ -10825,8 +11033,6 @@ ${DEBUG_DISTRACT ? `
             const img = document.getElementById('backdrop-photo');
             if (img) img.src = SCENE.photo;         // the same address and mode as the fetch: cached
             refreshSceneRow();
-            const tunePanel = document.getElementById('tune-panel');
-            if (tunePanel && tunePanel.childElementCount) fillTunePanel(tunePanel);
             refreshSceneUI();
         }
 
@@ -10840,9 +11046,8 @@ ${DEBUG_DISTRACT ? `
             });
         }
 
-        // Puts text on the clipboard; whether it got there. Shared by the debug panel's Copy, the
-        // tuning panel's Copy scene and the wallpaper link, so it lives out here, where the
-        // tuning panel's top-level code can reach it too.
+        // Puts text on the clipboard; whether it got there. Shared by the debug panel's
+        // copy buttons and the wallpaper link.
         async function copyText(text) {
             try {
                 await navigator.clipboard.writeText(text);
@@ -10869,7 +11074,7 @@ ${DEBUG_DISTRACT ? `
             const list = (a) => `[${a.map(n).join(', ')}]`;
             const w = SCENE.water, r = SCENE.reflection, m = SCENE.skyMask, l = SCENE.light, p = SCENE.space;
             return [
-                `            // ${buildRowText()}: ${SCENE_ID}, tuned in ?debug`,
+                `            // ${buildRowText()}: ${SCENE_ID}, tuned in the debug panel`,
                 `            ${SCENE_ID}: {`,
                 `                label: '${SCENE.label}',`,
                 `                photo: '${SCENE.photo}',`,
@@ -10883,10 +11088,10 @@ ${DEBUG_DISTRACT ? `
             ].join('\n');
         }
 
-        // --- Wireframes (the tuning panel's first section, ?debug) ---------------------------
+        // --- Wireframes (the debug panel's Wireframes tab) -----------------------------------
         // What a scene is tuned against, drawn as lines over the photo, each on a checkbox:
         //   water      - the plane the reflections are drawn on, as a grid: its size, place and
-        //                slant are the Water sliders, and it follows them as they move. Drawn
+        //                slant are the Photo tab's sliders, and it follows them as they move. Drawn
         //                from the scene's values, so it is there on Low too, which has no water.
         //   box        - the box the flock is held in, as the flight shader has it (flightBox).
         //   sun        - where the light comes from (sunPosition), brought inside the far plane.
@@ -10897,7 +11102,7 @@ ${DEBUG_DISTRACT ? `
         // initWaterReflector). A 3D scene has no such pass: there they are drawn over the finished
         // picture, by the same camera as the birds (drawWireframesOver), and mills do not hide
         // them. The water plane is the photo's alone: a 3D scene has its own water, at its own
-        // level, so its box is grayed out there.
+        // level, so its switch is not shown there.
         // Nothing is built until a box is ticked. Four of them were constants to edit and reload
         // for (DEBUG_WATER and the rest), which now only say what starts ticked.
         const WIREFRAMES = [
@@ -10910,11 +11115,11 @@ ${DEBUG_DISTRACT ? `
         const wireframeOn = Object.fromEntries(WIREFRAMES.map(([key, , on]) => [key, on]));
         const wireframeObjects = {};
         let wireframeGroup = null;      // in the scene from the first one ticked
-        let wireframesOpen = false;     // the panel's section, kept across a refill
 
         function setWireframe(key, on) {
             if (!(key in wireframeOn)) return false;
             wireframeOn[key] = !!on;
+            refreshDebugPanel();
             return true;
         }
 
@@ -11051,178 +11256,443 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
-        // The panel's rows: [section, label, path into SCENE, min, max, step]. light.fog.0-2 are
-        // the fog colour's red, green and blue (it is stored as a hex number).
+        // The debug panel's sliders for SCENE's own values: [tab, group, label, path, min, max,
+        // step], or no range for a color. The light is the birds', over a photo and in a 3D scene
+        // alike; the rest is the photo's (a 3D scene has its own water and hides nothing by color).
         const TUNE_ROWS = [
-            ['Water', 'width', 'water.width', 500, 6000, 10],
-            ['Water', 'length', 'water.length', 100, 2000, 5],
-            ['Water', 'x', 'water.x', -1000, 1000, 1],
-            ['Water', 'y', 'water.y', -300, 100, 0.5],
-            ['Water', 'z', 'water.z', -1000, 1000, 1],
-            ['Water', 'rotation', 'water.rotation', -30, 30, 0.1],
-            ['Water', 'tilt', 'water.tilt', 0, 80, 0.1],
-            ['Water', 'opacity', 'water.opacity', 0, 2, 0.01],
-            ['Reflection', 'blur H', 'reflection.blurH', 1, 4, 1],
-            ['Reflection', 'blur V', 'reflection.blurV', 1, 48, 1],
-            ['Reflection', 'yellow from', 'reflection.yellow.0', 0, 1, 0.005],
-            ['Reflection', 'yellow to', 'reflection.yellow.1', 0, 1.5, 0.005],
-            ['Reflection', 'lum from', 'reflection.lum.0', 0, 1, 0.005],
-            ['Reflection', 'lum to', 'reflection.lum.1', 0, 1.5, 0.005],
-            ['Sky mask', 'from', 'skyMask.lo', 0, 0.6, 0.005],
-            ['Sky mask', 'to', 'skyMask.hi', 0, 0.8, 0.005],
-            ['Sky mask', 'coolness', 'skyMask.cool', 0, 4, 0.05],
-            ['Sun', 'red', 'light.sun.0', 0, 1, 0.001],
-            ['Sun', 'green', 'light.sun.1', 0, 1, 0.001],
-            ['Sun', 'blue', 'light.sun.2', 0, 1, 0.001],
-            ['Ambient', 'red', 'light.ambient.0', 0, 1, 0.001],
-            ['Ambient', 'green', 'light.ambient.1', 0, 1, 0.001],
-            ['Ambient', 'blue', 'light.ambient.2', 0, 1, 0.001],
-            ['Glow', 'red', 'light.glow.0', 0, 1, 0.001],
-            ['Glow', 'green', 'light.glow.1', 0, 1, 0.001],
-            ['Glow', 'blue', 'light.glow.2', 0, 1, 0.001],
-            ['Fog', 'red', 'light.fog.0', 0, 1, 0.001],
-            ['Fog', 'green', 'light.fog.1', 0, 1, 0.001],
-            ['Fog', 'blue', 'light.fog.2', 0, 1, 0.001],
-            ['Fog', 'density', 'light.fogDensity', 0, 0.004, 0.00005],
+            ['Colors', 'Light on the birds', 'Sun', 'light.sun'],
+            ['Colors', 'Light on the birds', 'Ambient', 'light.ambient'],
+            ['Colors', 'Light on the birds', 'Glow against the sun', 'light.glow'],
+            ['Colors', 'Haze on the birds', 'Haze color', 'light.fog'],
+            ['Colors', 'Haze on the birds', 'Haze density', 'light.fogDensity', 0, 0.004, 0.00005],
+            ['Photo', 'Water', 'Width', 'water.width', 500, 6000, 10],
+            ['Photo', 'Water', 'Length', 'water.length', 100, 2000, 5],
+            ['Photo', 'Water', 'X', 'water.x', -1000, 1000, 1],
+            ['Photo', 'Water', 'Y', 'water.y', -300, 100, 0.5],
+            ['Photo', 'Water', 'Z', 'water.z', -1000, 1000, 1],
+            ['Photo', 'Water', 'Rotation', 'water.rotation', -30, 30, 0.1],
+            ['Photo', 'Water', 'Tilt', 'water.tilt', 0, 80, 0.1],
+            ['Photo', 'Water', 'Opacity', 'water.opacity', 0, 2, 0.01],
+            ['Photo', 'Reflection', 'Blur across', 'reflection.blurH', 1, 4, 1],
+            ['Photo', 'Reflection', 'Blur down', 'reflection.blurV', 1, 48, 1],
+            ['Photo', 'Reflection', 'Yellow from', 'reflection.yellow.0', 0, 1, 0.005],
+            ['Photo', 'Reflection', 'Yellow to', 'reflection.yellow.1', 0, 1.5, 0.005],
+            ['Photo', 'Reflection', 'Brightness from', 'reflection.lum.0', 0, 1, 0.005],
+            ['Photo', 'Reflection', 'Brightness to', 'reflection.lum.1', 0, 1.5, 0.005],
+            ['Photo', 'Sky mask', 'From', 'skyMask.lo', 0, 0.6, 0.005],
+            ['Photo', 'Sky mask', 'To', 'skyMask.hi', 0, 0.8, 0.005],
+            ['Photo', 'Sky mask', 'Coolness', 'skyMask.cool', 0, 4, 0.05],
         ];
 
-        function tuneGet(path) {
+        // A value of `of`, a SCENES entry, by its path. The fog's color, stored as a hex number,
+        // reads as the other colors do: three numbers, 0 to 1.
+        function tuneGet(path, of = SCENE) {
             const [group, key, i] = path.split('.');
-            if (key === 'fog' && i !== undefined) return ((SCENE.light.fog >> (16 - 8 * i)) & 255) / 255;
-            return i === undefined ? SCENE[group][key] : SCENE[group][key][+i];
+            const value = of[group][key];
+            if (key === 'fog') return [16, 8, 0].map((shift) => ((value >> shift) & 255) / 255);
+            return i === undefined ? value : value[+i];
         }
 
-        // One slider's value as a patch for tuneScene.
+        // One control's value as a patch for tuneScene.
         function tunePatch(path, value) {
             const [group, key, i] = path.split('.');
-            if (key === 'fog' && i !== undefined) {
-                const shift = 16 - 8 * i, byte = Math.round(Math.min(1, Math.max(0, value)) * 255);
-                return { light: { fog: (SCENE.light.fog & ~(255 << shift)) | (byte << shift) } };
+            if (key === 'fog') {
+                value = value.reduce((hex, c) => (hex << 8) | Math.round(Math.min(1, Math.max(0, c)) * 255), 0);
+            } else if (i !== undefined) {
+                const list = SCENE[group][key].slice();
+                list[+i] = value;
+                value = list;
             }
-            if (i === undefined) return { [group]: { [key]: value } };
-            const list = SCENE[group][key].slice();
-            list[+i] = value;
-            return { [group]: { [key]: list } };
+            return { [group]: { [key]: value } };
         }
 
-        // Neither ?debug panel runs off the bottom of the screen: each is as tall as the room
-        // under its own top edge and scrolls inside that. The room is the screen as it is now -
-        // a phone's address bar comes and goes, and 100vh is the screen without it, which is
-        // how the tuning panel's last rows ended up under the bottom edge.
-        // The readouts' panel lets taps through to the flock (pointer-events: none), and a panel
-        // that takes no pointer cannot be scrolled either: it takes them only while it has more
-        // rows than room.
-        function fitDebugPanels() {
-            const room = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-            for (const id of ['debug-panel', 'tune-panel']) {
-                const panel = document.getElementById(id);
-                if (!panel || window.getComputedStyle(panel).display === 'none') continue;
-                const top = panel.getBoundingClientRect().top;
-                panel.style.maxHeight = Math.max(80, Math.floor(room - top - 12)) + 'px';
-                if (id === 'debug-panel') {
-                    panel.style.pointerEvents = panel.scrollHeight > panel.clientHeight + 1 ? 'auto' : '';
+        // --- The debug panel ---------------------------------------------------------------------
+        // One panel, a tab per area, on every tier. A press and hold on the bird icon opens it (and
+        // ?debug's button, see the load handler). What it holds comes from two places: the page's
+        // own settings (pageSettings, below), which are there whatever is drawn, and the 3D scene's
+        // while one is on (its api.params, see core/params.js in scene3d/). Both are drawn alike, and
+        // Reset and Copy settings take both. A tab with nothing in it is not shown, so on Low, over
+        // the photo, the scene's tabs are gone and Photo is there instead. Info is the page's rows of
+        // readouts (#debug-readouts).
+        const PANEL_TABS = ['Info', 'Birds', 'Colors', 'Sky', 'Lighting', 'Photo', 'Water', 'Terrain', 'Foliage',
+                            'Windmills', 'Camera', 'Quality', 'Wireframes'];
+
+        // The page's settings. To add some, add a list of them here. Each is
+        //   { id, tab, group, label, type, unit, min, max, step, note, get, set, shipped, when }
+        //   type:     'range', 'toggle', 'color' (three numbers, 0 to 1), or 'button', whose
+        //             press() may give back a word to show
+        //   get, set: read and apply the live value; the panel keeps none of its own
+        //   shipped:  what Reset goes back to, or a function that says
+        //   when:     a function: whether it does anything now. Left out of the panel while not.
+        let pageSettingsList = null;
+        function pageSettings() {
+            if (!pageSettingsList) pageSettingsList = [...birdSettings(), ...tuneSettings(), ...wireframeSettings()];
+            return pageSettingsList;
+        }
+
+        function tuneSettings() {
+            const overPhoto = () => scene3d.state !== 'on';
+            const rows = TUNE_ROWS.map(([tab, group, label, path, min, max, step]) => ({
+                id: 'scene.' + path, tab, group, label, min, max, step, type: min === undefined ? 'color' : 'range',
+                get: () => tuneGet(path),
+                set: (v) => tuneScene(tunePatch(path, v)),
+                shipped: () => tuneGet(path, SCENES_SHIPPED[SCENE_ID]),
+                when: tab !== 'Photo' ? null : path.startsWith('skyMask.') ? () => overPhoto() && !!SCENE.skyMask : overPhoto }));
+            for (const tab of ['Colors', 'Photo']) {
+                rows.push({ id: 'scene.copy' + tab, tab, group: 'For the source', type: 'button', label: 'Copy as a SCENES entry',
+                            when: tab === 'Photo' ? overPhoto : null,
+                            press: async () => await copyText(sceneEntryText()) ? 'Copied' : 'Copy failed' });
+            }
+            return rows;
+        }
+
+        function wireframeSettings() {
+            return WIREFRAMES.map(([key, label, shipped]) => ({
+                id: 'wireframes.' + key, tab: 'Wireframes', group: 'Lines over the picture', label, type: 'toggle', shipped,
+                get: () => wireframeOn[key], set: (v) => setWireframe(key, v),
+                when: key === 'water' ? () => scene3d.state !== 'on' : null }));
+        }
+
+        // The page's settings and the 3D scene's as one list. Ids are never in both.
+        const panelSettings = {
+            page: (id) => pageSettings().find((d) => d.id === id),
+            get scene() { return scene3d.api ? scene3d.api.params : null; },
+            shown: (d) => !d.when || d.when(),
+            list(tab) {
+                const page = pageSettings().filter((d) => d.tab === tab && this.shown(d));
+                return this.scene ? page.concat(this.scene.list(tab).filter((d) => !d.hidden)) : page;
+            },
+            get(id) {
+                const d = this.page(id);
+                return d ? d.get() : this.scene.get(id);
+            },
+            set(id, value) {
+                const d = this.page(id);
+                if (!d) { if (this.scene) this.scene.set(id, value); return; }  // (it says so itself, see putScene3dOn)
+                if (d.type === 'range') {
+                    value = Number(value);
+                    if (!Number.isFinite(value)) return;
+                    value = Math.min(d.max, Math.max(d.min, value));
                 }
-            }
-        }
+                d.set(value);
+                refreshDebugPanel(id);
+            },
+            press(id) {
+                const d = this.page(id);
+                return d ? d.press() : this.scene.press(id);
+            },
+            // Of one tab, or of them all.
+            reset(tab) {
+                for (const d of pageSettings()) {
+                    if ((tab && d.tab !== tab) || d.type === 'button' || !this.shown(d)) continue;
+                    this.set(d.id, typeof d.shipped === 'function' ? d.shipped() : d.shipped);
+                }
+                if (this.scene) this.scene.reset(tab);
+            },
+            exportValues() {
+                const out = { starlings: `${buildRowText()}, ${SCENE_ID}, ${QUALITY}` };
+                for (const d of pageSettings()) if (d.type !== 'button' && this.shown(d)) out[d.id] = d.get();
+                return Object.assign(out, this.scene ? this.scene.exportValues() : null);
+            },
+            // For starlingsDebug: the value by id, after setting it when one is given.
+            value(id, value) {
+                if (!this.page(id) && !(this.scene && this.scene.has(id))) return null;
+                if (value !== undefined) this.set(id, value);
+                return this.get(id);
+            },
+        };
 
-        // The panel: the wireframes' checkboxes, a slider per TUNE_ROWS row the scene has (no sky
-        // mask rows for a scene without one), a swatch per colour, Reset and Copy scene. Filled
-        // again for another scene.
-        // The flock must not take a panel's drags and taps as its own.
+        // The flock must not take the panel's drags and taps as its own.
         function keepPointerIn(panel) {
             for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'touchstart', 'touchmove', 'click', 'wheel']) {
                 panel.addEventListener(type, (event) => event.stopPropagation());
             }
         }
-        function buildTunePanel(panel) {
-            keepPointerIn(panel);
-            fillTunePanel(panel);
+
+        // Opens or closes the panel, or the other of the two; on `tab` where one is named. Built the
+        // first time it opens. Whether it is open.
+        function toggleDebugPanel(open, tab) {
+            const to = open === undefined ? !(debugPanel && debugPanel.isOpen) : !!open;
+            if (!debugPanel) {
+                if (!to) return false;
+                debugPanel = createDebugPanel(document.getElementById('debug-panel'));
+            }
+            if (tab) debugPanel.selectTab(tab);
+            debugPanel.setOpen(to);
+            return to;
+        }
+        // One control again from its value, or all of them.
+        function refreshDebugPanel(id) {
+            if (debugPanel && debugPanel.isOpen) debugPanel.refresh(id);
         }
 
-        function fillTunePanel(panel) {
-            panel.replaceChildren();
-            const head = document.createElement('div');
-            head.id = 'tune-head';
-            head.innerHTML = `<span>${SCENE.label}</span><span><button type="button" data-act="reset" title="Back to the values in SCENES">Reset</button> ` +
-                             `<button type="button" data-act="copy" title="Copy these values as a SCENES entry">Copy scene</button></span>`;
-            panel.appendChild(head);
-            // The wireframes (see WIREFRAMES): a section of checkboxes, shut until it is wanted.
-            const wires = document.createElement('details');
-            wires.className = 'tune-wires';
-            wires.open = wireframesOpen;
-            wires.innerHTML = '<summary>Wireframes</summary>' + WIREFRAMES.map(([key, label]) =>
-                `<label><input type="checkbox" data-wire="${key}"${wireframeOn[key] ? ' checked' : ''}>${label}</label>`).join('');
-            wires.addEventListener('toggle', () => { wireframesOpen = wires.open; fitDebugPanels(); });
-            wires.addEventListener('change', (event) => {
-                const key = event.target.dataset && event.target.dataset.wire;
-                if (key) setWireframe(key, event.target.checked);
-                if (key === 'box') {        // the Birds tab has the same switch
-                    if (scene3d.api) scene3d.api.setting('birds.boxShow', event.target.checked);
-                    else birdKnobs.boxShow = event.target.checked;
+        // The panel's parts: an element, a number as its step writes it, a color as a hex string.
+        function panelEl(tag, attrs = {}, children = []) {
+            const node = document.createElement(tag);
+            for (const k in attrs) {
+                if (k === 'class') node.className = attrs[k];
+                else if (k === 'text') node.textContent = attrs[k];
+                else node.setAttribute(k, attrs[k]);
+            }
+            for (const c of children) node.append(c);
+            return node;
+        }
+
+        function panelNumber(v, step) {
+            if (typeof v !== 'number') return String(v);
+            const s = String(step ?? 0.01);
+            const digits = s.includes('e-') ? Number(s.split('e-')[1]) : s.includes('.') ? s.split('.')[1].length : 0;
+            return v.toFixed(Math.min(5, digits));
+        }
+
+        function rgbToHex(c) {
+            const h = (x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0');
+            return `#${h(c[0])}${h(c[1])}${h(c[2])}`;
+        }
+        // A color as hue (degrees), saturation and brightness (0..1 each), and back. A grey has no hue and
+        // black no saturation either: those are taken from `last`, so a slider does not jump when the color
+        // passes through grey or black.
+        function rgbToHsb(c, last = [0, 0, 0]) {
+            const max = Math.max(c[0], c[1], c[2]);
+            const d = max - Math.min(c[0], c[1], c[2]);
+            if (max <= 0) return [last[0], last[1], 0];
+            if (d <= 1e-9) return [last[0], 0, max];
+            let h = max === c[0] ? ((c[1] - c[2]) / d) % 6 : max === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
+            h *= 60;
+            return [h < 0 ? h + 360 : h, d / max, max];
+        }
+        function hsbToRgb(h, s, b) {
+            const f = (n) => {
+                const k = (n + h / 60) % 6;
+                return b * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)));
+            };
+            return [f(5), f(3), f(1)];
+        }
+
+        const PANEL_TAB_KEY = 'starlings_debug_tab';      // the tab it was left on, kept on the device
+
+        // The panel itself, built into `root`.
+        function createDebugPanel(root) {
+            const params = panelSettings;
+            let open = false;
+            let active = PANEL_TABS[0];   // the tab picked; the one showing is current(), as it may be empty now
+            try {
+                const kept = localStorage.getItem(PANEL_TAB_KEY);
+                if (PANEL_TABS.includes(kept)) active = kept;
+            } catch (e) { /* storage can be unavailable; the panel works without it */ }
+            const rows = new Map(); // id -> function that refreshes the control from its value
+            const hasRows = (name) => name === 'Info' || params.list(name).length > 0;
+            const current = () => (hasRows(active) ? active : 'Info');
+
+            const tabRow = panelEl('div', { class: 'dp-tabs', role: 'tablist' });
+            const btnClose = panelEl('button', { type: 'button', class: 'dp-close', text: '×', title: 'Close', 'aria-label': 'Close the debug panel' });
+            const readouts = document.getElementById('debug-readouts');
+            const controls = panelEl('div');
+            const body = panelEl('div', { class: 'dp-body', role: 'tabpanel' }, [readouts, controls]);
+            const status = panelEl('span', { class: 'dp-status', 'aria-live': 'polite' });
+            const btnResetTab = panelEl('button', { type: 'button', class: 'dp-btn', text: 'Reset tab' });
+            const btnResetAll = panelEl('button', { type: 'button', class: 'dp-btn', text: 'Reset all' });
+            const btnCopy = panelEl('button', { type: 'button', class: 'dp-btn dp-btn-accent', text: 'Copy settings' });
+            const footer = panelEl('div', { class: 'dp-footer' }, [btnResetTab, btnResetAll, btnCopy, status]);
+            const copyBox = panelEl('textarea', { class: 'dp-copybox', readonly: '', rows: '4', 'aria-label': 'Settings as JSON' });
+            copyBox.hidden = true;
+            const top = panelEl('div', { class: 'dp-top' }, [tabRow, btnClose]);
+            root.append(panelEl('section', { class: 'dp-panel', 'aria-label': 'Debug panel' }, [top, body, copyBox, footer]));
+            keepPointerIn(root);
+
+            const tabButtons = new Map();
+            for (const name of PANEL_TABS) {
+                const b = panelEl('button', { type: 'button', class: 'dp-tab', role: 'tab', text: name });
+                b.addEventListener('click', () => selectTab(name));
+                tabButtons.set(name, b);
+                tabRow.append(b);
+            }
+
+            function setOpen(v) {
+                open = v;
+                root.hidden = !open;
+                if (open) renderTab();
+                else isDebugVisible = false;
+            }
+            btnClose.addEventListener('click', () => setOpen(false));
+
+            function selectTab(name) {
+                if (!PANEL_TABS.includes(name)) return;
+                active = name;
+                try { localStorage.setItem(PANEL_TAB_KEY, name); } catch (e) { /* as above */ }
+                if (open) renderTab();
+            }
+
+            function renderTab() {
+                const showing = current();
+                for (const [name, b] of tabButtons) {
+                    b.hidden = !hasRows(name);
+                    b.classList.toggle('is-active', name === showing);
+                    b.setAttribute('aria-selected', String(name === showing));
                 }
-            });
-            panel.appendChild(wires);
-            let section = null;
-            for (const [name, label, path, min, max, step] of TUNE_ROWS) {
-                if (path.startsWith('skyMask.') && !SCENE.skyMask) continue;
-                if (name !== section) {
-                    section = name;
-                    const title = document.createElement('div');
-                    title.className = 'tune-section';
-                    title.textContent = name;
-                    const colour = path.match(/^light\.(sun|ambient|glow|fog)\./);
-                    if (colour) {
-                        const swatch = document.createElement('span');
-                        swatch.className = 'tune-swatch';
-                        swatch.dataset.colour = colour[1];
-                        title.appendChild(swatch);
+                tabButtons.get(showing).scrollIntoView({ block: 'nearest', inline: 'center' });
+                rows.clear();
+                controls.textContent = '';
+                copyBox.hidden = true;
+                body.scrollTop = 0;
+                // The readouts are written while they show (see updateDynamicParameters).
+                isDebugVisible = showing === 'Info';
+                readouts.hidden = !isDebugVisible;
+                btnResetTab.hidden = isDebugVisible || params.list(showing).every((d) => d.type === 'button');
+                if (isDebugVisible) updateDynamicParameters();
+                if (showing === 'Birds') birdShaderAhead = birdShaderCheck = true;   // see stepBirdKnobs
+                let group = null;
+                for (const d of params.list(showing)) {
+                    if (d.group && d.group !== group) {
+                        group = d.group;
+                        controls.append(panelEl('h3', { class: 'dp-group', text: group }));
                     }
-                    panel.appendChild(title);
+                    controls.append(buildRow(d));
+                    if (d.note) controls.append(panelEl('p', { class: 'dp-note', text: d.note }));
                 }
-                const row = document.createElement('label');
-                row.className = 'tune-row';
-                row.innerHTML = `<span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output>`;
-                const input = row.querySelector('input');
-                input.dataset.path = path;
-                input.addEventListener('input', () => tuneScene(tunePatch(path, parseFloat(input.value))));
-                panel.appendChild(row);
             }
-            head.addEventListener('click', async (event) => {
-                const act = event.target.dataset && event.target.dataset.act;
-                if (act === 'reset') {
-                    tuneScene(JSON.parse(JSON.stringify(SCENES_SHIPPED[SCENE_ID])));
-                } else if (act === 'copy') {
-                    const copied = await copyText(sceneEntryText());
-                    event.target.textContent = copied ? 'Copied' : 'Copy failed';
-                    setTimeout(() => { event.target.textContent = 'Copy scene'; }, 1500);
-                }
-            });
-            refreshTunePanel();
-        }
 
-        // The sliders, their readouts and the swatches, from SCENE as it now stands.
-        function refreshTunePanel() {
-            const panel = document.getElementById('tune-panel');
-            if (!panel) return;
-            for (const input of panel.querySelectorAll('input[data-path]')) {
-                const v = tuneGet(input.dataset.path);
-                input.value = v;
-                const decimals = (String(input.step).split('.')[1] || '').length;
-                input.nextElementSibling.textContent = (+v).toFixed(decimals);
+            function buildRow(d) {
+                const id = `dp-${d.id.replace(/[^a-z0-9]/gi, '-')}`;
+                if (d.type === 'button') {
+                    const b = panelEl('button', { type: 'button', class: 'dp-btn dp-btn-wide', text: d.label });
+                    b.addEventListener('click', async () => {
+                        const said = await params.press(d.id);
+                        if (typeof said === 'string') flash(said);
+                    });
+                    return panelEl('div', { class: 'dp-row dp-row-button' }, [b]);
+                }
+                const label = panelEl('label', { class: 'dp-label', for: id, text: d.label });
+                if (d.type === 'toggle') {
+                    const input = panelEl('input', { type: 'checkbox', id, class: 'dp-check' });
+                    input.addEventListener('change', () => params.set(d.id, input.checked));
+                    rows.set(d.id, () => (input.checked = !!params.get(d.id)));
+                    rows.get(d.id)();
+                    return panelEl('div', { class: 'dp-row dp-row-toggle' }, [label, input]);
+                }
+                if (d.type === 'select') {
+                    const input = panelEl('select', { id, class: 'dp-select' });
+                    for (const o of d.options) {
+                        const value = typeof o === 'object' ? o.value : o;
+                        const text = typeof o === 'object' ? o.label : o;
+                        input.append(panelEl('option', { value, text }));
+                    }
+                    input.addEventListener('change', () => params.set(d.id, input.value));
+                    rows.set(d.id, () => (input.value = String(params.get(d.id))));
+                    rows.get(d.id)();
+                    return panelEl('div', { class: 'dp-row' }, [label, input]);
+                }
+                if (d.type === 'color') {
+                    // A swatch of the color; pressing it opens three sliders under it, hue, saturation and
+                    // brightness, standing at the color as it is. Not the browser's own color picker: on a phone
+                    // that opens on a grid of swatches, with its sliders a step further on.
+                    const scale = d.scale ?? 1; // colors brighter than 1 are stored scaled
+                    const chip = panelEl('span', { class: 'dp-color-chip' });
+                    const swatch = panelEl('button', { type: 'button', id, class: 'dp-color', 'aria-expanded': 'false', 'aria-controls': `${id}-hsb` }, [chip]);
+                    const sliders = panelEl('div', { class: 'dp-hsb', id: `${id}-hsb` });
+                    sliders.hidden = true;
+                    const parts = [
+                        { name: 'Hue', max: 360, step: 1, unit: '°' },
+                        { name: 'Saturation', max: 1, step: 0.005, unit: '%' },
+                        { name: 'Brightness', max: 1, step: 0.005, unit: '%' },
+                    ];
+                    let hsb = [0, 0, 0];
+                    let own = false; // the change under way comes from these sliders
+                    const shown = () => params.get(d.id).map((v) => Math.min(1, Math.max(0, v / scale)));
+                    parts.forEach((part, i) => {
+                        const pid = `${id}-${part.name.toLowerCase()}`;
+                        part.input = panelEl('input', { type: 'range', id: pid, class: 'dp-range', min: 0, max: part.max, step: part.step });
+                        part.out = panelEl('output', { class: 'dp-value', for: pid });
+                        part.input.addEventListener('input', () => {
+                            // Only the slider that moved is read: the other two keep their exact values, which a
+                            // slider's steps would round.
+                            hsb[i] = parseFloat(part.input.value);
+                            own = true;
+                            params.set(d.id, hsbToRgb(...hsb).map((v) => v * scale));
+                            own = false;
+                        });
+                        sliders.append(panelEl('label', { class: 'dp-label', for: pid, text: part.name }), part.input, part.out);
+                    });
+                    swatch.addEventListener('click', () => {
+                        sliders.hidden = !sliders.hidden;
+                        swatch.setAttribute('aria-expanded', String(!sliders.hidden));
+                    });
+                    rows.set(d.id, () => {
+                        const c = shown();
+                        chip.style.background = rgbToHex(c);
+                        if (!own) hsb = rgbToHsb(c, hsb);
+                        const [h, s, b] = hsb;
+                        parts.forEach((part, i) => {
+                            if (!own) part.input.value = hsb[i];
+                            part.out.textContent = i === 0 ? `${Math.round(h)}${part.unit}` : `${Math.round(hsb[i] * 100)}${part.unit}`;
+                        });
+                        parts[0].input.style.setProperty('--dp-track', 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)');
+                        parts[1].input.style.setProperty('--dp-track', `linear-gradient(to right, ${rgbToHex(hsbToRgb(h, 0, b))}, ${rgbToHex(hsbToRgb(h, 1, b))})`);
+                        parts[2].input.style.setProperty('--dp-track', `linear-gradient(to right, #000, ${rgbToHex(hsbToRgb(h, s, 1))})`);
+                    });
+                    rows.get(d.id)();
+                    return panelEl('div', { class: 'dp-row dp-row-color' }, [label, swatch, sliders]);
+                }
+                const bent = d.curve || 0;
+                const input = panelEl('input', { type: 'range', id, class: 'dp-range', ...(bent ? { min: 0, max: 1, step: 0.002 } : { min: d.min, max: d.max, step: d.step ?? 0.01 }) });
+                const out = panelEl('output', { class: 'dp-value', for: id });
+                const step = d.step ?? 0.01;
+                input.addEventListener('input', () => {
+                    const at = parseFloat(input.value);
+                    params.set(d.id, bent ? Math.round((d.min + (d.max - d.min) * at ** bent) / step) * step : at);
+                });
+                rows.set(d.id, () => {
+                    const v = params.get(d.id);
+                    // (While it is dragged a bent slider stays under the finger: its value is rounded to a step.)
+                    if (!bent || document.activeElement !== input) input.value = bent ? ((v - d.min) / (d.max - d.min)) ** (1 / bent) : v;
+                    out.textContent = d.show ? d.show(v) : panelNumber(v, step) + (d.unit ? ` ${d.unit}` : '');
+                });
+                rows.get(d.id)();
+                return panelEl('div', { class: 'dp-row dp-row-range' }, [label, input, out]);
             }
-            for (const box of panel.querySelectorAll('input[data-wire]')) box.checked = wireframeOn[box.dataset.wire];
-            const water = panel.querySelector('input[data-wire="water"]');
-            if (water) {        // the photo's plane (see WIREFRAMES)
-                water.disabled = scene3d.state === 'on';
-                water.parentElement.style.opacity = water.disabled ? 0.45 : '';
-                water.parentElement.title = water.disabled ? 'Only over the photo: the 3D scene has its own water' : '';
+
+            function flash(text) {
+                status.textContent = text;
+                clearTimeout(flash.t);
+                flash.t = setTimeout(() => (status.textContent = ''), 1800);
             }
-            const css = (rgb) => `rgb(${rgb.map(c => Math.round(Math.min(1, Math.max(0, c)) * 255)).join(',')})`;
-            for (const swatch of panel.querySelectorAll('.tune-swatch')) {
-                const key = swatch.dataset.colour;
-                swatch.style.background = key === 'fog'
-                    ? '#' + SCENE.light.fog.toString(16).padStart(6, '0') : css(SCENE.light[key]);
-            }
+
+            btnResetTab.addEventListener('click', () => {
+                params.reset(current());
+                flash(`${current()} reset`);
+            });
+            btnResetAll.addEventListener('click', () => {
+                params.reset();
+                flash('All reset');
+            });
+            btnCopy.addEventListener('click', async () => {
+                const text = JSON.stringify(params.exportValues(), null, 2);
+                if (await copyText(text)) {
+                    flash('Copied');
+                    return;
+                }
+                copyBox.hidden = false;
+                copyBox.value = text;
+                copyBox.focus();
+                copyBox.select();
+                flash('Select and copy');
+            });
+
+            return {
+                setOpen,
+                selectTab,
+                // The control of one setting again from its value, or all that show.
+                refresh(id) {
+                    if (id === undefined) for (const fn of rows.values()) fn();
+                    else if (rows.has(id)) rows.get(id)();
+                },
+                // The tabs and the one showing again: what there is to set has changed.
+                rebuild() {
+                    if (open) renderTab();
+                },
+                get isOpen() { return open; },
+                get tab() { return current(); },
+            };
         }
 
         // Radius of the start-up cluster: START_SPACING apart, for the count the flock starts at -
@@ -12090,10 +12560,10 @@ ${DEBUG_DISTRACT ? `
             // source is 'url', 'user' or 'default' - and its values as tuned so far.
             get sceneChoice()     { return { id: SCENE_ID, source: SCENE_SOURCE, label: SCENE.label, photo: SCENE.photo,
                                              switching: sceneSwitchTo, values: JSON.parse(JSON.stringify(SCENE)) }; },
-            // The tuning panel from a script: a partial SCENES entry, put on screen as it would
-            // be from the panel. Only under ?debug; false otherwise.
+            // The debug panel's Colors and Photo tabs from a script: a partial SCENES entry, put on
+            // screen as it would be from the panel.
             tuneScene: function (patch) { return tuneScene(patch); },
-            // The tuning panel's wireframes (see WIREFRAMES): which are on, and a way to set one
+            // The debug panel's wireframes (see WIREFRAMES): which are on, and a way to set one
             // from a script - 'water', 'box', 'sun', 'targets' or 'turbulence'.
             get wireframes()      { return { ...wireframeOn }; },
             setWireframe: function (key, on) { return setWireframe(key, on); },
@@ -12230,14 +12700,15 @@ ${DEBUG_DISTRACT ? `
                                              wanted: scene3dLevelWanted(), forced: SCENE3D_FORCED,
                                              samples: scene3d.samples, pixelRatio: EFFECTIVE_DPR, bgScale: BG_RENDER_SCALE,
                                              failed: scene3d.failed, built: scene3d.built,
-                                             panel: !!(scene3d.panel && scene3d.panel.isOpen),
                                              stats: scene3d.api ? scene3d.api.stats() : null }; },
-            // Opens or closes the 3D scene's own settings panel (?debug's third button).
-            scene3dPanel: function (open) { return toggleScene3dPanel(open); },
-            // One setting of the 3D scene by its id, as its panel names them ('cam.yaw',
-            // 'light.sunHeight'): its value, after setting it when one is given. The flock follows
-            // the scene's sun and camera (see lightFlockByScene, followSceneCamera).
-            scene3dSetting: function (id, value) { return scene3d.api ? scene3d.api.setting(id, value) : null; },
+            // Opens or closes the debug panel, on the tab named: debugPanel(true, 'Colors'). Whether
+            // it is open.
+            debugPanel: function (open, tab) { return toggleDebugPanel(open, tab); },
+            // One of the debug panel's settings by its id ('cam.yaw', 'light.sunHeight',
+            // 'birds.speed'): its value, after setting it when one is given; null for one that is
+            // not there. The flock follows the 3D scene's sun and camera (see lightFlockByScene,
+            // followSceneCamera).
+            scene3dSetting: function (id, value) { return panelSettings.value(id, value); },
             // Read back a sample of the per-bird pose textures. xAxisBanked must be unit length
             // and the morph weights must sit in range; all-zero means the pass is not running or
             // the mesh is reading the wrong texture, which renders without any GL error at all.
@@ -13282,7 +13753,7 @@ ${DEBUG_DISTRACT ? `
         // which the wallpaper never shows.
         function refreshDebugAbout() {
             const set = (id, text) => setText(document.getElementById(id), text);
-            set('val-about-build', `Starlings ${buildRowText()} ?debug ${new Date().toISOString().slice(0, 19)}Z`);
+            set('val-about-build', `Starlings ${buildRowText()} ${new Date().toISOString().slice(0, 19)}Z`);
             set('val-about-url', location.href);
             set('val-about-ua', navigator.userAgent);
             set('val-about-screen', `screen ${screen.width}x${screen.height} @${window.devicePixelRatio}, ` +
@@ -13581,7 +14052,6 @@ ${DEBUG_DISTRACT ? `
             if (row) row.textContent = text;
             const button = document.getElementById('debug-speedtest');
             if (button) button.textContent = done ? 'Speed test' : 'Testing';
-            if (isDebugVisible) fitDebugPanels();
         }
 
         // One frame of the test: the flight steps a frame carries at 60 frames a second, and a
@@ -13855,7 +14325,6 @@ ${DEBUG_DISTRACT ? `
             setText(pacingEl, pacingRowText());
             const buildEl = document.getElementById('val-build');
             if (buildEl && buildEl.textContent === '--') buildEl.textContent = buildRowText();
-            fitDebugPanels();   // the rows' lengths change, and with them whether it scrolls
             const sceneEl = document.getElementById('val-scene');
             if (sceneEl && sceneEl.textContent === '--') sceneEl.textContent = sceneRowText();
             const precisionEl = document.getElementById('val-precision');
@@ -14693,7 +15162,7 @@ ${DEBUG_DISTRACT ? `
 
             // 4. The backdrop. Where the scene's 3D backdrop is on, it has drawn already (see
             // beginScene3dFrame). Otherwise: render
-            // main scene (background + water) to a texture - and, under ?debug, the tuning
+            // main scene (background + water) to a texture - and, where ticked, the debug
             // panel's wireframes, which live on the same layer.
             if (!in3d) {
                 updateWireframes();
@@ -14963,7 +15432,6 @@ ${DEBUG_DISTRACT ? `
                     samples: scene3d.samples,
                     coarse: isMobile,
                     view: scene3dView(),
-                    settings: birdSettings(),   // the panel's Birds tab
                     yieldFrame: nextFrame,
                     onProgress: (done, total) => { if (mine()) scene3d.built = done / total; },
                     cancelled: () => !mine(),
@@ -15022,6 +15490,7 @@ ${DEBUG_DISTRACT ? `
                 api.setQuality(scene3d.level, { samples: scene3d.samples });
             }
             sizeScene3d();
+            api.params.onAny((id) => refreshDebugPanel(id));    // its settings are in the debug panel
             api.adopt(flockStage);          // the flock's stage is a node of the scene's tree (see flockStage)
             clearTimeout(waterRebuildTimer);
             disposeWaterReflector();
@@ -15042,7 +15511,6 @@ ${DEBUG_DISTRACT ? `
                 try { end(); } catch (e) { console.warn(e); }
             }
             scene3d.api = null;
-            scene3d.panel = null;           // its panel goes with it (the scene empties the element)
             scene3d.state = 'off';
             scene3d.sceneId = scene3d.level = null;
             if (was === 'on') {
@@ -15595,43 +16063,7 @@ ${DEBUG_DISTRACT ? `
         function refreshSceneRow() {
             const row = document.getElementById('val-scene');
             if (row && row.textContent !== '--') row.textContent = sceneRowText();
-            refreshScene3dButton();
-            refreshTunePanel();
-        }
-
-        // ?debug's third button: the 3D scene's own settings panel, as on the scene's own page
-        // (its tabs for sky, light, water, land, plants, mills, camera and quality, and before them
-        // the page's own for the birds: see BIRD_KNOBS), built by
-        // the scene into #scene3d-panel. The button shows while the 3D scene is on; one panel
-        // is open at a time. What the tier decides (the level, the picture's size, the edge
-        // smoothing) is not in it.
-        function refreshScene3dButton() {
-            const button = document.getElementById('scene3d-toggle');
-            if (!button) return;
-            const on = DEBUG_UI && scene3d.state === 'on' && typeof scene3d.api.panel === 'function';
-            button.style.display = on ? 'flex' : 'none';
-        }
-        function toggleScene3dPanel(open) {
-            if (scene3d.state !== 'on' || typeof scene3d.api.panel !== 'function') return false;
-            const root = document.getElementById('scene3d-panel');
-            if (!root) return false;
-            if (!scene3d.panel) {
-                if (open === false) return false;
-                if (!root.dataset.kept) { keepPointerIn(root); root.dataset.kept = '1'; }
-                scene3d.panel = scene3d.api.panel(root);
-                if (!scene3d.panel) return false;
-            }
-            const to = open === undefined ? !scene3d.panel.isOpen : !!open;
-            if (to) {
-                for (const id of ['debug-panel', 'tune-panel']) {
-                    const other = document.getElementById(id);
-                    if (other) other.style.display = 'none';
-                }
-                isDebugVisible = false;
-            }
-            if (to) birdShaderAhead = birdShaderCheck = true;   // see stepBirdKnobs
-            scene3d.panel.setOpen(to);
-            return to;
+            if (debugPanel) debugPanel.rebuild();   // the 3D scene's tabs come and go with it
         }
 
         // --- Live quality switch -------------------------------------------------------------
