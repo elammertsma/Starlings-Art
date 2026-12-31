@@ -9,6 +9,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.88.0] - 2026-12-31
+
+### Changed
+
+- The close-up of a tapped bird is now a second, zoomed-in camera in the main camera's own place, so it shows what is
+  really behind the bird: the 3D scene's sky, mills, land and water through a long lens, with the birds in the same
+  space. It used to be a close camera beside the bird over an enlarged, blurred piece of the finished picture, whose
+  scale and perspective did not match the birds'. Over a photo, on Low, the same lens sees that much of the photo.
+- The close-up has a depth of field: sharp at the bird, softer the farther something is in front of or behind it.
+  Birds and parts of the scene that stand between the camera and the bird are left out.
+  On Low too, where the photo has no depth: its dark shapes, which hide the birds, make way for the sky around them.
+- The white marker on a tapped bird is hidden while the bird is behind a mill, as the bird is. It showed through.
+
+### Fixed
+
+- The close-up costs far less frame rate. The page no longer waits for the graphics chip once a frame to learn where
+  the bird is, and the whole flock is drawn once more for it instead of three times.
+
 ## [0.87.0] - 2026-12-31
 
 ### Added
