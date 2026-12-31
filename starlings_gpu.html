@@ -1601,14 +1601,11 @@
         //   qualIcon     : filename of a drop-in icon in assets/images/ (SVG or PNG). It is copied
         //                  next to the served HTML under images/ on web, Android, and iOS — just add
         //                  a file there and reference its name here; no other code changes needed.
-        //   renderScale  : offscreen render-target scale for the BIRD passes (MSAA + blur buffers).
-        //   bgBlur       : how soft the background photo and the water look. 0 = sharp (their
-        //                  buffer matches the canvas pixel for pixel); higher = softer. This
-        //                  used to ride on renderScale, so the background was blurred by
-        //                  exactly the bird dial and could never be sharper than the birds -
-        //                  see the BG_BLUR block for the mechanism and how to tune it.
+        //   bgBlur       : how soft the picture is, birds and backdrop alike. 0 = sharp (the
+        //                  picture is drawn at the canvas's own size); higher = softer. The birds
+        //                  had a dial of their own (renderScale) until 0.92 - see the BG_BLUR block.
         //   dprCap       : device-pixel-ratio cap for those buffers (fragments per pass).
-        //   aaSamples    : hardware MSAA samples for the bird render (1 ≈ off, cheapest/shimmery).
+        //   aaSamples    : hardware MSAA samples, for the birds and a 3D scene alike (1 ≈ off, cheapest/shimmery).
         //   maxChecks : flocking neighbor sampling — the dominant GPGPU compute cost. This is a
         //               PRECISION dial: how accurately a bird resolves its nearest neighbors.
         //               High 40 and Ultra 50, down from 60 and 80 once the random probes went
@@ -1645,13 +1642,13 @@
         //   scene3d      : the level a scene's 3D backdrop is drawn at on this tier, where the
         //                  scene has one (SCENES scene3d; see "The 3D backdrop"): the 3D scene's
         //                  own 'low', 'medium' or 'high', or null for the scene's photo. With a
-        //                  3D backdrop, aaSamples and bgBlur are the scene's too, and the canvas's
+        //                  3D backdrop, the canvas's
         //                  pixel ratio is the 3D level's own in place of dprCap (tierPixelRatio).
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', renderScale: 0.8,  bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 10,  prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1, scene3d: null },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', renderScale: 0.85, bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 30,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1, scene3d: 'low' },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', renderScale: 0.9,  bgBlur: 0.05, dprCap: 1.5, aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1, scene3d: 'medium' },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', renderScale: 1.0,  bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 50,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 1, blurShutter: 1.0, scene3d: 'high' },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 10,  prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1, scene3d: null },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 30,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1, scene3d: 'low' },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', bgBlur: 0.05, dprCap: 1.5, aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1, scene3d: 'medium' },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 50,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 1, blurShutter: 1.0, scene3d: 'high' },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1841,7 +1838,6 @@
         // frame rate is among them: its host restarts it with a new ?quality= to change its tier,
         // but the device probe steps the tier down live there too.
         function refreshTierSettings() {
-            RENDER_SCALE = Q.renderScale;
             ANTI_ALIASING_SAMPLES = Q.aaSamples;
             EFFECTIVE_DPR = tierPixelRatio();    // dprCap, or the 3D backdrop's own (see "The 3D backdrop")
             MOTION_TRAIL_FRAMES = Q.trailFrames;
@@ -2002,6 +1998,7 @@
             lastFrameAt: 0,     // when its last frame was drawn
             base: null,         // its picture as scene light, of the frame being drawn (the scene's own texture)
             merge: null,        // the scene's light with the flock drawn in it (half floats)
+            flow: null,         // how far each bird came since the frame before, coarse, over the picture (see drawFlockFlow)
             outW: 0, outH: 0,   // the finished picture's size as last asked for: the canvas's
             mirror: null,       // the flock as the water sees it (see drawFlockMirror)
             sky: null,          // the scene's picture, small, for the birds' plumage to reflect (see drawFlockSky)
@@ -2022,7 +2019,9 @@
         // passes draw their part of the tree as the root they hand to renderer.render(), and
         // three asks only that root and what is below it whether it is visible. The birds
         // need their own pass either way: the scene builds its picture from several smaller
-        // frames, and a moving bird drawn in those would smear.
+        // frames, following what moved by the scene's own geometry, and a bird is too small and
+        // too quick for that. They are drawn at the picture's size and gathered by their own
+        // motion (gatherFlock).
         // What follows from it, for anything written here:
         //   - a shader takes a point of the flock's space to the view with modelViewMatrix,
         //     never with viewMatrix (which is the camera against the scene's world);
@@ -2459,26 +2458,26 @@
 
     
         // --- Quality --- //
-        // Combining lower render scale with antialiasing produces a nice result.
-        // This causes the birds to match the softness of the background photo, without much impact on FPS.
-        // Rendering the birds at lower res blurs them to match the background while AA prevents shimmering from jagged edges.
-        // This reduces the need for an expensive blur shader on the birds themselves.
-        // Without these two settings, the birds look very sharp and out of place compared to the background.
-        // NOTE: this is the BIRD dial only. The background has its own (BG_BLUR, below) - it used
-        // to share this one, which is why it could never be sharper than the birds.
-        let RENDER_SCALE = Q.renderScale; // Per quality mode. Lower for cheap blur and higher FPS. Higher for better anti-aliasing for birds gaussian blur.
-        let ANTI_ALIASING_SAMPLES = Q.aaSamples; // Per quality mode. Samples used for hardware-level anti-aliasing for initial bird render
-        // Cap the device pixel ratio used to size the offscreen render targets (bird MSAA buffer,
-        // blur ping-pong buffers, main scene target). The visible canvas is already capped at 2x
+        // One picture, one treatment. The size it is drawn at (BG_BLUR, below), the edge smoothing,
+        // the blur over a photo, and the gathering of frames, sharpening, glare and grain of a 3D
+        // scene each work on the whole picture, birds and backdrop together. The birds used to have
+        // a size, a blur and an edge of their own, tuned to look as soft as what was behind them.
+        let ANTI_ALIASING_SAMPLES = Q.aaSamples; // Per quality mode. Samples of the hardware's edge smoothing, for the birds and a 3D scene
+        // Cap the device pixel ratio used to size the offscreen render targets (the birds'
+        // MSAA buffer, the backdrop's, the finished picture's). The visible canvas is already capped at 2x
         // (renderer.setPixelRatio below), so rendering these heavy fragment passes above 2x is work
         // the display can never show. On a 3x-DPR phone this cuts those passes' pixel count by ~45%
-        // with no visible quality loss (the birds are MSAA'd and intentionally gaussian-blurred).
+        // with no visible quality loss (the picture is MSAA'd and softened a little on purpose).
         // The blur radius scaling uses the same value so the look stays identical.
         let EFFECTIVE_DPR = Math.min(window.devicePixelRatio, Q.dprCap);
 
-        // -- Bird blur settings -- //
-        // Despite the above, a small amount of gaussian blur on the birds themselves still helps them blend in with the background, especially at higher resolutions where the render scale reduction is less effective.
-        const BIRD_BLUR = 0.15; // 0.1 - 0.2 seems to match the background image's unsharpness.
+        // -- Blur settings -- //
+        // Over a photo, a small gaussian blur of the finished picture, birds and photo alike (see
+        // softenPicture): the spacing of its taps, for a picture 1080 pixels tall. A 3D scene has none:
+        // its frames are gathered into the picture, and what that softens is sharpened again.
+        const PICTURE_BLUR = 0.15;
+        // How soft a bird's own edge is shaded (uBirdBlur in birdVS).
+        const BIRD_BLUR = 0.15;
         // Velocity smear - the shutter fraction, 0-1, or -1 for auto. See the MOTION_BLUR block
         // in birdVS. This used to be a flat 0 marked "ugly and doesn't seem to work", and the
         // reason it did not work is in the shader: the streak length was a hard-coded 0.05 of a
@@ -2603,20 +2602,17 @@
         // tier smears, so this is what asking the tier alone would give.
         const MOTION_BLUR_COMPILED = QUALITY_ORDER.some(t => motionBlurSize(QUALITY_MODES[t]) > 0) ? 1 : 0;
 
-        // -- Background blur settings -- //
-        // The background photo and the water render into their own offscreen buffer and are
-        // stretched back to the canvas in the final composite, so shrinking that buffer softens
-        // them. It is a free blur: a smaller buffer is also fewer fragments for the (expensive)
-        // water shader, so more blur costs less, not more.
-        // That buffer used to be sized by RENDER_SCALE - the BIRDS' dial - so the background was
-        // always softened by whatever the birds were softened by, and BIRD_BLUR was then tuned
-        // UPWARDS to chase a background that moved with it. The background stayed the blurrier of
-        // the two at every tier by construction. BG_BLUR splits them: set the background where you
-        // want it, then match BIRD_BLUR to that, per quality mode.
+        // -- The picture's softness -- //
+        // The picture, birds and backdrop alike, is drawn smaller than the canvas and stretched
+        // over it, which softens it. It is a free blur: a smaller picture is also fewer fragments
+        // for every pass, so more blur costs less, not more. (A 3D scene gathers its frames, and
+        // the birds', into a picture of the canvas's size: there this sizes what each frame draws
+        // of the scene.) Birds and backdrop had a size each until 0.92, and neither was ever as
+        // sharp as the other.
         let BG_BLUR = Q.bgBlur; // Per quality mode. 0 = sharp, higher = softer. Try 0 - 0.5.
-        // 0 gives the buffer the canvas's exact pixel size, so the composite samples it 1:1 and the
-        // photo comes through as sharp as it was shot. The floor keeps a very high BG_BLUR from
-        // reading as blocks rather than blur (and keeps the buffer off zero pixels).
+        // 0 gives the picture the canvas's exact pixel size, so it is sampled 1:1 and the photo
+        // comes through as sharp as it was shot. The floor keeps a very high BG_BLUR from
+        // reading as blocks rather than blur (and keeps the picture off zero pixels).
         let BG_RENDER_SCALE = Math.max(0.25, Math.min(1, 1 - BG_BLUR));
         
         // --- Performance & Sampling --- //
@@ -2807,7 +2803,7 @@
         // DEVICE_PROBE_WINDOW_FRAMES.
         // The first windows are drawn and not counted. A tier's first frames are slow on any device:
         // drivers finish building shaders at their first draw, a 3D scene paints its stored
-        // pictures over some twelve frames, and a phone's GPU clocks up from idle. So a count
+        // pictures over some thirty frames, and a phone's GPU clocks up from idle. So a count
         // settles for DEVICE_PROBE_SETTLE_FRAMES and DEVICE_PROBE_SETTLE_MS at least
         // (DEVICE_PROBE_COLD_SETTLE_MS for the first in a page's load, with the page still loading), and then
         // until the middle one of its last DEVICE_PROBE_STEADY_WINDOWS windows is within
@@ -2820,7 +2816,7 @@
         const DEVICE_PROBE_WINDOW_MS = 100;
         const DEVICE_PROBE_WINDOW_FRAMES = 8;
         const DEVICE_PROBE_WINDOWS = 7;
-        const DEVICE_PROBE_SETTLE_FRAMES = 24;
+        const DEVICE_PROBE_SETTLE_FRAMES = 40;
         const DEVICE_PROBE_SETTLE_MS = 600;
         const DEVICE_PROBE_COLD_SETTLE_MS = 1500;
         const DEVICE_PROBE_AGAIN_MS = 1500;
@@ -5264,11 +5260,10 @@
         const _lodFlockCentre = new THREE.Vector3();
 
         // Apparent wingspan in pixels of the BIRD BUFFER - not the canvas. The birds are rendered
-        // into birdRenderTarget at RENDER_SCALE x DPR and only then blurred up, so that buffer is
-        // where a triangle either resolves or does not.
+        // at the size of the picture (pictureSize): that is where a triangle either resolves or
+        // does not.
         function birdApparentWingspanPx() {
-            const h = (birdRenderTarget && birdRenderTarget.height)
-                   || (renderer && renderer.domElement ? renderer.domElement.height : 1080);
+            const h = renderer && renderer.domElement ? pictureSize().h : 1080;
             const fov = (camera ? camera.fov : CAMERA_FOV) * Math.PI / 360;
             const focalPx = h / (2 * Math.tan(fov));
             const spanWorld = 2 * BIRD_WINGSPAN_HALF * BIRD_SIZE * BIRD_SIZE_FACTOR;
@@ -5631,7 +5626,10 @@
 
         let positionUniforms, velocityUniforms;
         let birdMesh;
-        let birdRenderTarget, blurRenderTarget1, blurRenderTarget2;
+        // The birds as drawn; and two for what comes next. Over a photo: the picture (birds and
+        // backdrop), and that blurred across. In a 3D scene: the birds gathered over frames, this
+        // frame's and the one before's (see gatherFlock).
+        let birdRenderTarget, pictureTarget, blurRenderTarget;
         let blurMaterial, blurOnePassMaterial, compositeMaterial;
         let fullScreenQuad, quadScene, quadCamera;
         // Wallpaper mode disables the FPS-driven bird adjustment (the render cap would otherwise read
@@ -10157,7 +10155,7 @@ ${DEBUG_DISTRACT ? `
         `;
 
         // The same blur in one pass and four fetches, for as long as it is small. The taps above
-        // sit uBlurRadius texels apart, and uBlurRadius is BIRD_BLUR x the bird buffer's height
+        // sit uBlurRadius texels apart, and uBlurRadius is PICTURE_BLUR x the picture's height
         // over 1080 (see renderFrame): 0.12 on Low at 1080p, and 0.25 or less for any buffer up
         // to 1,800 pixels tall. Up to 0.25 the furthest tap (4 x uBlurRadius) is still within a
         // texel of the centre, so every tap is a bilinear mix of the centre texel and the one
@@ -10170,7 +10168,7 @@ ${DEBUG_DISTRACT ? `
         // second texel - so past BLUR_ONE_PASS_MAX_RADIUS the two passes run as before. And on
         // the page, same flock, same frame: under 1% of pixels differ, by 2/255 at most (the two
         // passes round to 8 bits twice, this one once).
-        // Why it matters: the two passes were 18 fetches a pixel over the whole bird buffer,
+        // Why it matters: the two passes were 18 fetches a pixel over the whole picture,
         // and on a device with no GPU the largest part of a frame that was not flight - 100 ms
         // of 514 at 1080p on Low under software GL; this pass is 23 ms.
         const BLUR_ONE_PASS_MAX_RADIUS = 0.25;
@@ -10322,7 +10320,8 @@ ${DEBUG_DISTRACT ? `
                         // touches keeps its light. What hides a bird is the scene's depth, in
                         // the birds' own shader (s3Visible).
                         // The scene's lens glare is part of that colour: its final pass makes
-                        // light * keep + glare of every pixel (uVeil3d.x, tVeil3d). Laid over a
+                        // light * keep + glare of every pixel (uVeil3d.x, tVeil3d; the glare of the
+                        // frame before, which hardly differs). Laid over a
                         // bird as well, it lifted a dark bird in front of a bright cloud until
                         // the cloud seemed to show through. So the glare stays with the scene's
                         // share of the pixel: what goes on is the light that the final pass's
@@ -10336,10 +10335,7 @@ ${DEBUG_DISTRACT ? `
                             vec3 wanted = (s3Ungrade(both, lit) / uGrade3d.x - veil) / uVeil3d.x;
                             light = mix(light, wanted, smoothstep(0.002, 0.02, blend.a));
                         }
-                        // Alpha: how much of the pixel is still the scene's own. The scene puts
-                        // back the detail its gathering of frames softened, and leaves the
-                        // flock, which was never softened, out of that.
-                        gl_FragColor = vec4(light, 1.0 - smoothstep(0.002, 0.05, blend.a));
+                        gl_FragColor = vec4(light, 1.0);
                         return;
                     } else if (uSkyMaskOn > 0.5) {
                         vec4 bgColor = texture2D(tBackground, vUv * uBackgroundRepeat + uBackgroundOffset);
@@ -11818,12 +11814,9 @@ ${DEBUG_DISTRACT ? `
             const width = container.clientWidth;
             const height = container.clientHeight;
 
-            const rtWidth = width * EFFECTIVE_DPR * RENDER_SCALE;
-            const rtHeight = height * EFFECTIVE_DPR * RENDER_SCALE;
-            // The background + water buffer is sized by BG_BLUR instead, so its softness is set
-            // independently of the birds' render scale (see the BG_BLUR block).
-            const bgWidth = Math.max(1, Math.round(width * EFFECTIVE_DPR * BG_RENDER_SCALE));
-            const bgHeight = Math.max(1, Math.round(height * EFFECTIVE_DPR * BG_RENDER_SCALE));
+            // The picture's size: every buffer over a photo has it (see the BG_BLUR block).
+            const rtWidth = Math.max(1, Math.round(width * EFFECTIVE_DPR * BG_RENDER_SCALE));
+            const rtHeight = Math.max(1, Math.round(height * EFFECTIVE_DPR * BG_RENDER_SCALE));
 
             scene = new THREE.Scene();
             flockStage.add(scene);      // see flockStage: the flock's part of the one scene graph
@@ -12143,15 +12136,15 @@ ${DEBUG_DISTRACT ? `
             birdRenderTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight, {
                 format: THREE.RGBAFormat, samples: ANTI_ALIASING_SAMPLES
             });
-            blurRenderTarget1 = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
-            blurRenderTarget2 = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
+            pictureTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight, { depthBuffer: false });
+            blurRenderTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight, { depthBuffer: false });
 
             blurMaterial = new THREE.ShaderMaterial({
                 uniforms: {
                     tDiffuse: { value: null },
                     uResolution: { value: new THREE.Vector2(rtWidth, rtHeight) },
                     uDirection: { value: new THREE.Vector2(1, 0) },
-                    uBlurRadius: { value: BIRD_BLUR * RENDER_SCALE * (height / 1080) / 1.0 } //  / window.devicePixelRatio
+                    uBlurRadius: { value: pictureBlurRadius() }
                 },
                 vertexShader: blurVS,
                 fragmentShader: blurFS,
@@ -12191,7 +12184,7 @@ ${DEBUG_DISTRACT ? `
             quadScene.add(fullScreenQuad);
             quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-            mainSceneRenderTarget = new THREE.WebGLRenderTarget(bgWidth, bgHeight);
+            mainSceneRenderTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
             birdCompositeMaterial = new THREE.ShaderMaterial(birdCompositeShader);
             // The occlusion mask samples the background photo directly. The texture
             // object already exists here (its image may still be loading);
@@ -13997,7 +13990,9 @@ ${DEBUG_DISTRACT ? `
             };
             const drawnInto = (target) => !target ? 'composite to the canvas'
                 : target === birdRenderTarget ? 'birds'
-                : (target === blurRenderTarget1 || target === blurRenderTarget2) ? 'bird blur'
+                : target === blurRenderTarget ? 'blur'
+                : (target === pictureTarget || target === scene3d.merge) ? 'birds into the picture'
+                : target === scene3d.flow ? 'birds, how they move'
                 : target === mainSceneRenderTarget ? 'background and water'
                 : (target === sunDepthRenderTarget || target === sunDensityRenderTarget) ? 'swarm shadows'
                 : target === distractLocTarget ? 'distraction state'
@@ -14129,8 +14124,8 @@ ${DEBUG_DISTRACT ? `
         // What speedOff leaves out of a frame (renderFrame and beginScene3dFrame read it; all
         // false outside a test): the flight steps, the sort's passes, the wing pose pass, the
         // swarm's two shadow maps (or their rest on every second frame, shadowsEachFrame), the
-        // birds' own drawing, their motion trail, their blur, and their layer in the 3D
-        // scene's water.
+        // birds' own drawing, their motion trail, the picture's blur, and the birds' layer in the
+        // 3D scene's water.
         const speedOff = { flight: false, sort: false, pose: false, shadowMaps: false, shadowsEachFrame: false,
                            birdDraw: false, trail: false, blur: false, mirror: false };
         const SPEED_TEST_WINDOW_FRAMES = 8;     // frames a window: a multiple of every "every Nth frame" in a frame (2 and 4)
@@ -14139,7 +14134,7 @@ ${DEBUG_DISTRACT ? `
         const SPEED_TEST_TIMED_MS = 1000;       // ... over at least this long; its number is the middle window's
         const SPEED_TEST_MAX_WINDOWS = 40;      // ... and this many at most
         const SPEED_TEST_WARM_FRAMES = 6;       // frames drawn untimed after a change
-        const SPEED_TEST_WARM_FRAMES_3D = 24;   // ... with the 3D scene, which paints its still parts anew over twelve (core/still.js)
+        const SPEED_TEST_WARM_FRAMES_3D = 40;   // ... with the 3D scene, which paints its still parts anew over thirty (core/still.js)
         const SPEED_TEST_SETTLE_MIN_MS = 20000; // flat out for this long before anything is timed (see above) ...
         const SPEED_TEST_SETTLE_MAX_MS = 60000; // ... and until the whole frame holds still, for this long at most
         const SPEED_TEST_SETTLE_SPAN_MS = 5000; // still: the last span of this length ...
@@ -14179,7 +14174,7 @@ ${DEBUG_DISTRACT ? `
             B(`birds as the simplest shape (${BIRD_LOD_MESHES[0].name})`, lod(1));
             B(`birds as the fullest shape (${BIRD_LOD_MESHES[BIRD_LOD_MESHES.length - 1].name})`, lod(BIRD_LOD_MESHES.length));
             B('without motion trail', () => birdTrailMesh ? flags('trail')() : null);
-            B('without bird blur', flags('blur'));
+            B('without blur', () => in3d ? null : flags('blur')());
             B('flock shadows drawn every frame', () => SWARM_SHADOWS && SHADOW_REFRESH_FRAMES > 1 ? flags('shadowsEachFrame')() : null);
             B('flock shadows held', () => SWARM_SHADOWS ? flags('shadowMaps')() : null);
             B('without the birds in the water', () => in3d ? flags('mirror')() : null);
@@ -14252,6 +14247,7 @@ ${DEBUG_DISTRACT ? `
                 if (speedOff.flight) continue;
                 updatePruneBound();
                 gpuCompute.compute();
+                flockTime.flown += SIM_STEP_MS / (1000 / 60);
             }
             sortWorkPending = true;
             renderFrame(performance.now(), PHYSICS_STEP, target);
@@ -14929,6 +14925,7 @@ ${DEBUG_DISTRACT ? `
                         if (smoothActiveBoids > 0 && now >= birdFadeInAfter && !speedPaused) {
                             updatePruneBound();
                             gpuCompute.compute();
+                            flockTime.flown += SIM_STEP_MS / (1000 / 60);
                             didCompute = true;
                             pacingStepsSinceDraw++;
                         }
@@ -15115,6 +15112,48 @@ ${DEBUG_DISTRACT ? `
             }
         }
 
+        // The targets the birds go through are as large as the picture, which grows and shrinks with
+        // the 3D scene coming and going as well as with the window: asked in every frame.
+        function sizeFlockTargets() {
+            const { w, h } = pictureSize();
+            if (!birdRenderTarget || (birdRenderTarget.width === w && birdRenderTarget.height === h)) return;
+            for (const target of [birdRenderTarget, pictureTarget, blurRenderTarget]) target.setSize(w, h);
+            material.uniforms.uScreenResolution.value.set(w, h);
+            flockFramesGathered = 0;
+        }
+        // The size of the picture the birds are part of, in pixels: over a photo what every buffer
+        // has, softness included, and in a 3D scene the canvas's, to which its frames are gathered.
+        function pictureSize() {
+            const cv = renderer.domElement;
+            return scene3d.state === 'on' || !mainSceneRenderTarget ? { w: cv.width, h: cv.height }
+                                                                    : { w: mainSceneRenderTarget.width, h: mainSceneRenderTarget.height };
+        }
+        // The blur's tap spacing, in texels of the picture: PICTURE_BLUR for one 1080 pixels tall,
+        // scaled with its height (the softness, the window, and the DPR in use, which size it).
+        function pictureBlurRadius() {
+            return PICTURE_BLUR * BG_RENDER_SCALE * (window.innerHeight / 1080) * EFFECTIVE_DPR;
+        }
+        // Over a photo: blurs the finished picture, birds and backdrop alike, on its way to `target`.
+        function softenPicture(target) {
+            const u = blurMaterial.uniforms, radius = pictureBlurRadius();
+            // (The speed test's frame without the blur: the same pass, reading the middle alone.)
+            const onePass = speedOff.blur || radius <= BLUR_ONE_PASS_MAX_RADIUS;
+            u.uBlurRadius.value = speedOff.blur ? 0 : radius;
+            u.tDiffuse.value = pictureTarget.texture;
+            if (!onePass) {
+                // Across, and then down.
+                fullScreenQuad.material = blurMaterial;
+                u.uDirection.value.set(1, 0);
+                renderer.setRenderTarget(blurRenderTarget);
+                renderer.render(quadScene, quadCamera);
+                u.tDiffuse.value = blurRenderTarget.texture;
+                u.uDirection.value.set(0, 1);
+            }
+            fullScreenQuad.material = onePass ? blurOnePassMaterial : blurMaterial;     // (see blurOnePassFS)
+            renderer.setRenderTarget(target);
+            renderer.render(quadScene, quadCamera);
+        }
+
         // One rendered frame: the sort maintenance, the pose pass, the shadow, bird, blur and
         // background passes, and the composite. animate() calls it with finalTarget = null, which
         // is the screen; the device probe (see DEVICE_PROBE) calls it with a scratch target, so it
@@ -15124,6 +15163,9 @@ ${DEBUG_DISTRACT ? `
         // passes it; 0 draws the flock as its last step left it.
         function renderFrame(now, frameDelta, finalTarget, ahead = 0) {
             renderFrameCounter++;
+            sizeFlockTargets();
+            flockTime.before = flockTime.drawn;
+            flockTime.drawn = flockTime.flown + ahead;
 
             // Keep the arrays roughly Morton-sorted - once per rendered frame; it permutes
             // both textures together so it is safe to run between compute() calls.
@@ -15303,6 +15345,10 @@ ${DEBUG_DISTRACT ? `
             // 1. Render birds to birdRenderTarget
             const oldBackground = scene.background;
             scene.background = null;
+            // In a 3D scene the flock is drawn a part of a pixel aside, another one in each frame, and
+            // its frames are gathered, as the scene's are (see gatherFlock).
+            const lens = camera.projectionMatrix.elements, lensX = lens[8], lensY = lens[9];
+            if (in3d) shiftFlock(lens);
             renderer.setRenderTarget(birdRenderTarget);
             renderer.setClearColor(0x000000, 0);
             renderer.clear();
@@ -15317,39 +15363,10 @@ ${DEBUG_DISTRACT ? `
             renderer.render(scene, camera);
             if (birdsOut) birdMesh.visible = true;
             scene.background = oldBackground;
+            lens[8] = lensX;
+            lens[9] = lensY;
 
-            // The blur's tap spacing, in texels of the bird buffer: BIRD_BLUR for a buffer 1080
-            // pixels tall, scaled with its height (the render scale, the window, and the DPR in
-            // use, which is what sizes it). Set here, for the frame about to be drawn, because it
-            // also picks the blur's form below. The physics step used to set it, and the device
-            // probe's frames run their steps without that: they drew with the radius the page
-            // loaded with, and would now have timed the form that picked.
-            blurMaterial.uniforms.uBlurRadius.value =
-                BIRD_BLUR * RENDER_SCALE * (window.innerHeight / 1080) * EFFECTIVE_DPR;
-            if (speedOff.blur) {
-                // The speed test's frame without the blur: the composite reads the birds as drawn.
-            } else if (blurMaterial.uniforms.uBlurRadius.value <= BLUR_ONE_PASS_MAX_RADIUS) {
-                // 2-3. The blur, across and down in one pass (see blurOnePassFS)
-                fullScreenQuad.material = blurOnePassMaterial;
-                blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;
-                renderer.setRenderTarget(blurRenderTarget2);
-                renderer.render(quadScene, quadCamera);
-            } else {
-                // 2. Apply Horizontal Blur
-                fullScreenQuad.material = blurMaterial;
-                blurMaterial.uniforms.tDiffuse.value = birdRenderTarget.texture;
-                blurMaterial.uniforms.uDirection.value.set(1, 0);
-                renderer.setRenderTarget(blurRenderTarget1);
-                renderer.render(quadScene, quadCamera);
-
-                // 3. Apply Vertical Blur
-                blurMaterial.uniforms.tDiffuse.value = blurRenderTarget1.texture;
-                blurMaterial.uniforms.uDirection.value.set(0, 1);
-                renderer.setRenderTarget(blurRenderTarget2);
-                renderer.render(quadScene, quadCamera);
-            }
-
-            // 4. The backdrop. Where the scene's 3D backdrop is on, it has drawn already (see
+            // 2. The backdrop. Where the scene's 3D backdrop is on, it has drawn already (see
             // beginScene3dFrame). Otherwise: render
             // main scene (background + water) to a texture - and, where ticked, the debug
             // panel's wireframes, which live on the same layer.
@@ -15362,7 +15379,7 @@ ${DEBUG_DISTRACT ? `
                 renderer.render(scene, camera);
             }
 
-            // 5. Composite background and blurred birds to the screen
+            // 3. The birds go into the picture: over the photo, or into the 3D scene's light.
             if (BIRD_SHADOWS) {
                 const sunPos = projectFlock(_scratchSunProjected.copy(sunPosition), camera);
                 // Shadow moves away from sun. Offset is in UV space (0 to 1)
@@ -15370,18 +15387,21 @@ ${DEBUG_DISTRACT ? `
                 const shadowOffset = _scratchShadowOffset.set(sunPos.x * 0.0015, sunPos.y * 0.0015); // (sunPos.x * 0.015, sunPos.y * 0.015)
                 birdCompositeMaterial.uniforms.uShadowOffset.value.copy(shadowOffset);
             }
-
-            renderer.setRenderTarget(finalTarget); // the screen, or the device probe's scratch target
-            renderer.autoClear = true;      // We can clear the screen because the shader draws everything
-
-            fullScreenQuad.material = birdCompositeMaterial;
+            renderer.autoClear = true;      // We can clear what is drawn into, because the shaders draw everything
             birdCompositeMaterial.uniforms.tDiffuse.value = mainSceneRenderTarget.texture;
-            birdCompositeMaterial.uniforms.tBirds.value = speedOff.blur ? birdRenderTarget.texture : blurRenderTarget2.texture;
+            birdCompositeMaterial.uniforms.tBirds.value = in3d ? gatherFlock() : birdRenderTarget.texture;
+            fullScreenQuad.material = birdCompositeMaterial;
 
-            // The 3D backdrop: the flock goes into the scene's light, the scene finishes the
-            // picture, and that is what reaches the screen (see finishScene3dFrame).
-            if (!(in3d && finishScene3dFrame(finalTarget))) renderer.render(quadScene, quadCamera);
-            else drawWireframesOver(finalTarget);
+            // 4. The whole picture is finished and goes to finalTarget: the screen, or the device
+            // probe's scratch target. By the 3D scene, whose gathering of frames, sharpening,
+            // glare, tone curve and grain run over the birds as well (see finishScene3dFrame), or
+            // for a photo by the one blur (softenPicture).
+            if (in3d && finishScene3dFrame(finalTarget)) drawWireframesOver(finalTarget);
+            else {
+                renderer.setRenderTarget(pictureTarget);
+                renderer.render(quadScene, quadCamera);
+                softenPicture(finalTarget);
+            }
             lastFrameOnScreen = finalTarget === null;   // what a crossfade can capture (captureQualityFade)
             if (finalTarget === null && pictureHeld) drawQualityFade();     // under the held picture (see holdPicture)
         }
@@ -15420,7 +15440,8 @@ ${DEBUG_DISTRACT ? `
         // photo, with its own glow looking into the sun (uSceneGlow) standing for the glare on
         // it, scaled by the scene's glare setting: a veil laid over the birds made dark birds
         // look see-through against bright clouds.
-        // The birds' flight, shadows, blur and trail are as they were, and so are their colours.
+        // Everything else done to the picture is done to birds and scene together. The birds'
+        // flight, shadows, trail and smear are as they are over the photo, and so are their colours.
         //
         // It is part of the start. Where the tier the page opens on has a 3D level, the scene is
         // built behind the loading bar, a part a frame, once the photo is up (STARTUP_STEPS
@@ -15439,10 +15460,8 @@ ${DEBUG_DISTRACT ? `
         // hold a tier's 3D level is a device for the tier below, which is the probe's to find
         // and the quality buttons' to change. What the page and the scene both have, one decides:
         //   - edge smoothing: the tier's aaSamples, for the birds and for the scene;
-        //   - the backdrop's softness: the tier's bgBlur sizes the scene's picture as it sizes
-        //     the photo's buffer (BG_RENDER_SCALE). The flock is laid in at the canvas's own
-        //     size, as it is over the photo: the scene's final pass runs at that size, over
-        //     its picture enlarged;
+        //   - the softness: the tier's bgBlur sizes what the scene and the flock are drawn at, as
+        //     it sizes the picture over a photo (BG_RENDER_SCALE);
         //   - the picture's size: the 3D level's own rule (the scene's pictureScale) is the
         //     canvas's pixel ratio while the tier has a 3D level, in place of the tier's
         //     dprCap (tierPixelRatio), so the flock is drawn as sharp as the scene behind it.
@@ -15545,23 +15564,22 @@ ${DEBUG_DISTRACT ? `
         }
 
         // The window as the scene needs it: its size in CSS pixels, the screen's pixel ratio, and
-        // the most picture pixels to a CSS pixel: the canvas's own, times the share the tier
-        // gives its backdrop (bgBlur: a softer backdrop is a smaller picture).
+        // the most picture pixels to a CSS pixel: the canvas's own.
         function scene3dView() {
             const c = document.getElementById('webgl-container');
             if (!c || !(c.clientWidth > 0 && c.clientHeight > 0)) return null;
-            // out: the finished picture is the canvas's size, so the flock is laid in at the
-            // canvas's own sharpness while the scene's picture keeps the tier's softness.
+            // out: the finished picture is the canvas's size. soft: the tier's softness is how much
+            // smaller than that the scene and the flock are drawn, before their frames are gathered.
             const cv = renderer.domElement;
             return { width: c.clientWidth, height: c.clientHeight, dpr: window.devicePixelRatio || 1,
-                     most: EFFECTIVE_DPR * BG_RENDER_SCALE, out: { width: cv.width, height: cv.height } };
+                     most: EFFECTIVE_DPR, out: { width: cv.width, height: cv.height }, soft: BG_RENDER_SCALE };
         }
         function sizeScene3d() {
             const view = scene3d.state === 'on' ? scene3dView() : null;
             if (!view) return;
             scene3d.outW = view.out.width;
             scene3d.outH = view.out.height;
-            scene3d.api.resize(view.width, view.height, view.dpr, view.most, view.out);
+            scene3d.api.resize(view.width, view.height, view.dpr, view.most, view.out, view.soft);
         }
 
         // The scene's script, fetched once: what it defines (see SCENES scene3d).
@@ -15685,6 +15703,7 @@ ${DEBUG_DISTRACT ? `
             disposeWaterReflector();
             syncSceneUniforms();
             birdCompositeMaterial.uniforms.uScene3d.value = 1.0;
+            flockFramesGathered = 0;        // the photo's picture was in that target
             settleScene3d();
             refreshSceneRow();
         }
@@ -15714,6 +15733,7 @@ ${DEBUG_DISTRACT ? `
                 }
                 scene3d.base = null;
                 if (scene3d.merge) { scene3d.merge.dispose(); scene3d.merge = null; }
+                if (scene3d.flow) { scene3d.flow.dispose(); scene3d.flow = null; }
                 // The flock is out of the scene: its depth test off, and its place over the photo.
                 scene3dUniforms.uS3.value.x = 0;
                 scene3dUniforms.tS3Depth.value = scene3dUniforms.tS3Open.value = null;
@@ -15737,10 +15757,12 @@ ${DEBUG_DISTRACT ? `
         //   1. the scene draws itself and gathers its frames, and stops before its glare and
         //      final pass (api.world). Its picture is light now, not yet a screen colour.
         //   2. the flock is drawn as ever, but tested against the scene's depth (s3Visible)
-        //      and lit by the scene's sun, sky light and haze (lightFlockByScene).
+        //      and lit by the scene's sun, sky light and haze (lightFlockByScene). It is moved by
+        //      a part of a pixel each frame, as the scene is, and its frames are gathered by how
+        //      far each bird moved (drawFlockFlow, gatherFlock).
         //   3. the flock is laid into the scene's light (the composite, uScene3d 1), and the
-        //      scene finishes the picture: its glare, tone curve, vignette and grain run once,
-        //      over both (api.finish). That picture goes to the screen (uScene3d 2).
+        //      scene finishes the picture: its glare, sharpening, tone curve, vignette and grain
+        //      run once, over both (api.finish). That picture goes to the screen (uScene3d 2).
         // The flock's stage has a place in the scene: so many meters of the scene to a unit of
         // the flock's space (scene3dMeters), along the camera's own rays, so a bird is in front
         // of what lies farther along its ray and behind what lies nearer. The scene's camera is
@@ -15989,12 +16011,13 @@ ${DEBUG_DISTRACT ? `
         // some three degrees too high for ones 100 m off.) Nothing of the scene hides birds here:
         // what is mirrored in front of them is drawn over them by the scene.
         // Small, coarse and drawn every other frame on purpose: the water blurs and ripples it.
-        const SCENE3D_MIRROR_SCALE = 0.5;   // 0.5. Its size against the bird layer's.
+        const SCENE3D_MIRROR_SCALE = 0.45;  // 0.45. Its size against the finished picture's.
         const SCENE3D_MIRROR_EVERY = 2;     // 2. Frames from one drawing of it to the next.
         const _s3Mirrored = new THREE.Vector3(), _s3Flat = new THREE.Matrix4();
         function drawFlockMirror() {
-            const w = Math.max(1, Math.round(birdRenderTarget.width * SCENE3D_MIRROR_SCALE));
-            const h = Math.max(1, Math.round(birdRenderTarget.height * SCENE3D_MIRROR_SCALE));
+            const picture = pictureSize();
+            const w = Math.max(1, Math.round(picture.w * SCENE3D_MIRROR_SCALE));
+            const h = Math.max(1, Math.round(picture.h * SCENE3D_MIRROR_SCALE));
             let target = scene3d.mirror;
             if (target && target.samples === birdRenderTarget.samples && target.width === w && target.height === h &&
                 renderFrameCounter % SCENE3D_MIRROR_EVERY !== 0) return target.texture;
@@ -16052,7 +16075,7 @@ ${DEBUG_DISTRACT ? `
         const SCENE3D_SKY_WIDTH = 128;      // 128 / pixels across; three makes the smaller sizes of it
         let skyMaterial = null;
         function drawFlockSky(api) {
-            const w = SCENE3D_SKY_WIDTH, h = Math.max(16, Math.min(2 * w, Math.round(w * birdRenderTarget.height / birdRenderTarget.width)));
+            const w = SCENE3D_SKY_WIDTH, h = Math.max(16, Math.min(2 * w, Math.round(w * renderer.domElement.height / renderer.domElement.width)));
             if (!scene3d.sky) {
                 scene3d.sky = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, generateMipmaps: true,
                     minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
@@ -16101,7 +16124,7 @@ ${DEBUG_DISTRACT ? `
                 // reads as opaque black).
                 if (speedOff.mirror) api.setFlock(null);
                 else if (birdKnobs.mirror) api.setFlock(drawFlockMirror());
-                else api.setFlock(renderer.properties.get(blurRenderTarget2.texture).__webglTexture ? blurRenderTarget2.texture : null);
+                else api.setFlock(renderer.properties.get(birdRenderTarget.texture).__webglTexture ? birdRenderTarget.texture : null);
                 // One clock: the scene's time runs at the flock's speed setting (see
                 // scene3dClockRate), so the mills, reeds, clouds and ripples slow down and
                 // stop with the birds. A frame is never more than a tenth of a second of it.
@@ -16126,6 +16149,167 @@ ${DEBUG_DISTRACT ? `
                 return false;
             }
             return true;
+        }
+
+        // How far each bird came since the frame before, for gatherFlock(). A coarse picture (a pixel for each
+        // SCENE3D_FLOW_CELL of the finished one) with a square of its own for every bird, the
+        // nearest in front: rg: how far off it was, in pixels of the finished picture; b: 1.
+        const SCENE3D_FLOW_CELL = 4;
+        let flowScene = null, flowMaterial = null;
+        // The flock's time in 60 fps frames of sim time: as far as it has flown, and as it is drawn
+        // (ahead of its last step: see uAhead) in this frame and in the one before.
+        const flockTime = { flown: 0, drawn: 0, before: 0 };
+        function drawFlockFlow() {
+            const full = birdRenderTarget, w = Math.ceil(full.width / SCENE3D_FLOW_CELL), h = Math.ceil(full.height / SCENE3D_FLOW_CELL);
+            if (!scene3d.flow) {
+                scene3d.flow = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: false,
+                    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+            } else if (scene3d.flow.width !== w || scene3d.flow.height !== h) scene3d.flow.setSize(w, h);
+            const u = material.uniforms;
+            if (!flowScene) {
+                flowMaterial = new THREE.ShaderMaterial({
+                    uniforms: { uBefore: { value: 0 }, uFull: { value: new THREE.Vector2() } },
+                    vertexShader: `
+                        attribute vec2 reference;
+                        uniform sampler2D texturePosition;
+                        uniform sampler2D textureVelocity;
+                        uniform float uActiveBoids;
+                        uniform float uMaxBoids;
+                        uniform float uBirdSize;
+                        uniform float uAhead;
+                        uniform float uBefore;      // the flock's time since the frame before
+                        uniform vec2 uFull;
+                        varying vec2 vOff;
+                        void main() {
+                            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+                            gl_PointSize = 1.0;
+                            vOff = vec2(0.0);
+                            vec4 bird = texture2D(texturePosition, reference);
+                            if (bird.w >= uMaxBoids || bird.w >= uActiveBoids) return;
+                            vec3 speed = texture2D(textureVelocity, reference).xyz;
+                            mat4 view = projectionMatrix * modelViewMatrix;
+                            vec4 now = view * vec4(bird.xyz + speed * uAhead, 1.0);
+                            vec4 was = view * vec4(bird.xyz + speed * (uAhead - uBefore), 1.0);
+                            if (now.w <= 0.0 || was.w <= 0.0) return;
+                            vOff = (was.xy / was.w - now.xy / now.w) * 0.5 * uFull;
+                            // Its wingspan, what it smears, and a cell to spare.
+                            float span = 2.0 * ${BIRD_WINGSPAN_HALF.toFixed(2)} * uBirdSize * ${(1 + BIRD_SIZE_VARIANCE).toFixed(3)} * projectionMatrix[1][1] / now.w * 0.5 * uFull.y;
+                            gl_PointSize = min((span + length(vOff)) / ${SCENE3D_FLOW_CELL.toFixed(1)} + 1.5, 64.0);
+                            gl_Position = now;
+                        }
+                    `,
+                    fragmentShader: `
+                        varying vec2 vOff;
+                        void main() { gl_FragColor = vec4(vOff, 1.0, 1.0); }
+                    `,
+                    blending: THREE.NoBlending, toneMapped: false });
+                for (const name of ['texturePosition', 'textureVelocity', 'uActiveBoids', 'uMaxBoids', 'uBirdSize', 'uAhead']) {
+                    flowMaterial.uniforms[name] = u[name];
+                }
+                const geo = new THREE.BufferGeometry(), refs = new Float32Array(MAX_BIRDS * 2);
+                for (let i = 0; i < MAX_BIRDS; i++) {
+                    refs[i * 2] = ((i % WIDTH) + 0.5) / WIDTH;
+                    refs[i * 2 + 1] = (Math.floor(i / WIDTH) + 0.5) / WIDTH;
+                }
+                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_BIRDS * 3), 3));
+                geo.setAttribute('reference', new THREE.BufferAttribute(refs, 2));
+                const points = new THREE.Points(geo, flowMaterial);
+                points.frustumCulled = false;
+                points.layers.enableAll();
+                flowScene = new THREE.Scene();
+                flowScene.add(points);
+                flockStage.add(flowScene);
+                flowScene.updateMatrixWorld(true);
+            }
+            flowScene.children[0].geometry.setDrawRange(0, speedOff.birdDraw ? 0 : birdMesh.geometry.instanceCount);
+            flowMaterial.uniforms.uBefore.value = Math.max(0, Math.min(4, flockTime.drawn - flockTime.before));
+            flowMaterial.uniforms.uFull.value.set(full.width, full.height);
+            renderer.setRenderTarget(scene3d.flow);
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+            renderer.render(flowScene, camera);
+            renderer.setRenderTarget(null);
+            return scene3d.flow.texture;
+        }
+
+        // The flock gathered over frames, as the 3D scene is (its core/temporal.js): each frame is
+        // drawn a part of a pixel aside, and what it shows is mixed into what the frames before
+        // showed, looked up where each bird was then. So an edge is made of many samples more than
+        // one frame takes. The scene is drawn smaller than the picture and gathered up to it; the
+        // birds are drawn at the picture's own size, since most are a few pixels long, and gathered
+        // from smaller frames they came out faint and soft. What was gathered may not stray from
+        // the pixels around it in the new frame: a bird leaves nothing where it was, and its wings
+        // stay sharp as they beat. The layer is colour as the screen has it, so a small dark bird
+        // keeps its weight against a bright sky.
+        const FLOCK_FRESH = 0.35;       // 0.35. The new frame's share. Lower is smoother, and slower to follow the wings
+        const FLOCK_SHIFTS = [[0.5, 0.333], [0.25, 0.667], [0.75, 0.111], [0.125, 0.444], [0.625, 0.778], [0.375, 0.222], [0.875, 0.556], [0.0625, 0.889]]
+            .map(([x, y]) => [x - 0.5, y - 0.5]);
+        let flockGatherMaterial = null, flockFramesGathered = 0;
+        const flockShift = new THREE.Vector2();
+        function shiftFlock(lens) {
+            flockShift.fromArray(FLOCK_SHIFTS[renderFrameCounter % FLOCK_SHIFTS.length]);
+            lens[8] -= 2 * flockShift.x / birdRenderTarget.width;
+            lens[9] -= 2 * flockShift.y / birdRenderTarget.height;
+        }
+        function gatherFlock() {
+            if (!flockGatherMaterial) {
+                flockGatherMaterial = new THREE.ShaderMaterial({
+                    uniforms: { tNow: { value: null }, tPast: { value: null }, tFlow: { value: null },
+                                uShift: { value: flockShift }, uSize: { value: new THREE.Vector2() }, uFresh: { value: 1 } },
+                    vertexShader: blurVS,
+                    fragmentShader: `
+                        uniform sampler2D tNow;
+                        uniform sampler2D tPast;
+                        uniform sampler2D tFlow;
+                        uniform vec2 uShift;
+                        uniform vec2 uSize;
+                        uniform float uFresh;
+                        // A sharp (Catmull-Rom) lookup in five taps: plain ones, repeated, blur the birds away.
+                        vec4 pastAt(vec2 p) {
+                            vec2 c = floor(p - 0.5) + 0.5, f = p - c;
+                            vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+                            vec2 w3 = f * f * (-0.5 + 0.5 * f), w2 = 1.0 - w0 - w1 - w3, w12 = w1 + w2;
+                            vec2 t0 = (c - 1.0) / uSize, t3 = (c + 2.0) / uSize, t12 = (c + w2 / w12) / uSize;
+                            float a = w12.x * w0.y, b = w0.x * w12.y, d = w12.x * w12.y, e = w3.x * w12.y, g = w12.x * w3.y;
+                            return (texture2D(tPast, vec2(t12.x, t0.y)) * a + texture2D(tPast, vec2(t0.x, t12.y)) * b
+                                  + texture2D(tPast, t12) * d + texture2D(tPast, vec2(t3.x, t12.y)) * e
+                                  + texture2D(tPast, vec2(t12.x, t3.y)) * g) / (a + b + d + e + g);
+                        }
+                        void main() {
+                            ivec2 at = ivec2(gl_FragCoord.xy), top = ivec2(uSize) - 1;
+                            vec4 sum = vec4(0.0), low = vec4(1.0), high = vec4(0.0);
+                            float all = 0.0;
+                            for (int i = 0; i < 5; i++) {
+                                ivec2 o = i == 0 ? ivec2(0) : i == 1 ? ivec2(-1, 0) : i == 2 ? ivec2(1, 0) : i == 3 ? ivec2(0, -1) : ivec2(0, 1);
+                                vec4 c = texelFetch(tNow, clamp(at + o, ivec2(0), top), 0);
+                                low = min(low, c);
+                                high = max(high, c);
+                                vec2 d = vec2(o) - uShift;      // where that sample lies from this pixel's middle
+                                float w = exp(-2.29 * dot(d, d));
+                                sum += c * w;
+                                all += w;
+                            }
+                            gl_FragColor = vec4(0.0);
+                            if (high.a <= 0.0) return;          // no bird here or next to here
+                            vec2 off = texture2D(tFlow, gl_FragCoord.xy / uSize).rg;
+                            gl_FragColor = mix(clamp(pastAt(gl_FragCoord.xy + off), low, high), sum / all, uFresh);
+                        }
+                    `,
+                    depthTest: false, depthWrite: false, toneMapped: false });
+            }
+            const flow = drawFlockFlow();
+            // Two targets in turn: what was gathered so far, and with this frame.
+            [pictureTarget, blurRenderTarget] = [blurRenderTarget, pictureTarget];
+            const u = flockGatherMaterial.uniforms;
+            u.tNow.value = birdRenderTarget.texture;
+            u.tPast.value = blurRenderTarget.texture;
+            u.tFlow.value = flow;
+            u.uSize.value.set(birdRenderTarget.width, birdRenderTarget.height);
+            u.uFresh.value = flockFramesGathered++ ? FLOCK_FRESH : 1;
+            fullScreenQuad.material = flockGatherMaterial;
+            renderer.setRenderTarget(pictureTarget);
+            renderer.render(quadScene, quadCamera);
+            return pictureTarget.texture;
         }
 
         // Step 3. false: it failed, and the caller draws the photo's composite.
@@ -16690,8 +16874,8 @@ ${DEBUG_DISTRACT ? `
             if (!startup && !swap && !sceneSwitchTo && !qualitySwitch) hideLoading();
         }
 
-        // Keeps the frame on screen for the crossfade by running its composite again, into a
-        // target of our own: both of the composite's inputs still hold that frame, nothing having
+        // Keeps the frame on screen for the crossfade by running its last pass again, into a
+        // target of our own: what that pass reads still holds the frame, nothing having
         // drawn since. One full-screen pass, where copying the canvas itself would mean reading
         // its pixels back.
         // clear: nothing is kept, which over the canvas is the page's own copy of the photo under it.
@@ -16728,8 +16912,10 @@ ${DEBUG_DISTRACT ? `
                 renderer.setClearColor(0x000000, 0);
                 renderer.clear();
             } else {
-                fullScreenQuad.material = birdCompositeMaterial;
-                renderer.render(quadScene, quadCamera);
+                if (birdCompositeMaterial.uniforms.uScene3d.value > 1.5) {
+                    fullScreenQuad.material = birdCompositeMaterial;
+                    renderer.render(quadScene, quadCamera);
+                } else softenPicture(qualityFadeTarget);
             }
             renderer.setRenderTarget(prevTarget);
             qualityFadeStart = 0;
@@ -16960,6 +17146,7 @@ ${DEBUG_DISTRACT ? `
                     pt.carry -= 1;
                     updatePruneBound();
                     gpuCompute.compute();
+                    flockTime.flown += SIM_STEP_MS / (1000 / 60);
                 }
                 sortWorkPending = true;
                 // The clock runs, a frame at a time: a 3D scene whose time stands still leaves out
@@ -17869,22 +18056,11 @@ ${DEBUG_DISTRACT ? `
                 }
             }
 
-            const rtWidth = width * EFFECTIVE_DPR * RENDER_SCALE;
-            const rtHeight = height * EFFECTIVE_DPR * RENDER_SCALE;
-            if (birdRenderTarget) birdRenderTarget.setSize(rtWidth, rtHeight);
-            // Background + water keep their own BG_BLUR-derived size.
-            if (mainSceneRenderTarget) {
-                mainSceneRenderTarget.setSize(
-                    Math.max(1, Math.round(width * EFFECTIVE_DPR * BG_RENDER_SCALE)),
-                    Math.max(1, Math.round(height * EFFECTIVE_DPR * BG_RENDER_SCALE))
-                );
-            }
-            if (blurRenderTarget1) blurRenderTarget1.setSize(rtWidth, rtHeight);
-            if (blurRenderTarget2) blurRenderTarget2.setSize(rtWidth, rtHeight);
+            const rtWidth = Math.max(1, Math.round(width * EFFECTIVE_DPR * BG_RENDER_SCALE));
+            const rtHeight = Math.max(1, Math.round(height * EFFECTIVE_DPR * BG_RENDER_SCALE));
+            if (mainSceneRenderTarget) mainSceneRenderTarget.setSize(rtWidth, rtHeight);
             if (blurMaterial) blurMaterial.uniforms.uResolution.value.set(rtWidth, rtHeight);
-            if (birdMesh && birdMesh.material.uniforms.uScreenResolution) {
-                birdMesh.material.uniforms.uScreenResolution.value.set(rtWidth, rtHeight);
-            }
+            sizeFlockTargets();
 
             // (The zoom panel's render target re-sizes itself from its DOM rect on the next frame.)
 

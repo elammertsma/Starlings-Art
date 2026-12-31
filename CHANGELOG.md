@@ -9,6 +9,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-31
+
+### Changed
+
+- Every effect on the picture now works on birds and scene together. In the 3D scenes the birds are supersampled as
+  the scene is, gathered over several frames, each followed by its own motion so that fast ones do not smear. The
+  glare, the sharpening and the color grade then run once over the finished picture. Over a photo, the small blur the
+  birds had is now over the whole picture.
+- One setting per quality level sizes birds and backdrop alike (`bgBlur`), and one sets their edge smoothing
+  (`aaSamples`). The birds' own size setting (`renderScale`) is gone.
+
+### Fixed
+
+- In the 3D Kinderdijk scene, the mills' bodies and struts, the bench, far trees, bushes and reeds had jagged edges on
+  every quality, Ultra included. What never moves is painted once and reused, and that picture had no edge smoothing;
+  each of its pixels is now the mean of eight. Leaves and stalks were cut off hard at half cover, and now fade out. The
+  sharpening goes easier on strong contrasts, where it turned smooth outlines back into stairs.
+- After switching quality with a 3D scene on, the scene kept the edge smoothing of the quality it was opened on.
+- Turning off "Draw small, gather frames" in the debug panel no longer ends the 3D scene.
+
 ## [0.91.0] - 2026-12-31
 
 ### Changed
@@ -1259,7 +1279,9 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.92.0]: https://github.com/elammertsma/Starlings-Art/pull/151
 [0.91.0]: https://github.com/elammertsma/Starlings-Art/pull/147
+[0.88.0]: https://github.com/elammertsma/Starlings-Art/pull/150
 [0.87.0]: https://github.com/elammertsma/Starlings-Art/pull/149
 [0.86.0]: https://github.com/elammertsma/Starlings-Art/pull/148
 [0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145

@@ -6,6 +6,7 @@
 // to the viewer (vegetation/lod.js makes the pictures from the plant models and says where they stand):
 // the picture gives the color, the coverage, the openness to the sky and the thinness of what it shows,
 // and the wind, the tones and the light are worked out as for the plants themselves.
+import { DITHER } from '../../core/shared.js';
 
 // How much of a part is there at a place across and along it (see aSoft in geometry.js). v: the name of
 // the vec4 that holds across, along, the soft share of the half width (negative: frayed), and the cut-off.
@@ -231,6 +232,7 @@ float kdClumpNoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(kdClumpHash(i), kdClumpHash(i + vec2(1.0, 0.0)), f.x), mix(kdClumpHash(i + vec2(0.0, 1.0)), kdClumpHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }`);
+    fs = swap(fs, '#include <logdepthbuf_pars_fragment>', '#include <logdepthbuf_pars_fragment>\n' + DITHER); // after the shared uniforms
     fs = swap(fs, '#include <normal_fragment_begin>', /* glsl */ `
   // Soft edges: the part fades out toward its two sides and, where it has one, toward its tip. A plume's
   // edge is also cut into barbs, which merge into an even fuzz once they are smaller than a pixel.
@@ -248,8 +250,8 @@ ${coverGlsl('vSoft')}
   float kdCut = vSoft.w;
 #endif
   // While frames are gathered the alpha channel holds motion (below), so the card cannot fade the edge by it:
-  // about half covered counts as covered, and the gathering makes the edge soft.
-  if (uGather > 0.5) kdCut = max(kdCut, 0.42);
+  // a pixel is drawn in as many of the frames as it is covered, and the gathering makes the edge soft.
+  if (uGather > 0.5) kdCut = max(kdCut, kdDither());
   if (kdCover < kdCut) discard;
   diffuseColor.a = kdCover;
 #ifdef KD_SPRITE
