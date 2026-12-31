@@ -22,6 +22,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ### Fixed
 
+- In the 3D Kinderdijk scene, the mills' bodies and struts, the bench, far trees, bushes and reeds had jagged edges on
+  every quality, Ultra included. What never moves is painted once and reused, and that picture had no edge smoothing;
+  each of its pixels is now the mean of eight. Leaves and stalks were cut off hard at half cover, and now fade out. The
+  sharpening goes easier on strong contrasts, where it turned smooth outlines back into stairs.
 - After switching quality with a 3D scene on, the scene kept the edge smoothing of the quality it was opened on.
 - Turning off "Draw small, gather frames" in the 3D scene's settings no longer ends the 3D scene.
 

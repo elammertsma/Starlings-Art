@@ -790,7 +790,7 @@ export async function create(host) {
     // A list of { name, apply }; apply() makes the change and returns the function that undoes it,
     // or null where the change is nothing at this level (it is then not worth timing). The host
     // draws and times the frames, and lets some pass first: what is stored of the picture is made
-    // anew after a change (the still parts take some twelve frames).
+    // anew after a change (the still parts take some thirty frames).
     // Leaving the plants out uncovers ground that then has to be shaded, so that line can cost more
     // than it seems to save.
     speedSteps() {

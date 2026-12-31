@@ -91,7 +91,13 @@ void main() {
     vec3 most = max(c, max(max(n.rgb, s.rgb), max(e.rgb, w.rgb)));
     // The floor is black, or lower where a host's drawing holds light below zero (see veil() below).
     vec3 least = min(vec3(0.0), min(c, min(min(n.rgb, s.rgb), min(e.rgb, w.rgb))));
-    c = clamp(c + uSharp * (c - 0.25 * (n.rgb + s.rgb + e.rgb + w.rgb)), least, most * 1.05);
+    // Less of it the stronger the contrast: a dark outline against the sky needs its in-between tones, and
+    // sharpened as much as a faint texture it turns back into stairs.
+    const vec3 toL = vec3(0.2126, 0.7152, 0.0722);
+    float up = max(dot(c, toL), max(max(dot(n.rgb, toL), dot(s.rgb, toL)), max(dot(e.rgb, toL), dot(w.rgb, toL))));
+    float dn = max(min(dot(c, toL), min(min(dot(n.rgb, toL), dot(s.rgb, toL)), min(dot(e.rgb, toL), dot(w.rgb, toL)))), 0.0);
+    float amount = uSharp * (1.0 - 0.85 * smoothstep(0.3, 0.8, (up - dn) / max(up, 1e-4)));
+    c = clamp(c + amount * (c - 0.25 * (n.rgb + s.rgb + e.rgb + w.rgb)), least, most * 1.05);
   } else if (uSoft > 0.01) {
     // A real lens and sensor never resolve single pixels: a small blur in scene light, so bright sky
     // eats a little into thin dark shapes.
@@ -297,7 +303,7 @@ export function createPost(renderer, params, more = {}) {
     if (temporal) {
       [sceneRT, otherRT] = [otherRT, sceneRT];
       temporal.shift(camera, small.w, small.h);
-      opts.gathering.value = 1;
+      opts.gathering.value = 1 + temporal.dither;
     }
     renderer.setRenderTarget(sceneRT);
     renderer.clear();

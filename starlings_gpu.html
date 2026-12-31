@@ -2572,7 +2572,7 @@
         // DEVICE_PROBE_WINDOW_FRAMES.
         // The first windows are drawn and not counted. A tier's first frames are slow on any device:
         // drivers finish building shaders at their first draw, a 3D scene paints its stored
-        // pictures over some twelve frames, and a phone's GPU clocks up from idle. So a count
+        // pictures over some thirty frames, and a phone's GPU clocks up from idle. So a count
         // settles for DEVICE_PROBE_SETTLE_FRAMES and DEVICE_PROBE_SETTLE_MS at least
         // (DEVICE_PROBE_COLD_SETTLE_MS for the first in a page's load, with the page still loading), and then
         // until the middle one of its last DEVICE_PROBE_STEADY_WINDOWS windows is within
@@ -2585,7 +2585,7 @@
         const DEVICE_PROBE_WINDOW_MS = 100;
         const DEVICE_PROBE_WINDOW_FRAMES = 8;
         const DEVICE_PROBE_WINDOWS = 7;
-        const DEVICE_PROBE_SETTLE_FRAMES = 24;
+        const DEVICE_PROBE_SETTLE_FRAMES = 40;
         const DEVICE_PROBE_SETTLE_MS = 600;
         const DEVICE_PROBE_COLD_SETTLE_MS = 1500;
         const DEVICE_PROBE_AGAIN_MS = 1500;
@@ -13726,7 +13726,7 @@ ${DEBUG_DISTRACT ? `
         const SPEED_TEST_TIMED_MS = 1000;       // ... over at least this long; its number is the middle window's
         const SPEED_TEST_MAX_WINDOWS = 40;      // ... and this many at most
         const SPEED_TEST_WARM_FRAMES = 6;       // frames drawn untimed after a change
-        const SPEED_TEST_WARM_FRAMES_3D = 24;   // ... with the 3D scene, which paints its still parts anew over twelve (core/still.js)
+        const SPEED_TEST_WARM_FRAMES_3D = 40;   // ... with the 3D scene, which paints its still parts anew over thirty (core/still.js)
         const SPEED_TEST_SETTLE_MIN_MS = 20000; // flat out for this long before anything is timed (see above) ...
         const SPEED_TEST_SETTLE_MAX_MS = 60000; // ... and until the whole frame holds still, for this long at most
         const SPEED_TEST_SETTLE_SPAN_MS = 5000; // still: the last span of this length ...

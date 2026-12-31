@@ -588,7 +588,7 @@ Frames are drawn in windows of up to eight, one straight after the other, and th
 GPU has finished the last (a one-pixel readback), as the speed test does: milliseconds a frame, with
 nothing waiting for the screen and the CPU and the GPU overlapping as they do in the loop. A tier's first
 frames are slow on any device (shaders finished at their first draw, a 3D scene painting its stored
-pictures, a phone's GPU clocking up), so a count first settles, uncounted: for 24 frames and 0.6 s at least
+pictures, a phone's GPU clocking up), so a count first settles, uncounted: for 40 frames and 0.6 s at least
 (1.5 s for the first count of a page's load, with the page still loading), and then until its last four
 windows agree with the four before them within 8%, or 5 s are up. Then seven windows are timed and the middle
 one counts. A count over the budget settles once more and is timed again, and the lower of the two stands. Up
