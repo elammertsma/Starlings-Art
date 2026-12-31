@@ -9,6 +9,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-31
+
+### Added
+
+- Two sliders in the debug panel: "Gentle turns" on the Birds tab (how much of a small change of course a bird
+  flies) and "Bushes: bending with height" on Kinderdijk's Foliage tab.
+- Two measuring tools in `tools/flock-metrics`: `turns.mjs` (how tightly the birds turn, how often they fly
+  straight) and `reaction.mjs` (how soon birds answer a neighbor that breaks away, and how fast that spreads).
+
+### Changed
+
+- The birds fly wider curves with a sharp turn now and then, instead of turning all the time. Gentle turns are half
+  as fast, and the steering power behind hard ones is a quarter higher. The typical turn went from a radius of 8 m
+  to 15 m, the sharpest tenth stays at about 5 m, and birds fly nearly straight 27% of the time instead of 9%.
+- Birds react sooner to a neighbor that breaks away: the seven nearest are turning after 0.076 seconds, as measured
+  on real starlings, instead of about 0.17.
+- Kinderdijk's bushes bend with their height: the top of a 5 m bush moves 25 cm in the wind instead of 8, and one
+  half as tall a quarter of that.
+- Kinderdijk has more, fuller bushes: 1.5 times the full amount on every level that shows the 3D scene (it was 0.2
+  on Medium, 0.6 on High and 1 on Ultra). The slider now goes to 3 instead of 1.6.
+
 ## [0.84.0] - 2026-12-30
 
 ### Changed
@@ -1192,6 +1213,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.90.0]: https://github.com/elammertsma/Starlings-Art/pull/152
 [0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145
 [0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143
 [0.82.2]: https://github.com/elammertsma/Starlings-Art/pull/144

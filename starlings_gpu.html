@@ -2807,7 +2807,19 @@
         const SPEED_MULT = 1.0; // 1.0
         let MIN_SPEED = 1.2; // 0.7
         let MAX_SPEED = 1.5; // 1.4
-        const MAX_FORCE = 0.05; // 0.05
+        // Steering power: caps every steering force, and with them the hardest turn a bird can fly.
+        const MAX_FORCE = 0.0625; // 0.05 until 0.90.0; a quarter more is a quarter tighter hard turns
+        // Gentle turns are flown at this share of what was asked, hard ones in full. A real flock
+        // flies wide, slow curves with a sharp turn now and then; asked for in full, every small wish
+        // became a turn and the birds never flew straight. The share of MAX_FORCE a bird asks for
+        // sideways decides which a turn is: under GENTLE_TURN_BELOW gentle, over HARD_TURN_ABOVE hard.
+        // 1 = all in full, as until 0.90.0. Measured over a second on 2,397 birds, six seeds
+        // (tools/flock-metrics/turns.mjs): the typical radius went from 8 to 15 m, the sharpest tenth
+        // from under 4.6 to under 5.4 m, near straight flight from 9% to 26% of the time. Raising
+        // HARD_TURN_ABOVE to 0.8 made the sharp ones rare as well (under 10 m).
+        const GENTLE_TURN_SHARE = 0.5;
+        const GENTLE_TURN_BELOW = 0.1;
+        const HARD_TURN_ABOVE = 0.5;
         const MAX_TURN_ANGLE_BASE = 0.07; // 0.06 / Lower = tighter turns.
         let MAX_TURN_ANGLE = 0.04; // 0.06
 
@@ -3504,7 +3516,11 @@
         // neighbor spacing, and dunlin manoeuvres at ~15 ms per bird (Potts 1984) - faster than
         // any startle response, because birds anticipate the wave. 100 ms is slow by that
         // measure but reads at murmuration scale; 40 is nearer the field value. 0 = instant.
-        const REACTION_TIME_MS = 50;        // per hop. Test 30-200.
+        // This is SIMULATED time, and only the news part of a reaction: rolling into the turn comes on
+        // top, about 45 real ms. 34 is 20 real ms per hop (0.6 m) at the shipped TIME_SCALE, so a bird
+        // about 0.8 m from one that breaks away is visibly turning after some 0.076 s, the startle time
+        // measured on real starlings (tools/flock-metrics/reaction.mjs).
+        const REACTION_TIME_MS = 34;        // per hop. Test 30-200.
         const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in the count-shaped wingspan: the typical
                                              // nearest-neighbor spacing (measured 1.4-1.6). Test 1.0-2.5.
         // Rows of initiator history the state texture keeps: the far edge of the follow radius
@@ -7334,7 +7350,9 @@ ${SOLID_GLSL}
             ['urgency', 'Neighbors', 'Neighbors needed for full strength', '', 0.5, 7, 0.1, NEIGHBOR_URGENCY_REFERENCE, 'uUrgencyRef'],
             ['falloff', 'Neighbors', 'Focus on the closest', '', 0, 6, 0.1, NEIGHBOR_FALLOFF_POWER, 'uFalloffPower'],
             ['speed', 'Flight', 'Flight speed', 'x', 0.3, 2, 0.05, SPEED_MULT, null],
-            ['turnForce', 'Flight', 'Steering power', '', 0.01, 0.2, 0.005, MAX_FORCE, 'uMaxForce'],
+            ['turnForce', 'Flight', 'Steering power', '', 0.01, 0.2, 0.0025, MAX_FORCE, 'uMaxForce'],
+            ['gentleTurns', 'Flight', 'Gentle turns', '', 0, 1, 0.05, GENTLE_TURN_SHARE, 'uGentleTurn',
+                'The share of a small change of course that a bird flies. 1 turns at every wish, lower flies straighter. Sharp turns stay as they are.'],
             ['liftLimit', 'Flight', 'Slow birds turn wider', '', 0, 1, 0.01, LIFT_LIMITED_TURNS, 'uLiftLimitedTurns'],
             ['dragUp', 'Up and down', 'Drag when climbing', '', 0, 0.1, 0.001, VERTICAL_DRAG_UP, 'uVerticalDragUp'],
             ['dragDown', 'Up and down', 'Drag when descending', '', 0, 0.1, 0.001, VERTICAL_DRAG_DOWN, 'uVerticalDragDown'],
@@ -7500,6 +7518,7 @@ ${SOLID_GLSL}
             uniform float uBankGEff;
             const float uVisionBlindCos = ${glslFloat(Math.cos(VISION_BLIND_HALF_ANGLE_DEG * Math.PI / 180))};
             ${knob('uLiftLimitedTurns', LIFT_LIMITED_TURNS)}
+            ${knob('uGentleTurn', GENTLE_TURN_SHARE)}
             ${knob('uFalloffPower', NEIGHBOR_FALLOFF_POWER)}
             const float uBoundariesOn = ${glslFloat(BOUNDARIES_ENABLED ? 1.0 : 0.0)};
             const float uUseWindow = ${glslFloat(SPATIAL_SORT_ENABLED ? 1.0 : 0.0)};
@@ -7519,7 +7538,7 @@ ${SOLID_GLSL}
             uniform float uSecretCamDist;     // camera-to-artwork distance along the view axis
             uniform vec2 uSecretCamOff;       // camera's lateral footprint in the plane frame
 
-            #define MAX_FORCE ${knobOr('uMaxForce', MAX_FORCE.toFixed(2))}
+            #define MAX_FORCE ${knobOr('uMaxForce', MAX_FORCE.toFixed(4))}
             #define MAX_CHECKS ${checks}
             #define WINDOW_HALF ${win.half}
             #define WINDOW_CHECKS ${win.half * 2}
@@ -7533,6 +7552,8 @@ ${SOLID_GLSL}
             #define WINGSPAN_HALF ${BIRD_WINGSPAN_HALF.toFixed(2)}
             #define ALIGNMENT_WEIGHT ${knobOr('uAlignWeight', ALIGNMENT_WEIGHT.toFixed(2))}
             #define MAX_BANKING ${MAX_BANKING.toFixed(2)}
+            #define GENTLE_TURN_BELOW ${GENTLE_TURN_BELOW.toFixed(3)}
+            #define HARD_TURN_ABOVE ${HARD_TURN_ABOVE.toFixed(3)}
             #define BANK_PHYS_MAX ${(BANK_PHYS_MAX_DEG * Math.PI / 180).toFixed(4)}
             #define BANK_COUPLING ${BANK_COUPLING.toFixed(3)}
             #define BANK_ROLL_IN_TIME ${BANK_ROLL_IN_TIME.toFixed(3)}
@@ -8487,6 +8508,7 @@ ${updateNearestCode}
                 }
 
                 // Fly around the scene's mills (see SOLID_*): the artwork's three zones, in meters.
+                float dodging = 0.0;   // 0..1, so that a turn away from a wall is never a gentle one
                 if (uSolids > 0.5) {
                     vec3 inScene = (uSolidSpace * vec4(pos, 1.0)).xyz;
                     float room = solidDist(inScene);
@@ -8510,6 +8532,7 @@ ${updateNearestCode}
                                    + steerToward(outDir, vel, visHeading, MAX_FORCE) * (${SOLID_HARD_WEIGHT.toFixed(2)} * hard * hard);
                         acc += dodge;
                         accBehav += dodge;
+                        dodging = max(push, hard);
                     }
                 }
 
@@ -8621,6 +8644,14 @@ ${updateNearestCode}
                 if (aliBankCount > 0.0) {
                     bankCmd = mix(bankCmd, avgAliBanking / aliBankCount, BANK_COUPLING * (1.0 - distracted));
                 }
+
+                // Gentle turns at a share of what was asked, hard ones in full (see GENTLE_TURN_SHARE).
+                // After the neighbors' roll, so that a slight roll dies out in the flock instead of
+                // being copied from bird to bird, and a hard one travels on as it is.
+                float turnAsked = uBankGEff * tan(bankCmd);
+                float turnShare = mix(uGentleTurn, 1.0, smoothstep(GENTLE_TURN_BELOW, HARD_TURN_ABOVE, abs(turnAsked) / MAX_FORCE));
+                turnShare = mix(turnShare, 1.0, dodging);
+                bankCmd = atan(turnAsked * turnShare / max(uBankGEff, 1e-6));
 
                 // Roll in fast, out slow - see BANK_ROLL_IN_TIME / BANK_ROLL_OUT_TIME. The slow
                 // half is the bird's angular momentum: with the reason gone it is still banked, so
