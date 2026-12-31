@@ -25,6 +25,7 @@ import * as CONFIG from './config.js';
 import { createShared, registerChunks, makeRng, setHaze, hazeReach } from '../../kinderdijk/src/core/shared.js';
 import { createParams } from '../../kinderdijk/src/core/params.js';
 import { createPost } from '../../kinderdijk/src/core/post.js';
+import { createCloseUp } from '../../kinderdijk/src/core/closeUp.js';
 import { ATMOSPHERE_GLSL } from '../../kinderdijk/src/shaders/atmosphere.glsl.js';
 import * as skyModule from '../../kinderdijk/src/assets/sky.js';
 import * as flatModule from './assets/flat.js';
@@ -370,6 +371,8 @@ export async function create(host) {
     return true;
   }
 
+  const closeUp = createCloseUp(ctx);
+
   // --- One frame ----------------------------------------------------------------
   const seenCamera = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   const seenProjection = new THREE.Matrix4();
@@ -514,6 +517,17 @@ export async function create(host) {
       drawn.triangles += renderer.info.render.triangles;
       give();
     },
+    // The scene once more through a long lens, from the camera's place, into a target of the host's
+    // (core/closeUp.js). After finish(). Returns what it drew: { calls, triangles }.
+    closeUp(target, view) {
+      if (disposed) return null;
+      take();
+      try {
+        return closeUp.draw(camera, target, view);
+      } finally {
+        give();
+      }
+    },
     // The gathered picture of the frame world() drew: scene light before exposure (half floats),
     // with the share of each pixel where the view is open (sky or water) in alpha.
     hdr: {
@@ -622,7 +636,7 @@ export async function create(host) {
     // finish()) and wants it to come out in given screen colors: out = srgb(saturation(contrast(
     // tone(light * exposure)))), see FINAL_FRAG in core/post.js.
     get grade() {
-      return { exposure: params.get('light.exposure'), contrast: params.get('light.contrast'), saturation: params.get('light.saturation') };
+      return { exposure: params.get('light.exposure'), contrast: params.get('light.contrast'), saturation: params.get('light.saturation'), redLimit: params.get('light.redLimit') };
     },
     // One of the settings the panel shows, by its id ('cam.yaw', 'light.sunHeight'): its value, after
     // setting it when a value is given. For a host's own debug tools and tests.

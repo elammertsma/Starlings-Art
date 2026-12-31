@@ -45,6 +45,7 @@ import * as CONFIG from './config.js';
 import { createShared, registerChunks, applyHaze, addSharedUniforms, makeRng, windStrengthAt, setHaze, hazeReach } from './core/shared.js';
 import { createParams } from './core/params.js';
 import { createPost } from './core/post.js';
+import { createCloseUp } from './core/closeUp.js';
 import { createCuller } from './core/chunks.js';
 import { createMirrorNeed } from './core/mirrorNeed.js';
 import { createStill } from './core/still.js';
@@ -474,6 +475,8 @@ export async function create(host) {
     return true;
   }
 
+  const closeUp = createCloseUp(ctx);
+
   // --- One frame ----------------------------------------------------------------
   const seenCamera = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   const seenProjection = new THREE.Matrix4();
@@ -634,6 +637,17 @@ export async function create(host) {
       drawn.calls += renderer.info.render.calls;
       drawn.triangles += renderer.info.render.triangles;
       give();
+    },
+    // The scene once more through a long lens, from the camera's place, into a target of the host's
+    // (core/closeUp.js). After finish(). Returns what it drew: { calls, triangles }.
+    closeUp(target, view) {
+      if (disposed) return null;
+      take();
+      try {
+        return closeUp.draw(camera, target, view);
+      } finally {
+        give();
+      }
     },
     // The gathered picture of the frame world() drew: scene light before exposure (half floats),
     // with the share of each pixel where the view is open (sky or water) in alpha.
