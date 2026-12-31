@@ -1920,8 +1920,8 @@
         }
 
         // A clone of the bird material that draws somewhere else than into the scene (the zoom
-        // panel, the selection's white marker): never depth tested and never in the scene's haze,
-        // whenever it was cloned.
+        // panel, the selection's white marker): not depth tested as the flock is (each sets up its
+        // own test, see inspectEnsureAssets) and not in the scene's haze, whenever it was cloned.
         function scene3dUntested(birdMaterial) {
             birdMaterial.uniforms.uS3 = { value: new THREE.Vector4(0, 1, 0.25, 12000) };
             birdMaterial.uniforms.tS3Depth = { value: null };
@@ -4186,6 +4186,7 @@
         const INSPECT_BLUR_FRAC = 0.03;     // 0.03. Test 0-0.05; 0 = all sharp.
         const INSPECT_BLUR_RANGE = 0.35;    // 0.35. Test 0.1-1: lower blurs the bird's neighbors more.
         const INSPECT_BLUR_TAPS = 16;
+        const INSPECT_SKY_REACH = 0.12;     // how far beside and above the bird, in screen widths, the photo's sky is looked for behind a mill
         const INSPECT_MIN_LOD = 3;          // the simplest mesh its other birds are drawn in (see BIRD_LOD_MESHES)
         const INSPECT_FRONT = 0.01;         // the share of the panel's depth kept for the selected bird (see birdVS)
         // Smoothing for the panel camera's PATH only. The bird itself is pinned to the panel
@@ -12702,6 +12703,7 @@ ${DEBUG_DISTRACT ? `
         const inspectPickBuf = new Float32Array(4);
         const inspectTrackBuf = new Float32Array(12);
         const inspectTrackedPos = new THREE.Vector3();
+        const _inspectSize = new THREE.Vector2();
         const inspectSmoothPos = new THREE.Vector3();
         const _inspectVec1 = new THREE.Vector3();
         const _inspectVec2 = new THREE.Vector3();
@@ -12804,6 +12806,7 @@ ${DEBUG_DISTRACT ? `
         `;
         const inspectPanelFS = `
             #define TAPS ${INSPECT_BLUR_TAPS}
+            #define SKY_TAPS 24
             varying vec2 vUv;
             uniform sampler2D tBackground;  // the photo, or the 3D scene through the panel's lens, as light
             uniform sampler2D tBgDepth;
@@ -12814,6 +12817,7 @@ ${DEBUG_DISTRACT ? `
             uniform vec2 uBgCenter;    // bird's position on the main screen, in screen UV
             uniform vec2 uBgHalfSpan;  // half of what the panel's lens sees, in screen UV
             uniform float uBgLod;      // the mip level of the photo each look reads
+            ${SKY_MASK_GLSL}
             uniform vec2 uPanelPx;     // panel size in CSS px (for the corner mask)
             uniform float uCornerPx;
             uniform vec2 uTexel;       // one pixel of the birds' picture
@@ -12833,6 +12837,23 @@ ${DEBUG_DISTRACT ? `
             float blurOf(float z, vec2 lens) {
                 float d = lens.x * lens.y / (lens.y - z * (lens.y - lens.x));
                 return clamp(abs(d - 1.0) * uBirdLens.z, 0.0, 1.0);
+            }
+            // The photo without what stands in front of the birds. It has no depth, but its dark
+            // shapes (getSkyMask) hide the birds in the main view, so here they are left out, as
+            // the 3D scene leaves out what is nearer than the bird: a soft picture of the sky
+            // around, beside and above the bird, the nearest counting most. Wide enough to find
+            // sky from the middle of the nearest mill, and to lose the thin lines of its sails.
+            vec3 photoSky(vec2 su) {
+                vec4 sum = vec4(texture2D(tBackground, su * uBgRepeat + uBgOffset, uBgLod).rgb, 1.0) * 1e-3;
+                float aspect = uBgHalfSpan.y / uBgHalfSpan.x * uPanelPx.x / uPanelPx.y;
+                for (int i = 0; i < SKY_TAPS; i++) {
+                    float r = (float(i) + 0.5) / float(SKY_TAPS), a = float(i) * 2.39996;
+                    vec2 o = vec2(cos(a), abs(sin(a)) * aspect) * r * ${INSPECT_SKY_REACH.toFixed(3)};
+                    vec3 c = textureLod(tBackground, clamp(su + o, 0.001, 0.999) * uBgRepeat + uBgOffset, 4.0).rgb;
+                    float open = getSkyMask(c);
+                    sum += vec4(c, 1.0) * open * open * (1.05 - r);
+                }
+                return sum.rgb / sum.a;
             }
             // The scene's red limit (scene3d/kinderdijk/src/core/post.js), 1 = none.
             vec3 redLimited(vec3 c) {
@@ -12868,7 +12889,7 @@ ${DEBUG_DISTRACT ? `
                         float w = i == 0 ? 1.0 : smoothstep(r - 0.15, r + 0.05, c);
                         bg += min(texture2D(tBackground, at).rgb, vec3(64.0)) * w;
                         bgSum += w;
-                    } else {
+                    } else if (uSkyMaskOn < 0.5) {
                         vec2 su = clamp(uBgCenter + (at - 0.5) * 2.0 * uBgHalfSpan, 0.001, 0.999);
                         bg += texture2D(tBackground, su * uBgRepeat + uBgOffset, uBgLod).rgb;
                         bgSum += 1.0;
@@ -12891,7 +12912,8 @@ ${DEBUG_DISTRACT ? `
                         else others += b * share * step(r, c);
                     }
                 }
-                bg /= bgSum;
+                bg /= max(bgSum, 1e-4);
+                if (uBg3d < 0.5 && uSkyMaskOn > 0.5) bg = photoSky(uBgCenter + (vUv - 0.5) * 2.0 * uBgHalfSpan);
                 if (uBg3d > 0.5) {
                     vec2 su = uBgCenter + (vUv - 0.5) * 2.0 * uBgHalfSpan;
                     bg = redLimited(s3Grade((bg * uBgGlare.x + texture2D(tBgGlare, su).rgb * uBgGlare.y) * uGrade3d.x));
@@ -12975,7 +12997,23 @@ ${DEBUG_DISTRACT ? `
                 inspectWhiteMaterial.uniforms.uEnvMap = material.uniforms.uEnvMap;     // the photo, or the 3D scene's sky
                 shareDistractUniform(inspectWhiteMaterial);
                 shareSceneUniforms(inspectWhiteMaterial);
-                scene3dUntested(inspectWhiteMaterial);     // a marker shows through everything
+                scene3dUntested(inspectWhiteMaterial);     // no haze on a marker, and tested on its own:
+                // hidden by what hides the other birds, on the screen's own pixels (see
+                // inspectRenderOverlays): the 3D scene's depth, or the photo's dark shapes.
+                Object.assign(inspectWhiteMaterial.uniforms, {
+                    uS3: scene3dUniforms.uS3, tS3Depth: scene3dUniforms.tS3Depth,
+                    tPhoto: { value: null }, uPhotoFit: { value: new THREE.Vector4(1, 1, 0, 0) },
+                    uSkyMask: sceneUniforms.uSkyMask, uSkyMaskOn: sceneUniforms.uSkyMaskOn });
+                inspectWhiteMaterial.fragmentShader = inspectWhiteMaterial.fragmentShader.replace(/void main\(\) \{ s3Main\(\);[^}]*\}/, `
+                    uniform sampler2D tPhoto;
+                    uniform vec4 uPhotoFit;   // the photo's repeat and offset
+                    ${SKY_MASK_GLSL}
+                    void main() {
+                        s3Main();
+                        if (uS3.x > 0.5) gl_FragColor.a *= s3Visible();
+                        else if (uSkyMaskOn > 0.5)
+                            gl_FragColor.a *= getSkyMask(texture2D(tPhoto, gl_FragCoord.xy * uS3Size.xy * uPhotoFit.xy + uPhotoFit.zw).rgb);
+                    }`);
                 inspectWhiteMaterial.uniforms.uSelTrack.value = inspectPickTarget.texture;   // which instance it is
                 inspectPanelMaterial = cloneMaterial(material);
                 inspectPanelMaterial.uniforms.uOccludeFade.value = 1.0;
@@ -12987,7 +13025,7 @@ ${DEBUG_DISTRACT ? `
                 // scene stands in front nothing of a bird shows.
                 const hidden = new THREE.DataTexture(new Uint8Array(4), 1, 1);
                 hidden.needsUpdate = true;
-                inspectPanelMaterial.uniforms.tS3Open.value = hidden;
+                inspectPanelMaterial.uniforms.tS3Open.value = inspectWhiteMaterial.uniforms.tS3Open.value = hidden;
                 inspectPanelMaterial.uniforms.uCullSlack.value = BIRD_CULL_SLACK;   // most of the flock is outside this view
                 // The panel pass reads the selected bird's same-frame position from the
                 // tracking target to pin it to the panel centre (the jitter fix).
@@ -13017,6 +13055,8 @@ ${DEBUG_DISTRACT ? `
                         uPanelPx: { value: new THREE.Vector2(200, 150) },
                         uCornerPx: { value: 8.0 },
                         uBgLod: { value: 0.0 },
+                        uSkyMask: sceneUniforms.uSkyMask,
+                        uSkyMaskOn: sceneUniforms.uSkyMaskOn,
                         uTexel: { value: new THREE.Vector2(0.01, 0.01) },
                         uBlur: { value: new THREE.Vector2(INSPECT_BLUR_FRAC, INSPECT_BLUR_FRAC * INSPECT_ASPECT) },
                         uBirdLens: { value: new THREE.Vector3(0.5, 10, 1 / INSPECT_BLUR_RANGE) },
@@ -13524,10 +13564,15 @@ ${DEBUG_DISTRACT ? `
             const oldBackground = scene.background;
             scene.background = null;
 
-            // 1. The selected bird, solid white, straight onto the finished frame. It cannot
-            //    ride the normal pipeline: the composite hides birds over the dark parts of
-            //    the photo (the background occlusion mask), and a selection marker has to
-            //    stay visible everywhere - windmills, reeds and all.
+            // 1. The selected bird, solid white, straight onto the finished frame, so that no blur,
+            //    haze or grade takes the white away. What stands in front of the bird hides the
+            //    marker as it hides the bird (see inspectWhiteMaterial).
+            const mark = inspectWhiteMaterial.uniforms, depth = scene3dUniforms.uS3Size.value;
+            const screen = renderer.getDrawingBufferSize(_inspectSize);
+            mark.uS3Size.value.set(1 / screen.x, 1 / screen.y, depth.z, depth.w);
+            const photo = oldBackground && oldBackground.isTexture ? oldBackground : null;
+            mark.tPhoto.value = photo;
+            if (photo) mark.uPhotoFit.value.set(photo.repeat.x, photo.repeat.y, photo.offset.x, photo.offset.y);
             renderer.autoClear = false;
             renderer.setRenderTarget(null);
             renderer.clearDepth();
