@@ -13,14 +13,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ### Added
 
-- Settings for the birds' looks on the debug panel's Colors tab, on every quality and in every scene: the colors of
-  the body, the wings and the tail, each from above and from below, the two colors and the strength of the body's
-  green and purple sheen, and how strongly each part shines and reflects.
-- "Sunlit undersides on every bird" on the same tab, off as shipped. At their usual size birds have wings of a
-  single skin, and its underside was painted like the top and never saw the sun. On, it has the paler underside's
-  color and shine, and the sun behind a wing shines through it.
+- Forty settings for the birds' looks on the debug panel's Colors tab, on every quality and in every scene. The top
+  of the body, the belly, and the tops and undersides of the wings and of the tail each have their own: color,
+  shine and how small it is, and reflection, also at the edges. Wings and tail have how much sun shines through
+  them, body and belly their green and purple sheen.
 
-Nothing looks different until one of these is changed.
+### Fixed
+
+- The undersides of the wings and tail have their own, paler color at every size, and the sun lights them and shines
+  through them. At their usual size birds have wings of a single skin, whose underside was painted like the top and
+  never saw the sun.
+
+### Changed
+
+- On High and Ultra the trail behind a bird has the colors of its parts instead of the body's alone.
 
 ## [0.86.0] - 2026-12-31
 
