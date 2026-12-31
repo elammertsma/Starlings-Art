@@ -9,6 +9,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-31
+
+### Changed
+
+- Every effect on the picture now works on birds and scene together. In the 3D scenes the birds are supersampled as
+  the scene is, gathered over several frames, each followed by its own motion so that fast ones do not smear. The
+  glare, the sharpening and the color grade then run once over the finished picture. Over a photo, the small blur the
+  birds had is now over the whole picture.
+- One setting per quality level sizes birds and backdrop alike (`bgBlur`), and one sets their edge smoothing
+  (`aaSamples`). The birds' own size setting (`renderScale`) is gone.
+
+### Fixed
+
+- After switching quality with a 3D scene on, the scene kept the edge smoothing of the quality it was opened on.
+- Turning off "Draw small, gather frames" in the 3D scene's settings no longer ends the 3D scene.
+
 ## [0.84.0] - 2026-12-30
 
 ### Changed
@@ -1192,6 +1208,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.89.0]: https://github.com/elammertsma/Starlings-Art/pull/151
 [0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145
 [0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143
 [0.82.2]: https://github.com/elammertsma/Starlings-Art/pull/144
