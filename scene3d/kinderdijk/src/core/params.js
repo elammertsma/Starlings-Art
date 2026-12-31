@@ -1,4 +1,5 @@
-// Parameter registry. Modules define their debug parameters here; the panel draws them.
+// Parameter registry. Modules define their debug parameters here; the host page's debug panel draws
+// them (createDebugPanel in starlings_gpu.html), a tab for each of TABS that has any, by its name.
 //
 // define({ id, tab, label, type, value, default, min, max, step, options, group, order, note, onChange })
 //   type: 'range' (default) | 'color' | 'select' | 'toggle' | 'button' | 'readout'
@@ -12,8 +13,7 @@
 // get(id) / set(id, value) / on(id, fn) / onAny(fn) / reset(tab?) / exportValues()
 // setDefault(id, value): what Reset goes back to (the Quality tab's controls follow the quality level).
 
-// Birds is the host's tab: the scene has no settings of its own for it (host.settings, embed.js).
-export const TABS = ['Birds', 'Sky', 'Lighting', 'Water', 'Terrain', 'Foliage', 'Windmills', 'Camera', 'Quality', 'Tools'];
+export const TABS = ['Sky', 'Lighting', 'Water', 'Terrain', 'Foliage', 'Windmills', 'Camera', 'Quality'];
 
 export function createParams() {
   const defs = new Map();

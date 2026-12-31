@@ -130,9 +130,8 @@ Widening spends what the distance gains: the flock spreads into the room it is g
 ```bash
 node coldstart.mjs --birds 0 --checks 20                 # what a visitor gets: 250 fading in, growing to the screen's flock
 node coldstart.mjs --birds 0 --start 500 --checks 20     # ...going live with 500 instead
-node coldstart.mjs --birds 250 --checks 20               # 250 held there, against the screen's pretty count
+node coldstart.mjs --birds 250 --checks 20               # 250 held there
 node coldstart.mjs --birds 0 --w 360 --h 800 --dpr 2 --mobile --checks 20
-node coldstart.mjs --birds 1500 --pivot count --checks 20     # the pivot at the count itself
 node coldstart.mjs --birds 0 --probe                     # the same start, after the device probe has run
 ```
 
@@ -140,31 +139,26 @@ Holds the virtual clock (`__stopAt` in `boot.mjs`) so every sample lands on its 
 the go-live, and reports polarisation, local alignment, nearest-neighbour distance, strays and
 sub-flocks at each, while the flock fades in and grows.
 
-**Measure against the screen's pivot** (`--pivot screen`, the default). The count tuning is pinned
-at PRETTY_BIRDS, and a small flock behaves very differently against a large pivot than against its
-own count: the first version of this tool defaulted to `--pivot count` and found 250-bird starts
-organised, which held only because the pivot was 250 too.
-
-What it found (1366x768, Low's 20 checks, seed 1; the screen's pretty count is 3,727):
+What it found while the birds' size and flight still followed the count, up to 0.84.0 (1366x768, Low's 20 checks, seed 1; the screen's pretty count was 3,727):
 
 | start | local alignment, first 8 s | then |
 |---|---|---|
 | old: grown from one bird | 0.10-0.24 at 2-6 s (polarisation 0.09-0.37) | organised once past ~1,000 birds |
 | 250, tuned for its own size | 0.59-0.93, 0.60 by 3 s | ~0.3 by 20 s if held at 250 |
 | 500, tuned for its own size | 0.83-0.94 | 0.54-0.89 while it grows |
-| **250, tuned as its target** (shipped) | **0.91-0.97** | 0.83-0.95 while it grows to 3,727 |
+| **250, tuned as its target** (shipped until 0.84.0) | **0.91-0.97** | 0.83-0.95 while it grows to 3,727 |
 
-The same on a phone (360x800 @2, mobile user agent; pretty count 4,093):
+The same on a phone (360x800 @2, mobile user agent; pretty count then 4,093):
 
 | start | local alignment, first 8 s | then |
 |---|---|---|
 | 250, tuned for its own size | 0.39-0.89 | 0.38-0.59 until it passes ~1,000 birds |
-| **250, tuned as its target** (shipped) | **0.82-0.97** | 0.69-0.93 while it grows, 0.92-0.98 at 4,093 |
+| **250, tuned as its target** (shipped until 0.84.0) | **0.82-0.97** | 0.69-0.93 while it grows, 0.92-0.98 at 4,093 |
 
-So 250 birds are a flock from the first second - but only tuned as the flock they are growing into
-(`startTuneTarget`). Tuned for their own size against a pivot fifteen times larger they get
-the count tuning's low-slider treatment, bigger birds with a fraction of the reach, and lose each
-other within seconds. Dips that land at the same moment in every run (around +12 s) are the shared
+So 250 birds are a flock from the first second, but only tuned as the larger flock they were growing
+into: the old tuning for a small flock, bigger birds with a fraction of the reach, had them lose each
+other within seconds. Since 0.91.0 a flock of any size flies by the same numbers, those of the screen's
+pretty flock, so there is nothing left to tune. Dips that land at the same moment in every run (around +12 s) are the shared
 attractor and wind schedule, not the start.
 
 ### `probe.mjs` — what does the device probe decide?

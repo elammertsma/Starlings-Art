@@ -9,7 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
-## [0.90.0] - 2026-12-31
+## [0.93.0] - 2026-12-31
 
 ### Added
 
@@ -29,6 +29,73 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   half as tall a quarter of that.
 - Kinderdijk has more, fuller bushes: 1.5 times the full amount on every level that shows the 3D scene (it was 0.2
   on Medium, 0.6 on High and 1 on Ultra). The slider now goes to 3 instead of 1.6.
+
+## [0.91.0] - 2026-12-31
+
+### Changed
+
+- The flock a screen starts with is half as large: 6,000 birds on an ultrawide monitor, where it was 12,000, and in
+  the same proportion on smaller screens. Each device times itself once more on its next visit, since it may fly the
+  smaller flock on a higher quality level.
+- Birds are as large and fly the same whatever the bird count. A small flock used to have larger, faster birds that
+  held closer together, and a large flock smaller, slower ones. Every flock now has the size, reach, speed, turns,
+  turbulence and shade that the screen's own starting flock had.
+
+## [0.88.0] - 2026-12-31
+
+### Changed
+
+- The close-up of a tapped bird is now a second, zoomed-in camera in the main camera's own place, so it shows what is
+  really behind the bird: the 3D scene's sky, mills, land and water through a long lens, with the birds in the same
+  space. It used to be a close camera beside the bird over an enlarged, blurred piece of the finished picture, whose
+  scale and perspective did not match the birds'. Over a photo, on Low, the same lens sees that much of the photo.
+- The close-up has a depth of field: sharp at the bird, softer the farther something is in front of or behind it.
+  Birds and parts of the scene that stand between the camera and the bird are left out.
+  On Low too, where the photo has no depth: its dark shapes, which hide the birds, make way for the sky around them.
+- The white marker on a tapped bird is hidden while the bird is behind a mill, as the bird is. It showed through.
+
+### Fixed
+
+- The close-up costs far less frame rate. The page no longer waits for the graphics chip once a frame to learn where
+  the bird is, and the whole flock is drawn once more for it instead of three times.
+
+## [0.87.0] - 2026-12-31
+
+### Added
+
+- Forty settings for the birds' looks on the debug panel's Colors tab, on every quality and in every scene. The top
+  of the body, the belly, and the tops and undersides of the wings and of the tail each have their own: color,
+  shine and how small it is, and reflection, also at the edges. Wings and tail have how much sun shines through
+  them, body and belly their green and purple sheen.
+
+### Fixed
+
+- The undersides of the wings and tail have their own, paler color at every size, and the sun lights them and shines
+  through them. At their usual size birds have wings of a single skin, whose underside was painted like the top and
+  never saw the sun.
+
+### Changed
+
+- The birds' looks, tuned with these settings, in both scenes: darker wing tops, undersides of wings and tail that
+  shine more and mirror a little of the water and land, and a stronger sheen on the belly.
+- The birds over the Waddenzee are in the same light as at Kinderdijk. They had a light of their own, a little
+  redder.
+- On High and Ultra the trail behind a bird has the colors of its parts instead of the body's alone.
+
+## [0.86.0] - 2026-12-31
+
+### Added
+
+- Press and hold the bird icon to open the debug panel, and again to close it. No `?debug` in the address is
+  needed; that still puts a button top left, for a wallpaper, which has no bird icon.
+
+### Changed
+
+- One debug panel in place of three. The panel with the tabs has taken in the other two: the rows of readouts,
+  with Profile and Speed test, are its Info tab, and the scene tuning sliders are its Colors, Photo and Wireframes
+  tabs. The light on the birds is set by color instead of by red, green and blue.
+- The panel works on every quality, Low included, so the Birds sliders do too. A tab shows only while it has
+  something to set. Copy settings copies all of them, with the build, scene and quality.
 
 ## [0.84.0] - 2026-12-30
 
@@ -1213,7 +1280,10 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
-[0.90.0]: https://github.com/elammertsma/Starlings-Art/pull/152
+[0.93.0]: https://github.com/elammertsma/Starlings-Art/pull/152
+[0.91.0]: https://github.com/elammertsma/Starlings-Art/pull/147
+[0.87.0]: https://github.com/elammertsma/Starlings-Art/pull/149
+[0.86.0]: https://github.com/elammertsma/Starlings-Art/pull/148
 [0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145
 [0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143
 [0.82.2]: https://github.com/elammertsma/Starlings-Art/pull/144

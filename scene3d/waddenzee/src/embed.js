@@ -13,7 +13,7 @@
 //
 // What is shared with the Kinderdijk scene is imported from its source, not copied: the sky and its
 // clouds (assets/sky.js, untouched, with this scene's values in its own settings), the shared
-// uniforms and shader chunks, the settings registry and panel, and the final image chain with its
+// uniforms and shader chunks, the settings registry, and the final image chain with its
 // gathering of small frames. What is this scene's own is the tidal flat (assets/flat.js) and this
 // file, which is that scene's embed.js without what only Kinderdijk needs (its land, mills and
 // plants, their culling and stored still picture, the mirror image's own render).
@@ -24,9 +24,8 @@ import * as THREE from 'three';
 import * as CONFIG from './config.js';
 import { createShared, registerChunks, makeRng, setHaze, hazeReach } from '../../kinderdijk/src/core/shared.js';
 import { createParams } from '../../kinderdijk/src/core/params.js';
-import { createPanel } from '../../kinderdijk/src/core/panel.js';
-import PANEL_CSS from '../../kinderdijk/src/core/panel.css';
 import { createPost } from '../../kinderdijk/src/core/post.js';
+import { createCloseUp } from '../../kinderdijk/src/core/closeUp.js';
 import { ATMOSPHERE_GLSL } from '../../kinderdijk/src/shaders/atmosphere.glsl.js';
 import * as skyModule from '../../kinderdijk/src/assets/sky.js';
 import * as flatModule from './assets/flat.js';
@@ -73,14 +72,11 @@ export async function create(host) {
   const hostPicture = () => {
     if (hostSamples !== undefined && hostSamples !== null) ctx.quality.msaa = hostSamples > 1 ? Math.min(4, Math.round(hostSamples)) : 0;
   };
-  let panel = null;
-  let panelRoot = null;
 
   registerChunks(ATMOSPHERE_GLSL);
   const shared = createShared();
   const u = shared.uniforms;
   const params = createParams();
-  for (const def of host.settings || []) params.define(def); // the host's own, on the panel's Birds tab
 
   // The renderer while the scene draws, and as the host had it (see the top of this file).
   const hostHad = { taken: false, color: new THREE.Color(), alpha: 1, autoClear: true, autoReset: true, toneMapping: THREE.NoToneMapping, target: null };
@@ -168,7 +164,7 @@ export async function create(host) {
   defineCoreParams(ctx);
   // The shared uniforms start out with the Kinderdijk scene's values (its core/shared.js): every
   // setting hands them this scene's own.
-  for (const def of params.list()) if (def.onChange && def.tab !== 'Birds' && def.type !== 'button') def.onChange(def.value);
+  for (const def of params.list()) if (def.onChange && def.type !== 'button') def.onChange(def.value);
   let leveling = false;
   ctx.leveling = () => leveling;
   ctx.showQuality = (id, value) => {
@@ -252,11 +248,6 @@ export async function create(host) {
   function teardown() {
     if (disposed) return;
     disposed = true;
-    if (panelRoot) {
-      panelRoot.textContent = '';
-      panelRoot.classList.remove('kd-root');
-      panel = panelRoot = null;
-    }
     take();
     for (const name of MODULE_ORDER) ctx.modules[name]?.dispose?.();
     if (guest) scene.remove(guest); // the host's own things are the host's to dispose of
@@ -350,7 +341,6 @@ export async function create(host) {
   params.on('quality.drawScale', gathering);
 
   params.onAny((id) => {
-    if (id.startsWith('birds.')) return; // the host's: nothing in the scene's picture hangs on them
     ctx.invalidate();
     if (!id.startsWith('cam.')) ctx.lookEpoch++;
     if (id.startsWith('light.sun') || id.startsWith('sky.') || id === 'light.ambient') ctx.envDirty = true;
@@ -372,6 +362,8 @@ export async function create(host) {
     layout(true);
     return true;
   }
+
+  const closeUp = createCloseUp(ctx);
 
   // --- One frame ----------------------------------------------------------------
   const seenCamera = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -514,6 +506,17 @@ export async function create(host) {
       drawn.triangles += renderer.info.render.triangles;
       give();
     },
+    // The scene once more through a long lens, from the camera's place, into a target of the host's
+    // (core/closeUp.js). After finish(). Returns what it drew: { calls, triangles }.
+    closeUp(target, view) {
+      if (disposed) return null;
+      take();
+      try {
+        return closeUp.draw(camera, target, view);
+      } finally {
+        give();
+      }
+    },
     // The gathered picture of the frame world() drew: scene light before exposure (half floats),
     // with the share of each pixel where the view is open (sky or water) in alpha.
     hdr: {
@@ -622,30 +625,13 @@ export async function create(host) {
     // finish()) and wants it to come out in given screen colors: out = srgb(saturation(contrast(
     // tone(light * exposure)))), see FINAL_FRAG in core/post.js.
     get grade() {
-      return { exposure: params.get('light.exposure'), contrast: params.get('light.contrast'), saturation: params.get('light.saturation') };
+      return { exposure: params.get('light.exposure'), contrast: params.get('light.contrast'), saturation: params.get('light.saturation'), redLimit: params.get('light.redLimit') };
     },
     // One of the settings the panel shows, by its id ('cam.yaw', 'light.sunHeight'): its value, after
     // setting it when a value is given. For a host's own debug tools and tests.
     setting(id, value) {
       if (value !== undefined) params.set(id, value);
       return params.get(id);
-    },
-    // The settings panel of the scene's own page, built into `root` (an element of the host's, which
-    // gets the class kd-root; see core/panel.css). The host opens and closes it: setOpen(), isOpen.
-    panel(root) {
-      if (disposed || !root) return null;
-      if (!panel) {
-        if (!document.getElementById('kd-panel-css')) {
-          const style = document.createElement('style');
-          style.id = 'kd-panel-css';
-          style.textContent = PANEL_CSS;
-          document.head.appendChild(style);
-        }
-        root.classList.add('kd-root');
-        panelRoot = root;
-        panel = createPanel(root, params, { open: false });
-      }
-      return panel;
     },
     stats() {
       return { time, calls: drawn.calls, triangles: drawn.triangles, size: { ...ctx.size }, quality: qualityName, share: view.share, programs: renderer.info.programs?.length ?? 0 };

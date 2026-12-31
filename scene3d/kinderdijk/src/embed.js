@@ -32,7 +32,8 @@
 //     host sizes its canvas by it (pictureScale, below), the edges are smoothed with the host's
 //     sample count (host.samples), and the picture is never larger than the host allows
 //     (view.most), which is where the host's softer backdrop on its lower settings comes in.
-//   - The settings panel is the host's to open (panel()), and what the host decides is not in it.
+//   - The settings panel is the host's to draw, from this scene's settings (params, see
+//     core/params.js). What the host decides is marked hidden there.
 //   - The host's birds are mirrored in the water (flock.js).
 //   - The host draws INTO the scene: a frame comes in two halves (world(), finish()), and between
 //     them the host has the scene as light, its depth, its light, lens and grade, and lays its own
@@ -41,9 +42,8 @@ import * as THREE from 'three';
 import * as CONFIG from './config.js';
 import { createShared, registerChunks, applyHaze, addSharedUniforms, makeRng, windStrengthAt, setHaze, hazeReach } from './core/shared.js';
 import { createParams } from './core/params.js';
-import { createPanel } from './core/panel.js';
-import PANEL_CSS from './core/panel.css';
 import { createPost } from './core/post.js';
+import { createCloseUp } from './core/closeUp.js';
 import { createCuller } from './core/chunks.js';
 import { createMirrorNeed } from './core/mirrorNeed.js';
 import { createStill } from './core/still.js';
@@ -97,7 +97,6 @@ export function preload(textureBase) {
 //   quality       'low' | 'medium' | 'high'
 //   coarse        true on a touch device (the scene draws three quarters of the size there)
 //   view          the window to start with: { width, height, dpr, most }, as resize() takes them
-//   settings      settings of the host's own for the panel's Birds tab, as params.define() takes them
 //   onProgress    called with (done, total) as the scene's parts are built
 //   yieldFrame    async function the build awaits between parts, so the host can draw a frame
 //   cancelled     asked after each pause in the build: true stops it, and create() rejects
@@ -116,14 +115,11 @@ export async function create(host) {
   const hostPicture = () => {
     if (hostSamples !== undefined && hostSamples !== null) ctx.quality.msaa = hostSamples > 1 ? Math.min(4, Math.round(hostSamples)) : 0;
   };
-  let panel = null;
-  let panelRoot = null;
 
   registerChunks(ATMOSPHERE_GLSL);
   const shared = createShared();
   const u = shared.uniforms;
   const params = createParams();
-  for (const def of host.settings || []) params.define(def); // the host's own, on the panel's Birds tab
 
   // The renderer while the scene draws, and as the host had it (see the top of this file).
   const hostHad = { taken: false, color: new THREE.Color(), alpha: 1, autoClear: true, autoReset: true, toneMapping: THREE.NoToneMapping, target: null };
@@ -325,11 +321,6 @@ export async function create(host) {
   function teardown() {
     if (disposed) return;
     disposed = true;
-    if (panelRoot) {
-      panelRoot.textContent = '';
-      panelRoot.classList.remove('kd-root');
-      panel = panelRoot = null;
-    }
     take();
     for (const name of MODULE_ORDER) ctx.modules[name]?.dispose?.();
     if (flock) flock.dispose();
@@ -450,7 +441,6 @@ export async function create(host) {
   params.on('quality.still', (v) => leveling || (ctx.quality.still = v));
 
   params.onAny((id) => {
-    if (id.startsWith('birds.')) return; // the host's: nothing in the scene's picture hangs on them
     if (id.startsWith('tools.') && id !== 'tools.quality') return;
     ctx.invalidate();
     if (!id.startsWith('cam.')) ctx.lookEpoch++;
@@ -474,6 +464,8 @@ export async function create(host) {
     layout(true);
     return true;
   }
+
+  const closeUp = createCloseUp(ctx);
 
   // --- One frame ----------------------------------------------------------------
   const seenCamera = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -633,6 +625,17 @@ export async function create(host) {
       drawn.triangles += renderer.info.render.triangles;
       give();
     },
+    // The scene once more through a long lens, from the camera's place, into a target of the host's
+    // (core/closeUp.js). After finish(). Returns what it drew: { calls, triangles }.
+    closeUp(target, view) {
+      if (disposed) return null;
+      take();
+      try {
+        return closeUp.draw(camera, target, view);
+      } finally {
+        give();
+      }
+    },
     // The gathered picture of the frame world() drew: scene light before exposure (half floats),
     // with the share of each pixel where the view is open (sky or water) in alpha.
     hdr: {
@@ -752,23 +755,6 @@ export async function create(host) {
     setting(id, value) {
       if (value !== undefined) params.set(id, value);
       return params.get(id);
-    },
-    // The settings panel of the scene's own page, built into `root` (an element of the host's, which
-    // gets the class kd-root; see core/panel.css). The host opens and closes it: setOpen(), isOpen.
-    panel(root) {
-      if (disposed || !root) return null;
-      if (!panel) {
-        if (!document.getElementById('kd-panel-css')) {
-          const style = document.createElement('style');
-          style.id = 'kd-panel-css';
-          style.textContent = PANEL_CSS;
-          document.head.appendChild(style);
-        }
-        root.classList.add('kd-root');
-        panelRoot = root;
-        panel = createPanel(root, params, { open: false });
-      }
-      return panel;
     },
     stats() {
       return { time, calls: drawn.calls, triangles: drawn.triangles, size: { ...ctx.size }, quality: qualityName, share: view.share, programs: renderer.info.programs?.length ?? 0 };
