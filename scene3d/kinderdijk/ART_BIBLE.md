@@ -423,12 +423,14 @@ The fourth round, four tricks that games use:
   by a part of a pixel each frame (16 shifts), and gathered into a full-size picture. What was gathered
   is looked up where the thing was one frame ago: camera moves by geometry, sails and plants by
   their own motion (below). It is then held within the colors around the pixel in this frame and the
-  one before, so nothing ghosts. The last pass sharpens a little. Frozen frames never gather.
+  one before, so nothing ghosts. The last pass sharpens a little, and least where dark meets bright, or outlines turn back into stairs. Frozen frames never gather.
 - Clouds in a 4 x 4 checkerboard at `medium` and `high`: a sixteenth of the pixels in a frame, the rest
   from the history that follows the cloud's travel.
 - Still parts painted once (`src/core/still.js`). After six frames at rest the land, the far trees and
-  the mill bodies are painted, in six strips over six frames, into a color and a depth texture 1.5
-  times as wide as the picture. One quad then draws them, depth included. Any camera move or changed
+  the mill bodies are painted into a color and a depth texture as large as the picture, in three strips of
+  eight takes each, one take a frame, every take shifted by a part of a pixel: smooth edges, with the
+  covered share of each pixel in alpha. One quad then draws them, depth included, and dithers that share
+  over the frames (`DITHER` in `src/core/shared.js`; leaves and far trees do the same). Any camera move or changed
   control draws them live again; a rebuilt environment light (`ctx.envEpoch`) paints them anew.
 - An even frame rate (`src/core/pacer.js`). Frames are drawn at every n-th moment of the display only:
   60 on a 60 or 120 Hz display, 45 on a 90 Hz one. The pacer hears the display's beat over 14 empty

@@ -271,7 +271,7 @@ can report without a console:
   frame with one part left out or made another way at a time, and writes the SPEED TEST row: milliseconds
   a frame for each, and in brackets the change against the whole frame. The parts: no birds at all, the
   flock held still (no flight), no sorting, no wing poses, the birds not drawn, the simplest and the
-  fullest bird shape, no motion trail, no bird blur, the swarm's shadows drawn every frame and not at
+  fullest bird shape, no motion trail, no blur (over a photo), the swarm's shadows drawn every frame and not at
   all, the birds left out of the scene's water; then the scene's plants (none, every plant whole, the
   level below's distances), mills, ground, water, mirror image, still parts, clouds (held, every second
   frame), glare, edge smoothing and drawing size; and last half the flock, which splits the frame into a
@@ -368,13 +368,19 @@ The flock is in the scene, not laid over a picture of it. A frame is made in thi
 2. The flock is drawn as ever, with each bird tested against the scene's depth (`s3Visible` in
    `SCENE3D_DEPTH_GLSL`): a bird is in front of what lies farther along its ray and behind what lies
    nearer, and the scene's own soft edges (the share of a pixel that is open sky or water) hide it to
-   the true outline of a sail or a reed. The floating artwork is tested the same way.
-3. The flock is laid into the scene's light, and the scene finishes the frame (`finish()`): one tone
-   curve, contrast, saturation, vignette and grain over both. This last pass runs at the canvas's
-   size, so the birds go in as sharp as they are over the photo, whatever size the tier gives the
-   scene's picture. The lens glare is taken from the scene's own light and veils the scene's share
-   of a pixel only (`veil()`): laid over the birds too, it made dark birds look see-through against
-   bright clouds. What the scene sharpens after gathering its frames leaves the birds out.
+   the true outline of a sail or a reed. The floating artwork is tested the same way. It is
+   supersampled as the scene is: moved by a part of a pixel each frame (`shiftFlock`) and gathered over
+   frames (`gatherFlock`). Each bird carries its own motion for that (`drawFlockFlow`, a small picture of
+   how far the bird at each place moved), so a fast one is followed instead of smeared.
+3. The flock is laid into the scene's light, and the scene finishes the frame (`finish()`): one lens
+   glare, sharpening, tone curve, contrast, saturation, vignette and grain over both. The glare is made
+   of the finished picture, birds in it, but the birds are laid in so that it does not lighten them
+   (`veil()`, the glare of the frame before): it made dark birds look see-through against bright clouds.
+
+Over a photo there is less to do: the birds are laid over the backdrop, and one small blur
+(`softenPicture`, `PICTURE_BLUR`) softens the finished picture. Only two effects are the birds' alone, on
+every quality: the motion trail and the smear of a fast bird, since nothing else moves fast enough to
+have either.
 
 One space, one lens, one camera, on every quality and in every scene: the flock is seen through one
 camera (`aimFlockCamera`: `FLOCK_FOV` 43 degrees, `FLOCK_PITCH` 14 degrees up), the lens and tilt the
@@ -459,8 +465,8 @@ scene's does and a unit of the flock's space is `scene3dMeters()` of the scene
 matrices are the scene's. The stage is marked invisible, which keeps the scene's own cameras (its
 view, its mirror image, its stored still parts, its shadows) from drawing it; the flock's passes draw
 their part of the tree as the root they hand to `renderer.render()`. The birds keep a pass of their
-own on purpose: the scene builds its picture from several smaller frames, and a moving bird drawn in
-those would smear. Three rules follow for code in the page, and the comment at `flockStage` gives
+own on purpose: the scene builds its picture from several smaller frames, and birds drawn that small
+came out faint. They are drawn at the picture's full size and gathered by their own motion. Three rules follow for code in the page, and the comment at `flockStage` gives
 them: shaders take a point of the flock's space to the view with `modelViewMatrix`, not `viewMatrix`;
 script reads a camera's place from `camera.matrix` and projects with `projectFlock()`, not from
 `camera.matrixWorld` or with `Vector3.project()`; and a camera of the stage is made one with
@@ -477,11 +483,11 @@ the tier below. What the page and the scene both have, one of them decides:
 | Setting | Decided by | In force |
 | --- | --- | --- |
 | Edge smoothing | the tier's `aaSamples` | the birds and the 3D scene use the same sample count (1 is none) |
-| Backdrop softness | the tier's `bgBlur` | the 3D picture is sized as the photo's buffer was: 90% of the canvas on Medium, 95% on High, 100% on Ultra. The birds are laid in at the canvas's size, as over the photo |
+| Softness | the tier's `bgBlur` | over a photo, the size birds and backdrop are both drawn at: 90% of the canvas on Medium, 95% on High, 100% on Ultra. In a 3D scene it scales what each frame draws of the scene (`drawScale`); the gathered picture and the birds are the canvas's size |
 | Picture size | the 3D level (`pixelRatio` in the scene's `config.js`, through `pictureScale`) | the canvas's pixel ratio on a tier with a 3D level, in place of the tier's `dprCap`: the screen's ratio (2 at most) times 1, 1 and 1.5 for low, medium and high, three quarters of that on a phone, and no picture wider than 2560 |
 
-Left apart on purpose: the birds' `renderScale` and the scene's `drawScale` both draw smaller than the
-canvas, but the scene gathers several frames into a full picture and the birds cannot.
+Left apart on purpose: the scene's `drawScale` draws each of its frames much smaller than the canvas, and
+the birds are drawn at full size. A bird is a few pixels across, and at half of that it fades away.
 
 Wallpapers draw it too (since 0.73.0), the Android live wallpaper and one inside another site's page
 alike, at the level of the tier in their address (which is then not calibrated, see below) or of the one
@@ -594,7 +600,7 @@ Frames are drawn in windows of up to eight, one straight after the other, and th
 GPU has finished the last (a one-pixel readback), as the speed test does: milliseconds a frame, with
 nothing waiting for the screen and the CPU and the GPU overlapping as they do in the loop. A tier's first
 frames are slow on any device (shaders finished at their first draw, a 3D scene painting its stored
-pictures, a phone's GPU clocking up), so a count first settles, uncounted: for 24 frames and 0.6 s at least
+pictures, a phone's GPU clocking up), so a count first settles, uncounted: for 40 frames and 0.6 s at least
 (1.5 s for the first count of a page's load, with the page still loading), and then until its last four
 windows agree with the four before them within 8%, or 5 s are up. Then seven windows are timed and the middle
 one counts. A count over the budget settles once more and is timed again, and the lower of the two stands. Up

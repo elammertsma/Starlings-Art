@@ -1,5 +1,6 @@
 // The far landscape: tree lines, hedgerows, single trees, farms and church spires, all solid geometry.
 import { createBag } from './bag.js';
+import { DITHER } from '../../core/shared.js';
 
 // Measured in the photo: [column, pixels above the horizon]. Heights follow from the chosen distance.
 // uneven: how much each stretch of a line swells and sinks, so no line has one even height.
@@ -317,7 +318,7 @@ export function buildLandscape(ctx, photo, farms) {
       .replace('#include <common>', '#include <common>\nattribute float aRim;\nvarying float vRim;\nvarying vec3 vTree;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRim = aRim;\nvTree = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n#include <kd_shared_pars>\n#include <kd_wind>\n#include <kd_atmosphere>\nvarying float vRim;\nvarying vec3 vTree;')
+      .replace('#include <common>', '#include <common>\n#include <kd_shared_pars>\n#include <kd_wind>\n#include <kd_atmosphere>\nvarying float vRim;\nvarying vec3 vTree;\n' + DITHER)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 kdThrough;
         float kdFar; // how much of a far tree is lost in the haze above the wet meadows
@@ -331,8 +332,8 @@ export function buildLandscape(ctx, photo, farms) {
           float facing = dot(normalize(vNormal), normalize(vViewPosition));
           float solid = vRim < -0.5 ? 1.3 * facing * facing - 0.22 : (1.0 - vRim) * 3.0 + 0.12;
           diffuseColor.a = clamp((0.42 + solid - n) / 0.45, 0.0, 1.0);
-          if (diffuseColor.a < (uGather > 0.5 ? 0.42 : 0.1)) discard;
-          if (uGather > 0.5) diffuseColor.a = 1.0; // frames are gathered (core/temporal.js): alpha holds motion there, and the gathering softens the edge
+          if (diffuseColor.a < (uGather > 0.5 ? kdDither() : 0.1)) discard;
+          if (uGather > 0.5) diffuseColor.a = 1.0; // frames are gathered (core/temporal.js): alpha holds motion there, and the dither softens the edge
           diffuseColor.rgb *= 0.65 + 0.7 * n;
           // Thin spring crowns let the sky behind them through, most of all toward the glow and near their
           // tops, so far trees sink into the light instead of standing in front of it as gray cutouts.

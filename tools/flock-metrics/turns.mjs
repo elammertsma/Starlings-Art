@@ -1,6 +1,7 @@
 // How tightly do the birds turn, and how much of the time do they fly straight? Records every bird
 // of a settled flock for some seconds and gives, over windows of a quarter of a second and a second,
-// the rate of turn, the radius, and the share of near straight flight (under 20 degrees/s).
+// the rate of turn, the radius, and the share of near straight flight (under 20 degrees/s). Also how
+// close together the birds fly.
 //
 // Usage: node turns.mjs [--seeds 1,2,3] [--name LABEL] [--patch 'NAME=value,NAME=value']
 //        [--quality high] [--settle 12] [--seconds 5] [--w 412 --h 915 --dpr 2.625 --desktop] [--lanes 3]
@@ -25,7 +26,7 @@ async function fly(seed) {
   await waitSim((await simNow()) + +(args.settle || 12), 'settle');
   await page.evaluate((F) => {
     const D = window.starlingsDebug, W = 512, n = Math.floor(D.shownBirds);
-    const R = window.__turns = { f: 0, done: false, v: new Float32Array(F * n * 3), n };
+    const R = window.__turns = { f: 0, done: false, v: new Float32Array(F * n * 3), n, near: [] };
     const P = new Float32Array(W * W * 4), V = new Float32Array(W * W * 4);
     const read = (v, b, rows) => D.renderer.readRenderTargetPixels(D.gpuCompute.getCurrentRenderTarget(v), 0, 0, W, rows, b);
     read(D.positionVariable, P, W);
@@ -38,6 +39,14 @@ async function fly(seed) {
         const id = Math.round(P[i * 4 + 3]);
         if (id >= 0 && id < n) for (let c = 0; c < 3; c++) R.v[(R.f * n + id) * 3 + c] = V[i * 4 + c];
       }
+      if (R.f % 60 === 0) {                            // how close they fly: the 1st and the 7th nearest bird
+        const at = [];
+        for (let i = 0; i < W * rows; i++) if (P[i * 4 + 3] < n) at.push(i * 4);
+        for (let q = 0; q < at.length; q += 7) {
+          const a = at[q], d = at.map((b) => Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2])).sort((x, y) => x - y);
+          R.near.push([d[1], d[7]]);
+        }
+      }
       if (++R.f >= F) { R.done = true; return; }
       requestAnimationFrame(step);
     };
@@ -47,7 +56,7 @@ async function fly(seed) {
   const out = await page.evaluate((F) => {
     const D = window.starlingsDebug, { n, v } = window.__turns, m = 0.4 / (8 * D.velocityUniforms.uBirdSize.value), dt = window.__vclock.step / 1000;
     const q = (a, k) => { const s = Float64Array.from(a).sort(); return s[Math.floor(k * (s.length - 1))]; };
-    const res = { n };
+    const res = { n, near: [0, 1].map((k) => q(window.__turns.near.map((x) => x[k]), 0.5) * m) };
     for (const [key, win] of [['quarter', 15], ['second', 60]]) {
       const rate = [], radius = [];
       for (let i = 0; i < n; i++) for (let f = 0; f + win < F; f += win) {
@@ -71,3 +80,5 @@ for (const [key, label] of [['quarter', 'over 0.25 s'], ['second', 'over 1 s']])
   const list = (f, d = 0) => { const a = got.map(f); return `${(a.reduce((x, y) => x + y, 0) / a.length).toFixed(d)} (${a.map((x) => x.toFixed(d)).join('/')})`; };
   console.log(`TURNS ${NAME} ${label}, ${got[0].n} birds: median ${list((g) => g[key].rate[0])} deg/s, radius ${list((g) => g[key].radius[0], 1)} m | sharpest tenth from ${list((g) => g[key].rate[1])} deg/s, radius ${list((g) => g[key].radius[1], 1)} m | straight ${list((g) => 100 * g[key].straight)}%`);
 }
+const mean = (k) => (got.reduce((a, g) => a + g.near[k], 0) / got.length).toFixed(2);
+console.log(`SPACING ${NAME}: nearest bird ${mean(0)} m, 7th nearest ${mean(1)} m (${got.map((g) => g.near[1].toFixed(2)).join('/')})`);

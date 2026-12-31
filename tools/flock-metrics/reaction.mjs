@@ -83,7 +83,7 @@ await Promise.all(Array.from({ length: lanes }, async () => {
 
 const SHELLS = [[0, 0.7], [0.7, 1.2], [1.2, 2], [2, 3], [3, 4], [4, 5.5], [5.5, 8]];
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
-const starts = SHELLS.map(() => []), own = [], nearest = [];
+const starts = SHELLS.map(() => []), own = [], nearest = [], each = [];
 for (const s of seeds) {
   const [A, B] = pairs.get(s), m = 0.4 / A.span, id = A.id;
   const off = (f, i) => {
@@ -99,6 +99,7 @@ for (const s of seeds) {
   own.push(start([id]));
   const far = (i) => Math.hypot(A.p[i * 3] - A.p[id * 3], A.p[i * 3 + 1] - A.p[id * 3 + 1], A.p[i * 3 + 2] - A.p[id * 3 + 2]);
   const seven = Array.from({ length: A.n }, (_, i) => i).filter((i) => i !== id).sort((a, b) => far(a) - far(b)).slice(0, 7);
+  for (const i of seven) { const t = start([i]); each.push(Number.isFinite(t) ? t : 1); } // never within the second: late
   nearest.push([start(seven), m * median(seven.map(far))]);
   SHELLS.forEach(([lo, hi], k) => {
     const ids = [];
@@ -112,5 +113,6 @@ const mx = mean(pts.map((p) => p[0])), mt = mean(pts.map((p) => p[1]));
 const speed = 1 / (pts.reduce((a, [d, t]) => a + (d - mx) * (t - mt), 0) / pts.reduce((a, [d]) => a + (d - mx) ** 2, 0));
 console.log(`REACTION ${NAME}: ${pairs.get(seeds[0])[0].n} birds, seeds ${seeds.join(' ')}. The bird itself ${(1000 * mean(own)).toFixed(0)} ms | ` +
   SHELLS.map(([lo, hi], k) => `${lo}-${hi} m ${(1000 * mean(starts[k])).toFixed(0)}`).join(', ') + ` ms | front ${speed.toFixed(0)} m/s`);
-console.log(`   its 7 nearest birds (${mean(nearest.map((x) => x[1])).toFixed(1)} m): ${(1000 * mean(nearest.map((x) => x[0]))).toFixed(0)} ms (${nearest.map((x) => (1000 * x[0]).toFixed(0)).join('/')})`);
+console.log(`   the 7 nearest birds of all ${seeds.length} flocks, one by one: middle one ${(1000 * median(each)).toFixed(0)} ms, a quarter within ${(1000 * [...each].sort((x, y) => x - y)[each.length >> 2]).toFixed(0)} ms`);
+console.log(`   by flock (${mean(nearest.map((x) => x[1])).toFixed(1)} m): ${(1000 * mean(nearest.map((x) => x[0]))).toFixed(0)} ms (${nearest.map((x) => (1000 * x[0]).toFixed(0)).join('/')})`);
 console.log('   by seed, nearest shells (ms): ' + starts.slice(0, 3).map((a) => a.map((t) => (1000 * t).toFixed(0)).join('/')).join('  '));

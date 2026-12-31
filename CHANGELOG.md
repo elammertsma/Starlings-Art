@@ -21,14 +21,36 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 ### Changed
 
 - The birds fly wider curves with a sharp turn now and then, instead of turning all the time. Gentle turns are half
-  as fast, and the steering power behind hard ones is a quarter higher. The typical turn went from a radius of 8 m
-  to 15 m, the sharpest tenth stays at about 5 m, and birds fly nearly straight 27% of the time instead of 9%.
-- Birds react sooner to a neighbor that breaks away: the seven nearest are turning after 0.076 seconds, as measured
-  on real starlings, instead of about 0.17.
+  as fast, and the steering power behind hard ones is a quarter higher. The typical turn went from a radius of 9 m
+  to 12 m, the sharpest tenth stays under about 5 m, and birds fly nearly straight 22% of the time instead of 11%.
+  They also fly about a fifth farther apart.
+- Birds react sooner to a neighbor that breaks away: a bird about 1.2 m away is turning after about
+  0.08 seconds instead of 0.12, close to the 0.076 of real starlings, and one 3 to 4 m away after 0.17 instead of 0.25.
+  Birds also roll into a turn faster.
 - Kinderdijk's bushes bend with their height: the top of a 5 m bush moves 25 cm in the wind instead of 8, and one
   half as tall a quarter of that.
 - Kinderdijk has more, fuller bushes: 1.5 times the full amount on every level that shows the 3D scene (it was 0.2
   on Medium, 0.6 on High and 1 on Ultra). The slider now goes to 3 instead of 1.6.
+
+## [0.92.0] - 2026-12-31
+
+### Changed
+
+- Every effect on the picture now works on birds and scene together. In the 3D scenes the birds are supersampled as
+  the scene is, gathered over several frames, each followed by its own motion so that fast ones do not smear. The
+  glare, the sharpening and the color grade then run once over the finished picture. Over a photo, the small blur the
+  birds had is now over the whole picture.
+- One setting per quality level sizes birds and backdrop alike (`bgBlur`), and one sets their edge smoothing
+  (`aaSamples`). The birds' own size setting (`renderScale`) is gone.
+
+### Fixed
+
+- In the 3D Kinderdijk scene, the mills' bodies and struts, the bench, far trees, bushes and reeds had jagged edges on
+  every quality, Ultra included. What never moves is painted once and reused, and that picture had no edge smoothing;
+  each of its pixels is now the mean of eight. Leaves and stalks were cut off hard at half cover, and now fade out. The
+  sharpening goes easier on strong contrasts, where it turned smooth outlines back into stairs.
+- After switching quality with a 3D scene on, the scene kept the edge smoothing of the quality it was opened on.
+- Turning off "Draw small, gather frames" in the debug panel no longer ends the 3D scene.
 
 ## [0.91.0] - 2026-12-31
 
@@ -1281,7 +1303,9 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
 [0.93.0]: https://github.com/elammertsma/Starlings-Art/pull/152
+[0.92.0]: https://github.com/elammertsma/Starlings-Art/pull/151
 [0.91.0]: https://github.com/elammertsma/Starlings-Art/pull/147
+[0.88.0]: https://github.com/elammertsma/Starlings-Art/pull/150
 [0.87.0]: https://github.com/elammertsma/Starlings-Art/pull/149
 [0.86.0]: https://github.com/elammertsma/Starlings-Art/pull/148
 [0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145
