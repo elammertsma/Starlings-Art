@@ -27,6 +27,44 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - The close-up costs far less frame rate. The page no longer waits for the graphics chip once a frame to learn where
   the bird is, and the whole flock is drawn once more for it instead of three times.
 
+## [0.87.0] - 2026-12-31
+
+### Added
+
+- Forty settings for the birds' looks on the debug panel's Colors tab, on every quality and in every scene. The top
+  of the body, the belly, and the tops and undersides of the wings and of the tail each have their own: color,
+  shine and how small it is, and reflection, also at the edges. Wings and tail have how much sun shines through
+  them, body and belly their green and purple sheen.
+
+### Fixed
+
+- The undersides of the wings and tail have their own, paler color at every size, and the sun lights them and shines
+  through them. At their usual size birds have wings of a single skin, whose underside was painted like the top and
+  never saw the sun.
+
+### Changed
+
+- The birds' looks, tuned with these settings, in both scenes: darker wing tops, undersides of wings and tail that
+  shine more and mirror a little of the water and land, and a stronger sheen on the belly.
+- The birds over the Waddenzee are in the same light as at Kinderdijk. They had a light of their own, a little
+  redder.
+- On High and Ultra the trail behind a bird has the colors of its parts instead of the body's alone.
+
+## [0.86.0] - 2026-12-31
+
+### Added
+
+- Press and hold the bird icon to open the debug panel, and again to close it. No `?debug` in the address is
+  needed; that still puts a button top left, for a wallpaper, which has no bird icon.
+
+### Changed
+
+- One debug panel in place of three. The panel with the tabs has taken in the other two: the rows of readouts,
+  with Profile and Speed test, are its Info tab, and the scene tuning sliders are its Colors, Photo and Wireframes
+  tabs. The light on the birds is set by color instead of by red, green and blue.
+- The panel works on every quality, Low included, so the Birds sliders do too. A tab shows only while it has
+  something to set. Copy settings copies all of them, with the build, scene and quality.
+
 ## [0.84.0] - 2026-12-30
 
 ### Changed
@@ -1210,6 +1248,8 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.87.0]: https://github.com/elammertsma/Starlings-Art/pull/149
+[0.86.0]: https://github.com/elammertsma/Starlings-Art/pull/148
 [0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145
 [0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143
 [0.82.2]: https://github.com/elammertsma/Starlings-Art/pull/144
