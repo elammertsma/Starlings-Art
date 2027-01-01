@@ -31,7 +31,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - In a window wider than 2560, Ultra draws the picture at the window's full size, and High halfway there. Both stopped
   at 2560 wide.
 - Birds push each other away five times as hard at contact, on both scenes and every quality level. The closest bird is
-  typically 0.80 m away instead of 0.59, and about 11% of birds have another within one wingspan instead of 21%.
+  typically 0.67 m away instead of 0.59, and about 15% of birds have another within one wingspan instead of 21%. The
+  spacing where push turns to pull is 2.7 wingspans instead of 3.5.
+- Climbing slows a bird more and descending less, on both scenes and every quality level.
+- The flock has more room: its box is twice as high at the back, 30% higher at the front, wider at the back, a little
+  higher up and tilted up toward the back. The birds fly nearer and farther before they are drawn back.
 - Kinderdijk's land and mill bodies are painted once and reused on Ultra again, as on the other levels.
 - Devices choose their quality level anew on the next visit, because High and Ultra are heavier.
 

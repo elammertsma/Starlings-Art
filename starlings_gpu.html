@@ -3278,7 +3278,7 @@
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
         const PAIR_FORCE_WEIGHT = 1.0;        // 1.5 / Test 0.4-2.0.
-        const PAIR_FORCE_EQ_WINGSPANS = 3.5;  // 2.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_EQ_WINGSPANS = 2.7;  // 2.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
         const PAIR_FORCE_CORE_GAIN = 10.0;     // 1.0 / Repulsion at contact, relative to the far pull of 1. 0 = no push, only the pull beyond the spacing.
         const PAIR_FORCE_ATTRACT_RAMP = 95.0;  // 30.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
@@ -3380,8 +3380,8 @@
         // This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it
         // bleeds vertical velocity so level flight is an attractor, and the pressure then
         // stratifies along y. Raise with care and watch for banding at high counts.
-        const VERTICAL_DRAG_UP = 0.04;    // 0.025 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.050.
-        const VERTICAL_DRAG_DOWN = 0.02; // 0.035 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.035.
+        const VERTICAL_DRAG_UP = 0.06;    // 0.025 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.050.
+        const VERTICAL_DRAG_DOWN = 0.015; // 0.035 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.035.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
         // down about once a second. Measured: every bird carries a ~0.5 Hz vertical oscillation
@@ -4257,7 +4257,7 @@
         const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // 4.0 / depth centering strength.
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.6;   // 0.6. vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.3;   // 0.3. depth free-zone fraction, of half the depth, either side of where the flock gathers (a slider, see BIRD_KNOBS).
+        const BOUNDARY_SOFT_START_Z = 0.6;   // 0.6. depth free-zone fraction, of half the depth, either side of where the flock gathers (a slider, see BIRD_KNOBS).
         // The box: a front wall near the viewer and a back wall far off, each of its own width and
         // height, tilted about the box's own middle. Every one of these is a slider on the Birds tab
         // (see BIRD_KNOBS). The widths and heights are times the size updateBoundaries fits to the
@@ -4266,13 +4266,13 @@
         // looks, and birds near the front leave the screen soonest. How much of the flock is on
         // screen for a given shape: tools/flock-metrics/room.mjs.
         const BOUNDARY_NEAR_WIDTH = 1.0;  // 1.0. The front wall's width.
-        const BOUNDARY_FAR_WIDTH = 1.4;   // 1.4. The back wall's. As near = straight sides.
-        const BOUNDARY_NEAR_HEIGHT = 1.0; // 1.0. The front wall's height.
-        const BOUNDARY_FAR_HEIGHT = 1.0;  // 1.0. The back wall's.
+        const BOUNDARY_FAR_WIDTH = 1.6;   // 1.6. The back wall's. As near = straight sides.
+        const BOUNDARY_NEAR_HEIGHT = 1.3; // 1.3. The front wall's height.
+        const BOUNDARY_FAR_HEIGHT = 2.0;  // 2.0. The back wall's.
         const BOUNDARY_DEPTH = 2500;      // 2500. From the front wall to the back wall.
         const BOUNDARY_DISTANCE = -500;   // -500. How much farther off the whole box stands than where it was first tuned; below 0 nearer.
-        const BOUNDARY_ELEVATION = 0;     // 0. How much higher.
-        const BOUNDARY_TILT_ANGLE = 0;    // 0. Degrees: above 0 the front is lower than the back.
+        const BOUNDARY_ELEVATION = 40;    // 40. How much higher.
+        const BOUNDARY_TILT_ANGLE = 3.5;  // 3.5. Degrees: above 0 the front is lower than the back.
         // Where along its depth the flock is drawn to: 0 is the front wall, 1 the back wall. This,
         // and not the front wall, is what sets how near the birds fly: they are drawn back to it
         // from either side. At 0.5, the middle, a deeper box sends the flock farther off, however
