@@ -24,6 +24,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 - The debug panel keeps its place while a setting is changed that builds the picture anew.
 
+## [0.93.0] - 2026-12-31
+
+### Added
+
+- Sliders in the debug panel: "Gentle turns" on the Birds tab (how much of its neighbors' slight turns a bird
+  copies) and "Bushes: bending with height" on Kinderdijk's Foliage tab.
+- A group "Distracted birds" on the Birds tab, for the birds that break away from the flock: how many at a time (now
+  up to 10), for how long, how hard they keep to their own heading, how fast they dash, and how strongly, how far,
+  which way and how soon the birds around follow.
+- Birds would rather fly beside each other than above or below. It is part of lining up: a bird tilts its course
+  toward the height of its neighbors, less so the closer they are to level. The slider "Fly side by side" on the
+  Birds tab sets how strongly, and 0 turns it off.
+- Two measuring tools in `tools/flock-metrics`: `turns.mjs` (how tightly the birds turn, how often they fly
+  straight, how close together and how well lined up) and `reaction.mjs` (how soon birds answer a neighbor that
+  breaks away, and how fast that spreads).
+
+### Changed
+
+- New flight settings, on both scenes and every quality level. The flock is denser and flatter: the closest
+  bird is typically 0.59 m away instead of 0.66, and the middle one of the seven nearest 0.90 m (2.3 wingspans) instead
+  of about 1.0.
+- Birds turn in slightly wider curves, with a radius of typically 10 m instead of 9; the sharpest tenth stays under 5 m. They
+  copy 80% of their neighbors' slight turns and all of their sharp ones, and the steering power is 0.07 instead of 0.05.
+- No birds break away from the flock by themselves any more, and the moving target no longer pulls at it. Both are
+  still on the Birds tab.
+- A bird answers one that breaks away sooner, and rolls into a turn faster.
+- On Ultra, Kinderdijk's land and mill bodies are drawn in every frame instead of painted once and reused.
+- The sliders for alignment reach and dual force strength go twice as far, to 80 wingspans and 6.
+- Kinderdijk's bushes bend with their height: the top of a 5 m bush moves 25 cm in the wind instead of 8, and one
+  half as tall a quarter of that.
+- Kinderdijk has more, fuller bushes: 1.5 times the full amount on every level that shows the 3D scene (it was 0.2
+  on Medium, 0.6 on High and 1 on Ultra). The slider now goes to 3 instead of 1.6.
+
 ## [0.92.0] - 2026-12-31
 
 ### Changed
@@ -1294,6 +1327,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.93.0]: https://github.com/elammertsma/Starlings-Art/pull/152
 [0.92.0]: https://github.com/elammertsma/Starlings-Art/pull/151
 [0.91.0]: https://github.com/elammertsma/Starlings-Art/pull/147
 [0.88.0]: https://github.com/elammertsma/Starlings-Art/pull/150

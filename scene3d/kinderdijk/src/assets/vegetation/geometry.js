@@ -577,9 +577,12 @@ export function hummock(rnd, { R, H, blades, sides, rings, halfWidth, segs, blad
 
 // --- Shrubs and the small tree ------------------------------------------------------
 // Branches first in the index, then leaves in random order, so fewer leaves can be drawn at once.
-// brown: how far the foliage has turned from dull olive to brown. Returns { geometry, branchIndexCount }.
-export function shrub(rnd, { H, R, body, stems, leaves, whips, leafSize = 0.12, detail = 0, tree = false, brown = 0 }) {
-  const b = new PlantBuilder(0.08, H);
+// brown: how far the foliage has turned from dull olive to brown. extra: { leaves, rnd }, more leaves among
+// those, last in the index and from a stream of their own, so the bush without them stays the one it was.
+// Its flex is minus its height: the wind moves its top by a share of that (see the plant material).
+// Returns { geometry, branchIndexCount }.
+export function shrub(rnd, { H, R, body, stems, leaves, whips, leafSize = 0.12, detail = 0, tree = false, brown = 0, extra = null }) {
+  const b = new PlantBuilder(-H, H);
   const spots = [];
   const leafAt = (p, d, size, young) => spots.push({ p, d, size, young });
   // Openness to the sky: dark inside and low, open at the crown.
@@ -733,7 +736,7 @@ export function shrub(rnd, { H, R, body, stems, leaves, whips, leafSize = 0.12, 
     const j = Math.floor(rnd() * (i + 1));
     [spots[i], spots[j]] = [spots[j], spots[i]];
   }
-  for (const s of spots) {
+  const putLeaf = (s, rnd) => {
     const o = open(s.p);
     const out = V((s.p.x - mid.x) / R, (s.p.y - mid.y) / (H * body * (tree ? 0.4 : 1)), (s.p.z - mid.z) / R).normalize();
     const normal = out.add(V(rnd.gauss(), rnd.gauss(), rnd.gauss()).multiplyScalar(tree ? 0.4 : 0.2)).normalize();
@@ -746,6 +749,15 @@ export function shrub(rnd, { H, R, body, stems, leaves, whips, leafSize = 0.12, 
       thin: tree ? 0.6 : 0.04 + 0.22 * Math.min(1, Math.max(0, (s.p.y / H - body) * 4)), // only the fringe has sky behind it
       flutter: 0.6, phase: rnd() * 0.5, open: o,
     });
+  };
+  for (const s of spots) putLeaf(s, rnd);
+  if (extra) {
+    const near = R * 0.09;
+    for (let i = 0; i < extra.leaves; i++) {
+      const s = extra.rnd.pick(spots);
+      const p = s.p.clone().add(V(extra.rnd.gauss() * near, extra.rnd.gauss() * near, extra.rnd.gauss() * near));
+      putLeaf({ ...s, p, d: s.d.clone().add(V(extra.rnd.gauss(), extra.rnd.gauss(), extra.rnd.gauss()).multiplyScalar(0.5)).normalize() }, extra.rnd);
+    }
   }
   return { geometry: b.build(), branchIndexCount };
 }

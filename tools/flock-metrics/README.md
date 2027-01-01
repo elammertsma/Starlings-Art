@@ -42,6 +42,8 @@ and the same `--seed` gives the same spawn and the same attractor schedule in ev
 | `distraction.mjs` | Does an INITIATOR fly where it was told? Commanded heading vs. delivered, against a control. |
 | `bounce.mjs` | Does the flock WANDER or shuttle wall to wall - on this device? Reversals along x, time spent flying along x. |
 | `room.mjs` | How much of the flock is OFF SCREEN - on this device? Past which edge, and where in its box it flies. |
+| `turns.mjs` | How TIGHTLY do birds turn, and how much of the time do they fly straight? Also how close together, how well lined up and how level with each other, over several seeds. |
+| `reaction.mjs` | How long until a bird ANSWERS a neighbor that breaks away, and how fast does that spread? The same flock flown twice, with and without it. |
 | `coldstart.mjs` | Does a cold start fly as a flock from its first second, and while it grows - and from what count? Shape at fixed times after the go-live. |
 | `probe.mjs` | What does the page's device probe decide for a given kind of device? The tiers it steps through, and any cap, from a cost model. |
 | `passes.mjs` | Where does a frame's TIME go, on a device with no GPU? Every pass of the frame, in milliseconds, in real time. |
