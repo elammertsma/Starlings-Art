@@ -3025,7 +3025,7 @@
         let MIN_SPEED = MIN_SPEED_BASE; // live: times the speed slider (see updateDynamicParameters)
         let MAX_SPEED = MAX_SPEED_BASE;
         // Steering power: caps every steering force, and with them the hardest turn a bird can fly.
-        const MAX_FORCE = 0.0625; // 0.05 until 0.93.0; a quarter more is a quarter tighter hard turns
+        const MAX_FORCE = 0.07; // 0.05 until 0.93.0; more is tighter hard turns
         // A bird copies this share of its neighbors' roll while they turn gently, and all of it when they
         // turn hard (see BANK_COUPLING). Copied in full, every slight turn went round the flock for ever
         // and the birds never flew straight. Only what is copied: a bird's own corrections, which line it
@@ -3033,10 +3033,10 @@
         // built) left the flock looser and its headings more mixed than before.
         // How hard the neighbors turn is their turn's share of MAX_FORCE: under GENTLE_TURN_BELOW
         // gentle, over HARD_TURN_ABOVE hard. 1 = all in full, as until 0.93.0.
-        // Measured on twelve flocks of 1,199 (tools/flock-metrics/turns.mjs), against 0.92.0: a bird's
-        // heading is 6.5 degrees off its neighbors' instead of 11, spacing alike, typical radius over a
-        // second 18 m instead of 9, the sharpest tenth under 7 m instead of 4.5. At 0.5: 9 degrees, 14 and 6 m.
-        const GENTLE_TURN_SHARE = 0.4;
+        // Measured with the other values of this file on twelve flocks of 1,199 (tools/flock-metrics/
+        // turns.mjs): typical radius over a second 12 m, the sharpest tenth under 5 m, a bird's heading
+        // 9 degrees off its neighbors'. 0.92.0 gave 9 m, 4.5 m and 11 degrees.
+        const GENTLE_TURN_SHARE = 0.8;
         const GENTLE_TURN_BELOW = 0.1;
         const HARD_TURN_ABOVE = 0.5;
         const MAX_TURN_ANGLE = 0.0767; // 0.0767 / Higher = tighter turns.
@@ -3151,7 +3151,7 @@
         // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
         // it has no inner deadzone - a bird should match the heading of its closest neighbors most
         // of all - so it is full strength out to half the radius and tapers to zero at the radius.
-        const ALIGNMENT_WINGSPANS = 40.0; // 20.0 / Test 4.0-40.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 45.0; // 40.0 / Test 4.0-45.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -3191,7 +3191,7 @@
         // cut the banding index from 48-86 to 3.3-6.1 and restored the vertical spread from 8% of
         // horizontal to 62-68%. Keep this near the actual spacing (2-4); it resolves collisions
         // without long-range pressure.
-        const SEPARATION_WINGSPANS = 3.5; // 3.0 / Spacing birds hold, in wingspans. Test 2.0-4.5.
+        const SEPARATION_WINGSPANS = 1.0; // 3.5 / Spacing birds hold, in wingspans. At 1 only the collision floor is left and the pair force does the spacing. Test 1.0-4.5.
         // 20, not the 10 of the worked example above, and the reason is measurable. A BOUNDED
         // envelope has no restoring force once a bird's neighbors drift past the outer radius:
         // spread -> less cohesion -> more spread. Poorer sampling puts neighbors further out to
@@ -3206,7 +3206,7 @@
         // inside the (short) separation radius. Measured at 1,500 birds, the flock's long axis
         // held 50-83 units against 30 x 18 for the other two (a standing filament along the flight
         // direction, cos with mean velocity up to 0.76); with the short reach it sits at 38-42.
-        const COHESION_WINGSPANS = 40.0;  // 40.0 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
+        const COHESION_WINGSPANS = 30.0;  // 40.0 / Outer reach of cohesion, in wingspans. Test SEP+2 to 12.
         const SEPARATION_WEIGHT = 0.0; // 4.0 / Higher value than others to give priority and prevent clumping
         let SEPARATION_DIST_SQ = 0.0; // debug readout only; the shader derives its own per pair.
         let COHESION_DIST_SQ = 0.0;   // debug readout only; the shader derives its own per pair.
@@ -3239,7 +3239,7 @@
         // is the bird's "centrality" (~0 surrounded, 0.5-0.75 on the border). The blend already
         // weights cohesion by it once; StarDisplay 2015 squares it and credits that with the sharp
         // border. 1.0 = shipped (linear), 2.0 = squared.
-        const COHESION_CENTRALITY_POWER = 3.0; // Test 1.0-2.0.
+        const COHESION_CENTRALITY_POWER = 1.0; // 3.0 / Test 1.0-2.0.
         // Summed pair force, on top of the blend. The blend averages DIRECTIONS, so a bird in a
         // symmetric neighborhood feels no force at ANY density: it has no bulk modulus, and a
         // compressed flock cannot push back (measured: with cohesion engaged at flight spacing the
@@ -3250,10 +3250,10 @@
         // summed over the tracked neighbors and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 1.5;        // 1.0 / Test 0.4-2.0.
-        const PAIR_FORCE_EQ_WINGSPANS = 2.2;  // 3.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 1.0;      // 10.0 / Repulsion at contact, relative to the far pull of 1.
-        const PAIR_FORCE_ATTRACT_RAMP = 30.0;  // 20.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
+        const PAIR_FORCE_WEIGHT = 1.0;        // 1.5 / Test 0.4-2.0.
+        const PAIR_FORCE_EQ_WINGSPANS = 2.0;  // 2.2 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_CORE_GAIN = 0.0;      // 1.0 / Repulsion at contact, relative to the far pull of 1. 0 = no push, only the pull beyond the spacing.
+        const PAIR_FORCE_ATTRACT_RAMP = 95.0;  // 30.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
 
 
@@ -3316,7 +3316,7 @@
         // how cohesion reels a straggler back in, keeps the full budget, so flock tightness and
         // the tuned look are preserved. Measured against the current build this removes ~99% of
         // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
-        const LIFT_LIMITED_TURNS = 0.1; // 0.1 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
+        const LIFT_LIMITED_TURNS = 0.5; // 0.1 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
 
         // -- Don't command a turn you don't need (see steerToward in the velocity shader) --
         // Every "match this desired velocity" behaviour here builds (desiredDir x maxSpeed - vel)
@@ -3353,8 +3353,8 @@
         // This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it
         // bleeds vertical velocity so level flight is an attractor, and the pressure then
         // stratifies along y. Raise with care and watch for banding at high counts.
-        const VERTICAL_DRAG_UP = 0.025;   // 0.010 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.050.
-        const VERTICAL_DRAG_DOWN = 0.010; // 0.004 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.008.
+        const VERTICAL_DRAG_UP = 0.04;    // 0.025 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.050.
+        const VERTICAL_DRAG_DOWN = 0.035; // 0.010 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.035.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
         // down about once a second. Measured: every bird carries a ~0.5 Hz vertical oscillation
@@ -3412,12 +3412,12 @@
         // spacing-to-flock-size ratio of the three (nnOverR50 ~0.097). More authority does not
         // mean more spread: it means the blend can actually WIN against boundary and targets when
         // it needs to, in both directions.
-        const NEIGHBOR_BLEND_WEIGHT = 10.0;  // 10.1 / Test 3.0-10.0.
+        const NEIGHBOR_BLEND_WEIGHT = 8.0;  // 10.0 / Test 3.0-10.0.
         // How much total neighbor weight counts as a "full" neighborhood. Below this the bird
         // steers proportionally more gently, so a bird with one distant neighbor does not haul on
         // the controls as hard as one packed among seven. In units of neighbors, so it is
         // independent of what the three weights are set to.
-        const NEIGHBOR_URGENCY_REFERENCE = 5.0; // 3.0 / 2.5. Test 1.0-5.0. Lower = more decisive when isolated.
+        const NEIGHBOR_URGENCY_REFERENCE = 7.0; // 5.0 / Test 1.0-7.0. Lower = more decisive when isolated.
         // Inside the wing-tip radius, separation stops being one voice among three and becomes the
         // only one. A collision is not a preference to be averaged against the others: however the
         // ratios are set, a bird about to hit another should be doing exactly one thing. Without
@@ -3431,7 +3431,7 @@
         // alignment is switched off for most of the flock most of the time (measured
         // polarisation 0.45-0.6 against 0.96+ in real flocks; see docs/FLOCK_EDGES.md). Raise it
         // toward 0.85 to keep the override for genuine collisions only.
-        const SEPARATION_OVERRIDE_START = 0.70; // 0.55 / Test 0.55-0.9.
+        const SEPARATION_OVERRIDE_START = 0.30; // 0.70 / Test 0.30-0.9.
 
 
 
@@ -3474,7 +3474,7 @@
         // (edge spread 0.74-0.80 against 0.69-0.99) and the flock stays in one piece more of the
         // time, while the targets still give it somewhere to go. The flip-front work on dev had
         // meanwhile raised this to 1.4; the front itself is kept, only the weight is calmed.
-        const TARGET_WEIGHT = 0.01; // 0.01 / Test 0.1 - 1.4. This is the attraction to the targets
+        const TARGET_WEIGHT = 0.0; // 0.01 / Test 0.1 - 1.4. This is the attraction to the targets. 0 = none
         // Target B's share of TARGET_WEIGHT. 1.0 = both lures pull equally (the shipped
         // behaviour); 0.0 = target B is off entirely and the flock chases a single lure, which
         // is the simplest way to see what the second one contributes. The A/B affinity split
@@ -3584,7 +3584,7 @@
         // Raising MEAN toward MAX does not get you MAX: slots are often busy when the next one
         // would start, and those attempts are dropped (starlingsDebug.distractions.blocked counts
         // them). Measured, MEAN 3.0 against MAX 3 delivers 1.55. Raise MAX with it.
-        const DISTRACT_MEAN_CONCURRENT = 1.0; // Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
+        const DISTRACT_MEAN_CONCURRENT = 0.0; // 1.0 / Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
         const DISTRACT_MOST = 10;             // Where the slider for that ends.
         const DISTRACT_MAX = 16;              // Hard cap on simultaneous distractions (GLSL array size): enough
                                               // for the slider's most, see the note on MEAN and MAX above.
@@ -3600,8 +3600,8 @@
         // actually gates the turn is BANK_ROLL_IN_TIME, and at 0.35 s that is slow against the
         // 25-100 ms neighbor-to-neighbor transfer measured in the field (Attanasi 2014) and
         // against this file's own REACTION_TIME_MS.
-        const DISTRACT_MS_LOW = 600;          // 600 / Test 100-1000.
-        const DISTRACT_MS_HIGH = 3000;        // 3000 / Test 2000-8000.
+        const DISTRACT_MS_LOW = 300;          // 600 / Test 100-1000.
+        const DISTRACT_MS_HIGH = 1700;        // 3000 / Test 1700-8000.
         // The initiator's own pull, against TARGET_WEIGHT for everyone else. This is the ratio
         // that matters: at 4x the flock's weight the initiator commits visibly while the flock
         // keeps only a gentle lean toward the attractors.
@@ -3643,11 +3643,11 @@
         // any startle response, because birds anticipate the wave. 100 ms is slow by that
         // measure but reads at murmuration scale; 40 is nearer the field value. 0 = instant.
         // This is SIMULATED time, and only the news part of a reaction: rolling into the turn comes on
-        // top (BANK_ROLL_IN_TIME). 20 is 12 real ms per hop (0.6 m) at the shipped TIME_SCALE. With the
-        // roll-in of 0.07 the seven birds nearest to one that breaks away are visibly turning after about
+        // top (BANK_ROLL_IN_TIME). 15 is 9 real ms per hop (0.6 m) at the shipped TIME_SCALE. At 20, with the
+        // roll-in of 0.07, the seven birds nearest to one that breaks away are visibly turning after about
         // 0.07 s, near the 0.076 s startle measured on real starlings (tools/flock-metrics/reaction.mjs;
         // take sixteen flocks, single ones differ by a factor of five).
-        const REACTION_TIME_MS = 20;        // per hop. Test 10-200.
+        const REACTION_TIME_MS = 15;        // per hop. Test 10-200.
         const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in the count-shaped wingspan: the typical
                                              // nearest-neighbor spacing (measured 1.4-1.6). Test 1.0-2.5.
         // Rows of initiator history the state texture keeps: the far edge of the follow radius
@@ -3716,10 +3716,10 @@
         //
         // The two fields are only evaluated separately when their SPEED or FREQUENCY differ -
         // see TURB_TWO_FIELDS - so leaving them matched costs nothing.
-        const TURBULENCE_XZ_WEIGHT = 0.02; // 0.02. Horizontal turbulence, on top of TURBULENCE_BASE.
+        const TURBULENCE_XZ_WEIGHT = 0.01; // 0.02. Horizontal turbulence, on top of TURBULENCE_BASE.
         const TURBULENCE_XZ_SPEED = 0.1;   // 0.1. How fast the horizontal undulation travels.
         const TURBULENCE_XZ_FREQUENCY = 0.003; // 0.003. Spatial scale: lower = broader, slower swells.
-        const TURBULENCE_Y_WEIGHT = 0.003;  // 0.004. Vertical turbulence - the rise and fall.
+        const TURBULENCE_Y_WEIGHT = 0.001;  // 0.003. Vertical turbulence - the rise and fall.
         const TURBULENCE_Y_SPEED = 0.05;    // 0.05.
         const TURBULENCE_Y_FREQUENCY = 0.002; // 0.002.
         // How much of each group is applied at the FLOOR and at the CEILING of the box, as a
