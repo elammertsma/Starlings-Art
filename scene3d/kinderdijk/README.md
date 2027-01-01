@@ -45,11 +45,12 @@ commit both.
   depth (`depth`), its sun, sky light and haze (`light`), its lens (`lens`), its grade (`grade`) and
   how far its camera has moved from the view as built (`cameraMoved`). `frame()` does both halves.
 - The held picture's alpha is the share of each pixel where the view is open (sky or water),
-  gathered from the scene's depth: the soft edge of whatever stands in front. The alpha of the
-  picture the host hands to `finish()` is the share of each pixel that is still the scene's own,
-  so the sharpening after gathering leaves the host's drawing out.
-- The glare is always taken from the scene's own light, whatever the host drew in. `veil()` hands
-  it to the host before `finish()`, so the host can keep it off what it draws in.
+  gathered from the scene's depth: the soft edge of whatever stands in front.
+- Everything after gathering (glare, sharpening, tone, vignette, grain) works on the picture the host
+  hands to `finish()`, with what the host drew in it. `veil()` hands the host the glare of the frame
+  before, so the host can allow for it in what it draws in.
+- The host can have the scene drawn softer (`view.soft`, 0.25 to 1): each frame is drawn that much
+  smaller, and gathered into a picture of the same size as ever.
 - The finished picture can be larger than the scene's own (`view.out`, the host's canvas): the
   final pass then runs at that size, over the scene's picture enlarged and the host's drawing as
   sharp as the host made it.
@@ -66,9 +67,8 @@ commit both.
 - No frame pacer and no governor of its own: the host calls `world()` and `finish()` from its loop.
 - One picture with the host: the host sizes its canvas by the scene's rule (`pictureScale`), hands
   over its own edge smoothing (`samples`) and caps the picture's size (`view.most`).
-- The settings panel (`core/panel.js`, `core/panel.css`) is opened by the host (`panel()`), and
-  leaves out what the host decides: the level, the picture's size and the edge smoothing. Its first
-  tab, Birds, holds the host's own settings (`settings` in `create()`).
+- The settings (`params`, `core/params.js`) are drawn by the host's debug panel, which leaves out what
+  the host decides: the level, the picture's size and the edge smoothing (marked `hidden`).
 - The host's birds are mirrored in the water (`setFlock`), from the host's picture of them.
 - `setting(id, value)` reads or sets one of the panel's settings from a script.
 - Textures are WebP.

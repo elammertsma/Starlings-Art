@@ -234,8 +234,9 @@ One wind for plants, water ripples, cloud drift and sails. Never invent a second
   phase)` returns the offset in meters for a point on a stem (h01 is 0 at the root and 1 at the
   tip, flex is the tip travel at strength 1, phase is a per-plant random 0 to 1).
 - JS: `ctx.windStrengthAt(x, z)` runs the same math, for sail speed.
-- Scale motion with it: reed tips travel about 0.25 m, grass 0.05 m, shrub twigs 0.08 m at the
-  default breeze. Ripples travel downwind. Clouds drift downwind (speeds in section 7). Sails turn
+- Scale motion with it: reed tips travel about 0.25 m, grass 0.05 m at the
+  default breeze. A bush bends with its height: the top of a 5 m one travels 0.25 m, and one half as tall
+  a quarter of that (`foliage.bendTall`). Ripples travel downwind. Clouds drift downwind (speeds in section 7). Sails turn
   2.6 to 3.4 rpm.
 
 ## 7. Motion and time
@@ -422,12 +423,14 @@ The fourth round, four tricks that games use:
   by a part of a pixel each frame (16 shifts), and gathered into a full-size picture. What was gathered
   is looked up where the thing was one frame ago: camera moves by geometry, sails and plants by
   their own motion (below). It is then held within the colors around the pixel in this frame and the
-  one before, so nothing ghosts. The last pass sharpens a little. Frozen frames never gather.
+  one before, so nothing ghosts. The last pass sharpens a little, and least where dark meets bright, or outlines turn back into stairs. Frozen frames never gather.
 - Clouds in a 4 x 4 checkerboard at `medium` and `high`: a sixteenth of the pixels in a frame, the rest
   from the history that follows the cloud's travel.
 - Still parts painted once (`src/core/still.js`). After six frames at rest the land, the far trees and
-  the mill bodies are painted, in six strips over six frames, into a color and a depth texture 1.5
-  times as wide as the picture. One quad then draws them, depth included. Any camera move or changed
+  the mill bodies are painted into a color and a depth texture as large as the picture, in three strips of
+  eight takes each, one take a frame, every take shifted by a part of a pixel: smooth edges, with the
+  covered share of each pixel in alpha. One quad then draws them, depth included, and dithers that share
+  over the frames (`DITHER` in `src/core/shared.js`; leaves and far trees do the same). Any camera move or changed
   control draws them live again; a rebuilt environment light (`ctx.envEpoch`) paints them anew.
 - An even frame rate (`src/core/pacer.js`). Frames are drawn at every n-th moment of the display only:
   60 on a 60 or 120 Hz display, 45 on a 90 Hz one. The pacer hears the display's beat over 14 empty
@@ -533,7 +536,7 @@ ctx.params.get('water.rippleSize');
 | Lighting | sky | `clouds.underside` (cloud underside light) |
 | Water | water | `water.reflection`, `water.rippleSize`, `water.rippleSpeed`, `water.distortion`, `water.roughness`, `water.tint`, `water.depthDarkening` |
 | Terrain | terrain | `terrain.pathVisibility`, `terrain.groundColor`, `terrain.textureScale`, `terrain.wetness`, `terrain.treeLine` |
-| Foliage | vegetation | `foliage.reedDensity`, `foliage.grassDensity`, `foliage.shrubDensity`, `foliage.height`, `foliage.colorVariation`, `foliage.translucency`, `foliage.bend` |
+| Foliage | vegetation | `foliage.reedDensity`, `foliage.grassDensity`, `foliage.shrubDensity`, `foliage.height`, `foliage.colorVariation`, `foliage.translucency`, `foliage.bend`, `foliage.bendTall` |
 | Windmills | windmills | `mills.select` (All, Mill 1 to Mill 5), `mills.bladeSpeed`, `mills.bladeAngle`, `mills.capDirection`, `mills.brightness`, `mills.detail`, `mills.sailBrightness`, `mills.sailLight` |
 
 The core already defines the sky colors, glow, haze, sun, ambient light, final image, wind, bank

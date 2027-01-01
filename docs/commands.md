@@ -217,7 +217,7 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 
 | Parameter | Effect |
 |---|---|
-| `?debug` | Reveal the dynamic-parameter panel's toggle button, top left. Click it to open the panel: first the build and the probe's version with the time, the address, the browser, the screen and window, and the FPS / Birds readout (which the wallpaper shows nowhere else); then bird size, neighbour radii, the live speed band, and the flock's speed under both scale anchors, then the build and the device probe's version (BUILD), the probe's verdict (DEVICE), the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy** puts every row on the clipboard, a line each, for a bug report. Beside it, the scene tuning panel's button (a palette): see "Scenes" below. The two panels share the corner, one at a time. Hidden without this — it is a development readout, not part of the piece. |
+| `?debug` | Put a button for the debug panel top left. Without it, press and hold the bird icon for 0.7 seconds; the button is for where there is no bird icon, as in a wallpaper. See "The debug panel" below. |
 | `?timescale=N` | Run the flock N times faster in wall-clock without touching a single force (0.25–4.0, default 1.7; 1.0 is the original clock). See below. |
 | `?blur=N` | Velocity smear shutter fraction, 0–1. Defaults to auto, which is 0 at `timescale=1` and fully open by 2.0. `?blur=0` switches it off at any clock. |
 | `?birds=N` | Start with N birds instead of the size-derived default |
@@ -232,16 +232,36 @@ Appended to the sim's URL (e.g. `http://localhost:8080/?debug&birds=4000`):
 | `?wallpaper`, `?powersave` | The page as a wallpaper: set by the Android wallpaper engine, or by a site that has the starlings as its background (unleashing.tech's iframe uses `?wallpaper=1`). On the web it shows `© Eric Lammertsma` bottom right, linking to starlingsart.com. The settings' copy button (above the balance) copies one with the view's quality, flock and speed. See "The wallpaper" below. `?powersave` is the engine's alone. |
 | `?cover=1`, `?load=N` | From the Android wallpaper engine alone: its last picture lies over the page while it loads, so the page starts with its whole flock (as `?instant=1`), and the number of this load, which the page gives back when it is live. See "The wallpaper" below. |
 
+### The debug panel
+
+One panel with a tab per area, on every quality level. Press and hold the bird icon to open it, and again
+(or the cross) to close it. A tab with nothing in it is not shown, so the tabs depend on what is drawn:
+
+| Tab | Holds | Shown |
+|---|---|---|
+| Info | Rows of readouts: the build and the probe's version with the time, the address, the browser, the screen and window and the FPS / Birds readout; bird size, neighbor radii, the live speed band, the flock's speed under both scale anchors; the build (BUILD), the scene (SCENE), the probe's verdict (DEVICE, CALIBRATION), PACING, PROFILE, SPEED TEST, the GPU, how it reads float textures (PRECISION) and whether every bird is present once (FLOCK). **Copy rows** puts them on the clipboard, a line each, for a bug report. | always |
+| Birds | The flight's constants and the flight box (`BIRD_KNOBS`) | always |
+| Colors | The birds' own colors, shine and reflection, each part its own (`PLUMAGE`; ids `plumage.wingUnder.color` and so on), and the light and haze on them | always |
+| Photo | The photo's water plane, reflection and sky mask | over the photo |
+| Sky, Lighting, Water, Terrain, Foliage, Windmills, Camera, Quality | The 3D scene's own settings, those the scene has | with the 3D scene |
+| Wireframes | Lines over the picture | always |
+
+**Reset tab** and **Reset all** go back to the shipped values. **Copy settings** copies every setting there is
+now, by id, with the build, scene and quality level first. The panel is `createDebugPanel` in
+`starlings_gpu.html`. The page's own settings are plain lists put together in `pageSettings`; the 3D scene's
+come from its `params` (`core/params.js`). From the console: `starlingsDebug.debugPanel(true, 'Colors')` opens it on
+a tab, and `starlingsDebug.scene3dSetting('birds.speed', 1.2)` reads or sets any setting by id.
+
 ### Measuring on a device
 
-Three parts of the `?debug` panel say how a device is doing, and Copy picks all of them up, so a phone
+Three parts of the debug panel's Info tab say how a device is doing, and Copy rows picks all of them up, so a phone
 can report without a console:
 
 - **PACING** sums up the last whole ten seconds by the frames' own stamps: the frames a second as
   drawn, the usual time between two, the share of frames that took a quarter longer or shorter, the
   longest, the physics steps a frame carried, and what the frame-rate governor is holding. The FPS
   readout is a trimmed mean and can read 60 while one frame in seven takes twice as long.
-- **Profile** (the button beside Copy) times every pass of the frame for a few seconds and writes
+- **Profile** (the button beside Copy rows) times every pass of the frame for a few seconds and writes
   the PROFILE row. The flock stutters while it runs. On a GPU every pass it reads back costs far
   more than the pass itself (ten times the frame on a Galaxy S23+), so use it to set one build or
   one setting beside another, not to read off what a frame costs.
@@ -251,7 +271,7 @@ can report without a console:
   frame with one part left out or made another way at a time, and writes the SPEED TEST row: milliseconds
   a frame for each, and in brackets the change against the whole frame. The parts: no birds at all, the
   flock held still (no flight), no sorting, no wing poses, the birds not drawn, the simplest and the
-  fullest bird shape, no motion trail, no bird blur, the swarm's shadows drawn every frame and not at
+  fullest bird shape, no motion trail, no blur (over a photo), the swarm's shadows drawn every frame and not at
   all, the birds left out of the scene's water; then the scene's plants (none, every plant whole, the
   level below's distances), mills, ground, water, mirror image, still parts, clouds (held, every second
   frame), glare, edge smoothing and drawing size; and last half the flock, which splits the frame into a
@@ -348,13 +368,19 @@ The flock is in the scene, not laid over a picture of it. A frame is made in thi
 2. The flock is drawn as ever, with each bird tested against the scene's depth (`s3Visible` in
    `SCENE3D_DEPTH_GLSL`): a bird is in front of what lies farther along its ray and behind what lies
    nearer, and the scene's own soft edges (the share of a pixel that is open sky or water) hide it to
-   the true outline of a sail or a reed. The floating artwork is tested the same way.
-3. The flock is laid into the scene's light, and the scene finishes the frame (`finish()`): one tone
-   curve, contrast, saturation, vignette and grain over both. This last pass runs at the canvas's
-   size, so the birds go in as sharp as they are over the photo, whatever size the tier gives the
-   scene's picture. The lens glare is taken from the scene's own light and veils the scene's share
-   of a pixel only (`veil()`): laid over the birds too, it made dark birds look see-through against
-   bright clouds. What the scene sharpens after gathering its frames leaves the birds out.
+   the true outline of a sail or a reed. The floating artwork is tested the same way. It is
+   supersampled as the scene is: moved by a part of a pixel each frame (`shiftFlock`) and gathered over
+   frames (`gatherFlock`). Each bird carries its own motion for that (`drawFlockFlow`, a small picture of
+   how far the bird at each place moved), so a fast one is followed instead of smeared.
+3. The flock is laid into the scene's light, and the scene finishes the frame (`finish()`): one lens
+   glare, sharpening, tone curve, contrast, saturation, vignette and grain over both. The glare is made
+   of the finished picture, birds in it, but the birds are laid in so that it does not lighten them
+   (`veil()`, the glare of the frame before): it made dark birds look see-through against bright clouds.
+
+Over a photo there is less to do: the birds are laid over the backdrop, and one small blur
+(`softenPicture`, `PICTURE_BLUR`) softens the finished picture. Only two effects are the birds' alone, on
+every quality: the motion trail and the smear of a fast bird, since nothing else moves fast enough to
+have either.
 
 One space, one lens, one camera, on every quality and in every scene: the flock is seen through one
 camera (`aimFlockCamera`: `FLOCK_FOV` 43 degrees, `FLOCK_PITCH` 14 degrees up), the lens and tilt the
@@ -439,8 +465,8 @@ scene's does and a unit of the flock's space is `scene3dMeters()` of the scene
 matrices are the scene's. The stage is marked invisible, which keeps the scene's own cameras (its
 view, its mirror image, its stored still parts, its shadows) from drawing it; the flock's passes draw
 their part of the tree as the root they hand to `renderer.render()`. The birds keep a pass of their
-own on purpose: the scene builds its picture from several smaller frames, and a moving bird drawn in
-those would smear. Three rules follow for code in the page, and the comment at `flockStage` gives
+own on purpose: the scene builds its picture from several smaller frames, and birds drawn that small
+came out faint. They are drawn at the picture's full size and gathered by their own motion. Three rules follow for code in the page, and the comment at `flockStage` gives
 them: shaders take a point of the flock's space to the view with `modelViewMatrix`, not `viewMatrix`;
 script reads a camera's place from `camera.matrix` and projects with `projectFlock()`, not from
 `camera.matrixWorld` or with `Vector3.project()`; and a camera of the stage is made one with
@@ -457,11 +483,11 @@ the tier below. What the page and the scene both have, one of them decides:
 | Setting | Decided by | In force |
 | --- | --- | --- |
 | Edge smoothing | the tier's `aaSamples` | the birds and the 3D scene use the same sample count (1 is none) |
-| Backdrop softness | the tier's `bgBlur` | the 3D picture is sized as the photo's buffer was: 90% of the canvas on Medium, 95% on High, 100% on Ultra. The birds are laid in at the canvas's size, as over the photo |
+| Softness | the tier's `bgBlur` | over a photo, the size birds and backdrop are both drawn at: 90% of the canvas on Medium, 95% on High, 100% on Ultra. In a 3D scene it scales what each frame draws of the scene (`drawScale`); the gathered picture and the birds are the canvas's size |
 | Picture size | the 3D level (`pixelRatio` in the scene's `config.js`, through `pictureScale`) | the canvas's pixel ratio on a tier with a 3D level, in place of the tier's `dprCap`: the screen's ratio (2 at most) times 1, 1 and 1.5 for low, medium and high, three quarters of that on a phone, and no picture wider than 2560 |
 
-Left apart on purpose: the birds' `renderScale` and the scene's `drawScale` both draw smaller than the
-canvas, but the scene gathers several frames into a full picture and the birds cannot.
+Left apart on purpose: the scene's `drawScale` draws each of its frames much smaller than the canvas, and
+the birds are drawn at full size. A bird is a few pixels across, and at half of that it fades away.
 
 Wallpapers draw it too (since 0.73.0), the Android live wallpaper and one inside another site's page
 alike, at the level of the tier in their address (which is then not calibrated, see below) or of the one
@@ -469,35 +495,29 @@ their own probe settles on. In battery
 saver or heat the live wallpaper drops a tier (`?powersave`), so one set on Medium then shows the photo.
 It is off on TV and in the iOS app (which does not ship its files), without WebGL 2, and in a run of lost
 WebGL contexts. `?scene3d=` overrides, the debug panel's SCENE row shows the level
-in force, and `starlingsDebug.scene3d` has the rest. Under `?debug` a third button, beside the readouts
-and the tuning panel, opens the 3D scene's own settings panel while the scene is on: its tabs for sky,
-light, water, land, plants, mills, camera and quality, as on the scene's own page. What the tier decides
-(the level, the picture's size, the edge smoothing) is not in it. `starlingsDebug.scene3dPanel(true)`
-opens it from the console, and `starlingsDebug.scene3dSetting('cam.yaw', 30)` reads or sets one of its
-settings by id.
+in force, and `starlingsDebug.scene3d` has the rest. While the scene is on, its settings are tabs of the
+debug panel. What the tier decides (the level, the picture's size, the edge smoothing) is not in it.
 
-The panel's first tab, Birds, is the page's own: the flight's main constants on sliders (`BIRD_KNOBS` in
-`starlings_gpu.html`, one row each; ids `birds.dualSpacing`, `birds.alignReach` and so on), handed to the scene
-as `settings` when it is built. A value found there ships by editing its constant. Most of them are compiled
+On the Birds tab, a value found ships by editing its constant (`BIRD_KNOBS`, one row each; ids
+`birds.dualSpacing`, `birds.alignReach` and so on). Most of them are compiled
 into the velocity shader; while one is off its shipped value, that shader runs with uniforms in their place, so
 frame times (the Speed test's too) are a little longer then than the same values would cost once shipped.
 The three strengths of alignment, cohesion and separation are shares of one force: with cohesion and separation
 at 0, as shipped, any alignment strength above 0 flies the same.
 
-**Tuning one.** Under `?debug`, the palette button beside the debug panel's opens a slider for each of
-the scene's values, applied as they move through the same uniforms a switch uses; the blur rebuilds the
+**Tuning one.** The debug panel's Colors and Photo tabs have a control for each of the scene's values
+(`TUNE_ROWS`), applied as they move through the same uniforms a switch uses; the blur rebuilds the
 water reflection once the slider rests. The panel follows a scene switch, and Reset goes back to the scene
-in force's values in `SCENES`. **Copy scene**
-puts the values on the clipboard as a `SCENES` entry to paste over the old one; **Reset** goes back to it.
+in force's values in `SCENES`. **Copy as a SCENES entry** puts the values on the clipboard to paste over the old one.
 From the console: `starlingsDebug.sceneChoice` for the scene, why it was chosen (`url`, `user` or
 `default`) and its values, and `starlingsDebug.tuneScene({ water: { tilt: 9 } })` for what a slider does.
 
-**Wireframes.** The tuning panel's first section, shut until it is clicked, has a checkbox for each
+**Wireframes.** The debug panel's Wireframes tab has a checkbox for each
 thing a scene is tuned against, drawn as lines over the photo or the 3D scene from the values in force:
 
 | Checkbox | Draws |
 | --- | --- |
-| Water plane | The plane the reflections are drawn on, as a cyan grid. It follows the Water sliders as they move, and shows on Low too, which has no water. Grayed out in a 3D scene, which has its own water. |
+| Water plane | The plane the reflections are drawn on, as a cyan grid. It follows the Photo tab's Water sliders as they move, and shows on Low too, which has no water. Not there in a 3D scene, which has its own water. |
 | Flight box | The box the flock is held in, in green, as the flight shader has it. It resizes with the window. "Show the box" on the Birds tab is the same switch, above the sliders for the box's near and far width and height, depth, distance, elevation and tilt, where along the depth the birds gather and how far around it they fly freely (`flightBox`). |
 | Sun | Where the light comes from, as a yellow ball. |
 | Flock targets | The two points the flock is drawn to, red and blue, as they travel. Their orbit runs outside the flight box, so each is in view for only part of a lap. |
@@ -508,9 +528,6 @@ finished picture. From the console:
 `starlingsDebug.wireframes` for which are on and `starlingsDebug.setWireframe('water', true)` for what a
 checkbox does. `DEBUG_WATER`, `DEBUG_SUN`, `DEBUG_TARGETS` and `DEBUG_TURBULENCE_BALL` in
 `starlings_gpu.html` choose which start ticked.
-
-Both `?debug` panels stop short of the bottom of the window and scroll inside it (`fitDebugPanels`), so
-every row can be reached on a phone or in a short window.
 
 ### The start, and the device probe
 
@@ -568,10 +585,11 @@ every mode) and grows to its count from that moment at the rate the original sta
 then 20% of the flock per second. The 250 fade in bird by
 bird, scattered through the flock, over the five seconds after the bar has gone (`START_REVEAL_SECONDS`),
 timed by the frames drawn so a slow first frame cannot skip any of it; the birds the growth adds fade in
-at its edge, so nothing waits for the reveal. While it grows it is tuned as the flock it is growing into
-(`startTuneTarget`) — bird size, neighbour radii and speed are those of its final count — because
-a 250-bird flock tuned for its own size, far below the screen's pretty count, loses its local
-alignment within seconds.
+at its edge, so nothing waits for the reveal. A flock of any size is drawn and flies by the same numbers: bird size,
+neighbor radii, speed and turbulence are constants, so nothing about a bird changes while the flock grows.
+
+The pretty flock is 6,000 birds (`PRETTY_NUMBER`) at 3440x1440 and above, in proportion to the window's CSS
+pixels times its pixel ratio below that, times the quality's `prettyScale`.
 
 **The device probe.** On a run that has something to decide, the start runs it once the shaders are
 built and the photo is up: the sim flies this device's frames at the screen's pretty flock, a window of
@@ -582,7 +600,7 @@ Frames are drawn in windows of up to eight, one straight after the other, and th
 GPU has finished the last (a one-pixel readback), as the speed test does: milliseconds a frame, with
 nothing waiting for the screen and the CPU and the GPU overlapping as they do in the loop. A tier's first
 frames are slow on any device (shaders finished at their first draw, a 3D scene painting its stored
-pictures, a phone's GPU clocking up), so a count first settles, uncounted: for 24 frames and 0.6 s at least
+pictures, a phone's GPU clocking up), so a count first settles, uncounted: for 40 frames and 0.6 s at least
 (1.5 s for the first count of a page's load, with the page still loading), and then until its last four
 windows agree with the four before them within 8%, or 5 s are up. Then seven windows are timed and the middle
 one counts. A count over the budget settles once more and is timed again, and the lower of the two stands. Up
@@ -624,12 +642,12 @@ stored are forgotten, and the probe measures the device again behind the loading
 visit. The speed and the screen's pretty flock are reset with it, and the flock starts again once it
 is done. From the console: `starlingsDebug.recalibrate()`.
 
-Open `?debug` for the CALIBRATION row, or the console, for what it measured: a line for each tier, how long and
+Open the debug panel's Info tab for the CALIBRATION row, or the console, for what it measured: a line for each tier, how long and
 how many frames it settled, every window it timed, and what kept it from going higher. It is stored with the
-result, so a later load shows it too, and **Copy** takes it along. The DEVICE row has it in short; `starlingsDebug.deviceProbe` has each tier it timed (`steps`), or `stored: true` on a run that
+result, so a later load shows it too, and **Copy rows** takes it along. The DEVICE row has it in short; `starlingsDebug.deviceProbe` has each tier it timed (`steps`), or `stored: true` on a run that
 took an earlier one's result, with the build that timed it (the DEVICE row's `stored … by …`), and
 `starlingsDebug.loading` the bar and the start's step in progress. The BUILD row, and the first line
-of what **Copy** copies, name the app's version and the probe's (`DEVICE_PROBE_VERSION`). A copy the
+of what **Copy rows** copies, name the app's version and the probe's (`DEVICE_PROBE_VERSION`). A copy the
 build has not stamped, such as the source file itself, keeps the placeholder `Version 0.0.0 build 0`
 and reads as `unknown build`.
 It never resizes an explicit

@@ -15,7 +15,7 @@ export const HARNESS_PATCHES = [
   // low from 12 checks / 4 sort passes / 0.8 scale, and the old literal patches stopped matching).
   // The physics values here are the harness's own research setting, held fixed across runs so
   // results stay comparable; they are deliberately NOT tied to whatever the High tier ships.
-  [/(low:\s+\{.*?)renderScale: [\d.]+,(\s*)bgBlur: [\d.]+,/, "$1renderScale: 0.5,$2bgBlur: 0.3,"],
+  [/(low:\s+\{.*?)bgBlur: [\d.]+,/, "$1bgBlur: 0.5,"],
   [/(low:\s+\{.*?)maxChecks: \d+,(\s*)numNeighbors: 7,/, "$1maxChecks: 30,$2numNeighbors: 7,"],
   [/(low:\s+\{.*?)sortPasses: \d+,/, "$1sortPasses: 8,"],
   // The wallpaper's frame-rate cap is where the harness hooks in: the sort runs before the

@@ -205,7 +205,7 @@ void main() {
   if (aMisc.y < 0.0) kdSide = normalize(cross(vec3(0.0, 1.0, 0.0), uBakeToCam)) * aSide.x * length(kdInst[0]);
   float kdH = aBend.x;
   float kdOwn = 6.2832 * fract(iPlant.x * 7.31);
-  kdWorldAxis.xz += vec2(cos(kdOwn), sin(kdOwn)) * (aMisc.x * 0.8 * fract(iPlant.x * 31.7) * kdH * kdH * length(kdInst[1]));
+  kdWorldAxis.xz += vec2(cos(kdOwn), sin(kdOwn)) * ((aMisc.x < 0.0 ? 0.08 : aMisc.x) * 0.8 * fract(iPlant.x * 31.7) * kdH * kdH * length(kdInst[1]));
   float kdTop = clamp(kdH, 0.0, 1.0);
   float open = aMisc.z < 0.0
     ? -aMisc.z * mix(0.7, 1.0, iPlant.w)

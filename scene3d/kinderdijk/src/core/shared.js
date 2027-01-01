@@ -5,10 +5,19 @@ import { WIND, SUN, ATMOSPHERE, SEED, sunDirection } from '../config.js';
 
 const DEG = Math.PI / 180;
 
+// How much of a pixel has to be covered for it to be drawn in this frame, while frames are gathered
+// (core/temporal.js) or taken (core/still.js): another share on every pixel and in every frame, spread evenly over
+// both, so what is half covered is drawn half of the time and comes out half as strong. A hard limit in its
+// place gives hard edges, however many frames are gathered. uGather is 1 plus the frame's part of it.
+export const DITHER = /* glsl */ `
+float kdDither() {
+  return 0.04 + 0.92 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(uGather));
+}`;
+
 export function createShared() {
   const uniforms = {
     uTime: { value: 0 },
-    uGather: { value: 0 }, // 1 while the main picture is drawn and frames are gathered (core/temporal.js): what moves writes its motion into alpha
+    uGather: { value: 0 }, // 1 or more (see DITHER) while the main picture is drawn and frames are gathered (core/temporal.js): what moves writes its motion into alpha
     uMoved: { value: new THREE.Vector2(0, 1) }, // for the motion plants write out while frames are gathered. x: the time of the frame before, y: the full picture's width in pixels
     uWindDir: { value: new THREE.Vector2(WIND.dir[0], WIND.dir[1]) },
     uWindSpeed: { value: WIND.speed },

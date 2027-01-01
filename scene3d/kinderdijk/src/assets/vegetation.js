@@ -7,6 +7,7 @@ import { splitBySight, sight, sightBlock, shareGeometry } from '../core/chunks.j
 
 const DEG = Math.PI / 180;
 const OVER = 1.8; // lists are built this much denser than the default; the density sliders draw a part of them
+const MOST_BUSH = 3; // the same for the bushes, and for the leaves on each
 const STALKS_PER_GROUP = 4.5; // mean size of a group of single reed stalks in the water
 const LEAST = 3000; // a side piece of a kind of plant has at least this many triangles (at the default density, full quality)
 
@@ -735,6 +736,7 @@ export async function create(ctx) {
   // Measured on the photo as (pixel column, distance), so each bush lands where the photo has one.
   function shrubs() {
     const rnd = ctx.rng('shrubs');
+    const more = ctx.rng('more shrubs'); // for what the Bushes slider adds, so the first ones stay as they are
     const at = (px, D) => {
       const a = CAMERA.yawDeg * DEG + Math.atan((1376 - px) / 2023);
       return { x: -Math.sin(a) * D, z: -Math.cos(a) * D };
@@ -755,8 +757,27 @@ export async function create(ctx) {
       { R: 1.7, body: 0.56, stems: 6, whips: 36 },
       { R: 2.1, body: 0.5, stems: 7, whips: 42 },
     ].map((k) => shrubGeo({ H: 4.6, leaves: 1250, leafSize: 0.1, brown: 0.15, ...k }));
-    const o = { density: 'shrub', rnd, keepOrder: true, over: 1.2 };
-    kinds.forEach((g, i) => addMesh(`shrub ${i}`, g.geometry, bank.filter((_, k) => k % 4 === i), { ...o, leaves: g }));
+    const o = { density: 'shrub', rnd, keepOrder: true, over: MOST_BUSH };
+    // The lists above and below hold the bushes up to an amount of 1.2. What the slider adds after that is
+    // smaller bushes that fill in beside them, on land, clear of the mills, and nowhere lower than the one they stand by.
+    const grown = (list, apart) => {
+      const all = [...list];
+      for (let i = 0; all.length < Math.round((list.length * MOST_BUSH) / 1.2); i++) {
+        const by = list[i % list.length];
+        let { x, z } = by;
+        for (let tries = 0; tries < 12; tries++) {
+          const a = more() * 6.283;
+          const d = apart * by.s * more.range(0.5, 1.3);
+          const [px, pz] = [by.x + Math.cos(a) * d, by.z + Math.sin(a) * d];
+          if (!offMills(px, pz, 7) || ground(px, pz) < Math.max(0.15, ground(by.x, by.z) - 0.5)) continue;
+          [x, z] = [px, pz];
+          break;
+        }
+        all.push({ ...by, x, z, s: by.s * more.range(0.55, 0.9), yaw: more() * 6.283, c: by.c + more.range(-0.3, 0.3), g: by.g + more.range(-0.1, 0.1) });
+      }
+      return all;
+    };
+    kinds.forEach((g, i) => addMesh(`shrub ${i}`, g.geometry, grown(bank.filter((_, k) => k % 4 === i), 2.4), { ...o, leaves: g }));
     const small = shrubGeo({ H: 5.2, R: 1.9, stems: 15, leaves: 2700, whips: 0, leafSize: 0.14, body: 1, tree: true });
     addMesh('small tree', small.geometry, [item(832, 109, 1), item(812, 113, 0.7)].map((p) => ({ ...p, c: 1.1, g: 0.8 })), { ...o, leaves: small, over: 1 });
 
@@ -769,7 +790,7 @@ export async function create(ctx) {
       { R: 2.6, body: 0.74, whips: 44 },
       { R: 2.2, body: 0.68, whips: 40 },
     ].map((k) => shrubGeo({ H: 4.2, stems: 5, leaves: 900, leafSize: 0.13, detail: 1, brown: 0.4, ...k }));
-    soft.forEach((g, i) => addMesh(`thicket ${i}`, g.geometry, thicket.filter((_, k) => k % 2 === i), { ...o, leaves: g }));
+    soft.forEach((g, i) => addMesh(`thicket ${i}`, g.geometry, grown(thicket.filter((_, k) => k % 2 === i), 2.4), { ...o, leaves: g }));
 
     // Rounded bushes of all sizes along the canal and around the feet of the farther mills.
     const lumps = [];
@@ -797,12 +818,12 @@ export async function create(ctx) {
       { R: 1.9, body: 0.78, whips: 12 },
       { R: 3.4, body: 0.68, whips: 8 },
     ].map((k) => shrubGeo({ H: 3.6, stems: 4, leaves: 260, leafSize: 0.24, detail: 1, ...k }));
-    round.forEach((g, i) => addMesh(`bush ${i}`, g.geometry, lumps.filter((_, k) => k % 3 === i), { ...o, leaves: g }));
+    round.forEach((g, i) => addMesh(`bush ${i}`, g.geometry, grown(lumps.filter((_, k) => k % 3 === i), 3.5), { ...o, leaves: g }));
 
     function shrubGeo(opts) {
-      const g = shrub(rnd, { ...opts, leaves: Math.round(opts.leaves * 1.6) });
+      const g = shrub(rnd, { ...opts, leaves: Math.round(opts.leaves * 1.6), extra: { leaves: Math.round(opts.leaves * (MOST_BUSH - 1.6)), rnd: more } });
       g.leafIndexCount = g.geometry.index.count - g.branchIndexCount;
-      g.over = 1.6;
+      g.over = MOST_BUSH;
       return g;
     }
   }
@@ -824,7 +845,7 @@ export async function create(ctx) {
   // How much of a bush's model is drawn: its branches and, by the amount of plants, a part of its leaves.
   const leafRange = (leaves, share = 1) => {
     const q = 0.45 + 0.55 * quality.vegetation;
-    const part = Math.min(1, (Math.min(1.6, density.shrub) / leaves.over) * q) * share;
+    const part = Math.min(1, (Math.min(MOST_BUSH, density.shrub) / leaves.over) * q) * share;
     return leaves.branchIndexCount + Math.floor((leaves.leafIndexCount * part) / 6) * 6;
   };
   // How many of a kind's plants are drawn, from the front of its list, by the density sliders and the quality level.
@@ -1049,7 +1070,7 @@ export async function create(ctx) {
           x: at.x + shift * at.ax, y: at.y + shift * at.lieAcross + pic.y0 * (h / pic.h), z: at.z + shift * at.az, w, h,
           plant: [scatter(kind.id + 2000, g[0]), tone[0], tone[1], tone[2]],
           // A clump with many more plants than its picture shows repeats the picture; one with far fewer shows a part of it.
-          clump: [pic.layer, (share < 0.75 ? share : Math.max(1, Math.round(share))) * (kind.leaves || scatter(kind.id + 3000, g[0]) < 0.5 ? 1 : -1), model.flex, (model.turf ? -1 : 1) * model.top],
+          clump: [pic.layer, (share < 0.75 ? share : Math.max(1, Math.round(share))) * (kind.leaves || scatter(kind.id + 3000, g[0]) < 0.5 ? 1 : -1), Math.max(-1, model.flex), (model.turf ? -1 : 1) * model.top],
           lie: at.lieAcross,
         });
       });
@@ -1108,11 +1129,13 @@ export async function create(ctx) {
   const P = (def) => params.define({ tab: 'Foliage', step: 0.01, ...def });
   P({ id: 'foliage.reedDensity', group: 'Amount', label: 'Reeds', min: 0, max: OVER, value: 1, onChange: (v) => ((density.reed = v), applyDensity(), relayLater()) });
   P({ id: 'foliage.grassDensity', group: 'Amount', label: 'Grass', min: 0, max: OVER, value: density.grass, onChange: (v) => ((density.grass = v), applyDensity(), relayLater()) });
-  P({ id: 'foliage.shrubDensity', group: 'Amount', label: 'Bushes', min: 0, max: 1.6, value: density.shrub, onChange: (v) => ((density.shrub = v), applyDensity(), relayLater()) });
+  P({ id: 'foliage.shrubDensity', group: 'Amount', label: 'Bushes', min: 0, max: MOST_BUSH, value: density.shrub, onChange: (v) => ((density.shrub = v), applyDensity(), relayLater()) });
   P({ id: 'foliage.height', group: 'Look', label: 'Plant height', min: 0.4, max: 1.8, value: 1, onChange: (v) => (uniforms.uVegHeight.value = v) });
   P({ id: 'foliage.colorVariation', group: 'Look', label: 'Color variation', min: 0, max: 2.5, value: 1, onChange: (v) => (uniforms.uVegVariation.value = v) });
   P({ id: 'foliage.translucency', group: 'Look', label: 'Light through leaves', min: 0, max: 4, value: 1, onChange: (v) => (uniforms.uVegThrough.value = v) });
   P({ id: 'foliage.bend', group: 'Wind', label: 'Bending', min: 0, max: 4, value: 1, onChange: (v) => (uniforms.uVegBend.value = v) });
+  P({ id: 'foliage.bendTall', group: 'Wind', label: 'Bushes: bending with height', unit: 'm', min: 0, max: 1.5, value: uniforms.uVegBendTall.value, onChange: (v) => (uniforms.uVegBendTall.value = v),
+    note: 'How far the wind moves the top of a 5 m bush. One twice as tall bends four times as far. Bending and Wind strength act on top of this.' });
   // Alternative looks from Cycle 10. They lost their blind checks at whole-frame size, so they start at 0 (off).
   P({ id: 'foliage.leftReedMass', group: 'Alternative looks', label: 'Left bank reeds: soft mass instead of stalks', min: 0, max: 1, value: 0, onChange: (v) => ((look.leftMass = v), applyDensity(), relayLater()) });
   P({ id: 'foliage.bedPlumes', group: 'Alternative looks', label: 'Reed bed: plume haze and ragged edge', min: 0, max: 1.2, value: 0, onChange: (v) => ((look.bedPlumes = v), applyDensity(), relayLater()) });
@@ -1146,7 +1169,8 @@ export async function create(ctx) {
   let bounded = '';
   function boundPieces() {
     const tall = Math.max(1, uniforms.uVegHeight.value);
-    const sway = 0.3 * uniforms.uVegBend.value * Math.max(1, ctx.uniforms.uWindSpeed.value / CONFIG.WIND.speed);
+    const gale = uniforms.uVegBend.value * Math.max(1, ctx.uniforms.uWindSpeed.value / CONFIG.WIND.speed);
+    const sway = Math.max(0.3, 2.3 * uniforms.uVegBendTall.value * tall) * gale; // the second: the tallest bush, 6 m, in a gust
     const bank = Math.max(1, ctx.uniforms.uGroundScale.value);
     const key = `${tall.toFixed(2)} ${sway.toFixed(2)} ${bank.toFixed(2)}`;
     if (key === bounded) return;

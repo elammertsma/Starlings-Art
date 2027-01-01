@@ -6,6 +6,7 @@
 // to the viewer (vegetation/lod.js makes the pictures from the plant models and says where they stand):
 // the picture gives the color, the coverage, the openness to the sky and the thinness of what it shows,
 // and the wind, the tones and the light are worked out as for the plants themselves.
+import { DITHER } from '../../core/shared.js';
 
 // How much of a part is there at a place across and along it (see aSoft in geometry.js). v: the name of
 // the vec4 that holds across, along, the soft share of the half width (negative: frayed), and the cut-off.
@@ -25,6 +26,7 @@ export function createPlantMaterial(ctx) {
     uVegPixel: { value: 0.001 }, // smallest full width of a part, as an angle
     uVegHeight: { value: 1 },
     uVegBend: { value: 1 },
+    uVegBendTall: { value: 0.25 }, // how far the wind moves the top of a 5 m bush, in meters
     uVegVariation: { value: 1 },
     uVegThrough: { value: 1 },
     uVegClump: { value: 0 }, // turf: 0 every blade has a tone of its own, 1 light and dark gather into clumps
@@ -62,6 +64,7 @@ attribute vec4 iPlant; // phase, color shift -1..1, green or gray shift -1..1, o
 uniform float uVegPixel;
 uniform float uVegHeight;
 uniform float uVegBend;
+uniform float uVegBendTall;
 uniform float uVegVariation;
 uniform float uVegThrough;
 uniform float uVegClump;
@@ -71,7 +74,7 @@ varying vec4 vSoft;
 varying vec3 vTurf; // place on the ground (x, z) and, for turf only, the strength of the grass clumps
 varying float vMove; // sideways motion on screen since the frame before, in pixels of the full picture
 #ifdef KD_SPRITE
-attribute vec4 iClump; // which picture, how often it repeats across, wind travel of the top in meters, height along the plant at the top (negative: turf)
+attribute vec4 iClump; // which picture, how often it repeats across, wind travel of the top in meters (a bush: -1), height along the plant at the top (negative: turf)
 attribute vec4 iLie;   // x: how much the ground rises across the clump, meters per meter
 varying vec3 vClumpUv;
 varying vec3 vToneAdd;
@@ -81,6 +84,16 @@ varying vec3 vToneAdd;
 #define KD_TURF (aMisc.z < 0.0)
 #define KD_FLEX aMisc.x
 #endif
+// A bush (its flex is below 0: minus its model's height) bends with its height as it stands there: its top
+// travels uVegBendTall meters at 5 m tall, and with the square of the height otherwise, so a bush twice as
+// tall also leans over twice as steeply, up to half its height. KD_SET is what stays the same whatever the wind does to it: how
+// far each plant's own curve and the flutter of its leaves go.
+#define KD_SET (KD_FLEX < 0.0 ? 0.08 : KD_FLEX)
+float kdFlexOf(float up) {
+  if (KD_FLEX >= 0.0) return KD_FLEX;
+  float tall = -KD_FLEX * up * uVegHeight;
+  return min(uVegBendTall * tall * tall * 0.04, 0.5 * tall);
+}
 // The plant's own tone on a color of its model: lighter or darker, warmer or cooler, and for turf the tone
 // of the ground it stands on.
 vec3 kdTone(vec3 c) {
@@ -170,13 +183,14 @@ vec3 kdTone(vec3 c) {
 #endif
   // The wind's strength at the root, worked out once for the lean and for the flutter.
   float kdGust = kdWindStrength(kdRoot.xz);
-  vec3 kdOff = kdWindBendAt(kdRoot, kdH, KD_FLEX * uVegBend * mix(0.8, 1.25, iPlant.x), kdPhase, kdGust);
+  float kdTravel = kdFlexOf(length(kdInst[1])) * uVegBend * mix(0.8, 1.25, iPlant.x);
+  vec3 kdOff = kdWindBendAt(kdRoot, kdH, kdTravel, kdPhase, kdGust);
   vec3 kdFar = kdOff;
-  float kdFl = aBend.y * uVegBend * min(KD_FLEX * 0.13, 0.03) * kdGust;
+  float kdFl = aBend.y * uVegBend * min(KD_SET * 0.13, 0.03) * kdGust;
   float kdT = uTime * (4.2 + 2.6 * kdPhase) + kdPhase * 40.0 + position.y * 9.0 + position.x * 7.0;
   // Every plant has a curve of its own, so copies of one model never lean alike.
   float kdOwn = 6.2832 * fract(iPlant.x * 7.31);
-  kdWorldAxis.xz += vec2(cos(kdOwn), sin(kdOwn)) * (KD_FLEX * 0.8 * fract(iPlant.x * 31.7) * kdH * kdH * length(kdInst[1]));
+  kdWorldAxis.xz += vec2(cos(kdOwn), sin(kdOwn)) * (KD_SET * 0.8 * fract(iPlant.x * 31.7) * kdH * kdH * length(kdInst[1]));
   kdOff += kdFl * vec3(sin(kdT), 0.7 * sin(kdT * 1.37 + 1.0), cos(kdT * 0.83));
   vec3 transformed = kdRoot + kdWorldAxis + kdSide * kdWide + kdOff;
   transformed.y += max(kdRoot.y, 0.0) * (uGroundScale - 1.0);
@@ -202,7 +216,7 @@ vec3 kdTone(vec3 c) {
   // How far the wind moved this point across the screen since the frame before (core/temporal.js).
   vMove = 0.0;
   if (uGather > 0.5) {
-    vec3 kdWas = kdWindBendThen(kdRoot, kdH, KD_FLEX * uVegBend * mix(0.8, 1.25, iPlant.x), kdPhase, kdGust, uMoved.x);
+    vec3 kdWas = kdWindBendThen(kdRoot, kdH, kdTravel, kdPhase, kdGust, uMoved.x);
     vMove = dot(vec3(viewMatrix[0].x, viewMatrix[1].x, viewMatrix[2].x), kdFar - kdWas) * projectionMatrix[0][0] / gl_Position.w * 0.5 * uMoved.y;
   }`);
     vs = swap(vs, '#include <worldpos_vertex>', 'vec4 worldPosition = vec4(transformed, 1.0);');
@@ -231,6 +245,7 @@ float kdClumpNoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(kdClumpHash(i), kdClumpHash(i + vec2(1.0, 0.0)), f.x), mix(kdClumpHash(i + vec2(0.0, 1.0)), kdClumpHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }`);
+    fs = swap(fs, '#include <logdepthbuf_pars_fragment>', '#include <logdepthbuf_pars_fragment>\n' + DITHER); // after the shared uniforms
     fs = swap(fs, '#include <normal_fragment_begin>', /* glsl */ `
   // Soft edges: the part fades out toward its two sides and, where it has one, toward its tip. A plume's
   // edge is also cut into barbs, which merge into an even fuzz once they are smaller than a pixel.
@@ -248,8 +263,8 @@ ${coverGlsl('vSoft')}
   float kdCut = vSoft.w;
 #endif
   // While frames are gathered the alpha channel holds motion (below), so the card cannot fade the edge by it:
-  // about half covered counts as covered, and the gathering makes the edge soft.
-  if (uGather > 0.5) kdCut = max(kdCut, 0.42);
+  // a pixel is drawn in as many of the frames as it is covered, and the gathering makes the edge soft.
+  if (uGather > 0.5) kdCut = max(kdCut, kdDither());
   if (kdCover < kdCut) discard;
   diffuseColor.a = kdCover;
 #ifdef KD_SPRITE

@@ -31,19 +31,21 @@
 //   - One picture, the host's and the scene's: how large it is drawn is the scene's rule and the
 //     host sizes its canvas by it (pictureScale, below), the edges are smoothed with the host's
 //     sample count (host.samples), and the picture is never larger than the host allows
-//     (view.most), which is where the host's softer backdrop on its lower settings comes in.
-//   - The settings panel is the host's to open (panel()), and what the host decides is not in it.
+//     (view.most). The host's softer picture on its lower settings is one drawn from fewer pixels
+//     (view.soft).
+//   - The settings panel is the host's to draw, from this scene's settings (params, see
+//     core/params.js). What the host decides is marked hidden there.
 //   - The host's birds are mirrored in the water (flock.js).
 //   - The host draws INTO the scene: a frame comes in two halves (world(), finish()), and between
 //     them the host has the scene as light, its depth, its light, lens and grade, and lays its own
-//     drawing into the picture. The glare and the final pass then run once, over both.
+//     drawing into the picture. The glare, the sharpening and the final pass then run once,
+//     over both.
 import * as THREE from 'three';
 import * as CONFIG from './config.js';
 import { createShared, registerChunks, applyHaze, addSharedUniforms, makeRng, windStrengthAt, setHaze, hazeReach } from './core/shared.js';
 import { createParams } from './core/params.js';
-import { createPanel } from './core/panel.js';
-import PANEL_CSS from './core/panel.css';
 import { createPost } from './core/post.js';
+import { createCloseUp } from './core/closeUp.js';
 import { createCuller } from './core/chunks.js';
 import { createMirrorNeed } from './core/mirrorNeed.js';
 import { createStill } from './core/still.js';
@@ -96,8 +98,7 @@ export function preload(textureBase) {
 //   textureBase   address of the folder that holds the texture files, with its closing slash
 //   quality       'low' | 'medium' | 'high'
 //   coarse        true on a touch device (the scene draws three quarters of the size there)
-//   view          the window to start with: { width, height, dpr, most }, as resize() takes them
-//   settings      settings of the host's own for the panel's Birds tab, as params.define() takes them
+//   view          the window to start with: { width, height, dpr, most, out, soft }, as resize() takes them
 //   onProgress    called with (done, total) as the scene's parts are built
 //   yieldFrame    async function the build awaits between parts, so the host can draw a frame
 //   cancelled     asked after each pause in the build: true stops it, and create() rejects
@@ -116,14 +117,11 @@ export async function create(host) {
   const hostPicture = () => {
     if (hostSamples !== undefined && hostSamples !== null) ctx.quality.msaa = hostSamples > 1 ? Math.min(4, Math.round(hostSamples)) : 0;
   };
-  let panel = null;
-  let panelRoot = null;
 
   registerChunks(ATMOSPHERE_GLSL);
   const shared = createShared();
   const u = shared.uniforms;
   const params = createParams();
-  for (const def of host.settings || []) params.define(def); // the host's own, on the panel's Birds tab
 
   // The renderer while the scene draws, and as the host had it (see the top of this file).
   const hostHad = { taken: false, color: new THREE.Color(), alpha: 1, autoClear: true, autoReset: true, toneMapping: THREE.NoToneMapping, target: null };
@@ -269,26 +267,34 @@ export async function create(host) {
   // It is never larger than the host's own canvas (view.most canvas pixels to a CSS pixel).
   // The finished picture (output) can be larger than the scene's own: a host that draws into the
   // scene names its canvas's size (view.out), and the final pass then runs at that size, over the
-  // scene's picture enlarged in light and over the host's drawing as sharp as the host made it.
+  // whole picture, the host's drawing in it.
   const first = host.view || {};
+  const softOf = (v) => Math.min(1, Math.max(0.25, v > 0 ? v : 1));
   const outSize = (o) => (o && o.width > 0 && o.height > 0 ? { w: Math.round(o.width), h: Math.round(o.height) } : null);
-  const view = { cssW: first.width > 0 ? first.width : 2, cssH: first.height > 0 ? first.height : 2, dpr: first.dpr || 1, most: first.most > 0 ? first.most : Infinity, share: 1, out: outSize(first.out) };
+  const view = { cssW: first.width > 0 ? first.width : 2, cssH: first.height > 0 ? first.height : 2, dpr: first.dpr || 1, most: first.most > 0 ? first.most : Infinity, share: 1, soft: softOf(first.soft), out: outSize(first.out) };
+  const picture = { w: 0, h: 0 }; // the gathered picture. ctx.size is that times view.soft: what the parts size their own drawing by
   let output = null; // the finished picture: display color in rgb, the share of open sky in alpha
   function layout(force) {
     const own = pictureScale(qualityName, { width: view.cssW, height: view.cssH, dpr: view.dpr, coarse: host.coarse });
     const scale = Math.min(own, view.most);
-    const w = Math.max(2, Math.round(view.cssW * scale));
-    const h = Math.max(2, Math.round(view.cssH * scale));
+    // Drawn at full size (nothing gathered), the picture itself is the smaller one.
+    const full = ctx.quality.drawScale === null ? scale * view.soft : scale;
+    const w = Math.max(2, Math.round(view.cssW * full));
+    const h = Math.max(2, Math.round(view.cssH * full));
+    const pw = Math.max(2, Math.round(view.cssW * scale * view.soft));
+    const ph = Math.max(2, Math.round(view.cssH * scale * view.soft));
     const ow = view.out ? Math.max(w, view.out.w) : w;
     const oh = view.out ? Math.max(h, view.out.h) : h;
-    if (!force && w === ctx.size.width && h === ctx.size.height && post.sceneTarget) {
+    if (!force && w === picture.w && h === picture.h && pw === ctx.size.width && ph === ctx.size.height && post.sceneTarget) {
       post.setShare(view.share);
       if (output && (output.width !== ow || output.height !== oh)) output.setSize(ow, oh);
       return;
     }
-    ctx.size.width = w;
-    ctx.size.height = h;
-    post.setSize(w, h, ctx.quality.msaa, ctx.quality.drawScale);
+    picture.w = w;
+    picture.h = h;
+    ctx.size.width = pw;
+    ctx.size.height = ph;
+    post.setSize(w, h, ctx.quality.msaa, ctx.quality.drawScale === null ? null : ctx.quality.drawScale * view.soft);
     post.setShare(view.share);
     if (!output) {
       output = new THREE.WebGLRenderTarget(ow, oh, { type: THREE.UnsignedByteType, depthBuffer: false, stencilBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
@@ -297,7 +303,7 @@ export async function create(host) {
       output.setSize(ow, oh);
     }
     camera.aspect = view.cssW / view.cssH;
-    for (const name of MODULE_ORDER) ctx.modules[name]?.resize?.(w, h);
+    for (const name of MODULE_ORDER) ctx.modules[name]?.resize?.(pw, ph);
     ctx.invalidate();
   }
 
@@ -325,11 +331,6 @@ export async function create(host) {
   function teardown() {
     if (disposed) return;
     disposed = true;
-    if (panelRoot) {
-      panelRoot.textContent = '';
-      panelRoot.classList.remove('kd-root');
-      panel = panelRoot = null;
-    }
     take();
     for (const name of MODULE_ORDER) ctx.modules[name]?.dispose?.();
     if (flock) flock.dispose();
@@ -450,7 +451,6 @@ export async function create(host) {
   params.on('quality.still', (v) => leveling || (ctx.quality.still = v));
 
   params.onAny((id) => {
-    if (id.startsWith('birds.')) return; // the host's: nothing in the scene's picture hangs on them
     if (id.startsWith('tools.') && id !== 'tools.quality') return;
     ctx.invalidate();
     if (!id.startsWith('cam.')) ctx.lookEpoch++;
@@ -458,9 +458,9 @@ export async function create(host) {
   });
 
   const EDGES = { 0: 'off', 2: '2x', 4: '4x' };
-  function setQuality(name, picture) {
+  function setQuality(name, more) {
     if (!QUALITY[name]) return false;
-    if (picture && picture.samples !== undefined) hostSamples = picture.samples;
+    if (more && more.samples !== undefined) hostSamples = more.samples;
     qualityName = name;
     Object.assign(ctx.quality, QUALITY[name]);
     hostPicture();
@@ -474,6 +474,8 @@ export async function create(host) {
     layout(true);
     return true;
   }
+
+  const closeUp = createCloseUp(ctx);
 
   // --- One frame ----------------------------------------------------------------
   const seenCamera = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -493,7 +495,7 @@ export async function create(host) {
     // Gathered frames (core/temporal.js): a jump in time leaves nothing to go on with, a changed setting little.
     const restart = Math.abs(t - seenTime) > 0.5 ? 0 : seenLook !== ctx.lookEpoch ? 3 : undefined;
     seenLook = ctx.lookEpoch;
-    u.uMoved.value.set(seenTime, ctx.size.width);
+    u.uMoved.value.set(seenTime, picture.w);
     seenTime = t;
     seenCamera.copy(camera.matrixWorld);
     seenProjection.copy(camera.projectionMatrix);
@@ -565,22 +567,25 @@ export async function create(host) {
     get quality() {
       return qualityName;
     },
-    setQuality(name) {
+    // more: { samples }, the host's sample count for the edges (see host.samples).
+    setQuality(name, more) {
       if (disposed) return false;
-      const ok = setQuality(name);
+      const ok = setQuality(name, more);
       give();
       return ok;
     },
     // The window in CSS pixels, the screen's pixel ratio, and how many pixels of the host's canvas
     // go to a CSS pixel: the scene's picture is made no larger than that canvas. out: the size of
     // the finished picture in pixels ({ width, height }, the host's canvas), where it is larger.
-    resize(cssW, cssH, dpr, most, out) {
+    // soft: how soft the host wants the picture, as the share of its width it is drawn from (1 or less).
+    resize(cssW, cssH, dpr, most, out, soft) {
       if (disposed || !(cssW > 0 && cssH > 0)) return;
       view.cssW = cssW;
       view.cssH = cssH;
       view.dpr = dpr || 1;
       view.most = most > 0 ? most : Infinity;
       view.out = outSize(out);
+      view.soft = softOf(soft);
       take();
       layout(false);
       give();
@@ -613,8 +618,8 @@ export async function create(host) {
       renderFrame(dt, time, true);
       give();
     },
-    // The glare of the frame world() drew, worked out now and used by finish(): { texture (scene
-    // light, a small soft picture), keep }. The final pass makes light * keep + glare of every
+    // The glare that finish() will lay over the picture: { texture (scene light, a small soft
+    // picture, the frame before's), keep }. The final pass makes light * keep + glare of every
     // pixel. A host that wants a thing it draws in to keep its own color, unveiled, hands over
     // (the light that grades to that color - glare) / keep for it. null: no glare in this frame.
     veil() {
@@ -633,6 +638,17 @@ export async function create(host) {
       drawn.triangles += renderer.info.render.triangles;
       give();
     },
+    // The scene once more through a long lens, from the camera's place, into a target of the host's
+    // (core/closeUp.js). After finish(). Returns what it drew: { calls, triangles }.
+    closeUp(target, view) {
+      if (disposed) return null;
+      take();
+      try {
+        return closeUp.draw(camera, target, view);
+      } finally {
+        give();
+      }
+    },
     // The gathered picture of the frame world() drew: scene light before exposure (half floats),
     // with the share of each pixel where the view is open (sky or water) in alpha.
     hdr: {
@@ -640,10 +656,10 @@ export async function create(host) {
         return post.held ? post.held.picture : null;
       },
       get width() {
-        return ctx.size.width;
+        return picture.w;
       },
       get height() {
-        return ctx.size.height;
+        return picture.h;
       },
     },
     // The depth of that frame as the camera saw it (0 near to 1 far, not linear), drawn smaller
@@ -753,23 +769,6 @@ export async function create(host) {
       if (value !== undefined) params.set(id, value);
       return params.get(id);
     },
-    // The settings panel of the scene's own page, built into `root` (an element of the host's, which
-    // gets the class kd-root; see core/panel.css). The host opens and closes it: setOpen(), isOpen.
-    panel(root) {
-      if (disposed || !root) return null;
-      if (!panel) {
-        if (!document.getElementById('kd-panel-css')) {
-          const style = document.createElement('style');
-          style.id = 'kd-panel-css';
-          style.textContent = PANEL_CSS;
-          document.head.appendChild(style);
-        }
-        root.classList.add('kd-root');
-        panelRoot = root;
-        panel = createPanel(root, params, { open: false });
-      }
-      return panel;
-    },
     stats() {
       return { time, calls: drawn.calls, triangles: drawn.triangles, size: { ...ctx.size }, quality: qualityName, share: view.share, programs: renderer.info.programs?.length ?? 0 };
     },
@@ -777,7 +776,7 @@ export async function create(host) {
     // A list of { name, apply }; apply() makes the change and returns the function that undoes it,
     // or null where the change is nothing at this level (it is then not worth timing). The host
     // draws and times the frames, and lets some pass first: what is stored of the picture is made
-    // anew after a change (the still parts take some twelve frames).
+    // anew after a change (the still parts take some thirty frames).
     // Leaving the plants out uncovers ground that then has to be shaded, so that line can cost more
     // than it seems to save.
     speedSteps() {

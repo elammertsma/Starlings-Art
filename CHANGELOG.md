@@ -9,6 +9,126 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-31
+
+### Added
+
+- Sliders in the debug panel: "Gentle turns" on the Birds tab (how much of its neighbors' slight turns a bird
+  copies) and "Bushes: bending with height" on Kinderdijk's Foliage tab.
+- A group "Distracted birds" on the Birds tab, for the birds that break away from the flock: how many at a time (now
+  up to 10), for how long, how hard they keep to their own heading, how fast they dash, and how strongly, how far,
+  which way and how soon the birds around follow.
+- Birds would rather fly beside each other than above or below. It is part of lining up: a bird tilts its course
+  toward the height of its neighbors, less so the closer they are to level. The slider "Fly side by side" on the
+  Birds tab sets how strongly, and 0 turns it off.
+- Two measuring tools in `tools/flock-metrics`: `turns.mjs` (how tightly the birds turn, how often they fly
+  straight, how close together and how well lined up) and `reaction.mjs` (how soon birds answer a neighbor that
+  breaks away, and how fast that spreads).
+
+### Changed
+
+- New flight settings, on both scenes and every quality level. The flock is denser and flatter: the closest
+  bird is typically 0.59 m away instead of 0.66, and the middle one of the seven nearest 0.90 m (2.3 wingspans) instead
+  of about 1.0.
+- Birds turn in slightly wider curves, with a radius of typically 10 m instead of 9; the sharpest tenth stays under 5 m. They
+  copy 80% of their neighbors' slight turns and all of their sharp ones, and the steering power is 0.07 instead of 0.05.
+- No birds break away from the flock by themselves any more, and the moving target no longer pulls at it. Both are
+  still on the Birds tab.
+- A bird answers one that breaks away sooner, and rolls into a turn faster.
+- On Ultra, Kinderdijk's land and mill bodies are drawn in every frame instead of painted once and reused.
+- The sliders for alignment reach and dual force strength go twice as far, to 80 wingspans and 6.
+- Kinderdijk's bushes bend with their height: the top of a 5 m bush moves 25 cm in the wind instead of 8, and one
+  half as tall a quarter of that.
+- Kinderdijk has more, fuller bushes: 1.5 times the full amount on every level that shows the 3D scene (it was 0.2
+  on Medium, 0.6 on High and 1 on Ultra). The slider now goes to 3 instead of 1.6.
+
+## [0.92.0] - 2026-12-31
+
+### Changed
+
+- Every effect on the picture now works on birds and scene together. In the 3D scenes the birds are supersampled as
+  the scene is, gathered over several frames, each followed by its own motion so that fast ones do not smear. The
+  glare, the sharpening and the color grade then run once over the finished picture. Over a photo, the small blur the
+  birds had is now over the whole picture.
+- One setting per quality level sizes birds and backdrop alike (`bgBlur`), and one sets their edge smoothing
+  (`aaSamples`). The birds' own size setting (`renderScale`) is gone.
+
+### Fixed
+
+- In the 3D Kinderdijk scene, the mills' bodies and struts, the bench, far trees, bushes and reeds had jagged edges on
+  every quality, Ultra included. What never moves is painted once and reused, and that picture had no edge smoothing;
+  each of its pixels is now the mean of eight. Leaves and stalks were cut off hard at half cover, and now fade out. The
+  sharpening goes easier on strong contrasts, where it turned smooth outlines back into stairs.
+- After switching quality with a 3D scene on, the scene kept the edge smoothing of the quality it was opened on.
+- Turning off "Draw small, gather frames" in the debug panel no longer ends the 3D scene.
+
+## [0.91.0] - 2026-12-31
+
+### Changed
+
+- The flock a screen starts with is half as large: 6,000 birds on an ultrawide monitor, where it was 12,000, and in
+  the same proportion on smaller screens. Each device times itself once more on its next visit, since it may fly the
+  smaller flock on a higher quality level.
+- Birds are as large and fly the same whatever the bird count. A small flock used to have larger, faster birds that
+  held closer together, and a large flock smaller, slower ones. Every flock now has the size, reach, speed, turns,
+  turbulence and shade that the screen's own starting flock had.
+
+## [0.88.0] - 2026-12-31
+
+### Changed
+
+- The close-up of a tapped bird is now a second, zoomed-in camera in the main camera's own place, so it shows what is
+  really behind the bird: the 3D scene's sky, mills, land and water through a long lens, with the birds in the same
+  space. It used to be a close camera beside the bird over an enlarged, blurred piece of the finished picture, whose
+  scale and perspective did not match the birds'. Over a photo, on Low, the same lens sees that much of the photo.
+- The close-up has a depth of field: sharp at the bird, softer the farther something is in front of or behind it.
+  Birds and parts of the scene that stand between the camera and the bird are left out.
+  On Low too, where the photo has no depth: its dark shapes, which hide the birds, make way for the sky around them.
+- The white marker on a tapped bird is hidden while the bird is behind a mill, as the bird is. It showed through.
+
+### Fixed
+
+- The close-up costs far less frame rate. The page no longer waits for the graphics chip once a frame to learn where
+  the bird is, and the whole flock is drawn once more for it instead of three times.
+
+## [0.87.0] - 2026-12-31
+
+### Added
+
+- Forty settings for the birds' looks on the debug panel's Colors tab, on every quality and in every scene. The top
+  of the body, the belly, and the tops and undersides of the wings and of the tail each have their own: color,
+  shine and how small it is, and reflection, also at the edges. Wings and tail have how much sun shines through
+  them, body and belly their green and purple sheen.
+
+### Fixed
+
+- The undersides of the wings and tail have their own, paler color at every size, and the sun lights them and shines
+  through them. At their usual size birds have wings of a single skin, whose underside was painted like the top and
+  never saw the sun.
+
+### Changed
+
+- The birds' looks, tuned with these settings, in both scenes: darker wing tops, undersides of wings and tail that
+  shine more and mirror a little of the water and land, and a stronger sheen on the belly.
+- The birds over the Waddenzee are in the same light as at Kinderdijk. They had a light of their own, a little
+  redder.
+- On High and Ultra the trail behind a bird has the colors of its parts instead of the body's alone.
+
+## [0.86.0] - 2026-12-31
+
+### Added
+
+- Press and hold the bird icon to open the debug panel, and again to close it. No `?debug` in the address is
+  needed; that still puts a button top left, for a wallpaper, which has no bird icon.
+
+### Changed
+
+- One debug panel in place of three. The panel with the tabs has taken in the other two: the rows of readouts,
+  with Profile and Speed test, are its Info tab, and the scene tuning sliders are its Colors, Photo and Wireframes
+  tabs. The light on the birds is set by color instead of by red, green and blue.
+- The panel works on every quality, Low included, so the Birds sliders do too. A tab shows only while it has
+  something to set. Copy settings copies all of them, with the build, scene and quality.
+
 ## [0.84.0] - 2026-12-30
 
 ### Changed
@@ -1192,6 +1312,12 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.93.0]: https://github.com/elammertsma/Starlings-Art/pull/152
+[0.92.0]: https://github.com/elammertsma/Starlings-Art/pull/151
+[0.91.0]: https://github.com/elammertsma/Starlings-Art/pull/147
+[0.88.0]: https://github.com/elammertsma/Starlings-Art/pull/150
+[0.87.0]: https://github.com/elammertsma/Starlings-Art/pull/149
+[0.86.0]: https://github.com/elammertsma/Starlings-Art/pull/148
 [0.84.0]: https://github.com/elammertsma/Starlings-Art/pull/145
 [0.83.0]: https://github.com/elammertsma/Starlings-Art/pull/143
 [0.82.2]: https://github.com/elammertsma/Starlings-Art/pull/144

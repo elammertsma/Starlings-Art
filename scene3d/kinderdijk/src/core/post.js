@@ -19,7 +19,7 @@ uniform float uBloom; // strength of the bloom from very bright areas
 uniform float uGlare; // share of all light that the lens scatters into a soft halo
 varying vec2 vUv;
 void main() {
-  vec3 c = min(texture2D(tSrc, vUv).rgb, vec3(64.0));
+  vec3 c = clamp(texture2D(tSrc, vUv).rgb, vec3(0.0), vec3(64.0));
   float l = max(c.r, max(c.g, c.b));
   float k = smoothstep(uThreshold, uThreshold * 2.0, l);
   gl_FragColor = vec4(c * (k * uBloom + uGlare), 1.0);
@@ -67,7 +67,6 @@ uniform float uGrain;
 uniform float uGrainColor;
 uniform float uSeed;
 uniform float uSky; // 1: the picture's alpha holds the share of open sky in each pixel, and is handed on
-uniform float uHost; // 1: a host drew into the picture (finish()); its alpha is the share of each pixel that is still the scene's own
 uniform vec2 uResolution;
 varying vec2 vUv;
 
@@ -89,12 +88,16 @@ void main() {
     vec4 s = texture2D(tScene, vUv - vec2(0.0, d.y));
     vec4 e = texture2D(tScene, vUv + vec2(d.x, 0.0));
     vec4 w = texture2D(tScene, vUv - vec2(d.x, 0.0));
-    // Only what gathering frames softened is sharpened: not what a host drew in afterwards, nor the
-    // pixels next to it (a small dark shape on a bright sky would be sharpened to black).
-    float own = uHost > 0.5 ? min(c4.a, min(min(n.a, s.a), min(e.a, w.a))) : 1.0;
     vec3 most = max(c, max(max(n.rgb, s.rgb), max(e.rgb, w.rgb)));
-    // A host's own pixels pass as they are: their light can be below zero (see veil() below).
-    if (own > 0.0) c = clamp(c + uSharp * own * (c - 0.25 * (n.rgb + s.rgb + e.rgb + w.rgb)), vec3(0.0), most * 1.05);
+    // The floor is black, or lower where a host's drawing holds light below zero (see veil() below).
+    vec3 least = min(vec3(0.0), min(c, min(min(n.rgb, s.rgb), min(e.rgb, w.rgb))));
+    // Less of it the stronger the contrast: a dark outline against the sky needs its in-between tones, and
+    // sharpened as much as a faint texture it turns back into stairs.
+    const vec3 toL = vec3(0.2126, 0.7152, 0.0722);
+    float up = max(dot(c, toL), max(max(dot(n.rgb, toL), dot(s.rgb, toL)), max(dot(e.rgb, toL), dot(w.rgb, toL))));
+    float dn = max(min(dot(c, toL), min(min(dot(n.rgb, toL), dot(s.rgb, toL)), min(dot(e.rgb, toL), dot(w.rgb, toL)))), 0.0);
+    float amount = uSharp * (1.0 - 0.85 * smoothstep(0.3, 0.8, (up - dn) / max(up, 1e-4)));
+    c = clamp(c + amount * (c - 0.25 * (n.rgb + s.rgb + e.rgb + w.rgb)), least, most * 1.05);
   } else if (uSoft > 0.01) {
     // A real lens and sensor never resolve single pixels: a small blur in scene light, so bright sky
     // eats a little into thin dark shapes.
@@ -212,7 +215,6 @@ export function createPost(renderer, params, more = {}) {
     uGrainColor: { value: 0.5 },
     uSeed: { value: 0 },
     uSky: { value: 0 },
-    uHost: { value: 0 },
     uResolution: { value: new THREE.Vector2(1, 1) },
   });
 
@@ -240,7 +242,7 @@ export function createPost(renderer, params, more = {}) {
       temporal = createTemporal(pass);
       temporal.setSize(w, h);
     }
-    sceneRT = new THREE.WebGLRenderTarget(small.w, small.h, { type: THREE.HalfFloatType, samples: msaa, depthBuffer: true, stencilBuffer: false, depthTexture: more.skyMask && temporal ? new THREE.DepthTexture(small.w, small.h) : null });
+    sceneRT = new THREE.WebGLRenderTarget(small.w, small.h, { type: THREE.HalfFloatType, samples: msaa, depthBuffer: true, stencilBuffer: false, depthTexture: more.skyMask ? new THREE.DepthTexture(small.w, small.h) : null });
     sceneRT.texture.minFilter = THREE.LinearFilter;
     sceneRT.texture.magFilter = THREE.LinearFilter;
     otherRT = temporal ? sceneRT.clone() : null;
@@ -301,7 +303,7 @@ export function createPost(renderer, params, more = {}) {
     if (temporal) {
       [sceneRT, otherRT] = [otherRT, sceneRT];
       temporal.shift(camera, small.w, small.h);
-      opts.gathering.value = 1;
+      opts.gathering.value = 1 + temporal.dither;
     }
     renderer.setRenderTarget(sceneRT);
     renderer.clear();
@@ -323,16 +325,15 @@ export function createPost(renderer, params, more = {}) {
     finishWith(picture, opts, bloomOn, glare, temporal && sceneRT.depthTexture ? 1 : 0, 0);
   }
 
-  // The second half of a held render: the glare and the final pass, over the gathered picture or
-  // over the one the host made of it (the same scene light, with what the host drew in it).
+  // The second half of a held render: the glare, the sharpening and the rest of the final pass, over
+  // the gathered picture or over the one the host made of it (the same scene light, with what the
+  // host drew in it). They work on what the host drew as on the scene.
   let held = null;
   function finish(picture) {
     if (!held) return false;
     const h = held;
     held = null;
-    // The glare is always that of the scene's own light: what a host drew in is veiled by it like
-    // everything else, and does not dim it.
-    finishWith(picture || h.picture, h.opts, h.bloomOn, h.glare, picture ? 0 : temporal && sceneRT.depthTexture ? 1 : 0, picture ? 1 : 0, h.picture, h.veil);
+    finishWith(picture || h.picture, h.opts, h.bloomOn, h.glare, picture ? 0 : temporal && sceneRT.depthTexture ? 1 : 0);
     return true;
   }
 
@@ -369,24 +370,24 @@ export function createPost(renderer, params, more = {}) {
     return mips[0].texture;
   }
 
-  // The glare of the held picture, worked out now and kept for finish(): for a host that lays its
-  // own drawing into the picture and wants the glare to veil only the scene's share of a pixel.
-  // The final pass makes scene * keep + glare of every pixel, so the host hands over
-  // (what it wants graded - glare) / keep, which may be below zero where a dark shape stands in a
-  // bright veil. null: no glare in this frame.
+  // The glare that finish() will lay over the picture, for a host that lays its own drawing into it
+  // and wants a thing in it to keep its color. The final pass makes light * keep + glare of every
+  // pixel, so the host hands over (what it wants graded - glare) / keep, which may be below zero
+  // where a dark shape stands in a bright veil. It is the frame before's: this frame's is made of
+  // the whole picture, the host's drawing with it, and a halo this wide hardly changes from one to
+  // the next. (The first frame has none yet, and works out the held picture's.) null: no glare.
   function veil() {
-    if (!held) return null;
-    if (!held.veil) held.veil = glareOf(held.picture, held.opts, held.bloomOn, held.glare);
+    if (!held || !held.bloomOn) return null;
+    const texture = bloomTex || glareOf(held.picture, held.opts, held.bloomOn, held.glare);
     renderer.setRenderTarget(null);
-    return held.bloomOn ? { texture: held.veil, keep: 1 - held.glare * 2.3 } : null;
+    return { texture, keep: 1 - held.glare * 2.3 };
   }
 
-  function finishWith(picture, opts, bloomOn, glare, sky, host, lightSource = picture, veiled = null) {
+  function finishWith(picture, opts, bloomOn, glare, sky) {
     const u = final.uniforms;
-    u.tBloom.value = veiled || glareOf(lightSource, opts, bloomOn, glare);
+    u.tBloom.value = glareOf(picture, opts, bloomOn, glare);
     u.tScene.value = picture;
     u.uSky.value = sky;
-    u.uHost.value = host;
     pass(final, opts.output ?? null);
     renderer.setRenderTarget(null);
   }

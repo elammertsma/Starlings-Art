@@ -276,6 +276,10 @@ export function createTemporal(pass) {
       past = [new THREE.WebGLRenderTarget(w, h, opt), new THREE.WebGLRenderTarget(w, h, opt)];
       u.uFull.value.set(w, h);
     },
+    // This frame's part of the dither of edges (core/shared.js), 0 to 1: steps by the golden section, which fill it evenly.
+    get dither() {
+      return (phase * 0.6180340) % 1;
+    },
     // Forget what was gathered. frames: as if so many had been gathered already.
     restart(frames = 0) {
       age = Math.min(age, frames);
