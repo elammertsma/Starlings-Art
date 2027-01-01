@@ -3034,8 +3034,8 @@
         // How hard the neighbors turn is their turn's share of MAX_FORCE: under GENTLE_TURN_BELOW
         // gentle, over HARD_TURN_ABOVE hard. 1 = all in full, as until 0.93.0.
         // Measured with the other values of this file on twelve flocks of 1,199 (tools/flock-metrics/
-        // turns.mjs): typical radius over a second 12 m, the sharpest tenth under 5 m, a bird's heading
-        // 7 degrees off its neighbors'. 0.92.0 gave 9 m, 4.5 m and 11 degrees.
+        // turns.mjs): typical radius over a second 10 m, the sharpest tenth under 5 m, a bird's heading
+        // 10 degrees off its neighbors'. 0.92.0 gave 9 m, 4.5 m and 11 degrees.
         const GENTLE_TURN_SHARE = 0.8;
         const GENTLE_TURN_BELOW = 0.1;
         const HARD_TURN_ABOVE = 0.5;
@@ -3153,6 +3153,22 @@
         // of all - so it is full strength out to half the radius and tapers to zero at the radius.
         const ALIGNMENT_WINGSPANS = 45.0; // 40.0 / Test 4.0-45.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
+        // Side by side: birds would rather have a neighbor beside them than above or below. Part of
+        // alignment, not a force of its own: the heading a bird matches is tilted up or down toward the
+        // height its neighbors fly at. The tilt is strongest for a neighbor straight above or below, fades
+        // to nothing as the two come level, and cancels for a bird between one above and one below. It
+        // changes where alignment points, never how hard it pulls, so nothing has to be balanced again.
+        // At 1, neighbors straight above tilt it by 45 degrees. 0 = off.
+        // The height counted is the one the two will have ALIGNMENT_LEVEL_AHEAD steps on, as they climb
+        // and sink now. Without that, birds overshoot each other's height and keep bobbing past it.
+        // Measured on four flocks each (tools/flock-metrics/turns.mjs, LEVEL line): without the look
+        // ahead a strength of 1 had headings 16 degrees off the neighbors' instead of 9, and at 2, 21.
+        // At 0.5, twelve flocks: the seven nearest are seen 23 degrees above or below instead of 29 (30 is
+        // no preference), and the flock is about a third flatter. The price: headings 10 degrees off instead
+        // of 7, the nearest bird at 0.52 m instead of 0.63. Pushing birds sideways as well, so that they
+        // do not close in from straight above, was tried and did not help.
+        const ALIGNMENT_LEVEL = 0.5;
+        const ALIGNMENT_LEVEL_AHEAD = 45.0;
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
         // 1 - 0.7*numBirdFactor are the SAME variable, so once the radii scale with bird size
@@ -7470,6 +7486,8 @@ ${SOLID_GLSL}
             ['alignReach', 'Alignment', 'Alignment reach', 'wingspans', 0.5, 80, 0.5, ALIGNMENT_WINGSPANS, null],
             ['alignStrength', 'Alignment', 'Alignment strength', '', 0, 20, 0.1, ALIGNMENT_WEIGHT, 'uAlignWeight',
                 'The three strengths are shares of one steering force. While cohesion and separation are both 0, any alignment strength above 0 flies the same.'],
+            ['alignLevel', 'Alignment', 'Fly side by side', '', 0, 2, 0.05, ALIGNMENT_LEVEL, 'uAlignLevel',
+                'How much a bird climbs or sinks to get level with its neighbors while it lines up with them. Fades as they come level. 0 is off.'],
             ['cohReach', 'Cohesion', 'Cohesion reach', 'wingspans', 1, 80, 0.5, COHESION_WINGSPANS, null,
                 'Reach and edge only act with a cohesion strength above 0.'],
             ['cohStrength', 'Cohesion', 'Cohesion strength', '', 0, 20, 0.1, COHESION_WEIGHT_BASE, null],
@@ -7637,6 +7655,7 @@ ${SOLID_GLSL}
             // use site through 1,400 lines of shader.
             ${knob('uBlendWeight', NEIGHBOR_BLEND_WEIGHT)}
             ${knob('uUrgencyRef', NEIGHBOR_URGENCY_REFERENCE)}
+            ${knob('uAlignLevel', ALIGNMENT_LEVEL)}
             const float uSepOverride = ${glslFloat(SEPARATION_OVERRIDE)};
             ${knob('uSepOverrideStart', SEPARATION_OVERRIDE_START)}
             const float uKernelGapless = ${glslFloat(NEIGHBOR_KERNEL_GAPLESS)};
@@ -7703,6 +7722,7 @@ ${SOLID_GLSL}
             #define BIRD_SIZE_VARIANCE ${BIRD_SIZE_VARIANCE.toFixed(3)}
             #define WINGSPAN_HALF ${BIRD_WINGSPAN_HALF.toFixed(2)}
             #define ALIGNMENT_WEIGHT ${knobOr('uAlignWeight', ALIGNMENT_WEIGHT.toFixed(2))}
+            #define ALIGNMENT_LEVEL_AHEAD ${glslFloat(ALIGNMENT_LEVEL_AHEAD)}
             #define MAX_BANKING ${MAX_BANKING.toFixed(2)}
             #define GENTLE_TURN_BELOW ${GENTLE_TURN_BELOW.toFixed(3)}
             #define HARD_TURN_ABOVE ${HARD_TURN_ABOVE.toFixed(3)}
@@ -8112,6 +8132,7 @@ ${updateNearestCode}
                     vec3 sepSum = vec3(0.0); float sepWSum = 0.0; float sepPeak = 0.0;
                     vec3 cohSum = vec3(0.0); float cohWSum = 0.0;
                     vec3 aliSum = vec3(0.0); float aliWSum = 0.0; float vyWSum = 0.0;
+                    float levelSum = 0.0; // how far above (+) or below (-) the neighbors are
                     float aliVySum = 0.0; // neighbors' actual vy, for the flock-scale damper
                     float hood = 0.0;
 
@@ -8193,6 +8214,8 @@ ${updateNearestCode}
                         sepSum += (-dirToward) * sepW; sepWSum += sepW;
                         cohSum += dirToward * cohW;    cohWSum += cohW;
                         aliSum += aliDir * aliW;       aliWSum += aliW;
+                        float above = toN.y + (nearestVels[j].y - vel.y) * ALIGNMENT_LEVEL_AHEAD;
+                        levelSum += clamp(above / max(tnl, uPairEq * core), -1.0, 1.0) * aliW;
                         aliVySum += nearestVels[j].y * vyW;  vyWSum += vyW;
                         sepPeak = max(sepPeak, sepW);
                         hood += max(max(sepW, cohW), aliW);
@@ -8210,6 +8233,13 @@ ${updateNearestCode}
                         cohDirAvg *= pow(max(length(cohDirAvg), 1e-4), uCohCentralityPow - 1.0);
                     }
                     vec3 aliDirAvg = (aliWSum > 0.0001) ? aliSum / aliWSum : vec3(0.0);
+                    // Side by side (see ALIGNMENT_LEVEL): tilt the heading to match toward the
+                    // neighbors' height, and keep its length, which is the consensus.
+                    if (uAlignLevel > 0.0001 && aliWSum > 0.0001) {
+                        float aliAgree = length(aliDirAvg);
+                        vec3 tilted = aliDirAvg + vec3(0.0, uAlignLevel * aliAgree * levelSum / aliWSum, 0.0);
+                        aliDirAvg = tilted * (aliAgree / max(length(tilted), 0.0001));
+                    }
                     float actSep = sepPeak;
                     float actCoh = cohWSum / float(NUM_NEIGHBORS);
                     float actAli = aliWSum / float(NUM_NEIGHBORS);

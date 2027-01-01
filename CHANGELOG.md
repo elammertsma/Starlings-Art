@@ -18,16 +18,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - A group "Distracted birds" on the Birds tab, for the birds that break away from the flock: how many at a time (now
   up to 10), for how long, how hard they keep to their own heading, how fast they dash, and how strongly, how far,
   which way and how soon the birds around follow.
+- Birds would rather fly beside each other than above or below. It is part of lining up: a bird tilts its course
+  toward the height of its neighbors, less so the closer they are to level. The slider "Fly side by side" on the
+  Birds tab sets how strongly, and 0 turns it off.
 - Two measuring tools in `tools/flock-metrics`: `turns.mjs` (how tightly the birds turn, how often they fly
   straight, how close together and how well lined up) and `reaction.mjs` (how soon birds answer a neighbor that
   breaks away, and how fast that spreads).
 
 ### Changed
 
-- New flight settings, on both scenes and every quality level. The flock is denser and lines up better: the closest
-  bird is typically 0.63 m away instead of 0.66, the middle one of the seven nearest 0.92 m (2.3 wingspans) instead
-  of about 1.0, and a bird's heading is 7 degrees off its neighbors' instead of 11.
-- Birds turn in wider curves, with a radius of typically 12 m instead of 9; the sharpest tenth stays under 5 m. They
+- New flight settings, on both scenes and every quality level. The flock is denser and flatter: the closest
+  bird is typically 0.52 m away instead of 0.66, and the middle one of the seven nearest 0.80 m (2 wingspans) instead
+  of about 1.0.
+- Birds turn in slightly wider curves, with a radius of typically 10 m instead of 9; the sharpest tenth stays under 5 m. They
   copy 80% of their neighbors' slight turns and all of their sharp ones, and the steering power is 0.07 instead of 0.05.
 - No birds break away from the flock by themselves any more, and the moving target no longer pulls at it. Both are
   still on the Birds tab.
