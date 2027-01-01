@@ -135,7 +135,9 @@ node density.mjs --birds 1000 --secs 40 --every 0.25 --steps 14:3000,26:1000   #
 ```
 
 The distance to the 1st, 4th and 7th true nearest bird in wingspans, the share of those seven the flight
-shader had in its window ("sees"), the sorts finished so far and the flock's size. It says so when a bird is
+shader had in its window ("sees"), the sorts finished so far and the flock's size. "spread" is how
+uneven the spacing is (birds placed at random read 100%), "loose" the share of birds at a soft edge (a
+hard-edged ball reads under 1%). It says so when a bird is
 lost or there twice, which only a fault in the sort can do. Counts of
 30,000 and up take minutes.
 

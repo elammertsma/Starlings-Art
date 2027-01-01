@@ -95,11 +95,15 @@ function measure(s) {
     for (const e of best.slice(0, 7)) if (e[0] < EQ * SPAN) { blindOf++; if (!got.has(e[1])) blind++; }
   }
   const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, r50 = q(rad, 0.5);
-  return { t: +(s.t - start).toFixed(2), n, sorts: s.sorts, wrong, d1: q(d1, .5)/SPAN, d4: q(d4, .5)/SPAN, d7: q(d7, .5)/SPAN, overlap: overlap/cnt,
+  // How even: the spread of the nearest bird's distance (nine in ten less one in ten, over the middle).
+  // How soft the edge: birds with their 7 nearest spread over half as far again as the middle bird's. At
+  // the face of an evenly filled flock that is a quarter farther, so a hard edge has few of them.
+  const spread = (q(d1, .9) - q(d1, .1)) / q(d1, .5), loose = d7.filter((d) => d > 1.5 * q(d7, .5)).length / cnt;
+  return { t: +(s.t - start).toFixed(2), n, sorts: s.sorts, wrong, d1: q(d1, .5)/SPAN, d4: q(d4, .5)/SPAN, d7: q(d7, .5)/SPAN, overlap: overlap/cnt, spread, loose,
     seen: mean(seen), blind: blind/Math.max(1, blindOf), tracked: q(far, .5)/SPAN, r50, ex: Math.sqrt(ext[0]), ey: Math.sqrt(ext[1]), ez: Math.sqrt(ext[2]), pol: Math.hypot(...hv) };
 }
 const rows = [], OUT = path.join(__dirname, 'results', 'density'); fs.mkdirSync(OUT, { recursive: true });
-const show = (r) => `t ${r.t.toFixed(1).padStart(5)} n ${String(r.n).padStart(6)} sorts ${r.sorts}${r.wrong ? ` ${r.wrong} BIRDS LOST OR DOUBLED` : ''} | 1st ${r.d1.toFixed(2)} 4th ${r.d4.toFixed(2)} 7th ${r.d7.toFixed(2)} overlap ${(r.overlap*100).toFixed(0)}% | sees ${(r.seen*100).toFixed(0)}% of its 7, misses ${(r.blind*100).toFixed(0)}% of those too close, tracked at ${r.tracked.toFixed(1)} | r50 ${r.r50.toFixed(0)} ext ${r.ex.toFixed(0)} ${r.ey.toFixed(0)} ${r.ez.toFixed(0)} pol ${r.pol.toFixed(2)}`;
+const show = (r) => `t ${r.t.toFixed(1).padStart(5)} n ${String(r.n).padStart(6)} sorts ${r.sorts}${r.wrong ? ` ${r.wrong} BIRDS LOST OR DOUBLED` : ''} | 1st ${r.d1.toFixed(2)} 4th ${r.d4.toFixed(2)} 7th ${r.d7.toFixed(2)} overlap ${(r.overlap*100).toFixed(0)}% spread ${(r.spread*100).toFixed(0)}% loose ${(r.loose*100).toFixed(0)}% | sees ${(r.seen*100).toFixed(0)}% of its 7, misses ${(r.blind*100).toFixed(0)}% of those too close, tracked at ${r.tracked.toFixed(1)} | r50 ${r.r50.toFixed(0)} ext ${r.ex.toFixed(0)} ${r.ey.toFixed(0)} ${r.ez.toFixed(0)} pol ${r.pol.toFixed(2)}`;
 for (let t = FROM; t <= SECS + 1e-6; t += EVERY) {
   for (const s of steps) if (!s.done && t >= s[0]) { s.done = true; await page.evaluate((n) => window.starlingsSetBirdCount(n), s[1]); }
   await runTo(start + t);
