@@ -1,9 +1,9 @@
 // How tightly does the flock fly at each bird count, and does it burst? See README.md.
 //   node density.mjs --birds 1000 --secs 60 [--every 0.5] [--quality ultra] [--seed 1]
 //                    [--steps "40:100000,80:20000"]   change the count at those seconds
-//                    [--checks 50 --passes 30]        override the tier's neighbor budget
+//                    [--checks 50]                    override the tier's neighbor budget
 //                    [--sortEvery 1]                  sort once every N physics steps (a slow frame rate)
-//                    [--patch NAME=value;NAME=value]  fly with other constants
+//                    [--patch NAME=value;NAME=value]  fly with other constants (SORT_FRAMES: how old the order is)
 //                    [--patchFile FILE.mjs]           ...or with the page changed by the patches it exports
 //                    [--eq 2.7]                       count neighbors nearer than this many wingspans as too close
 // The flock starts and grows as it does for a visitor. Every sample is measured against the true
@@ -15,17 +15,15 @@ import { bootPage, parseArgs } from './boot.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const args = parseArgs(process.argv.slice(2));
-const TIERS = { low: [20, 10], medium: [30, 15], high: [40, 20], ultra: [50, 30] };
-const tier = TIERS[args.quality || 'ultra'];
-const CHECKS = +(args.checks || tier[0]), PASSES = +(args.passes || tier[1]);
+const TIERS = { low: 20, medium: 30, high: 40, ultra: 50 };
+const CHECKS = +(args.checks || TIERS[args.quality || 'ultra']);
 const BIRDS = +(args.birds || 1000), SECS = +(args.secs || 60), EVERY = +(args.every || 0.5);
 const FROM = +(args.from || 0), W = +(args.w || 1032), H = +(args.h || 432);
-const NAME = args.name || `density_${BIRDS}_${CHECKS}_${PASSES}_s${args.seed || 1}`;
+const NAME = args.name || `density_${BIRDS}_${CHECKS}_s${args.seed || 1}`;
 const SPAN = 5.6, EQ = +(args.eq || 2.7);
 const steps = (args.steps || '').split(',').filter(Boolean).map((s) => s.split(':').map(Number));
 const extra = [
   [/(low:\s+\{.*?)maxChecks: \d+,/, `$1maxChecks: ${CHECKS},`],
-  [/(low:\s+\{.*?)sortPasses: \d+,/, `$1sortPasses: ${PASSES},`],
 ];
 if (+(args.sortEvery || 1) > 1) extra.push(['if (sortWorkPending && window.__harnessSortEarly) { runSortPasses();',
   `if (sortWorkPending && window.__harnessSortEarly) { if ((window.__se = (window.__se || 0) + 1) % ${+args.sortEvery} === 0) runSortPasses();`]);
@@ -54,7 +52,7 @@ const read = () => page.evaluate(() => {
   const rows = Math.min(N, Math.ceil(sim / N) + 9);
   const get = (v) => { const b = new Float32Array(N * rows * 4); D.renderer.readRenderTargetPixels(D.gpuCompute.getCurrentRenderTarget(v), 0, 0, N, rows, b); return b; };
   const pack = (b) => { const u = new Uint8Array(b.buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
-  return { t: window.__vclock.now / 1000, shown: D.shownBirds, sim, sweeps: D.sortReseeds, p: pack(get(D.positionVariable)), v: pack(get(D.velocityVariable)) };
+  return { t: window.__vclock.now / 1000, shown: D.shownBirds, sim, sorts: D.sortsDone, draw: D.drawBound, p: pack(get(D.positionVariable)), v: pack(get(D.velocityVariable)) };
 });
 const f32 = (s) => { const b = Buffer.from(s, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 const q = (a, p) => { const s = Float64Array.from(a).sort(); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
@@ -62,6 +60,8 @@ const q = (a, p) => { const s = Float64Array.from(a).sort(); return s[Math.min(s
 function measure(s) {
   const P = f32(s.p), V = f32(s.v), T = P.length / 4, live = [];
   for (let i = 0; i < T; i++) if (P[i * 4 + 3] < s.sim) live.push(i);
+  // Every bird once, and none beyond what is drawn: a sort that loses or doubles one shows here.
+  const ids = new Set(live.map((i) => P[i * 4 + 3])), wrong = Math.ceil(s.sim) - ids.size + live.length - ids.size + live.filter((i) => i >= s.draw).length;
   const n = live.length, c = [0, 0, 0], hv = [0, 0, 0];
   for (const i of live) { const sp = Math.hypot(V[i*4], V[i*4+1], V[i*4+2]) || 1; for (let a = 0; a < 3; a++) { c[a] += P[i*4+a] / n; hv[a] += V[i*4+a] / sp / n; } }
   const ext = [0, 0, 0], rad = [];
@@ -95,11 +95,11 @@ function measure(s) {
     for (const e of best.slice(0, 7)) if (e[0] < EQ * SPAN) { blindOf++; if (!got.has(e[1])) blind++; }
   }
   const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, r50 = q(rad, 0.5);
-  return { t: +(s.t - start).toFixed(2), n, sweeps: s.sweeps, d1: q(d1, .5)/SPAN, d4: q(d4, .5)/SPAN, d7: q(d7, .5)/SPAN, overlap: overlap/cnt,
+  return { t: +(s.t - start).toFixed(2), n, sorts: s.sorts, wrong, d1: q(d1, .5)/SPAN, d4: q(d4, .5)/SPAN, d7: q(d7, .5)/SPAN, overlap: overlap/cnt,
     seen: mean(seen), blind: blind/Math.max(1, blindOf), tracked: q(far, .5)/SPAN, r50, ex: Math.sqrt(ext[0]), ey: Math.sqrt(ext[1]), ez: Math.sqrt(ext[2]), pol: Math.hypot(...hv) };
 }
 const rows = [], OUT = path.join(__dirname, 'results', 'density'); fs.mkdirSync(OUT, { recursive: true });
-const show = (r) => `t ${r.t.toFixed(1).padStart(5)} n ${String(r.n).padStart(6)} sw ${r.sweeps} | 1st ${r.d1.toFixed(2)} 4th ${r.d4.toFixed(2)} 7th ${r.d7.toFixed(2)} overlap ${(r.overlap*100).toFixed(0)}% | sees ${(r.seen*100).toFixed(0)}% of its 7, misses ${(r.blind*100).toFixed(0)}% of those too close, tracked at ${r.tracked.toFixed(1)} | r50 ${r.r50.toFixed(0)} ext ${r.ex.toFixed(0)} ${r.ey.toFixed(0)} ${r.ez.toFixed(0)} pol ${r.pol.toFixed(2)}`;
+const show = (r) => `t ${r.t.toFixed(1).padStart(5)} n ${String(r.n).padStart(6)} sorts ${r.sorts}${r.wrong ? ` ${r.wrong} BIRDS LOST OR DOUBLED` : ''} | 1st ${r.d1.toFixed(2)} 4th ${r.d4.toFixed(2)} 7th ${r.d7.toFixed(2)} overlap ${(r.overlap*100).toFixed(0)}% | sees ${(r.seen*100).toFixed(0)}% of its 7, misses ${(r.blind*100).toFixed(0)}% of those too close, tracked at ${r.tracked.toFixed(1)} | r50 ${r.r50.toFixed(0)} ext ${r.ex.toFixed(0)} ${r.ey.toFixed(0)} ${r.ez.toFixed(0)} pol ${r.pol.toFixed(2)}`;
 for (let t = FROM; t <= SECS + 1e-6; t += EVERY) {
   for (const s of steps) if (!s.done && t >= s[0]) { s.done = true; await page.evaluate((n) => window.starlingsSetBirdCount(n), s[1]); }
   await runTo(start + t);

@@ -129,13 +129,14 @@ Widening spends what the distance gains: the flock spreads into the room it is g
 ### `density.mjs` — is a large flock denser, and does it burst?
 
 ```bash
-node density.mjs --birds 1000 --secs 50 --every 2                       # Ultra's checks and sort passes
+node density.mjs --birds 1000 --secs 50 --every 2                       # with Ultra's checks
 node density.mjs --birds 6000 --secs 50 --every 2 --quality high
 node density.mjs --birds 1000 --secs 40 --every 0.25 --steps 14:3000,26:1000   # the count changes at 14 s and 26 s
 ```
 
 The distance to the 1st, 4th and 7th true nearest bird in wingspans, the share of those seven the flight
-shader had in its window ("sees"), the sort's full sweeps so far ("sw") and the flock's size. Counts of
+shader had in its window ("sees"), the sorts finished so far and the flock's size. It says so when a bird is
+lost or there twice, which only a fault in the sort can do. Counts of
 30,000 and up take minutes.
 
 ### `coldstart.mjs` — how small can a starting flock be?

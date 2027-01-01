@@ -52,13 +52,15 @@ None of these shipped; the switches that tested them are gone.
     thinned from 3 fps under the rate that adds birds). It rested at 15,100 birds with 8% of frames
     long, where the shipped one rests at 20,000 with 29%, and looked no better: its band was narrower
     than its reading is steady, so it added and removed birds by turns, and every change of count is
-    a full re-sort (12 in its run against 4). A second try needs a wider band and no re-growth.
+    a full re-sort (12 in its run against 4; from 0.94.1 a change of count no longer causes one).
+    A second try needs a wider band and no re-growth.
 [ ] 60 physics steps a second on the frame's own clock (a step of 1.7, over the cap of 1.5), so that
     every 60 fps frame carries one step where 68 a second puts two in one frame of seven or eight.
     Tried once, before the readout could be trusted; not measured since.
-[ ] The sort is 40 passes a frame on High (20 passes, two textures), each a render pass of its own on
-    a tile-based GPU. The profiler cannot say what they cost there (every pass it reads back costs
-    about 1.7 ms on that phone). Halving `sortPasses` and reading the PACING row would.
+[ ] The sort is a render pass of its own some 14 times a frame at 1,000 birds, 24 at 6,000 and 39 at
+    100,000 (it was 40 on High at any count until 0.94.1). The profiler cannot say what they cost on a
+    tile-based GPU (every pass it reads back costs about 1.7 ms on that phone). Doubling `SORT_FRAMES`
+    and reading the PACING row would.
 
 ## Realism roadmap
 
@@ -220,6 +222,9 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     end), seeded by a one-shot full bitonic sweep. Inactive birds sort to the tail ordered by
     spawn ID, so the next bird to be activated crosses the boundary AT the boundary instead of
     materialising 200,000 texels away. Window quality holds at ~25-27% of true-nearest.
+    REPLACED in 0.94.1: the odd-even passes fell behind in larger flocks (1 to 3% of the true nearest at
+    100,000 birds). Now a bitonic sort of a snapshot of the keys, spread over SORT_FRAMES frames, which
+    then moves all birds at once: 55 to 65% at any count.
 [!] The visible flock and the simulated flock were not the same flock. activeBoids is the
     frame-rate CAP, and the simulation count was max(activeBoids, smoothActiveBoids) floored at
     STARTING_BIRDS (MAX_BIRDS/6 = 43,690) - so showing 1,500 birds simulated ~44,000 of them and
@@ -462,6 +467,6 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     thousands of frames away. birdAudit on real hardware caught this: live birds cut from the draw
     for 228 of 240 frames after a slider move, recovering only over tens of seconds. Any real
     shrink now forces a sweep. Growth needs none - an activating bird enters AT the boundary.
-    Debug tooling for this lives on window.starlingsDebug (sortStats, forceReseed) and
+    Debug tooling for this lives on window.starlingsDebug (sortStats) and
     window.birdAudit(frames).
 [x] Figure out why the murmuration becomes fuzzier and more chaotic over time. The cohesion seems to remain, with "globs" of birds undulating and swirling around as usual, but on the outer edges (and perhaps inside, too) the birds are darting in and out instead of flying with the group in unison. Could be an alignment thing? Maybe remove or reduce the random deviation?

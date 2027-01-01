@@ -1620,7 +1620,7 @@
         //               15.5 on Ultra. Below a window of +/-20 that matching slips more: Medium at
         //               30 checks fell from a mean cosine of 0.87-0.90 to 0.74-0.76 at 8,000 birds
         //               (0.82-0.94 to 0.63-0.70 at 20,000) to save only 7% of its physics, so
-        //               Medium stays at 40. Low stays at 20: on its 8 sort passes its small flocks
+        //               Medium stays at 40. Low stays at 20: its small flocks
         //               are already the tightest (1.15-1.28 wingspans median spacing at 2,000
         //               birds, against 1.3-2.0 on the others).
         //   numNeighbors is deliberately 7 on every tier. It is the MODEL, not the precision -
@@ -1645,10 +1645,10 @@
         //                  3D backdrop, the canvas's
         //                  pixel ratio is the 3D level's own in place of dprCap (tierPixelRatio).
         const QUALITY_MODES = {
-            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,   sortPasses: 10,  prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1, scene3d: null },
-            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 30,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,   sortPasses: 15,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1, scene3d: 'low' },
-            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', bgBlur: 0.05, dprCap: 1.5, aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,   sortPasses: 20,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1, scene3d: 'medium' },
-            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 50,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  sortPasses: 30,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 1, blurShutter: 1.0, scene3d: 'high' },
+            low:    { label: 'Low',    qualIcon: 'Starlings_q1.svg', bgBlur: 0.2,  dprCap: 1,   aaSamples: 1,  maxChecks: 20,   numNeighbors: 7, maxLod: 3, swarmShadows: false, birdShadows: true,  wallpaperFps: 30,  prettyScale: 0.8,  waterReflection: false, trailCopies: 0, trailFrames: 0, blurShutter: -1, scene3d: null },
+            medium: { label: 'Medium', qualIcon: 'Starlings_q2.svg', bgBlur: 0.1,  dprCap: 1.5, aaSamples: 1,  maxChecks: 30,   numNeighbors: 7, maxLod: 4, swarmShadows: false, birdShadows: true,  wallpaperFps: 40,  prettyScale: 0.9,  waterReflection: true , trailCopies: 0, trailFrames: 0, blurShutter: -1, scene3d: 'low' },
+            high:   { label: 'High',   qualIcon: 'Starlings_q3.svg', bgBlur: 0.05, dprCap: 1.5, aaSamples: 2,  maxChecks: 40,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 60,  prettyScale: 1.0,  waterReflection: true , trailCopies: 1, trailFrames: 1, blurShutter: -1, scene3d: 'medium' },
+            ultra:  { label: 'Ultra',  qualIcon: 'Starlings_q4.svg', bgBlur: 0.0,  dprCap: 2,   aaSamples: 4,  maxChecks: 50,   numNeighbors: 7, maxLod: 5, swarmShadows: true,  birdShadows: true,  wallpaperFps: 120,  prettyScale: 1.0,  waterReflection: true , trailCopies: 2, trailFrames: 1, blurShutter: 1.0, scene3d: 'high' },
         };
         const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
         const QUALITY_STORAGE_KEY = 'starlings_quality';
@@ -1859,7 +1859,6 @@
             BIRD_LOD_MAX_LEVEL = pictureKnobs.maxLod ?? Q.maxLod;
             BIRD_SHADOWS = pictureKnobs.birdShadows ?? Q.birdShadows;
             SWARM_SHADOWS = VOLUMETRIC_SHADOWS && (pictureKnobs.swarmShadows ?? Q.swarmShadows);
-            SORT_PASSES_PER_FRAME = Q.sortPasses;
             WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? wallpaperFpsFor(QUALITY) : 0;
             RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
         }
@@ -3479,10 +3478,9 @@
         // size, its neighbor radii, its speed and turns, the turbulence and how deep the light
         // reaches into the flock are all constants. Each used to follow the count, away from what it
         // was at the screen's pretty flock (PRETTY_BIRDS), which is what the constants are now.
-        // One difference is left, and it is no setting: the more birds, the less well the sort keeps
-        // up (see SORT_PASSES_PER_FRAME), so fewer of a bird's nearest are in the window it looks
-        // through. It does not push off the ones it misses, and a large flock flies closer together
-        // (tools/flock-metrics/density.mjs).
+        // That takes birds that find their neighbors equally well in any flock, which they did not
+        // until 0.94.1 (see SORT_FRAMES). From some 30,000 birds up they still fly a little closer
+        // together: fewer of the true nearest are in a bird's window (tools/flock-metrics/density.mjs).
 
 
 
@@ -4534,7 +4532,7 @@
 
 
         // --- Spatial sort (Morton / Z-order) ---
-        // The bird arrays are kept roughly sorted by Morton code, so that adjacency in the texture
+        // The bird arrays are kept sorted by Morton code, so that adjacency in the texture
         // means adjacency in space. That is what lets a bird read its real neighbors as a plain
         // window of nearby texels instead of sampling MAX_CHECKS birds at random from the whole
         // flock and hoping some of them are close. Measured before this existed: of the 7 tracked
@@ -4557,26 +4555,20 @@
         // either budgets far past its cost advantage or the exact uniform grid (Fix B in TODO.md)
         // to beat that. All the machinery stays, gated here, for that future work.
         const SPATIAL_SORT_ENABLED = true; // true = Morton sort + window sampling (see above).
-        // A full bitonic schedule over 2^18 texels is 171 passes, far too many for one frame. It is
-        // spread across frames instead, which is safe because the array is a valid permutation at
-        // every intermediate step - a half-finished sweep costs coherence, never birds. Higher =
-        // tighter neighborhoods and more GPU cost.
-        // Per quality tier (see QUALITY_MODES). Measured under software GL: the sort was the
-        // single largest fixed cost in the pipeline - 12 passes x 2 textures x 512x512 is more
-        // shader invocations per frame than the whole screen-space stack at High - and it used
-        // to run at 12 for every tier. Test 4-24; watch neighbor quality vs frame time.
-        let SORT_PASSES_PER_FRAME = Q.sortPasses;
-        // --- Full-sweep (re-seed) rate limits ------------------------------------------------
-        // A full bitonic sweep is 171 compare-exchange passes, each permuting position and
-        // velocity - 342 full-screen 512x512 draws inside ONE frame. Measured at ~420ms under
-        // software GL when a third texture rode along; tens of ms on real hardware, but always far
-        // past a frame budget. It is a
-        // load-time cost that must not become a running one, so these are deliberately generous.
-        const SORT_SETTLE_MS = 250;      // flock edge must be still this long before a sweep
-        const SORT_RESEED_MIN_MS = 3000; // never sweep more often than this
-        const SORT_RESEED_MAX_MS = 8000; // ...unless a quarter of the array is wasted range
-
-
+        // The sort is a finished one, every time. It sorts a list of the birds' keys as they were at
+        // one moment, a part of the schedule a frame, and then moves every bird to its place at once.
+        // The birds fly on meanwhile, so the order is a few frames old when it comes into use, which
+        // changes little: neighbors are still neighbors. A list is one small texture, sorted over
+        // the smallest power of two that holds the flock: 55 passes for 1,000 birds, 91 for 6,000,
+        // 153 for 100,000, and two to move the birds.
+        // Until 0.94.0 the birds themselves were moved, by a fixed number of passes a frame (10 on Low
+        // to 30 on Ultra) that only swap neighbors in the array. That fell behind, and the further
+        // the larger the flock: a bird saw 60 to 70% of its true 7 nearest at 1,000 birds, 10 to 45%
+        // at 6,000 and 1 to 3% at 100,000. It did not push off the ones it missed, so a large flock flew
+        // up to five times closer together. Each full sweep (one every 3 s while the count moved,
+        // the frame-rate governor's trimming included) then showed all birds how crowded they
+        // were at the same time, and the flock burst apart.
+        const SORT_FRAMES = 4;      // 4. Frames a sort takes. More is cheaper and leaves the order older.
 
         // --- Secret mode Configuration ---
         // A hidden scene, toggled by PRESSING AND HOLDING the info icon (bottom right): a
@@ -4797,21 +4789,30 @@
         let velocityVariable, positionVariable;
 
         // --- Spatial sort state ---
-        // One material serves both permutations: the data texture is swapped between renders while
-        // the KEY source stays the same pre-swap position texture, so position and velocity make
-        // identical compare-exchange decisions and can never drift out of lockstep.
-        let sortMaterial = null;
-        let sortSchedule = [];   // the full bitonic (k, j) sequence, used once to seed the order
-        let sortSeeded = false;  // has the one-shot bitonic sweep run yet?
-        let sortSeedActive = -1; // activeBoids at the last seed; a change invalidates the ordering
-        let sortSeedTime = -Infinity;   // performance.now() of the last full sweep
+        // Three programs: the keys are written from the positions, the (key, texel) pairs are sorted,
+        // and position and velocity are gathered by the sorted texels, so both always move alike.
+        let sortKeyMaterial = null, sortMaterial = null, sortGatherMaterial = null;
+        let sortKeys = null;     // the two key targets the sort goes back and forth between
+        let sortSchedule = [];   // the full bitonic (k, j) sequence; a smaller sort is the head of it
+        let sortJob = null;      // the sort under way: { active, cover, passes, done }
+        let sortAtOnce = true;   // the next sort is done in one frame (a start: nothing is in order yet)
         let sortWorkPending = false;    // compute ran since the last rendered frame
-        let sortReseedCount = 0;        // full sweeps since load (exposed for diagnostics)
-        let sortSettledSince = -1;      // when the flock's leading edge last stopped moving, or -1
-        // Highest simulation count seen since the last full re-seed. This, not the current count,
-        // is the bound on where an active bird can be sitting - see runSortPasses().
-        let sortDrawBound = 0;
-        let sortPhase = 0;       // odd-even transposition phase, alternates every pass
+        let sortCount = 0;              // sorts finished since load (exposed for diagnostics)
+        // Texels below this may hold any bird; from here up, texel i holds the bird with spawn ID i, as the
+        // fill laid them out. It is the count the last finished sort had, and it is what makes a
+        // changing count free: a bird that is added is already in the texel its ID names.
+        let sortHead = 0;
+
+        // No live bird sits at or above this texel.
+        function sortBound() {
+            return Math.max(sortHead, velocityUniforms ? velocityUniforms['activeBoids'].value : 0);
+        }
+
+        // The birds are laid out anew, or the count jumped: the next sort starts over, in one frame.
+        function sortRestart() {
+            sortJob = null;
+            sortAtOnce = true;
+        }
 
         function buildSortSchedule(total) {
             const sched = [];
@@ -4830,27 +4831,31 @@
                 return;
             }
             sortSchedule = buildSortSchedule(total);
-            sortSeeded = false;
-            sortMaterial = new THREE.ShaderMaterial({
-                glslVersion: THREE.GLSL3,   // needed for integer bitwise ops; see sortFS
-                uniforms: {
-                    uData:   { value: null },
-                    uPosKey: { value: null },
-                    uRes:    { value: new THREE.Vector2(WIDTH, WIDTH) },
-                    uK:      { value: 2 },
-                    uJ:      { value: 1 },
-                    uMode:   { value: 0 },
-                    uPhase:  { value: 0 },
-                    uTotal:  { value: WIDTH * WIDTH },
-                    uBound:  { value: WIDTH * WIDTH },
-                    uActive: { value: 1.0 },
-                    uBoxMin: { value: new THREE.Vector3() },
-                    uBoxSize:{ value: new THREE.Vector3(1, 1, 1) },
-                },
-                vertexShader: sortVS,
-                fragmentShader: sortFS,
-                depthTest: false,
-                depthWrite: false,
+            sortHead = 0;
+            sortRestart();
+            if (sortKeys) for (const rt of sortKeys) rt.dispose();
+            sortKeys = [0, 1].map(() => new THREE.WebGLRenderTarget(WIDTH, WIDTH, {
+                format: THREE.RGIntegerFormat, type: THREE.UnsignedIntType, internalFormat: 'RG32UI',
+                minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+                depthBuffer: false, generateMipmaps: false }));
+            // Made now: one that is not there yet is read as an ordinary texture, which is an error.
+            for (const rt of sortKeys) renderer.initRenderTarget(rt);
+            const make = (fragmentShader, uniforms) => new THREE.ShaderMaterial({
+                glslVersion: THREE.GLSL3,   // needed for integer bitwise ops; see sortKeyFS
+                uniforms, vertexShader: sortVS, fragmentShader, depthTest: false, depthWrite: false });
+            sortKeyMaterial = make(sortKeyFS, {
+                uPos:     { value: null },
+                uActive:  { value: 1.0 },
+                uBoxMin:  { value: new THREE.Vector3() },
+                uBoxSize: { value: new THREE.Vector3(1, 1, 1) },
+            });
+            sortMaterial = make(sortFS, { uKeys: { value: sortKeys[1].texture }, uK: { value: 2 }, uJ: { value: 1 } });
+            // These two write integers, which only a target of their own kind takes (see warmGpgpuProgram).
+            sortKeyMaterial.userData.integer = sortMaterial.userData.integer = true;
+            sortGatherMaterial = make(sortGatherFS, {
+                uKeys:  { value: sortKeys[0].texture },
+                uData:  { value: null },
+                uCover: { value: 0 },
             });
         }
 
@@ -4858,7 +4863,6 @@
         // to contain every bird - including the ones coasting well outside the containment box, which
         // would otherwise all collapse into the same edge cell and sort as if co-located.
         function updateSortBounds() {
-            if (!sortMaterial) return;
             const b = flightBox;
             const halfX = Math.max(b.halfNear, b.halfFar / 1.2);
             const height = Math.max(b.heightNear, b.heightFar);
@@ -4872,18 +4876,17 @@
             // Slow drift of the Morton grid origin, about one level-6 cell in amplitude over
             // ~20-40s periods. The bit-planes of the grid are where window blindness concentrates;
             // drifting the origin sweeps those planes through space so nothing can anchor on them -
-            // bands that formed on an invisible plane dissolve as the plane moves. Odd-even
-            // transposition recomputes keys every pass, so it simply chases the moving target;
-            // the per-frame movement is a tiny fraction of a cell.
+            // bands that formed on an invisible plane dissolve as the plane moves. Every sort takes
+            // its keys anew, so it simply follows.
             const tDrift = performance.now() * 0.001;
             const dAx = (halfX + padX) * 2.0 / 64.0;
             const dAy = (height + padY * 2.0) / 64.0;
             const dAz = (depth + padZ * 2.0) / 64.0;
-            sortMaterial.uniforms.uBoxMin.value.set(
+            sortKeyMaterial.uniforms.uBoxMin.value.set(
                 minX + dAx * Math.sin(tDrift * 0.23),
                 minY + dAy * Math.sin(tDrift * 0.31 + 2.1),
                 minZ + dAz * Math.sin(tDrift * 0.17 + 4.2));
-            sortMaterial.uniforms.uBoxSize.value.set(
+            sortKeyMaterial.uniforms.uBoxSize.value.set(
                 (halfX + padX) * 2.0,
                 height + padY * 2.0,
                 depth + padZ * 2.0
@@ -4899,19 +4902,17 @@
         // ~45ms of flocking and ~77ms of the parked branch running on 242,144 dead texels.
         //
         // The array is already Morton-sorted with inactive birds carrying a key above every real
-        // Morton code (see keyAt below), so the live birds are contiguous at the HEAD - and a
+        // Morton code (see sortKeyFS), so the live birds are contiguous at the HEAD - and a
         // prefix of a row-major texture is a rectangle. A scissor rectangle of whole rows covers
         // the live set exactly, and the rest of the texture is simply never shaded.
         //
         // The bound is the largest of everything that can read a texel this frame. activeBoids
-        // alone is NOT safe: deactivated birds stranded mid-array push live ones above the current
-        // count until the next sweep reclaims the range, which is exactly what sortDrawBound is
-        // the high-water mark for. Taking instanceCount in as well makes the covered region a
-        // superset of the DRAWN region, so a bird outside the cover is a bird that is already not
-        // being drawn. The margin then adds whole rows of slack on top, so a bird that activates
-        // between sweeps - which the sort places at the first texel past the boundary, because it
-        // orders inactive birds by spawn ID for precisely this reason - has been kept warm by the
-        // parking branch long before anything reads it.
+        // alone is NOT safe: in a shrinking flock live birds sit above the current count until the
+        // next sort, which is exactly what sortBound() knows. Taking instanceCount in as well makes
+        // the covered region a superset of the DRAWN region, so a bird outside the cover is a bird
+        // that is already not being drawn. The margin then adds whole rows of slack on top, so a
+        // bird that activates between sorts - which sits at the texel its spawn ID names, the first
+        // past the boundary - has been kept warm by the parking branch long before anything reads it.
         //
         // Verified equivalent rather than assumed: from one identical state, with every
         // time-dependent uniform on a fixed schedule, 120 physics steps and 60 odd-even passes at
@@ -4933,7 +4934,7 @@
             return out;
         }
 
-        // rows = 0 (or the full height) means "cover everything" - what the bitonic sweep needs.
+        // rows = 0 (or the full height) means "cover everything".
         function setPruneRows(rows) {
             const full = !rows || rows >= WIDTH;
             for (const rt of pruneTargets()) {
@@ -4947,7 +4948,7 @@
         // bound (which lags a shrinking flock), and the instance count actually issued.
         function liveTexelBound() {
             const sim = velocityUniforms ? velocityUniforms['activeBoids'].value : MAX_BIRDS;
-            const draw = (SPATIAL_SORT_ENABLED && sortMaterial) ? sortDrawBound : sim;
+            const draw = (SPATIAL_SORT_ENABLED && sortMaterial) ? sortBound() : sim;
             const inst = birdMesh ? birdMesh.geometry.instanceCount : 0;
             return Math.max(sim, draw, inst);
         }
@@ -4957,126 +4958,70 @@
             setPruneRows(Math.min(WIDTH, Math.ceil(liveTexelBound() / WIDTH) + PRUNE_MARGIN_ROWS));
         }
 
-        // One compare-exchange pass: permutes BOTH textures off the same pre-swap key source, then
-        // flips gpuCompute's ping-pong index so the freshly written targets become current.
-        function sortOnePass(u) {
-            const curPos = gpuCompute.getCurrentRenderTarget(positionVariable);
-            const curVel = gpuCompute.getCurrentRenderTarget(velocityVariable);
-            const altPos = gpuCompute.getAlternateRenderTarget(positionVariable);
-            const altVel = gpuCompute.getAlternateRenderTarget(velocityVariable);
-
-            u.uPosKey.value = curPos.texture;
-
-            u.uData.value = curPos.texture;
-            gpuCompute.doRenderTarget(sortMaterial, altPos);
-
-            u.uData.value = curVel.texture;
-            gpuCompute.doRenderTarget(sortMaterial, altVel);
-
-            // Angular rides the SAME compare-exchange decisions. If it did not, a bird's turn rate
-            // would detach from it the instant the array reordered.
-            gpuCompute.currentTextureIndex = gpuCompute.currentTextureIndex === 0 ? 1 : 0;
-        }
-
-        // Runs a slice of the sort. Each pass permutes BOTH textures and then flips
-        // gpuCompute's ping-pong index, so the freshly written targets become the current ones.
+        // Runs a frame's share of the sort: of a new one, or of the one under way (see SORT_FRAMES).
         function runSortPasses() {
             if (!sortMaterial || !gpuInitialized || !SPATIAL_SORT_ENABLED) return;
-            updateSortBounds();
-            const u = sortMaterial.uniforms;
-            u.uActive.value = velocityUniforms['activeBoids'].value;
-
-            // One-shot full bitonic sweep to seed the order. It has to complete inside a single
-            // frame: bitonic is only correct if every key holds still for the whole schedule, and
-            // spread across frames the birds move enough to invalidate it. This runs once, during
-            // load, when a hitch costs nothing.
-            // A full sweep is needed again whenever the active count has moved enough that the
-            // active/inactive split is stale. Odd-even cannot repair that: moving a bird from texel
-            // 200,000 to texel 500 would take 200,000 sequential swaps. Rate-limited, because
-            // activeBoids animates and re-seeding every frame would be ruinous.
-            const activeNow = u.uActive.value;
-            const nowMs = performance.now();
-            const drift = Math.abs(activeNow - sortSeedActive);
-            // Growth and shrinkage are not symmetric. A bird that ACTIVATES enters at the
-            // boundary and odd-even walks it inward from there, so growth is self-maintaining. A
-            // bird that DEACTIVATES is somewhere in the middle holding a Morton key; its key jumps
-            // to a tail key and it must then cross the entire array at one texel per pass. It
-            // never gets there, and while it sits below the boundary it pushes genuinely live
-            // birds above the current count. sortDrawBound below is what keeps those birds drawn;
-            // the sweep is what reclaims the range they waste.
-            //
-            // WHEN to pay for that sweep is the whole question, and the answer used to be "almost
-            // constantly". The gate was a FRAME counter - 20 frames after a shrink, 30 after a
-            // drift - against a count that moves EVERY frame while the flock ramps (activeNow
-            // follows smoothActiveBoids, which slews at BIRD_SLIDER_DELTA). While the adaptive
-            // controller nudged the target every 500ms, the thresholds were crossed within a
-            // handful of frames and the sweep re-fired the moment the frame counter allowed it:
-            // measured on a 60Hz timeline, 26 sweeps a minute at a median 0.6s apart. That is the
-            // once-a-second stutter, and it fed itself - each sweep dragged the frame-rate sample
-            // down, the controller stripped birds, the shrink re-armed the gate.
-            //
-            // Three things change. The rate limit is WALL CLOCK, not frames: a frame budget makes
-            // sweeps *more* frequent on fast devices, which is exactly backwards. Re-seeding waits
-            // for the flock to SETTLE, because a sweep run mid-ramp is stale before it finishes
-            // and will only be needed again. And the loose threshold is fine to sit on, because
-            // sortDrawBound below already keeps stale birds drawn - the sweep reclaims wasted draw
-            // range, it is not needed for correctness.
-            const settled = sortSettledSince >= 0 && (nowMs - sortSettledSince) >= SORT_SETTLE_MS;
-            const sinceSeed = nowMs - sortSeedTime;
-            const needReseed = sortSeedActive < 0
-                // The normal path: the flock has stopped moving and the ordering has gone stale.
-                || (settled && drift > Math.max(64, sortSeedActive * 0.02) && sinceSeed > SORT_RESEED_MIN_MS)
-                // Backstop for a flock that never settles (a slider being dragged for a minute):
-                // once a quarter of the array is wasted range, take the hitch regardless.
-                || (drift > sortSeedActive * 0.25 && sinceSeed > SORT_RESEED_MAX_MS);
-
-            if (!sortSeeded || needReseed) {
-                // 513 full-screen passes in one frame. Whatever it costs, it is a one-off and must
-                // not be read as "this flock is too big" by the bird-count controller.
-                markFrameAsOutlier();
-                // A full sweep moves keys across the WHOLE array - it is the pass that reclaims
-                // the tail in the first place - so it is the one thing that must not be pruned.
-                setPruneRows(0);
-                u.uBound.value = WIDTH * WIDTH;
-                sortSeedTime = nowMs;
-                sortReseedCount++;
-                u.uMode.value = 0;
-                for (let i = 0; i < sortSchedule.length; i++) {
-                    u.uK.value = sortSchedule[i][0];
-                    u.uJ.value = sortSchedule[i][1];
-                    sortOnePass(u);
-                }
-                sortSeeded = true;
-                sortSeedActive = activeNow;
-                // The sweep is complete, so every active bird is provably inside [0, activeNow).
-                // This is the only moment the draw bound may shrink.
-                sortDrawBound = activeNow;
-                u.uData.value = null; u.uPosKey.value = null;
-                updatePruneBound();
-                return;
+            if (!sortJob) startSort();
+            const job = sortJob, u = sortMaterial.uniforms;
+            const share = sortAtOnce ? job.passes : Math.ceil(job.passes / SORT_FRAMES);
+            for (let i = 0; i < share && job.done < job.passes; i++, job.done++) {
+                u.uK.value = sortSchedule[job.done][0];
+                u.uJ.value = sortSchedule[job.done][1];
+                u.uKeys.value = sortKeys[0].texture;
+                gpuCompute.doRenderTarget(sortMaterial, sortKeys[1]);
+                sortKeys.reverse();     // the newest first
             }
+            if (job.done >= job.passes) finishSort();
+        }
 
-            // Between sweeps the bound only grows. A bird becomes active AT the boundary, and once
-            // active its Morton key beats every tail key, so it can never be pushed past the
-            // high-water mark of the active count - but it can be pushed past the CURRENT count by
-            // stale deactivated birds that have not reached the tail yet.
-            sortDrawBound = Math.max(sortDrawBound, activeNow);
+        // Takes the keys of the birds as they are now. The sort covers every texel a live bird can
+        // be in, rounded up to a power of two: bitonic networks need one.
+        function startSort() {
+            const active = velocityUniforms['activeBoids'].value;
+            const cover = Math.min(WIDTH * WIDTH, Math.ceil(Math.max(sortHead, active)));
+            let size = 2, passes = 1;
+            for (let stage = 2; size < cover; stage++) { size *= 2; passes += stage; }
+            sortJob = { active, cover, passes, done: 0 };
+            updateSortBounds();
+            const rows = Math.ceil(size / WIDTH);
+            for (const rt of sortKeys) { rt.scissor.set(0, 0, WIDTH, rows); rt.scissorTest = true; }
+            const u = sortKeyMaterial.uniforms;
+            u.uActive.value = active;
+            u.uPos.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
+            gpuCompute.doRenderTarget(sortKeyMaterial, sortKeys[0]);
+            u.uPos.value = null;
+        }
 
-            // Steady state: odd-even transposition. Monotone, so it degrades gracefully as birds
-            // drift instead of collapsing the way a half-finished bitonic sweep does.
-            u.uMode.value = 1;
-            // Cover only the live head. uBound keeps every compare-exchange pair wholly inside
-            // the covered rows, so no exchange is ever half-applied.
-            updatePruneBound();
-            u.uBound.value = pruneRows * WIDTH;
-            for (let pass = 0; pass < SORT_PASSES_PER_FRAME; pass++) {
-                u.uPhase.value = sortPhase;
-                sortPhase ^= 1;
-
-                sortOnePass(u);
+        // Moves every bird to its place in the finished order: both textures, then gpuCompute's
+        // ping-pong index, so that the freshly written targets become the current ones. No bird has
+        // changed texels since the keys were taken, so the texels they name still hold.
+        function finishSort() {
+            const job = sortJob, u = sortGatherMaterial.uniforms;
+            const gather = (variable, from, to) => {
+                u.uData.value = from(variable).texture;
+                gpuCompute.doRenderTarget(sortGatherMaterial, to(variable));
+            };
+            const current = (v) => gpuCompute.getCurrentRenderTarget(v), other = (v) => gpuCompute.getAlternateRenderTarget(v);
+            updatePruneBound();     // sortHead still says how far the old order reached
+            u.uKeys.value = sortKeys[0].texture;
+            u.uCover.value = job.cover;
+            gather(positionVariable, current, other);
+            gather(velocityVariable, current, other);
+            gpuCompute.currentTextureIndex = gpuCompute.currentTextureIndex === 0 ? 1 : 0;
+            if (job.cover > job.active) {
+                // The flock shrank. The flight covers fewer rows from here on, so the other pair of
+                // targets would keep the old order above them, for the next sort to read: two birds
+                // with one ID. It gets the new order too (uCover 0 copies).
+                u.uCover.value = 0;
+                gather(positionVariable, current, other);
+                gather(velocityVariable, current, other);
             }
             u.uData.value = null;
-            u.uPosKey.value = null;
+            sortHead = Math.ceil(job.active);
+            sortJob = null;
+            sortAtOnce = false;
+            sortCount++;
+            updatePruneBound();
         }
         // --- Bird geometry -----------------------------------------------------------------
         // Created at unit size and scaled in the shader by uBirdSize.
@@ -7037,31 +6982,26 @@
         // --- Spatial sort shaders ---
         // GLSL3 is required here and only here. Bitonic compare-exchange needs integer ^ and &, and
         // Morton interleaving needs shifts and masks; GLSL ES 1.00 has no bitwise operators at all.
-        // Because this material is ours (rendered through gpuCompute.doRenderTarget), the version
-        // can be raised on it alone - the GPGPU variable shaders and the bird material stay GLSL1,
+        // Because these materials are ours (rendered through gpuCompute.doRenderTarget), the version
+        // can be raised on them alone - the GPGPU variable shaders and the bird material stay GLSL1,
         // so neither the 22 texture2D call sites nor the vendored library need converting.
         const sortVS = `
             void main() { gl_Position = vec4(position, 1.0); }
         `;
 
-        const sortFS = `
+        // Each texel's key and its own number. The keys are written once and only moved after
+        // that, so both halves of a pair always compare the same two: with keys worked out in every pass,
+        // a GPU that rounds the two halves differently could copy one bird over another.
+        const sortKeyFS = `
             precision highp float;
             precision highp int;
 
-            uniform sampler2D uData;    // the texture being permuted (position or velocity)
-            uniform sampler2D uPosKey;  // position texture, the key source for BOTH permutations
-            uniform vec2 uRes;
-            uniform int uK;             // bitonic stage
-            uniform int uJ;             // bitonic sub-stage (partner = i ^ uJ)
-            uniform int uMode;          // 0 = bitonic sweep, 1 = odd-even transposition
-            uniform int uPhase;         // odd-even: 0 pairs (0,1)(2,3).., 1 pairs (1,2)(3,4)..
-            uniform int uTotal;
-            uniform int uBound;         // odd-even only: texels at or above this are left alone
+            uniform sampler2D uPos;
             uniform float uActive;
             uniform vec3 uBoxMin;
             uniform vec3 uBoxSize;
 
-            out vec4 fragColor;
+            layout(location = 0) out highp uvec4 fragKey;
 
             // Spread the low 10 bits of x out to every third bit, so three of these can be
             // interleaved into a 30-bit Morton code.
@@ -7080,66 +7020,62 @@
                 return part1By2(q.x) | (part1By2(q.y) << 1u) | (part1By2(q.z) << 2u);
             }
 
-            ivec2 coordOf(int i) {
-                int w = int(uRes.x);
-                return ivec2(i % w, i / w);
-            }
-
-            uint keyAt(int i) {
-                vec4 p = texelFetch(uPosKey, coordOf(i), 0);
+            void main() {
+                ivec2 at = ivec2(gl_FragCoord.xy);
+                vec4 p = texelFetch(uPos, at, 0);
                 // Inactive birds carry a key above every possible Morton code (which is 30 bits, so
                 // 0x3fffffff at most), collecting them at the tail and keeping the active set
                 // contiguous at the head. Among themselves they are ordered by spawn ID, and that
-                // detail matters: the next bird to be activated is then the FIRST texel past the
-                // boundary instead of an arbitrary one deep in the tail. Odd-even transposition
-                // moves a bird by one texel per pass, so a bird that thawed 200,000 texels out
-                // would sit outside the drawn range for minutes.
-                if (p.w >= uActive) return 0x80000000u + uint(p.w);
-                return mortonKey(p.xyz);
+                // detail matters: each lands on the texel its ID names, so the next bird to be
+                // activated is the FIRST texel past the boundary (see sortHead).
+                uint key = p.w >= uActive ? 0x80000000u + uint(p.w) : mortonKey(p.xyz);
+                fragKey = uvec4(key, uint(at.y * ${WIDTH} + at.x), 0u, 1u);
             }
+        `;
+
+        // One pass of the bitonic sort.
+        const sortFS = `
+            precision highp float;
+            precision highp int;
+
+            uniform highp usampler2D uKeys;
+            uniform int uK;             // bitonic stage
+            uniform int uJ;             // bitonic sub-stage (partner = i ^ uJ)
+
+            layout(location = 0) out highp uvec4 fragKey;
 
             void main() {
-                ivec2 fc = ivec2(gl_FragCoord.xy);
-                int i = fc.y * int(uRes.x) + fc.x;
+                ivec2 at = ivec2(gl_FragCoord.xy);
+                int i = at.y * ${WIDTH} + at.x;
+                int ixj = i ^ uJ;
+                uvec4 mine = texelFetch(uKeys, at, 0);
+                uvec4 its = texelFetch(uKeys, ivec2(ixj % ${WIDTH}, ixj / ${WIDTH}), 0);
+                // Sort direction for this pair is decided by the LOWER index's uK bit.
+                bool ascending = (min(i, ixj) & uK) == 0;
+                bool keepsLow = (i < ixj) == ascending;     // this texel gets the smaller key of the two
+                // Equal keys stay where they are, in both halves.
+                fragKey = (keepsLow ? its.x < mine.x : its.x > mine.x) ? its : mine;
+            }
+        `;
 
-                int ixj;
-                bool ascending;
-                if (uMode == 1) {
-                    // Odd-even transposition. Unlike a bitonic sweep this is MONOTONE: every pass
-                    // strictly reduces local inversions no matter what state the array is in, so it
-                    // stays valid on live data. A bitonic sweep assumes each element's key is fixed
-                    // for the whole 171-pass schedule, which is false here - the birds keep flying -
-                    // so spreading a sweep across frames leaves the array worse than random.
-                    int t = i - uPhase;
-                    ixj = ((t >= 0) && ((t & 1) == 0)) ? i + 1 : i - 1;
-                    ascending = true;
-                    if (ixj < 0 || ixj >= uTotal) { fragColor = texelFetch(uData, fc, 0); return; }
-                    // The odd-even passes only cover the live head of the array (see the prune
-                    // block by sortOnePass). A pair that straddles the covered edge must NOT
-                    // exchange: only one half of it would be written, which duplicates one bird
-                    // and loses another. Both halves inside, or neither moves.
-                    if (max(i, ixj) >= uBound) { fragColor = texelFetch(uData, fc, 0); return; }
-                } else {
-                    ixj = i ^ uJ;
-                    if (ixj == i) { fragColor = texelFetch(uData, fc, 0); return; }
-                    // Sort direction for this pair is decided by the LOWER index's uK bit.
-                    ascending = ((min(i, ixj) & uK) == 0);
+        // Fetches each texel's bird in the sorted order.
+        const sortGatherFS = `
+            precision highp float;
+            precision highp int;
+
+            uniform highp usampler2D uKeys;
+            uniform sampler2D uData;    // the texture being permuted (position or velocity)
+            uniform int uCover;         // texels from here up stay as they are
+
+            out vec4 fragColor;
+
+            void main() {
+                ivec2 at = ivec2(gl_FragCoord.xy);
+                if (at.y * ${WIDTH} + at.x < uCover) {
+                    int from = int(texelFetch(uKeys, at, 0).y);
+                    at = ivec2(from % ${WIDTH}, from / ${WIDTH});
                 }
-
-                // Both halves of a pair must reach the same verdict, or the exchange is half done:
-                // one bird is copied over the other, leaving a duplicate and a lost bird. So both
-                // work it out in the same order - the lower texel's key first, then the higher's -
-                // never "mine, then my partner's". A GPU compiler may compile the two keyAt() calls
-                // differently (a fused multiply-add in one and not the other), and a bird within a
-                // rounding error of a Morton cell boundary would then get a different key from
-                // each, and from the other call in each half.
-                int lo = min(i, ixj);
-                int hi = max(i, ixj);
-                uint kLo = keyAt(lo);
-                uint kHi = keyAt(hi);
-                bool exchange = ascending ? (kHi < kLo) : (kHi > kLo);
-
-                fragColor = exchange ? texelFetch(uData, coordOf(ixj), 0) : texelFetch(uData, fc, 0);
+                fragColor = texelFetch(uData, at, 0);
             }
         `;
 
@@ -12740,7 +12676,7 @@ ${DEBUG_DISTRACT ? `
                     ? -1 : Math.min(BIRD_LOD_MESHES.length, level | 0);
                 return birdLodForced < 0 ? 'automatic' : BIRD_LOD_MESHES[birdLodForced - 1].name;
             },
-            get drawBound()       { return sortDrawBound; },
+            get drawBound()       { return sortBound(); },
             get fpsCapBirds()     { return activeBoids; },
             get userBirdCount()   { return userBirdCount; },
             // The flock the screen asks for: the count it is tuned at and, in pretty mode, flies.
@@ -12801,10 +12737,7 @@ ${DEBUG_DISTRACT ? `
                                                               refreshFps: Math.round(1000 / screenFrameMs),
                                                               screenFps: Math.round(probeScreenFps) } : null; },
             get sorting()         { return SPATIAL_SORT_ENABLED && !!sortMaterial; },
-            // Full bitonic sweeps since load, and how long ago the last one was. A sweep is the
-            // single most expensive thing a frame can do, so a climbing count on a settled flock
-            // is the signature of the once-a-second stutter returning.
-            get sortReseeds()     { return sortReseedCount; },
+            get sortsDone()       { return sortCount; },       // since load: one every SORT_FRAMES frames
             // Two clocks since the TIME_SCALE split: physicsStepMs is REAL ms between steps
             // (what a propagation measurement in wall time needs), simStepMs is how much
             // SIMULATED time each step is worth. Equal, and both 1000/60, at TIME_SCALE 1.
@@ -12827,7 +12760,6 @@ ${DEBUG_DISTRACT ? `
             // Distract a bird on demand - the measurement hook the propagation harness kicks with.
             // Returns the spawn ID it landed on, or -1 if every slot was busy.
             distract: function (durationMs, id) { return startDistraction(durationMs, id); },
-            get sortPassesPerFrame() { return SORT_PASSES_PER_FRAME; },
             get waterReflection() { return !!waterReflector; },
             // The 3D backdrop (see "The 3D backdrop"): what is on and at which level, what it
             // shares with the tier, and the scene's own numbers.
@@ -12870,7 +12802,6 @@ ${DEBUG_DISTRACT ? `
                 }
                 return out;
             },
-            get msSinceReseed()   { return Math.round(performance.now() - sortSeedTime); },
             // Bird inspection (tap to select + zoom panel).
             get inspectSelectedId()  { return inspectSelectedId; },
             get inspectAssetsReady() { return inspectAssetsReady; },
@@ -12905,11 +12836,10 @@ ${DEBUG_DISTRACT ? `
                     live++; if (i > maxLiveTexel) maxLiveTexel = i;
                 }
                 return { live: live, maxLiveTexel: maxLiveTexel, simulated: Math.round(sim),
-                         drawBound: Math.round(sortDrawBound),
+                         drawBound: Math.round(sortBound()),
                          instanceCount: birdMesh.geometry.instanceCount,
                          strandedAboveDraw: maxLiveTexel >= birdMesh.geometry.instanceCount };
             },
-            forceReseed: function () { sortSeedActive = -1; return 'will re-seed on the next sort pass'; },
         };
 
         // birdAudit(frames) - for every bird that should be on screen, how often did it clear each
@@ -14107,7 +14037,7 @@ ${DEBUG_DISTRACT ? `
                 : 'other';
             const ranBy = (mat) => mat === velocityVariable.material ? 'flight (velocity)'
                 : mat === positionVariable.material ? 'position'
-                : mat === sortMaterial ? 'sort'
+                : mat === sortMaterial || mat === sortKeyMaterial || mat === sortGatherMaterial ? 'sort'
                 : mat === poseMaterial ? 'pose'
                 : 'other GPGPU';
             const median = (a) => { const v = a.slice().sort((x, y) => x - y); return v.length ? v[v.length >> 1] : 0; };
@@ -14289,16 +14219,16 @@ ${DEBUG_DISTRACT ? `
         }
 
         // Half the flock flying and drawn, for the last step: the count as the device probe sets
-        // one (deviceProbeSetCount), and a full sweep of the sort, which is what moves the birds
+        // one (deviceProbeSetCount), and a sort in one frame, which is what moves the birds
         // still flying to the head of the arrays - so half the texels are flown and half the
         // instances drawn, as with a flock of that size. The undo puts the count back, and
-        // sweeps again.
+        // sorts again.
         function speedTestHalfFlock(birds) {
             const u = birdMesh.material.uniforms;
             const was = { shown: smoothActiveBoids, band: smoothFadeWindow, sim: velocityUniforms['activeBoids'].value,
                           fade: u.uFadeWindow.value, max: u.uMaxBoids.value, active: u.uActiveBoids.value };
             deviceProbeSetCount(Math.max(1, Math.round(birds / 2)));
-            sortSeeded = false;
+            sortRestart();
             return () => {
                 smoothActiveBoids = was.shown;
                 smoothFadeWindow = was.band;
@@ -14307,7 +14237,7 @@ ${DEBUG_DISTRACT ? `
                 u.uFadeWindow.value = was.fade;
                 u.uMaxBoids.value = was.max;
                 u.uActiveBoids.value = was.active;
-                sortSeeded = false;
+                sortRestart();
                 updateDynamicParameters();
             };
         }
@@ -14674,7 +14604,7 @@ ${DEBUG_DISTRACT ? `
             }
             const f = (v) => Math.round(v).toLocaleString('en-US');
             setText(document.getElementById('val-flock'), `${f(live)}/${f(Math.ceil(sim))} live, dup ${dup}${top} lost ${Math.ceil(sim) - live} nan ${nan} ` +
-                `undrawn ${undrawn} at-start ${atStart} | rows ${rows} draw ${f(inst)} sweeps ${sortReseedCount} L${birdLodLevel}`);
+                `undrawn ${undrawn} at-start ${atStart} | rows ${rows} draw ${f(inst)} sorts ${sortCount} L${birdLodLevel}`);
         }
 
         let smoothFadeWindow = 0; // Band width; derived each frame from the fade model below
@@ -14788,9 +14718,8 @@ ${DEBUG_DISTRACT ? `
                         // appearing/vanishing at the instantaneous target.
                         // Cold start: the starting flock goes live in one step and is revealed bird
                         // by bird (see STARTING_BIRDS); the edge grows it from there once the reveal
-                        // is done (below). Re-seed the sort at once rather than after
-                        // SORT_RESEED_MIN_MS: the arrays are still in spawn order, so no bird's
-                        // window holds its neighbors.
+                        // is done (below). The first sort is done in one frame: the arrays are
+                        // still in spawn order, so no bird's window holds its neighbors.
                         // (A start with the loading bar has spawned it already, in its go-live.)
                         if (smoothActiveBoids === 0 && now >= birdFadeInAfter && !deviceProbePending) {
                             spawnStartingFlock(effectiveTarget);
@@ -14804,11 +14733,6 @@ ${DEBUG_DISTRACT ? `
                         window.isSpawningState = edgeDist > 0;
                         window.isMovingState = Math.abs(edgeDist) >= 1.0;
                         window.lastEffectiveTarget = effectiveTarget;
-
-                        // The spatial sort re-seeds only once the leading edge has come to rest -
-                        // a full sweep run mid-ramp is stale before it finishes. See runSortPasses().
-                        if (window.isMovingState) sortSettledSince = -1;
-                        else if (sortSettledSince < 0) sortSettledSince = now;
 
                         // Hold the flock at 0 (empty sky) until a fresh start goes live (see
                         // birdFadeInAfter), and for as long as the device probe has yet to run.
@@ -15022,7 +14946,7 @@ ${DEBUG_DISTRACT ? `
                         // and flying that one through the empty sky before the go-live (the probe,
                         // the bar) would have every other bird parked on it, and the full flock go
                         // live as one clump. Nor between the go-live and its reveal, while the bar
-                        // fades: the flock waits as the sort's sweep left it, and flies from the
+                        // fades: the flock waits as the sort left it, and flies from the
                         // moment it can be seen, as it did when it was spawned then.
                         if (smoothActiveBoids > 0 && now >= birdFadeInAfter && !speedPaused) {
                             updatePruneBound();
@@ -15034,12 +14958,9 @@ ${DEBUG_DISTRACT ? `
                     }
                 }
 
-                // Sort maintenance is deferred to RENDERED frames (below the cap). It used to
-                // run here, above the cap, which meant a render-capped wallpaper still paid the
-                // full 3-texture sweep on every SKIPPED frame - at 60Hz, whatever the tier's
-                // wallpaperFps said. The ordering decays slightly more between renders; odd-even
-                // transposition is maintenance, not correctness (sortDrawBound covers the draw),
-                // so it degrades gracefully.
+                // The sort is left to RENDERED frames (below the cap): a render-capped wallpaper would
+                // otherwise pay for it on every SKIPPED frame too. The order is then some steps older
+                // when it comes into use. The draw does not depend on it (see sortBound).
                 if (didCompute) sortWorkPending = true;
 
                 // Frame-rate cap (wallpaper mode): the physics/compute above already advanced via the
@@ -15269,7 +15190,7 @@ ${DEBUG_DISTRACT ? `
             flockTime.before = flockTime.drawn;
             flockTime.drawn = flockTime.flown + ahead;
 
-            // Keep the arrays roughly Morton-sorted - once per rendered frame; it permutes
+            // Keep the arrays Morton-sorted: a share of a sort per rendered frame. It permutes
             // both textures together so it is safe to run between compute() calls.
             if (sortWorkPending) {
                 if (!speedOff.sort) runSortPasses();
@@ -15330,16 +15251,12 @@ ${DEBUG_DISTRACT ? `
                 // existence. Invisible instances are nearly free: the vertex shader clips them
                 // on vAlpha <= 0 after a single texture fetch.
                 //
-                // The bound is the HIGH-WATER simulation count since the last full sort sweep,
-                // not the current one. When the frame-rate governor trims the flock, the birds
-                // it deactivates keep their place in the middle of the array for a long time -
-                // a deactivated bird has to cross the whole array at one texel per pass - and
-                // they push live birds above the current count while it is still shrinking.
-                // Cutting at the current count therefore removes a Morton-contiguous run of
-                // texels, which is an axis-aligned BOX of sky: blocks of birds wink out one
-                // after another, then all reappear at once when the next sweep lands.
+                // The bound is the count the birds were last sorted by, where that is higher than
+                // the current one: in a flock that is being trimmed, live birds sit above the current
+                // count until the next sort. Cutting at the current count would remove a
+                // Morton-contiguous run of texels, which is an axis-aligned BOX of sky.
                 const sortedBound = (SPATIAL_SORT_ENABLED && sortMaterial)
-                    ? sortDrawBound : velocityUniforms['activeBoids'].value;
+                    ? sortBound() : velocityUniforms['activeBoids'].value;
                 const drawableBoids = Math.max(sortedBound,
                                                velocityUniforms['activeBoids'].value,
                                                material.uniforms.uMaxBoids.value);
@@ -17312,14 +17229,6 @@ ${DEBUG_DISTRACT ? `
             u.uFadeWindow.value = 0.001;
             u.uMaxBoids.value = n + 1.0;
             u.uActiveBoids.value = n;
-            // Pretend the order is seeded. The full bitonic sweep is 513 passes that the go-live
-            // runs anyway, once; timed here it would size the flock against a hitch instead of a
-            // frame. The odd-even passes every frame pays are what the probe should see, and the
-            // neighbor loop costs the same however well sorted the array is - a fixed number of
-            // fetches per bird.
-            sortSeeded = true;
-            sortSeedActive = sim;
-            sortSeedTime = performance.now();
             updateDynamicParameters();
         }
 
@@ -17469,16 +17378,14 @@ ${DEBUG_DISTRACT ? `
         }
 
         // Back to how a cold start expects to find things: nothing on the edge, the reveal parked,
-        // the order unseeded and nothing drawn.
+        // the sort to start over and nothing drawn.
         function deviceProbeReset() {
             smoothActiveBoids = 0;
             smoothFadeWindow = 0;
             startRevealCount = 0;
             startRevealEdge = REVEAL_DONE;
             startRevealBand = 1.0;
-            sortSeeded = false;
-            sortSeedActive = -1;
-            sortDrawBound = 0;
+            sortRestart();
             sortWorkPending = false;
             const u = birdMesh.material.uniforms;
             u.uActiveBoids.value = 0;
@@ -17647,7 +17554,7 @@ ${DEBUG_DISTRACT ? `
         // all at once, the photo's upload, the first frame drawn, the device probe when there is
         // one, and the go-live. Until 0.57 a phone built eight programs in one block before it had
         // painted anything (on a return visit, with no bar up), uploaded the photo in another,
-        // and built three more with the spatial sort's full sweep in the frame the flock went
+        // and built three more with the whole spatial sort in the frame the flock went
         // live, after the bar had gone; the distraction pass waited for the first distraction,
         // mid-flight. The same sequence runs again, with the bar, when a lost GPU context is
         // restored, and when the reset button measures the device afresh (see recalibrate).
@@ -17673,7 +17580,8 @@ ${DEBUG_DISTRACT ? `
         function warmGpgpuProgram(mat) {
             if (!mat || !gpuInitialized || renderer.properties.get(mat).currentProgram) return false;
             if (!compileScratch) compileScratch = gpuCompute.createRenderTarget(1, 1);
-            gpuCompute.doRenderTarget(mat, compileScratch);
+            if (mat.userData.integer) sortRestart();    // it draws over the keys of a sort under way
+            gpuCompute.doRenderTarget(mat, mat.userData.integer ? sortKeys[0] : compileScratch);
             checkPrebuilt(mat);
             return true;
         }
@@ -17699,7 +17607,7 @@ ${DEBUG_DISTRACT ? `
             switch (name) {
                 case 'velocity': return [[null, null, velocityVariable && velocityVariable.material]];
                 case 'position': return [[null, null, positionVariable && positionVariable.material]];
-                case 'sort':     return [[null, null, sortMaterial]];
+                case 'sort':     return [sortKeyMaterial, sortMaterial, sortGatherMaterial].map((m) => [null, null, m]);
                 case 'pose':     return [[null, null, poseMaterial]];
                 case 'birds':    return [[scene, birdMesh, material]];
                 case 'sun':      return SWARM_SHADOWS ? [[scene, birdMesh, sunDepthMaterial],
@@ -17749,6 +17657,7 @@ ${DEBUG_DISTRACT ? `
         const PREBUILD_VS = 'void main() { gl_Position = vec4(0.0); }';
         const PREBUILD_FS = 'void main() { gl_FragColor = vec4(0.0); }';
         const PREBUILD_FS3 = 'out highp vec4 prebuildColor;\nvoid main() { prebuildColor = vec4(0.0); }';
+        const PREBUILD_FS3_INTEGER = 'out highp uvec4 prebuildKey;\nvoid main() { prebuildKey = uvec4(0u); }';
         const PREBUILD_TWIN_MS = 6;         // the twins one frame builds, by time (at least one)
         const PREBUILD_MAX_MS = 20000;      // a compile not done by then is left to its step
         let prebuild = null;                // the background build, while the start's first step runs it
@@ -17763,7 +17672,8 @@ ${DEBUG_DISTRACT ? `
             let twin;
             try { twin = mat.clone(); } finally { mat.uniforms = uniforms; }
             if (where) twin.vertexShader = PREBUILD_VS;     // a GPGPU twin keeps the compute renderer's pass-through
-            twin.fragmentShader = mat.glslVersion === THREE.GLSL3 ? PREBUILD_FS3 : PREBUILD_FS;
+            twin.fragmentShader = mat.userData.integer ? PREBUILD_FS3_INTEGER
+                : mat.glslVersion === THREE.GLSL3 ? PREBUILD_FS3 : PREBUILD_FS;
             try {
                 if (where) warmProgram(where, object, twin, cam);
                 else warmGpgpuProgram(twin);
@@ -18019,7 +17929,7 @@ ${DEBUG_DISTRACT ? `
         }
 
         // The starting flock, spawned under the bar for the first frame that settles (stepSettle),
-        // which runs the spatial sort's one full sweep - the longest frame of the start - while
+        // which runs a whole spatial sort - the longest frame of the start - while
         // nothing of it shows: the reveal, and the flight with it, wait for birdFadeInAfter,
         // when the bar will have gone.
         function spawnForStart() {
@@ -18054,8 +17964,8 @@ ${DEBUG_DISTRACT ? `
 
         // The starting flock (see STARTING_BIRDS) goes live in one step and is revealed bird by
         // bird from birdFadeInAfter (see START_REVEAL_SECONDS); the edge grows it from there.
-        // The sort re-seeds on its next pass rather than after SORT_RESEED_MIN_MS: the arrays
-        // are still in spawn order, so no bird's window holds its neighbors.
+        // The next sort is done in one frame: the arrays are still in spawn order, so no bird's
+        // window holds its neighbors.
         function spawnStartingFlock(effectiveTarget) {
             if (INSTANT_FLOCK) {
                 // The whole flock, drawn from its first frame (see INSTANT_FLOCK).
@@ -18070,8 +17980,8 @@ ${DEBUG_DISTRACT ? `
             startRevealBand = INSTANT_FLOCK ? 1.0 : revealRate * START_REVEAL_BIRD_FADE;
             startRevealEdge = INSTANT_FLOCK ? REVEAL_DONE : 0;
             startRevealClock = 0;
-            sortSeedActive = -1;
-            // The rows the physics will cover - which bound the sort's sweep (see runSortPasses).
+            sortRestart();
+            // The rows the physics will cover - which bound the sort (see startSort).
             const sim = flyingBirds(startCount);
             velocityUniforms['activeBoids'].value = sim;
             positionUniforms['activeBoids'].value = sim;

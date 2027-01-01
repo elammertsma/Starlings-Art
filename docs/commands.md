@@ -577,7 +577,7 @@ less its own shaders is the prefix three adds. `starlingsDebug.loading.prebuild`
 compiled ahead and how many three then built from exactly that source (all of them, on every tier, in
 the headless checks). Without the extension the steps build them as before.
 Then the device probe, when there is one (below), and the go-live: the starting flock is spawned and
-the spatial sort's one full sweep runs, under the bar, in a frame drawn with the flock still invisible.
+a whole spatial sort runs, under the bar, in a frame drawn with the flock still invisible.
 That frame and at least 15 more are the real thing, whole frames of what is about to be seen, drawn under the
 photo until four in a row come in time (`stepSettle`, `SETTLE_MIN_FRAMES`). A 3D scene's first frame is by far
 its longest (1.4 s in a test where the later ones took 0.05), and the crossfade used to begin on it, so it was
