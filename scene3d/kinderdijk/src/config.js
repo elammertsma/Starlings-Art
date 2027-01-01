@@ -132,6 +132,7 @@ export const QUALITY = {
 // drawScale: the scene is drawn at this share of the picture's width and frames are gathered into the full
 // picture (core/temporal.js); null draws it at full size. msaa counts at the size it is drawn at;
 // still: the land and the mills' bodies are painted once while the camera stands still (core/still.js).
+// Off at `high` (Ultra) since 0.93.0: drawn in every frame, which cost a phone 1.9 ms.
 // msaaFull is what goes with drawing at full size (frozen frames, and the speed test's comparison).
 // cloudEvery: the clouds are worked out in one frame of this many (the others keep the last result).
 // At `high` too since 0.76.1: on a phone (Adreno 740, the speed test) every frame cost 3.1 ms of 30.6.
@@ -142,10 +143,10 @@ export const QUALITY = {
 // share of those distances that counts in the mirror image. clump: plants in a clump. The frozen frames
 // of the cycles (`shot`) draw every plant whole.
 // plants: how much grass and how many bushes a level grows, as a share of the scene's full amount (the
-// Foliage tab's two sliders; vegetation then thins every kind of plant alike).
-  low: { name: 'low', pixelRatio: 1.0, drawScale: 0.5, still: true, cloudScale: 0.2, cloudSteps: 28, cloudEvery: 4, cloudCell: 2, reflectionScale: 0.4, vegetation: 0.2, plants: { grass: 0, shrub: 0.2 }, msaa: 2, msaaFull: 0, bloom: true, lod: { on: true, reed: [5, 5], grass: [5, 5], shrub: [5, 5], mirror: 0.2, clump: 2 } },
-  medium: { name: 'medium', pixelRatio: 1.0, drawScale: 0.6, still: true, cloudScale: 0.35, cloudSteps: 48, cloudEvery: 2, cloudCell: 4, reflectionScale: 0.5, vegetation: 0.6, plants: { grass: 0.5, shrub: 0.6 }, msaa: 2, msaaFull: 2, bloom: true, lod: { on: true, reed: [25, 45], grass: [20, 35], shrub: [25, 25], mirror: 0.4, clump: 4 } },
-  high: { name: 'high', pixelRatio: 1.5, drawScale: 0.7, still: true, cloudScale: 0.5, cloudSteps: 72, cloudEvery: 2, cloudCell: 4, reflectionScale: 0.6, vegetation: 1.0, plants: { grass: 1, shrub: 1 }, msaa: 2, msaaFull: 4, bloom: true, lod: { on: true, reed: [45, 80], grass: [30, 60], shrub: [40, 40], mirror: 0.6, clump: 5 } },
+// Foliage tab's two sliders; vegetation then thins every kind of plant alike). Bushes: 1.5 on every level.
+  low: { name: 'low', pixelRatio: 1.0, drawScale: 0.5, still: true, cloudScale: 0.2, cloudSteps: 28, cloudEvery: 4, cloudCell: 2, reflectionScale: 0.4, vegetation: 0.2, plants: { grass: 0, shrub: 1.5 }, msaa: 2, msaaFull: 0, bloom: true, lod: { on: true, reed: [5, 5], grass: [5, 5], shrub: [5, 5], mirror: 0.2, clump: 2 } },
+  medium: { name: 'medium', pixelRatio: 1.0, drawScale: 0.6, still: true, cloudScale: 0.35, cloudSteps: 48, cloudEvery: 2, cloudCell: 4, reflectionScale: 0.5, vegetation: 0.6, plants: { grass: 0.5, shrub: 1.5 }, msaa: 2, msaaFull: 2, bloom: true, lod: { on: true, reed: [25, 45], grass: [20, 35], shrub: [25, 25], mirror: 0.4, clump: 4 } },
+  high: { name: 'high', pixelRatio: 1.5, drawScale: 0.7, still: false, cloudScale: 0.5, cloudSteps: 72, cloudEvery: 2, cloudCell: 4, reflectionScale: 0.6, vegetation: 1.0, plants: { grass: 1, shrub: 1.5 }, msaa: 2, msaaFull: 4, bloom: true, lod: { on: true, reed: [45, 80], grass: [30, 60], shrub: [40, 40], mirror: 0.6, clump: 5 } },
   shot: { name: 'shot', pixelRatio: 1.0, drawScale: null, still: false, cloudScale: 0.75, cloudSteps: 96, cloudEvery: 1, cloudCell: 2, reflectionScale: 1.0, vegetation: 1.0, plants: { grass: 1, shrub: 1 }, msaa: 4, msaaFull: 4, bloom: true, lod: { on: false, reed: [45, 80], grass: [30, 60], shrub: [40, 40], mirror: 0.6, clump: 5 } },
 };
 

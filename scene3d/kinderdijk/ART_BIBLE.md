@@ -234,8 +234,9 @@ One wind for plants, water ripples, cloud drift and sails. Never invent a second
   phase)` returns the offset in meters for a point on a stem (h01 is 0 at the root and 1 at the
   tip, flex is the tip travel at strength 1, phase is a per-plant random 0 to 1).
 - JS: `ctx.windStrengthAt(x, z)` runs the same math, for sail speed.
-- Scale motion with it: reed tips travel about 0.25 m, grass 0.05 m, shrub twigs 0.08 m at the
-  default breeze. Ripples travel downwind. Clouds drift downwind (speeds in section 7). Sails turn
+- Scale motion with it: reed tips travel about 0.25 m, grass 0.05 m at the
+  default breeze. A bush bends with its height: the top of a 5 m one travels 0.25 m, and one half as tall
+  a quarter of that (`foliage.bendTall`). Ripples travel downwind. Clouds drift downwind (speeds in section 7). Sails turn
   2.6 to 3.4 rpm.
 
 ## 7. Motion and time
@@ -535,7 +536,7 @@ ctx.params.get('water.rippleSize');
 | Lighting | sky | `clouds.underside` (cloud underside light) |
 | Water | water | `water.reflection`, `water.rippleSize`, `water.rippleSpeed`, `water.distortion`, `water.roughness`, `water.tint`, `water.depthDarkening` |
 | Terrain | terrain | `terrain.pathVisibility`, `terrain.groundColor`, `terrain.textureScale`, `terrain.wetness`, `terrain.treeLine` |
-| Foliage | vegetation | `foliage.reedDensity`, `foliage.grassDensity`, `foliage.shrubDensity`, `foliage.height`, `foliage.colorVariation`, `foliage.translucency`, `foliage.bend` |
+| Foliage | vegetation | `foliage.reedDensity`, `foliage.grassDensity`, `foliage.shrubDensity`, `foliage.height`, `foliage.colorVariation`, `foliage.translucency`, `foliage.bend`, `foliage.bendTall` |
 | Windmills | windmills | `mills.select` (All, Mill 1 to Mill 5), `mills.bladeSpeed`, `mills.bladeAngle`, `mills.capDirection`, `mills.brightness`, `mills.detail`, `mills.sailBrightness`, `mills.sailLight` |
 
 The core already defines the sky colors, glow, haze, sun, ambient light, final image, wind, bank
