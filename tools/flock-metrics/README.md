@@ -44,6 +44,7 @@ and the same `--seed` gives the same spawn and the same attractor schedule in ev
 | `room.mjs` | How much of the flock is OFF SCREEN - on this device? Past which edge, and where in its box it flies. |
 | `turns.mjs` | How TIGHTLY do birds turn, and how much of the time do they fly straight? Also how close together, how well lined up and how level with each other, over several seeds. |
 | `reaction.mjs` | How long until a bird ANSWERS a neighbor that breaks away, and how fast does that spread? The same flock flown twice, with and without it. |
+| `density.mjs` | How CLOSE TOGETHER do the birds fly at a given count, how many of its true nearest neighbors does a bird see, and does the flock burst? The count can change during the run. |
 | `coldstart.mjs` | Does a cold start fly as a flock from its first second, and while it grows - and from what count? Shape at fixed times after the go-live. |
 | `probe.mjs` | What does the page's device probe decide for a given kind of device? The tiers it steps through, and any cap, from a cost model. |
 | `passes.mjs` | Where does a frame's TIME go, on a device with no GPU? Every pass of the frame, in milliseconds, in real time. |
@@ -124,6 +125,18 @@ screen, and share more than 1.5x the half-width out.
 On a 1920x1080 desktop the shipped box takes it from 2.2% to 1.4%.
 
 Widening spends what the distance gains: the flock spreads into the room it is given.
+
+### `density.mjs` — is a large flock denser, and does it burst?
+
+```bash
+node density.mjs --birds 1000 --secs 50 --every 2                       # Ultra's checks and sort passes
+node density.mjs --birds 6000 --secs 50 --every 2 --quality high
+node density.mjs --birds 1000 --secs 40 --every 0.25 --steps 14:3000,26:1000   # the count changes at 14 s and 26 s
+```
+
+The distance to the 1st, 4th and 7th true nearest bird in wingspans, the share of those seven the flight
+shader had in its window ("sees"), the sort's full sweeps so far ("sw") and the flock's size. Counts of
+30,000 and up take minutes.
 
 ### `coldstart.mjs` — how small can a starting flock be?
 

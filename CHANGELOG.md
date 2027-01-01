@@ -9,6 +9,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.94.1] - 2027-01-01
+
+### Added
+
+- A measuring tool in `tools/flock-metrics`: `density.mjs` (how close together the birds fly at a given count, and
+  how many of its nearest neighbors a bird sees).
+
+### Fixed
+
+- A few more birds fly than are shown, so that a growing flock has the next ones ready. They are now 5% of any flock.
+  It was never fewer than 128, so in a flock of 250 a third of the birds were unseen and the rest looked spread out.
+
 ## [0.94.0] - 2027-01-01
 
 ### Added
@@ -1342,6 +1354,8 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.94.1]: https://github.com/elammertsma/Starlings-Art/pull/156
+[0.94.0]: https://github.com/elammertsma/Starlings-Art/pull/153
 [0.93.0]: https://github.com/elammertsma/Starlings-Art/pull/152
 [0.92.0]: https://github.com/elammertsma/Starlings-Art/pull/151
 [0.91.0]: https://github.com/elammertsma/Starlings-Art/pull/147

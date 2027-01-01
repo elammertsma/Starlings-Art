@@ -2638,6 +2638,14 @@
         // Where the frame-rate governor's cap (activeBoids) starts, before it has measured anything.
         // The flock a cold start begins with is STARTING_BIRDS, in the Start-up block below.
         const FPS_CAP_START = MAX_BIRDS / 10; // 6.0
+        // How many birds fly where `shown` are to be seen: a few more, unseen, so that each is already
+        // flying when the growing flock reveals it. The same share of a flock of any size. It was
+        // never fewer than 128, so of the 378 birds that flew for a flock of 250 a third was unseen,
+        // and the flock looked that much looser than a large one.
+        const UNSEEN_SHARE = 0.05;
+        function flyingBirds(shown) {
+            return Math.min(MAX_BIRDS, Math.max(1, Math.ceil(shown * (1 + UNSEEN_SHARE))));
+        }
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
         const PRETTY_NUMBER = 6000; // 12000 / The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
@@ -3471,8 +3479,10 @@
         // size, its neighbor radii, its speed and turns, the turbulence and how deep the light
         // reaches into the flock are all constants. Each used to follow the count, away from what it
         // was at the screen's pretty flock (PRETTY_BIRDS), which is what the constants are now.
-        // What more birds still change is only what follows from there being more of them:
-        // neighbors closer by, and a fuller sky.
+        // One difference is left, and it is no setting: the more birds, the less well the sort keeps
+        // up (see SORT_PASSES_PER_FRAME), so fewer of a bird's nearest are in the window it looks
+        // through. It does not push off the ones it misses, and a large flock flies closer together
+        // (tools/flock-metrics/density.mjs).
 
 
 
@@ -3647,10 +3657,8 @@
         // bird, which is the ripple this whole block exists for.
         // Position and heading reach the shader through a tiny state texture (see
         // distractEnsureState), not a readback: at most 2 fetches per live slot per bird.
-        const DISTRACT_FOLLOW_WINGSPANS = 15.0;  // Radius, in wingspans - the same count-shaped wingspan
-                                                // SEPARATION/ALIGNMENT_WINGSPANS use, so it tracks them
-                                                // at every bird count (~60 units at 1,200 birds, ~5
-                                                // neighbor spacings; alignment reaches ~5). 0 = off. Test 3-12.
+        const DISTRACT_FOLLOW_WINGSPANS = 15.0;  // Radius, in wingspans - the same wingspan
+                                                // SEPARATION/ALIGNMENT_WINGSPANS use. 0 = off. Test 3-12.
         const DISTRACT_FOLLOW_WEIGHT = 4.0;     // Pull, against DISTRACT_TARGET_WEIGHT 1.4 for the initiator's own. Test 0.5-2.0.
         const DISTRACT_FOLLOW_ALIGN = 0.9;      // 0 = converge on it (pursuit), 1 = fly parallel to it. Test 0.3-0.7.
 
@@ -3676,7 +3684,7 @@
         // 0.07 s, near the 0.076 s startle measured on real starlings (tools/flock-metrics/reaction.mjs;
         // take sixteen flocks, single ones differ by a factor of five).
         const REACTION_TIME_MS = 15;        // per hop. Test 10-200.
-        const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in the count-shaped wingspan: the typical
+        const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in wingspans: the typical
                                              // nearest-neighbor spacing (measured 1.4-1.6). Test 1.0-2.5.
         // Rows of initiator history the state texture keeps: the far edge of the follow radius
         // plus two steps of slack, bounded so a wild setting cannot ask for a huge texture. The
@@ -14843,9 +14851,7 @@ ${DEBUG_DISTRACT ? `
                         // That is why small flocks looked sparse and uncohesive however the weights
                         // were tuned - each visible bird's real neighbors were there, just not
                         // drawn. Showing a flock now means simulating that flock.
-                        const simLookahead = Math.max(128, smoothActiveBoids * 0.05);
-                        const simulationCount = Math.min(MAX_BIRDS,
-                            Math.max(1, Math.ceil(smoothActiveBoids + simLookahead)));
+                        const simulationCount = flyingBirds(smoothActiveBoids);
 
                         // Cold-start reveal (see START_REVEAL_SECONDS). Every bird is already
                         // flying; what sweeps up the starting flock's spawn IDs is only their
@@ -15012,10 +15018,10 @@ ${DEBUG_DISTRACT ? `
                         velocityUniforms["turbRotationMatrix"].value.setFromMatrix4(_scratchMat4);
 
                         // Compute Physics - over the live rows only, see updatePruneBound()
-                        // Nothing flies before a cold start. The lookahead above would simulate 128
-                        // birds through the empty sky before the go-live (the probe, the bar) with
-                        // every other bird parked on one of them, so the full flock would go live
-                        // as 128 clumps. Nor between the go-live and its reveal, while the bar
+                        // Nothing flies before a cold start. The count above is never under one,
+                        // and flying that one through the empty sky before the go-live (the probe,
+                        // the bar) would have every other bird parked on it, and the full flock go
+                        // live as one clump. Nor between the go-live and its reveal, while the bar
                         // fades: the flock waits as the sort's sweep left it, and flies from the
                         // moment it can be seen, as it did when it was spawned then.
                         if (smoothActiveBoids > 0 && now >= birdFadeInAfter && !speedPaused) {
@@ -17299,7 +17305,7 @@ ${DEBUG_DISTRACT ? `
             startRevealCount = 0;
             startRevealEdge = REVEAL_DONE;
             startRevealBand = 1.0;
-            const sim = Math.min(MAX_BIRDS, Math.ceil(n + Math.max(128, n * 0.05)));
+            const sim = flyingBirds(n);
             velocityUniforms['activeBoids'].value = sim;
             positionUniforms['activeBoids'].value = sim;
             const u = birdMesh.material.uniforms;
@@ -18066,7 +18072,7 @@ ${DEBUG_DISTRACT ? `
             startRevealClock = 0;
             sortSeedActive = -1;
             // The rows the physics will cover - which bound the sort's sweep (see runSortPasses).
-            const sim = Math.min(MAX_BIRDS, Math.ceil(startCount + Math.max(128, startCount * 0.05)));
+            const sim = flyingBirds(startCount);
             velocityUniforms['activeBoids'].value = sim;
             positionUniforms['activeBoids'].value = sim;
             updateDynamicParameters();
