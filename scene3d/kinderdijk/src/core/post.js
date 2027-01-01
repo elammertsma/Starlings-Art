@@ -186,6 +186,29 @@ void main() {
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), uSky > 0.5 ? c4.a : 1.0);
 }`;
 
+// The Quality tab's settings of the picture, the same in every scene. What the host decides (the
+// picture's size and the edge smoothing) is hidden, and not in an export: the host's panel has its own.
+export function definePictureParams({ params, quality }) {
+  const P = (def) => params.define({ tab: 'Quality', order: 10, group: '3D scene', ...def });
+  P({ id: 'quality.pixelRatio', label: 'Picture size', min: 0.5, max: 2, step: 0.05, value: quality.pixelRatio, hidden: true, noExport: true });
+  P({ id: 'quality.msaa', label: 'Edge smoothing', type: 'select', value: { 0: 'off', 2: '2x', 4: '4x' }[quality.msaa] || 'off', options: ['off', '2x', '4x'], hidden: true, noExport: true });
+  P({ id: 'quality.temporal', label: 'Draw small, gather frames to full size', type: 'toggle', value: quality.drawScale !== null });
+  P({ id: 'quality.drawScale', label: 'Drawn size before gathering', min: 0.4, max: 1, step: 0.05, value: quality.drawScale ?? 0.7 });
+  P({ id: 'quality.gather', label: 'Anti-aliasing over frames (TAA)', min: 0.2, max: 3, step: 0.05, value: quality.gather ?? 1, note: 'Of the scene and the birds. Higher gathers more frames: smoother edges, and slower to follow what moves.' });
+  P({ id: 'quality.sharpen', label: 'Sharpening', min: 0, max: 2, step: 0.01, value: 0.6, note: 'Puts back the detail that gathering frames softens. At 0 the Lighting tab\'s lens softness shows instead.' });
+}
+
+// The picture's pixels to a CSS pixel at level q (an entry of a scene's QUALITY), in a window of this size
+// on this screen: the screen's own ratio (2 at most) times the level's share, three quarters of that on a
+// phone, and no picture wider than 2560. In a window wider than that, a level's `full` says how far it
+// goes on from there to one pixel for every CSS pixel (1: all the way).
+export function pictureRatio(q, view) {
+  if (!q || !view) return null;
+  const own = Math.min(view.dpr || 1, 2) * q.pixelRatio * (view.coarse ? 0.75 : 1);
+  const cap = 2560 / Math.max(view.width || 1, view.height || 1, 1);
+  return Math.min(own, cap < 1 ? cap + (1 - cap) * (q.full || 0) : cap, 4);
+}
+
 // more.skyMask: keep each frame's depth and gather the share of open sky into the picture's alpha.
 export function createPost(renderer, params, more = {}) {
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);
@@ -231,7 +254,6 @@ export function createPost(renderer, params, more = {}) {
 
   // w, h: the picture. scale: null to draw the scene at that size, or the share of its width the scene is
   // drawn at when frames are gathered.
-  const sharp = { value: 0.6 };
   function setSize(w, h, msaa, scale = null) {
     bloomTex = null;
     if (size.w === w && size.h === h && size.msaa === msaa && size.scale === scale) return;
@@ -296,11 +318,12 @@ export function createPost(renderer, params, more = {}) {
     u.uHalo.value = bloomOn ? 1 : 0;
     // The softness is set in pixels of the 2752 pixel wide photo and scales with the image.
     u.uSoft.value = (params.get('light.softness') * size.w) / 2752;
-    u.uSharp.value = temporal ? sharp.value : 0;
+    u.uSharp.value = temporal ? params.get('quality.sharpen') : 0;
     u.uSmooth.value = (params.get('light.smoothing') * size.w) / 2752;
 
     if (temporal && opts.restart !== undefined) temporal.restart(opts.restart);
     if (temporal) {
+      temporal.smoothing = params.get('quality.gather');
       [sceneRT, otherRT] = [otherRT, sceneRT];
       temporal.shift(camera, small.w, small.h);
       opts.gathering.value = 1 + temporal.dither;
@@ -410,5 +433,5 @@ export function createPost(renderer, params, more = {}) {
   // What is drawn full-screen on every frame, for its shaders to be built ahead (embed.js).
   const passes = () => [{ root: quadScene, camera: quadCam, mesh: quad, materials: [bright, down, up, final, ...(temporal ? [temporal.material] : [])] }];
 
-  return { sharp, passes, setSize, setShare, render, finish, veil, get held() { return held; }, dispose, get temporal() { return temporal; }, get small() { return small; }, get sceneTarget() { return sceneRT; }, get bloomTexture() { return bloomTex; } };
+  return { passes, setSize, setShare, render, finish, veil, get held() { return held; }, dispose, get temporal() { return temporal; }, get small() { return small; }, get sceneTarget() { return sceneRT; }, get bloomTexture() { return bloomTex; } };
 }
