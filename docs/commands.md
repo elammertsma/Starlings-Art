@@ -243,7 +243,8 @@ One panel with a tab per area, on every quality level. Press and hold the bird i
 | Birds | The flight's constants and the flight box (`BIRD_KNOBS`) | always |
 | Colors | The birds' own colors, shine and reflection, each part its own (`PLUMAGE`; ids `plumage.wingUnder.color` and so on), and the light and haze on them | always |
 | Photo | The photo's water plane, reflection and sky mask | over the photo |
-| Sky, Lighting, Water, Terrain, Foliage, Windmills, Camera, Quality | The 3D scene's own settings, those the scene has | with the 3D scene |
+| Quality | What the quality level decides about the picture, each on its own (`PICTURE_KNOBS`, ids `picture.size` and so on; see below), and with the 3D scene that scene's own quality settings | always |
+| Sky, Lighting, Water, Terrain, Foliage, Windmills, Camera | The 3D scene's own settings, those the scene has. The final image's effects (exposure, bloom, glare, noise reduction, vignette, grain) are on Lighting | with the 3D scene |
 | Wireframes | Lines over the picture | always |
 
 **Reset tab** and **Reset all** go back to the shipped values. **Copy settings** copies every setting there is
@@ -251,6 +252,19 @@ now, by id, with the build, scene and quality level first. The panel is `createD
 `starlings_gpu.html`. The page's own settings are plain lists put together in `pageSettings`; the 3D scene's
 come from its `params` (`core/params.js`). From the console: `starlingsDebug.debugPanel(true, 'Colors')` opens it on
 a tab, and `starlingsDebug.scene3dSetting('birds.speed', 1.2)` reads or sets any setting by id.
+
+The Quality tab's own settings work on birds and backdrop together, over the photo and in a 3D scene alike. Another
+quality level sets them all back. Each ships by editing its source:
+
+| Setting | Id | Source |
+|---|---|---|
+| Picture size (super sampling): pixels drawn for a CSS pixel, shown against the screen's; over 100% is super sampling, up to twice the screen or a 4K picture | `picture.size` | `QUALITY_MODES` `dprCap` over a photo, `pixelRatio` in the scene's `config.js` in 3D |
+| Anti-aliasing (MSAA) | `picture.edges` | `QUALITY_MODES` `aaSamples` |
+| Draw smaller and stretch | `picture.softness` | `QUALITY_MODES` `bgBlur` |
+| Blur | `picture.blur` | `PICTURE_BLUR`; a 3D scene ships with none |
+| Motion blur: stretch, trail copies, length, strength | `picture.motionBlur`, `.trailCopies`, `.trailLength`, `.trailStrength` | `QUALITY_MODES` `blurShutter`, `trailCopies`, `trailFrames`; `MOTION_TRAIL_STRENGTH` |
+| Birds: soft outlines, finest shape, shadows | `picture.outline`, `.detail`, `.flockShadows`, `.birdShadows` | `BIRD_BLUR`; `QUALITY_MODES` `maxLod`, `swarmShadows`, `birdShadows` |
+| Anti-aliasing over frames (TAA), sharpening (3D only) | `quality.gather`, `quality.sharpen` | `definePictureParams` in `core/post.js` of the Kinderdijk scene, for every scene |
 
 ### Measuring on a device
 
@@ -496,7 +510,7 @@ saver or heat the live wallpaper drops a tier (`?powersave`), so one set on Medi
 It is off on TV and in the iOS app (which does not ship its files), without WebGL 2, and in a run of lost
 WebGL contexts. `?scene3d=` overrides, the debug panel's SCENE row shows the level
 in force, and `starlingsDebug.scene3d` has the rest. While the scene is on, its settings are tabs of the
-debug panel. What the tier decides (the level, the picture's size, the edge smoothing) is not in it.
+debug panel. What the tier decides of the picture (its size, the edge smoothing) is on the Quality tab, as the page's own settings.
 
 On the Birds tab, a value found ships by editing its constant (`BIRD_KNOBS`, one row each; ids
 `birds.dualSpacing`, `birds.alignReach` and so on). Most of them are compiled

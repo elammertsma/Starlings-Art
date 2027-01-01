@@ -24,7 +24,7 @@ import * as THREE from 'three';
 import * as CONFIG from './config.js';
 import { createShared, registerChunks, makeRng, setHaze, hazeReach } from '../../kinderdijk/src/core/shared.js';
 import { createParams } from '../../kinderdijk/src/core/params.js';
-import { createPost } from '../../kinderdijk/src/core/post.js';
+import { createPost, definePictureParams } from '../../kinderdijk/src/core/post.js';
 import { createCloseUp } from '../../kinderdijk/src/core/closeUp.js';
 import { ATMOSPHERE_GLSL } from '../../kinderdijk/src/shaders/atmosphere.glsl.js';
 import * as skyModule from '../../kinderdijk/src/assets/sky.js';
@@ -186,14 +186,15 @@ export async function create(host) {
   // scene names its canvas's size (view.out), and the final pass then runs at that size, over the
   // scene's picture enlarged in light and over the host's drawing as sharp as the host made it.
   const first = host.view || {};
+  const ratioOf = (v) => (v > 0 ? v : null);
   const softOf = (v) => Math.min(1, Math.max(0.25, v > 0 ? v : 1));
   const outSize = (o) => (o && o.width > 0 && o.height > 0 ? { w: Math.round(o.width), h: Math.round(o.height) } : null);
-  const view = { cssW: first.width > 0 ? first.width : 2, cssH: first.height > 0 ? first.height : 2, dpr: first.dpr || 1, most: first.most > 0 ? first.most : Infinity, share: 1, soft: softOf(first.soft), out: outSize(first.out) };
+  const view = { cssW: first.width > 0 ? first.width : 2, cssH: first.height > 0 ? first.height : 2, dpr: first.dpr || 1, most: first.most > 0 ? first.most : Infinity, share: 1, soft: softOf(first.soft), out: outSize(first.out), ratio: ratioOf(first.ratio) };
   const picture = { w: 0, h: 0 }; // the gathered picture. ctx.size is that times view.soft: what the parts size their own drawing by
   let output = null; // the finished picture: display color in rgb, the share of open sky in alpha
   function layout(force) {
     const own = pictureScale(qualityName, { width: view.cssW, height: view.cssH, dpr: view.dpr, coarse: host.coarse });
-    const scale = Math.min(own, view.most);
+    const scale = view.ratio || Math.min(own, view.most);
     // Drawn at full size (nothing gathered), the picture itself is the smaller one.
     const full = ctx.quality.drawScale === null ? scale * view.soft : scale;
     const w = Math.max(2, Math.round(view.cssW * full));
@@ -453,11 +454,22 @@ export async function create(host) {
       give();
       return ok;
     },
+    // The host's sample count for the edges alone: everything else set stays as it is.
+    setSamples(samples) {
+      if (disposed) return;
+      hostSamples = samples;
+      hostPicture();
+      ctx.showQuality('quality.msaa', EDGES[ctx.quality.msaa] || 'off');
+      take();
+      layout(true);
+      give();
+    },
     // The window in CSS pixels, the screen's pixel ratio, and how many pixels of the host's canvas
     // go to a CSS pixel: the scene's picture is made no larger than that canvas. out: the size of
     // the finished picture in pixels ({ width, height }, the host's canvas), where it is larger.
     // soft: how soft the host wants the picture, as the share of its width it is drawn from (1 or less).
-    resize(cssW, cssH, dpr, most, out, soft) {
+    // ratio: picture pixels to a CSS pixel where the host sets them itself, in place of the level's own (pictureScale).
+    resize(cssW, cssH, dpr, most, out, soft, ratio) {
       if (disposed || !(cssW > 0 && cssH > 0)) return;
       view.cssW = cssW;
       view.cssH = cssH;
@@ -465,6 +477,7 @@ export async function create(host) {
       view.most = most > 0 ? most : Infinity;
       view.out = outSize(out);
       view.soft = softOf(soft);
+      view.ratio = ratioOf(ratio);
       take();
       layout(false);
       give();
@@ -697,7 +710,7 @@ function defineCoreParams(ctx) {
   P({ id: 'light.bloom', tab: 'Lighting', group: 'Final image', label: 'Bloom', min: 0, max: 1.5, step: 0.01, value: POST.bloom });
   P({ id: 'light.bloomThreshold', tab: 'Lighting', group: 'Final image', label: 'Bloom threshold', min: 0.1, max: 4, step: 0.01, value: POST.bloomThreshold });
   P({ id: 'light.glare', tab: 'Lighting', group: 'Final image', label: 'Lens glare', min: 0, max: 0.2, step: 0.002, value: POST.glare });
-  P({ id: 'light.softness', tab: 'Lighting', group: 'Final image', label: 'Lens softness', min: 0, max: 4, step: 0.05, value: POST.softness });
+  P({ id: 'light.softness', tab: 'Lighting', group: 'Final image', label: 'Lens softness', min: 0, max: 4, step: 0.05, value: POST.softness, note: 'While frames are gathered it shows only with Sharpening at 0 (Quality tab).' });
   P({ id: 'light.smoothing', tab: 'Lighting', group: 'Final image', label: 'Noise reduction', min: 0, max: 8, step: 0.1, value: POST.smoothing });
   P({ id: 'light.vignette', tab: 'Lighting', group: 'Final image', label: 'Vignette', min: 0, max: 1, step: 0.01, value: POST.vignette });
   P({ id: 'light.grain', tab: 'Lighting', group: 'Final image', label: 'Grain', min: 0, max: 0.12, step: 0.001, value: POST.grain });
@@ -717,8 +730,5 @@ function defineCoreParams(ctx) {
   P({ id: 'cam.fov', tab: 'Camera', group: 'Lens', label: 'Field of view', unit: 'deg', min: 15, max: 75, step: 0.1, value: CAMERA.fovY });
 
   P({ id: 'tools.quality', tab: 'Quality', order: 0, label: 'Quality level (sets everything below)', type: 'select', value: ctx.quality.name, options: ['low', 'medium', 'high'], noReset: true, hidden: true });
-  P({ id: 'quality.pixelRatio', tab: 'Quality', order: 10, group: 'Picture', label: 'Picture size', min: 0.5, max: 2, step: 0.05, value: ctx.quality.pixelRatio, hidden: true });
-  P({ id: 'quality.msaa', tab: 'Quality', order: 10, group: 'Picture', label: 'Edge smoothing', type: 'select', value: { 0: 'off', 2: '2x', 4: '4x' }[ctx.quality.msaa] || 'off', options: ['off', '2x', '4x'], hidden: true });
-  P({ id: 'quality.temporal', tab: 'Quality', order: 10, group: 'Picture', label: 'Draw small, gather frames to full size', type: 'toggle', value: ctx.quality.drawScale !== null });
-  P({ id: 'quality.drawScale', tab: 'Quality', order: 10, group: 'Picture', label: 'Drawn size before gathering', min: 0.4, max: 1, step: 0.05, value: ctx.quality.drawScale ?? 0.7 });
+  definePictureParams(ctx);
 }

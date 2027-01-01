@@ -1832,13 +1832,17 @@
             QUALITY = 'low';
         }
         let Q = QUALITY_MODES[QUALITY];
+        // What the debug panel's Quality tab has put in the place of this tier's values (see
+        // PICTURE_KNOBS), by the names there. Empty as shipped, and again after a switch of tier:
+        // a quality level sets everything.
+        let pictureKnobs = {};
         // Re-reads every value the tier sets, once a live switch has changed Q (see
         // switchQuality). Each line mirrors the declaration of the same name further down: a value
         // read from Q that is missing here keeps the tier the page loaded with. The wallpaper's
         // frame rate is among them: its host restarts it with a new ?quality= to change its tier,
         // but the device probe steps the tier down live there too.
         function refreshTierSettings() {
-            ANTI_ALIASING_SAMPLES = Q.aaSamples;
+            ANTI_ALIASING_SAMPLES = pictureKnobs.aaSamples ?? Q.aaSamples;
             EFFECTIVE_DPR = tierPixelRatio();    // dprCap, or the 3D backdrop's own (see "The 3D backdrop")
             MOTION_TRAIL_FRAMES = Q.trailFrames;
             MOTION_TRAIL_COPIES_DEFAULT = Q.trailCopies;
@@ -1846,13 +1850,13 @@
             MOTION_TRAIL_LENGTH = motionTrailLength();
             MOTION_TRAIL_NORM = MOTION_TRAIL_COPIES > 0 ? 1.0 / MOTION_TRAIL_COPIES : 1.0;
             MOTION_BLUR_SIZE = motionBlurSize(Q);
-            BG_BLUR = Q.bgBlur;
+            BG_BLUR = pictureKnobs.bgBlur ?? Q.bgBlur;
             BG_RENDER_SCALE = Math.max(0.25, Math.min(1, 1 - BG_BLUR));
             MAX_CHECKS = Q.maxChecks;
             NUM_NEIGHBORS = Q.numNeighbors;
-            BIRD_LOD_MAX_LEVEL = Q.maxLod;
-            BIRD_SHADOWS = Q.birdShadows;
-            SWARM_SHADOWS = VOLUMETRIC_SHADOWS && Q.swarmShadows;
+            BIRD_LOD_MAX_LEVEL = pictureKnobs.maxLod ?? Q.maxLod;
+            BIRD_SHADOWS = pictureKnobs.birdShadows ?? Q.birdShadows;
+            SWARM_SHADOWS = VOLUMETRIC_SHADOWS && (pictureKnobs.swarmShadows ?? Q.swarmShadows);
             SORT_PASSES_PER_FRAME = Q.sortPasses;
             WALLPAPER_RENDER_FPS = WALLPAPER_MODE ? wallpaperFpsFor(QUALITY) : 0;
             RENDER_MIN_INTERVAL = WALLPAPER_RENDER_FPS > 0 ? 1000 / WALLPAPER_RENDER_FPS : 0;
@@ -2476,6 +2480,8 @@
         // softenPicture): the spacing of its taps, for a picture 1080 pixels tall. A 3D scene has none:
         // its frames are gathered into the picture, and what that softens is sharpened again.
         const PICTURE_BLUR = 0.15;
+        // The one in force: the Quality tab's, over a photo and a 3D scene alike, or as above.
+        function pictureBlur() { return pictureKnobs.blur ?? (scene3d.state === 'on' ? 0 : PICTURE_BLUR); }
         // How soft a bird's own edge is shaded (uBirdBlur in birdVS).
         const BIRD_BLUR = 0.15;
         // Velocity smear - the shutter fraction, 0-1, or -1 for auto. See the MOTION_BLUR block
@@ -2556,11 +2562,13 @@
         // The URL overrides win on every tier. Functions, so a live tier switch can ask again
         // against the new tier's defaults (see refreshTierSettings).
         const motionTrailCopies = () => {
+            if (pictureKnobs.trailCopies !== undefined) return pictureKnobs.trailCopies;    // (the Quality tab wins over both)
             const raw = parseInt(STARLINGS_PARAMS.get('trail'), 10);
             if (!Number.isFinite(raw) || raw < 0) return MOTION_TRAIL_COPIES_DEFAULT;
             return Math.min(8, raw);
         };
         const motionTrailLength = () => {
+            if (pictureKnobs.trailFrames !== undefined) return pictureKnobs.trailFrames;
             const raw = parseFloat(STARLINGS_PARAMS.get('traillen'));
             if (!Number.isFinite(raw) || raw < 0) return MOTION_TRAIL_FRAMES;
             return Math.min(20.0, raw);
@@ -2590,6 +2598,7 @@
         // (blurShutter -1). Ultra pins it fully open; the rest ramp in with TIME_SCALE. ?blur=N
         // overrides on every tier.
         const motionBlurSize = (q) => {
+            if (pictureKnobs.blurShutter !== undefined) return pictureKnobs.blurShutter;
             const raw = parseFloat(STARLINGS_PARAMS.get('blur'));
             if (Number.isFinite(raw) && raw >= 0) return Math.min(1.0, raw);
             return q.blurShutter >= 0 ? q.blurShutter : Math.min(1.0, Math.max(0.0, TIME_SCALE_BASE - 1.0));
@@ -5241,6 +5250,7 @@
             u.uGhostCount.value = K;
             u.uTrailNorm.value = MOTION_TRAIL_NORM;
             u.uTrailFrames.value = MOTION_TRAIL_LENGTH;
+            u.uTrailStrength.value = pictureKnobs.trailStrength ?? MOTION_TRAIL_STRENGTH_LIVE;
             if (!birdTrailGeometry) birdTrailGeometry = buildBirdTrailGeometry(K);
             if (!birdTrailMesh) {
                 birdTrailMesh = new THREE.Mesh(birdTrailGeometry, birdTrailMaterial);
@@ -11358,14 +11368,14 @@ ${DEBUG_DISTRACT ? `
 
         // The page's settings. To add some, add a list of them here. Each is
         //   { id, tab, group, label, type, unit, min, max, step, note, get, set, shipped, when }
-        //   type:     'range', 'toggle', 'color' (three numbers, 0 to 1), or 'button', whose
-        //             press() may give back a word to show
+        //   type:     'range', 'toggle', 'select' (with options, a list of words), 'color' (three
+        //             numbers, 0 to 1), or 'button', whose press() may give back a word to show
         //   get, set: read and apply the live value; the panel keeps none of its own
         //   shipped:  what Reset goes back to, or a function that says
         //   when:     a function: whether it does anything now. Left out of the panel while not.
         let pageSettingsList = null;
         function pageSettings() {
-            if (!pageSettingsList) pageSettingsList = [...birdSettings(), ...plumageSettings(), ...tuneSettings(), ...wireframeSettings()];
+            if (!pageSettingsList) pageSettingsList = [...birdSettings(), ...plumageSettings(), ...tuneSettings(), ...pictureSettings(), ...wireframeSettings()];
             return pageSettingsList;
         }
 
@@ -12144,7 +12154,7 @@ ${DEBUG_DISTRACT ? `
                     tDiffuse: { value: null },
                     uResolution: { value: new THREE.Vector2(rtWidth, rtHeight) },
                     uDirection: { value: new THREE.Vector2(1, 0) },
-                    uBlurRadius: { value: pictureBlurRadius() }
+                    uBlurRadius: { value: pictureBlurRadius(rtHeight) }
                 },
                 vertexShader: blurVS,
                 fragmentShader: blurFS,
@@ -14174,7 +14184,7 @@ ${DEBUG_DISTRACT ? `
             B(`birds as the simplest shape (${BIRD_LOD_MESHES[0].name})`, lod(1));
             B(`birds as the fullest shape (${BIRD_LOD_MESHES[BIRD_LOD_MESHES.length - 1].name})`, lod(BIRD_LOD_MESHES.length));
             B('without motion trail', () => birdTrailMesh ? flags('trail')() : null);
-            B('without blur', () => in3d ? null : flags('blur')());
+            B('without blur', () => pictureBlur() > 0 ? flags('blur')() : null);
             B('flock shadows drawn every frame', () => SWARM_SHADOWS && SHADOW_REFRESH_FRAMES > 1 ? flags('shadowsEachFrame')() : null);
             B('flock shadows held', () => SWARM_SHADOWS ? flags('shadowMaps')() : null);
             B('without the birds in the water', () => in3d ? flags('mirror')() : null);
@@ -14777,7 +14787,7 @@ ${DEBUG_DISTRACT ? `
                             // Clip rides the leading edge so it never cuts inside the fade band.
                             birdMesh.material.uniforms.uMaxBoids.value = smoothActiveBoids + 1.0;
                             birdMesh.material.uniforms.uActiveBoids.value = smoothActiveBoids;
-                            birdMesh.material.uniforms.uBirdBlur.value = BIRD_BLUR;
+                            birdMesh.material.uniforms.uBirdBlur.value = pictureKnobs.birdBlur ?? BIRD_BLUR;
                         }
 
                         // Update GPGPU Uniforms with the actual simulation count
@@ -15128,18 +15138,18 @@ ${DEBUG_DISTRACT ? `
             return scene3d.state === 'on' || !mainSceneRenderTarget ? { w: cv.width, h: cv.height }
                                                                     : { w: mainSceneRenderTarget.width, h: mainSceneRenderTarget.height };
         }
-        // The blur's tap spacing, in texels of the picture: PICTURE_BLUR for one 1080 pixels tall,
-        // scaled with its height (the softness, the window, and the DPR in use, which size it).
-        function pictureBlurRadius() {
-            return PICTURE_BLUR * BG_RENDER_SCALE * (window.innerHeight / 1080) * EFFECTIVE_DPR;
-        }
-        // Over a photo: blurs the finished picture, birds and backdrop alike, on its way to `target`.
-        function softenPicture(target) {
-            const u = blurMaterial.uniforms, radius = pictureBlurRadius();
+        // The blur's tap spacing, in texels of a picture so many pixels tall: pictureBlur() for 1080.
+        function pictureBlurRadius(height) { return pictureBlur() * height / 1080; }
+        // Blurs the finished picture, birds and backdrop alike, on its way to `target`: over a photo
+        // always, and a 3D scene's (`finished`) where the Quality tab asks for it.
+        function softenPicture(target, finished = null) {
+            const from = finished || pictureTarget.texture, { width, height } = from.image;
+            blurMaterial.uniforms.uResolution.value.set(width, height);
+            const u = blurMaterial.uniforms, radius = pictureBlurRadius(height);
             // (The speed test's frame without the blur: the same pass, reading the middle alone.)
             const onePass = speedOff.blur || radius <= BLUR_ONE_PASS_MAX_RADIUS;
             u.uBlurRadius.value = speedOff.blur ? 0 : radius;
-            u.tDiffuse.value = pictureTarget.texture;
+            u.tDiffuse.value = from;
             if (!onePass) {
                 // Across, and then down.
                 fullScreenQuad.material = blurMaterial;
@@ -15503,7 +15513,9 @@ ${DEBUG_DISTRACT ? `
             return lib.pictureScale(level, { width: c.clientWidth, height: c.clientHeight,
                                              dpr: window.devicePixelRatio || 1, coarse: isMobile }) || null;
         }
-        function tierPixelRatio() { return scene3dPixelRatio() || Math.min(window.devicePixelRatio, Q.dprCap); }
+        function ownPixelRatio() { return scene3dPixelRatio() || Math.min(window.devicePixelRatio, Q.dprCap); }
+        // (Or the Quality tab's picture size, which can be more than the screen has: super sampling.)
+        function tierPixelRatio() { return pictureKnobs.pixelRatio ?? ownPixelRatio(); }
         // Puts it in force where it changed (the scene's script arrived, the scene came or
         // went): the canvas and every buffer sized from it. true: it did.
         function syncPixelRatio() {
@@ -15528,7 +15540,9 @@ ${DEBUG_DISTRACT ? `
                     scene3d.level = want;       // a build in flight takes both up when it is done
                     if (scene3d.state === 'on') {
                         scene3d.samples = scene3dSamples();
-                        scene3d.api.setQuality(want, { samples: scene3d.samples });
+                        // (The edge smoothing alone leaves the scene's other settings as they are.)
+                        if (scene3d.api.quality === want) scene3d.api.setSamples(scene3d.samples);
+                        else scene3d.api.setQuality(want, { samples: scene3d.samples });
                         settleScene3d();
                     }
                 }
@@ -15572,14 +15586,15 @@ ${DEBUG_DISTRACT ? `
             // smaller than that the scene and the flock are drawn, before their frames are gathered.
             const cv = renderer.domElement;
             return { width: c.clientWidth, height: c.clientHeight, dpr: window.devicePixelRatio || 1,
-                     most: EFFECTIVE_DPR, out: { width: cv.width, height: cv.height }, soft: BG_RENDER_SCALE };
+                     most: EFFECTIVE_DPR, out: { width: cv.width, height: cv.height }, soft: BG_RENDER_SCALE,
+                     ratio: pictureKnobs.pixelRatio };      // the Quality tab's picture size, in place of the level's own
         }
         function sizeScene3d() {
             const view = scene3d.state === 'on' ? scene3dView() : null;
             if (!view) return;
             scene3d.outW = view.out.width;
             scene3d.outH = view.out.height;
-            scene3d.api.resize(view.width, view.height, view.dpr, view.most, view.out, view.soft);
+            scene3d.api.resize(view.width, view.height, view.dpr, view.most, view.out, view.soft, view.ratio);
         }
 
         // The scene's script, fetched once: what it defines (see SCENES scene3d).
@@ -16305,11 +16320,24 @@ ${DEBUG_DISTRACT ? `
             u.tPast.value = blurRenderTarget.texture;
             u.tFlow.value = flow;
             u.uSize.value.set(birdRenderTarget.width, birdRenderTarget.height);
-            u.uFresh.value = flockFramesGathered++ ? FLOCK_FRESH : 1;
+            u.uFresh.value = flockFramesGathered++ ? Math.min(1, FLOCK_FRESH / scene3d.api.params.get('quality.gather')) : 1;
             fullScreenQuad.material = flockGatherMaterial;
             renderer.setRenderTarget(pictureTarget);
             renderer.render(quadScene, quadCamera);
             return pictureTarget.texture;
+        }
+
+        // The finished picture of the 3D scene, flock and all, as it goes out: with the Quality tab's
+        // blur, where that is not 0 (see pictureBlur).
+        function showScene3dPicture(target) {
+            const u = birdCompositeMaterial.uniforms;
+            if (pictureBlur() > 0) {
+                softenPicture(target, u.tScene3d.value);
+                return;
+            }
+            fullScreenQuad.material = birdCompositeMaterial;
+            renderer.setRenderTarget(target);
+            renderer.render(quadScene, quadCamera);
         }
 
         // Step 3. false: it failed, and the caller draws the photo's composite.
@@ -16337,8 +16365,7 @@ ${DEBUG_DISTRACT ? `
                 u.tVeil3d.value = null;
                 u.uScene3d.value = 2.0;
                 u.tScene3d.value = api.output.texture;
-                renderer.setRenderTarget(finalTarget);
-                renderer.render(quadScene, quadCamera);
+                showScene3dPicture(finalTarget);
             } catch (e) {
                 failScene3d(e);
                 renderer.setRenderTarget(finalTarget);
@@ -16440,8 +16467,12 @@ ${DEBUG_DISTRACT ? `
         function refreshSceneRow() {
             const row = document.getElementById('val-scene');
             if (row && row.textContent !== '--') row.textContent = sceneRowText();
-            if (debugPanel) debugPanel.rebuild();   // the 3D scene's tabs come and go with it
+            // The 3D scene's tabs come and go with it. Built anew only then: a slider is under a finger.
+            const shows = `${SCENE_ID} ${QUALITY} ${scene3d.state} ${scene3d.level}`;
+            if (debugPanel) shows === debugPanelShows ? refreshDebugPanel() : debugPanel.rebuild();
+            debugPanelShows = shows;
         }
+        let debugPanelShows = '';
 
         // --- Live quality switch -------------------------------------------------------------
         // A tier used to be a page: the values it sets were fixed when the script ran, and the
@@ -16529,11 +16560,20 @@ ${DEBUG_DISTRACT ? `
             const swarmBefore = SWARM_SHADOWS;
             QUALITY = tier;
             Q = QUALITY_MODES[tier];
+            pictureKnobs = {};
             refreshTierSettings();
 
             // The physics: maxChecks is compiled into the velocity shader.
             if (gpuInitialized) velocityVariable.material = velocityMaterialFor(Q);
+            applyPicture(swarmBefore);
+            compileQualityPrograms();
+            refreshQualityUI();
+        }
 
+        // Puts the picture's settings in force, a tier's or the Quality tab's: everything sized,
+        // built or switched by what refreshTierSettings has read, but for the physics.
+        // swarmBefore: whether there were shadows within the flock until now.
+        function applyPicture(swarmBefore) {
             // The buffers. The canvas's pixel ratio first; then a resize sizes every target from
             // the new DPR cap and render scales - and re-runs updateBoundaries, which sizes the
             // pretty flock by the new prettyScale. MSAA is read only when a target is allocated,
@@ -16566,9 +16606,86 @@ ${DEBUG_DISTRACT ? `
             PERF_CAP_HIT = false;
             PERF_CAP_BIRDS = MAX_BIRDS;
             updateSliderMax();
+        }
 
+        // --- The Quality tab's own settings ---
+        // What a tier decides about the picture, and the effects the birds and the scene share, each
+        // on its own, to try on top of any tier, over a photo and in a 3D scene alike. A value
+        // found ships by editing its source, given here; the Quality and Lighting tabs of a 3D
+        // scene have the rest (the gathering of frames, sharpening, bloom, glare, grain).
+        //   [key in pictureKnobs, id, group, label, min, max, step, shipped, more]
+        //   shipped: this tier's own value
+        const EDGE_SAMPLES = { off: 1, '2x': 2, '4x': 4 };
+        const edgeName = (n) => n >= 4 ? '4x' : n >= 2 ? '2x' : 'off';
+        // The most pixels a picture may have: a 4K screen's, or the screen's own where that has more.
+        const PICTURE_MAX_PIXELS = 3840 * 2160;
+        function mostPixelRatio() {
+            const own = window.devicePixelRatio || 1;
+            return Math.max(own, Math.min(2 * own, Math.sqrt(PICTURE_MAX_PIXELS / Math.max(1, window.innerWidth * window.innerHeight))));
+        }
+        const PICTURE_KNOBS = [
+            // QUALITY_MODES dprCap over a photo, pixelRatio of the level in the scene's config.js in 3D
+            ['pixelRatio', 'size', 'Whole picture', 'Picture size (super sampling)', 0.5, mostPixelRatio, 0.05, () => ownPixelRatio(),
+                { show: (v) => `${Math.round(100 * v / (window.devicePixelRatio || 1))}%`,
+                  note: 'Against the screen: at 100% every pixel of it is drawn once. Over 100% is super sampling: more is drawn than the screen has, and averaged.' }],
+            // QUALITY_MODES aaSamples
+            ['aaSamples', 'edges', 'Whole picture', 'Anti-aliasing (MSAA)', 0, 0, 0, () => edgeName(Q.aaSamples),
+                { type: 'select', options: Object.keys(EDGE_SAMPLES), read: (v) => EDGE_SAMPLES[v] ?? 1 }],
+            // QUALITY_MODES bgBlur
+            ['bgBlur', 'softness', 'Whole picture', 'Draw smaller and stretch', 0, 0.75, 0.01, () => Q.bgBlur,
+                { note: 'Softer and lighter to draw. In a 3D scene only the scene is drawn smaller, not the birds.' }],
+            // PICTURE_BLUR
+            ['blur', 'blur', 'Whole picture', 'Blur', 0, 1.5, 0.01, () => scene3d.state === 'on' ? 0 : PICTURE_BLUR],
+            // QUALITY_MODES blurShutter
+            ['blurShutter', 'motionBlur', 'Motion blur of the birds', 'Stretch along the flight', 0, 1, 0.01, () => shippedPicture(() => motionBlurSize(Q)),
+                { when: () => MOTION_BLUR_COMPILED === 1 }],
+            // QUALITY_MODES trailCopies, trailFrames; MOTION_TRAIL_STRENGTH
+            ['trailCopies', 'trailCopies', 'Motion blur of the birds', 'Trail: copies of each bird', 0, 8, 1, () => shippedPicture(motionTrailCopies)],
+            ['trailFrames', 'trailLength', 'Motion blur of the birds', 'Trail: length', 0, 10, 0.1, () => shippedPicture(motionTrailLength), { unit: 'frames' }],
+            ['trailStrength', 'trailStrength', 'Motion blur of the birds', 'Trail: strength', 0, 2, 0.01, () => MOTION_TRAIL_STRENGTH_LIVE],
+            // BIRD_BLUR; QUALITY_MODES maxLod, swarmShadows, birdShadows
+            ['birdBlur', 'outline', 'Birds', 'Soft outlines', 0.1, 1, 0.01, () => BIRD_BLUR],
+            ['maxLod', 'detail', 'Birds', 'Finest shape (5 = most detail)', 1, 5, 1, () => Q.maxLod],
+            ['swarmShadows', 'flockShadows', 'Birds', 'Shadows within the flock', 0, 0, 0, () => Q.swarmShadows, { type: 'toggle', when: () => VOLUMETRIC_SHADOWS }],
+            ['birdShadows', 'birdShadows', 'Birds', 'Shadows of birds on birds close by', 0, 0, 0, () => Q.birdShadows, { type: 'toggle' }],
+        ];
+        // What `fn` answers with none of the knobs in force.
+        function shippedPicture(fn) {
+            const mine = pictureKnobs;
+            pictureKnobs = {};
+            try { return fn(); } finally { pictureKnobs = mine; }
+        }
+        function pictureSettings() {
+            return PICTURE_KNOBS.map(([key, id, group, label, min, max, step, shipped, more = {}]) => ({
+                type: 'range', ...more, id: 'picture.' + id, tab: 'Quality', group, label, min, step, shipped,
+                get max() { return typeof max === 'function' ? max() : max; },
+                get: () => {
+                    const v = pictureKnobs[key];
+                    return v === undefined ? shipped() : key === 'aaSamples' ? edgeName(v) : v;
+                },
+                set: (v) => setPictureKnob(key, v === shipped() ? undefined : more.read ? more.read(v) : v) }));
+        }
+        // A slider under a finger asks many times a second, and each time the buffers would be made
+        // anew: the picture follows once it has held still this long.
+        const PICTURE_KNOB_WAIT_MS = 120;
+        let pictureKnobTimer = 0;
+        function setPictureKnob(key, value) {
+            if (pictureKnobs[key] === value) return;
+            if (value === undefined) delete pictureKnobs[key];
+            else pictureKnobs[key] = value;
+            clearTimeout(pictureKnobTimer);
+            pictureKnobTimer = setTimeout(putPictureKnobs, PICTURE_KNOB_WAIT_MS);
+        }
+        function putPictureKnobs() {
+            if (!gpuInitialized || startup || swap) {        // not while the page is timed or its scene changes
+                pictureKnobTimer = setTimeout(putPictureKnobs, PICTURE_KNOB_WAIT_MS);
+                return;
+            }
+            const swarmBefore = SWARM_SHADOWS;
+            refreshTierSettings();
+            applyPicture(swarmBefore);
             compileQualityPrograms();
-            refreshQualityUI();
+            markFrameAsOutlier();
         }
 
         // --- Compiling ahead of a switch ---
@@ -16912,10 +17029,8 @@ ${DEBUG_DISTRACT ? `
                 renderer.setClearColor(0x000000, 0);
                 renderer.clear();
             } else {
-                if (birdCompositeMaterial.uniforms.uScene3d.value > 1.5) {
-                    fullScreenQuad.material = birdCompositeMaterial;
-                    renderer.render(quadScene, quadCamera);
-                } else softenPicture(qualityFadeTarget);
+                if (birdCompositeMaterial.uniforms.uScene3d.value > 1.5) showScene3dPicture(qualityFadeTarget);
+                else softenPicture(qualityFadeTarget);
             }
             renderer.setRenderTarget(prevTarget);
             qualityFadeStart = 0;
@@ -18032,7 +18147,7 @@ ${DEBUG_DISTRACT ? `
             camera.updateProjectionMatrix();
             // With a 3D backdrop the canvas's pixel ratio is the scene's rule, which has a
             // widest picture: another window can be another ratio.
-            const ratio3d = scene3dPixelRatio();
+            const ratio3d = pictureKnobs.pixelRatio ?? scene3dPixelRatio();
             if (ratio3d && Math.abs(ratio3d - EFFECTIVE_DPR) >= 0.001) {
                 EFFECTIVE_DPR = ratio3d;
                 renderer.setPixelRatio(ratio3d);
