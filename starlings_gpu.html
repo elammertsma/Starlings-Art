@@ -3163,7 +3163,7 @@
         // and sink now. Without that, birds overshoot each other's height and keep bobbing past it.
         // Measured on four flocks each (tools/flock-metrics/turns.mjs, LEVEL line): without the look
         // ahead a strength of 1 had headings 16 degrees off the neighbors' instead of 9, and at 2, 21.
-        // At 0.5, twelve flocks: the seven nearest are seen 23 degrees above or below instead of 29 (30 is
+        // At 0.5, twelve flocks (with a pair force spacing of 2.5): the seven nearest are seen 23 degrees above or below instead of 29 (30 is
         // no preference), and the flock is about a third flatter. The price: headings 10 degrees off instead
         // of 7, the nearest bird at 0.52 m instead of 0.63. Pushing birds sideways as well, so that they
         // do not close in from straight above, was tried and did not help.
@@ -3267,7 +3267,7 @@
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
         const PAIR_FORCE_WEIGHT = 1.0;        // 1.5 / Test 0.4-2.0.
-        const PAIR_FORCE_EQ_WINGSPANS = 2.5;  // 2.2 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_EQ_WINGSPANS = 3.5;  // 2.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
         const PAIR_FORCE_CORE_GAIN = 2.0;      // 1.0 / Repulsion at contact, relative to the far pull of 1. 0 = no push, only the pull beyond the spacing.
         const PAIR_FORCE_ATTRACT_RAMP = 95.0;  // 30.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
@@ -3370,7 +3370,7 @@
         // bleeds vertical velocity so level flight is an attractor, and the pressure then
         // stratifies along y. Raise with care and watch for banding at high counts.
         const VERTICAL_DRAG_UP = 0.04;    // 0.025 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.050.
-        const VERTICAL_DRAG_DOWN = 0.035; // 0.010 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.035.
+        const VERTICAL_DRAG_DOWN = 0.02; // 0.035 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.035.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
         // down about once a second. Measured: every bird carries a ~0.5 Hz vertical oscillation
@@ -3400,8 +3400,9 @@
         // bounce band (0.35-1.5 Hz) drops ~60% and per-bird bounce energy ~35%, while the slow
         // undulation band (0.08-0.35 Hz) and the sheet's vertical extent stay within run-to-run
         // variance. 0.08 measured no better than 0.05, and past critical damping it only starts
-        // to drag legitimate collective travel, so 0.05 it is.
-        const FLOCK_VERTICAL_DAMP = 0.05; // 0.0 = off. Damping per frame against the local mean vy.
+        // to drag legitimate collective travel, so it was 0.05
+        // until 0.93.0. 0.1 is picked by eye.
+        const FLOCK_VERTICAL_DAMP = 0.1; // 0.05 / 0.0 = off. Damping per frame against the local mean vy.
 
         // --- Unified neighbor blend ---------------------------------------------------------
         // The three neighbor behaviours resolved as ONE weighted average of desired directions
