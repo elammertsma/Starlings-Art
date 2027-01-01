@@ -20,6 +20,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - The flock is spaced more evenly and has sharper edges, and birds almost never overlap. Each bird remembers its seven
   nearest from one step to the next and looks for nearer ones around itself and around one of them, every step. It now
   has over 90% of its real seven nearest on every quality level (it was 45 to 65%), and looks at fewer birds for it.
+  A flock of 100,000 now flies nearly as loose as a small one: 1.7 to 1.8 wingspans apart (it was 1.1 to 1.4).
 - New flight settings on both scenes and every quality level: pull ramp 5 (was 95), push at contact 20 (10), gentle
   turns 0.4 (0.8), and both turbulence sliders at 0 (0.01 and 0.001).
 - The flock turns back from the edges of its space together instead of splattering against them. The push starts at the
@@ -1377,6 +1378,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.95.0]: https://github.com/elammertsma/Starlings-Art/pull/157
 [0.94.1]: https://github.com/elammertsma/Starlings-Art/pull/156
 [0.94.0]: https://github.com/elammertsma/Starlings-Art/pull/153
 [0.93.0]: https://github.com/elammertsma/Starlings-Art/pull/152
