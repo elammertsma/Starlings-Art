@@ -24,7 +24,7 @@ import * as THREE from 'three';
 import * as CONFIG from './config.js';
 import { createShared, registerChunks, makeRng, setHaze, hazeReach } from '../../kinderdijk/src/core/shared.js';
 import { createParams } from '../../kinderdijk/src/core/params.js';
-import { createPost, definePictureParams } from '../../kinderdijk/src/core/post.js';
+import { createPost, definePictureParams, pictureRatio } from '../../kinderdijk/src/core/post.js';
 import { createCloseUp } from '../../kinderdijk/src/core/closeUp.js';
 import { ATMOSPHERE_GLSL } from '../../kinderdijk/src/shaders/atmosphere.glsl.js';
 import * as skyModule from '../../kinderdijk/src/assets/sky.js';
@@ -38,15 +38,11 @@ const MODULES = { sky: skyModule, flat: flatModule };
 export const REVISION = THREE.REVISION;
 export const QUALITY_NAMES = ['low', 'medium', 'high'];
 
-// The picture's pixels to a CSS pixel at a quality level, in a window of this size on this screen:
-// the screen's own ratio (2 at most) times the level's share, three quarters of that on a phone,
-// and never a picture wider than 2560. The host sizes its own canvas with it, so what it draws on
-// top is as sharp as the scene and no sharper.
+// The picture's pixels to a CSS pixel at a quality level, in a window of this size on this screen (the
+// rule is pictureRatio in core/post.js). The host sizes its own canvas with it, so what it draws on top is
+// as sharp as the scene and no sharper.
 export function pictureScale(level, view) {
-  const q = QUALITY[level];
-  if (!q || !view) return null;
-  const dpr = Math.min(view.dpr || 1, 2) * q.pixelRatio * (view.coarse ? 0.75 : 1);
-  return Math.min(dpr, 2560 / Math.max(view.width || 1, view.height || 1, 1), 4);
+  return pictureRatio(QUALITY[level], view);
 }
 
 // host: {
@@ -366,6 +362,7 @@ export async function create(host) {
     ctx.showQuality('quality.msaa', EDGES[ctx.quality.msaa] || 'off');
     ctx.showQuality('quality.temporal', ctx.quality.drawScale !== null);
     if (ctx.quality.drawScale !== null) ctx.showQuality('quality.drawScale', ctx.quality.drawScale);
+    ctx.showQuality('quality.gather', ctx.quality.gather);
     take();
     for (const n of MODULE_ORDER) ctx.modules[n]?.setQuality?.(ctx.quality);
     layout(true);

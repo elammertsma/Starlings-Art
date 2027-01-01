@@ -116,9 +116,9 @@ export const POST = {
 //   detail   the size of the sand's stored pictures, pixels a side
 //   wind     ruffled patches travel over the pools with the gusts
 export const QUALITY = {
-  low: { name: 'low', pixelRatio: 1.0, drawScale: 0.5, cloudScale: 0.2, cloudSteps: 28, cloudEvery: 4, cloudCell: 2, msaa: 2, msaaFull: 0, bloom: true, flat: { taps: 1, bicubic: false, aniso: 2, detail: 256, wind: false } },
-  medium: { name: 'medium', pixelRatio: 1.0, drawScale: 0.6, cloudScale: 0.35, cloudSteps: 48, cloudEvery: 2, cloudCell: 4, msaa: 2, msaaFull: 2, bloom: true, flat: { taps: 3, bicubic: false, aniso: 4, detail: 512, wind: true } },
-  high: { name: 'high', pixelRatio: 1.5, drawScale: 0.7, cloudScale: 0.5, cloudSteps: 72, cloudEvery: 2, cloudCell: 4, msaa: 2, msaaFull: 4, bloom: true, flat: { taps: 5, bicubic: true, aniso: 8, detail: 512, wind: true } },
+  low: { name: 'low', pixelRatio: 1.0, full: 0, drawScale: 0.5, gather: 1, cloudScale: 0.2, cloudSteps: 28, cloudEvery: 4, cloudCell: 2, msaa: 2, msaaFull: 0, bloom: true, flat: { taps: 1, bicubic: false, aniso: 2, detail: 256, wind: false } },
+  medium: { name: 'medium', pixelRatio: 1.0, full: 0.5, drawScale: 0.65, gather: 1.5, cloudScale: 0.5, cloudSteps: 48, cloudEvery: 2, cloudCell: 4, msaa: 2, msaaFull: 2, bloom: true, flat: { taps: 3, bicubic: false, aniso: 4, detail: 512, wind: true } },
+  high: { name: 'high', pixelRatio: 1.5, full: 1, drawScale: 0.8, gather: 2, cloudScale: 0.8, cloudSteps: 72, cloudEvery: 2, cloudCell: 4, msaa: 2, msaaFull: 4, bloom: true, flat: { taps: 5, bicubic: true, aniso: 8, detail: 512, wind: true } },
 };
 
 export const SEED = 20261227;

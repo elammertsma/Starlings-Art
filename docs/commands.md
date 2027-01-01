@@ -498,7 +498,7 @@ the tier below. What the page and the scene both have, one of them decides:
 | --- | --- | --- |
 | Edge smoothing | the tier's `aaSamples` | the birds and the 3D scene use the same sample count (1 is none) |
 | Softness | the tier's `bgBlur` | over a photo, the size birds and backdrop are both drawn at: 90% of the canvas on Medium, 95% on High, 100% on Ultra. In a 3D scene it scales what each frame draws of the scene (`drawScale`); the gathered picture and the birds are the canvas's size |
-| Picture size | the 3D level (`pixelRatio` in the scene's `config.js`, through `pictureScale`) | the canvas's pixel ratio on a tier with a 3D level, in place of the tier's `dprCap`: the screen's ratio (2 at most) times 1, 1 and 1.5 for low, medium and high, three quarters of that on a phone, and no picture wider than 2560 |
+| Picture size | the 3D level (`pixelRatio` in the scene's `config.js`, through `pictureScale`) | the canvas's pixel ratio on a tier with a 3D level, in place of the tier's `dprCap`: the screen's ratio (2 at most) times 1, 1 and 1.5 for low, medium and high, three quarters of that on a phone, and no picture wider than 2560. In a wider window `full` takes over: on Ultra the picture there has one pixel for every CSS pixel (100% on a monitor without scaling), on High it is halfway |
 
 Left apart on purpose: the scene's `drawScale` draws each of its frames much smaller than the canvas, and
 the birds are drawn at full size. A bird is a few pixels across, and at half of that it fades away.

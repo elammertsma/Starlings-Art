@@ -194,8 +194,19 @@ export function definePictureParams({ params, quality }) {
   P({ id: 'quality.msaa', label: 'Edge smoothing', type: 'select', value: { 0: 'off', 2: '2x', 4: '4x' }[quality.msaa] || 'off', options: ['off', '2x', '4x'], hidden: true, noExport: true });
   P({ id: 'quality.temporal', label: 'Draw small, gather frames to full size', type: 'toggle', value: quality.drawScale !== null });
   P({ id: 'quality.drawScale', label: 'Drawn size before gathering', min: 0.4, max: 1, step: 0.05, value: quality.drawScale ?? 0.7 });
-  P({ id: 'quality.gather', label: 'Anti-aliasing over frames (TAA)', min: 0.2, max: 3, step: 0.05, value: 1, note: 'Of the scene and the birds. Higher gathers more frames: smoother edges, and slower to follow what moves.' });
+  P({ id: 'quality.gather', label: 'Anti-aliasing over frames (TAA)', min: 0.2, max: 3, step: 0.05, value: quality.gather ?? 1, note: 'Of the scene and the birds. Higher gathers more frames: smoother edges, and slower to follow what moves.' });
   P({ id: 'quality.sharpen', label: 'Sharpening', min: 0, max: 2, step: 0.01, value: 0.6, note: 'Puts back the detail that gathering frames softens. At 0 the Lighting tab\'s lens softness shows instead.' });
+}
+
+// The picture's pixels to a CSS pixel at level q (an entry of a scene's QUALITY), in a window of this size
+// on this screen: the screen's own ratio (2 at most) times the level's share, three quarters of that on a
+// phone, and no picture wider than 2560. In a window wider than that, a level's `full` says how far it
+// goes on from there to one pixel for every CSS pixel (1: all the way).
+export function pictureRatio(q, view) {
+  if (!q || !view) return null;
+  const own = Math.min(view.dpr || 1, 2) * q.pixelRatio * (view.coarse ? 0.75 : 1);
+  const cap = 2560 / Math.max(view.width || 1, view.height || 1, 1);
+  return Math.min(own, cap < 1 ? cap + (1 - cap) * (q.full || 0) : cap, 4);
 }
 
 // more.skyMask: keep each frame's depth and gather the share of open sky into the picture's alpha.

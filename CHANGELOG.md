@@ -23,6 +23,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 ### Changed
 
 - The debug panel keeps its place while a setting is changed that builds the picture anew.
+- The 3D scenes are drawn finer on Ultra: at 80% of the picture's width instead of 70, the clouds at 80% instead of 50,
+  and gathered over twice as many frames for smoother edges. Kinderdijk's reflections are at 70% instead of 60, and its
+  bushes keep all their leaves up to 100 m away and turn into flat pictures from 150 m (both were 40).
+- High is halfway between Medium and Ultra in each of these: 65%, clouds 50%, one and a half times as many frames,
+  reflections 55%, bushes 55 and 80 m.
+- In a window wider than 2560, Ultra draws the picture at the window's full size, and High halfway there. Both stopped
+  at 2560 wide.
+- Birds push each other away five times as hard at contact, on both scenes and every quality level. The closest bird is
+  typically 0.80 m away instead of 0.59, and about 11% of birds have another within one wingspan instead of 21%.
+- Kinderdijk's land and mill bodies are painted once and reused on Ultra again, as on the other levels.
+- Devices choose their quality level anew on the next visit, because High and Ultra are heavier.
 
 ## [0.93.0] - 2026-12-31
 
