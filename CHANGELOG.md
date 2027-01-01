@@ -17,7 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   picture size up to super sampling, anti-aliasing (MSAA), drawing smaller, and a blur that now also works over a 3D
   scene. Below them are the birds' motion blur (stretch and trail), the softness of their outlines, their finest shape
   and their shadows. Picking another quality level sets them all back.
-  ([#NNN](https://github.com/elammertsma/Starlings-Art/pull/NNN))
+  ([#153](https://github.com/elammertsma/Starlings-Art/pull/153))
 - In the 3D scenes that tab also has anti-aliasing over frames (TAA) and sharpening, which were fixed until now.
 
 ### Changed
