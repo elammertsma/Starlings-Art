@@ -13,20 +13,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ### Added
 
-- Two sliders in the debug panel: "Gentle turns" on the Birds tab (how much of a small change of course a bird
-  flies) and "Bushes: bending with height" on Kinderdijk's Foliage tab.
+- Sliders in the debug panel: "Gentle turns" on the Birds tab (how much of its neighbors' slight turns a bird
+  copies) and "Bushes: bending with height" on Kinderdijk's Foliage tab.
+- A group "Distracted birds" on the Birds tab, for the birds that break away from the flock: how many at a time (now
+  up to 10), for how long, how hard they keep to their own heading, how fast they dash, and how strongly, how far,
+  which way and how soon the birds around follow.
 - Two measuring tools in `tools/flock-metrics`: `turns.mjs` (how tightly the birds turn, how often they fly
-  straight) and `reaction.mjs` (how soon birds answer a neighbor that breaks away, and how fast that spreads).
+  straight, how close together and how well lined up) and `reaction.mjs` (how soon birds answer a neighbor that
+  breaks away, and how fast that spreads).
 
 ### Changed
 
-- The birds fly wider curves with a sharp turn now and then, instead of turning all the time. Gentle turns are half
-  as fast, and the steering power behind hard ones is a quarter higher. The typical turn went from a radius of 9 m
-  to 12 m, the sharpest tenth stays under about 5 m, and birds fly nearly straight 22% of the time instead of 11%.
-  They also fly about a fifth farther apart.
-- Birds react sooner to a neighbor that breaks away: a bird about 1.2 m away is turning after about
-  0.08 seconds instead of 0.12, close to the 0.076 of real starlings, and one 3 to 4 m away after 0.17 instead of 0.25.
-  Birds also roll into a turn faster.
+- The birds fly wide curves with a sharp turn now and then, instead of turning all the time, and line up better.
+  A bird copies less than half of its neighbors' slight turns, and all of their sharp ones; its own corrections stay
+  as they were. The steering power is a quarter higher. The typical turn went from a radius of 9 m to 18 m, the
+  sharpest tenth from under 4.5 to under 7 m, and birds fly nearly straight 29% of the time instead of 10%.
+- Birds react sooner to a neighbor that breaks away: the seven nearest are turning after about 0.07 seconds instead
+  of 0.12, close to the 0.076 of real starlings. Birds also roll into a turn faster.
+- The sliders for alignment reach and dual force strength go twice as far, to 80 wingspans and 6.
 - Kinderdijk's bushes bend with their height: the top of a 5 m bush moves 25 cm in the wind instead of 8, and one
   half as tall a quarter of that.
 - Kinderdijk has more, fuller bushes: 1.5 times the full amount on every level that shows the 3D scene (it was 0.2

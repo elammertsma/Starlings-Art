@@ -2436,7 +2436,7 @@
                 // once, for the slowest the slider goes (see DISTRACT_HISTORY), so a slower
                 // setting asking for more rows than exist would read past the end.
                 velocityUniforms["uReactionSteps"].value =
-                    Math.min(DISTRACT_HISTORY - 2, REACTION_TIME_MS / SIM_STEP_MS);
+                    Math.min(DISTRACT_HISTORY - 2, birdKnobs.reaction / SIM_STEP_MS);
             }
             // Same TDZ trap as above - birdMesh is a `let` declared far below, so `typeof` on
             // it throws rather than returning 'undefined'. The flag covers both.
@@ -3026,15 +3026,17 @@
         let MAX_SPEED = MAX_SPEED_BASE;
         // Steering power: caps every steering force, and with them the hardest turn a bird can fly.
         const MAX_FORCE = 0.0625; // 0.05 until 0.93.0; a quarter more is a quarter tighter hard turns
-        // Gentle turns are flown at this share of what was asked, hard ones in full. A real flock
-        // flies wide, slow curves with a sharp turn now and then; asked for in full, every small wish
-        // became a turn and the birds never flew straight. The share of MAX_FORCE a bird asks for
-        // sideways decides which a turn is: under GENTLE_TURN_BELOW gentle, over HARD_TURN_ABOVE hard.
-        // 1 = all in full, as until 0.93.0. Measured over a second on 1,199 birds, six flocks
-        // (tools/flock-metrics/turns.mjs): the typical radius went from 9 to 12 m, the sharpest tenth
-        // stays under 4.6 m, near straight flight went from 11% to 22% of the time, and the birds fly
-        // about a fifth farther apart. HARD_TURN_ABOVE at 0.8 made the sharp turns rare as well.
-        const GENTLE_TURN_SHARE = 0.5;
+        // A bird copies this share of its neighbors' roll while they turn gently, and all of it when they
+        // turn hard (see BANK_COUPLING). Copied in full, every slight turn went round the flock for ever
+        // and the birds never flew straight. Only what is copied: a bird's own corrections, which line it
+        // up with the others and hold its spacing, stay in full. Halving those as well (0.93.0 as first
+        // built) left the flock looser and its headings more mixed than before.
+        // How hard the neighbors turn is their turn's share of MAX_FORCE: under GENTLE_TURN_BELOW
+        // gentle, over HARD_TURN_ABOVE hard. 1 = all in full, as until 0.93.0.
+        // Measured on twelve flocks of 1,199 (tools/flock-metrics/turns.mjs), against 0.92.0: a bird's
+        // heading is 6.5 degrees off its neighbors' instead of 11, spacing alike, typical radius over a
+        // second 18 m instead of 9, the sharpest tenth under 7 m instead of 4.5. At 0.5: 9 degrees, 14 and 6 m.
+        const GENTLE_TURN_SHARE = 0.4;
         const GENTLE_TURN_BELOW = 0.1;
         const HARD_TURN_ABOVE = 0.5;
         const MAX_TURN_ANGLE = 0.0767; // 0.0767 / Higher = tighter turns.
@@ -3583,7 +3585,9 @@
         // would start, and those attempts are dropped (starlingsDebug.distractions.blocked counts
         // them). Measured, MEAN 3.0 against MAX 3 delivers 1.55. Raise MAX with it.
         const DISTRACT_MEAN_CONCURRENT = 1.0; // Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
-        const DISTRACT_MAX = 3.0;             // Hard cap on simultaneous distractions (GLSL array size). Test 1-4.
+        const DISTRACT_MOST = 10;             // Where the slider for that ends.
+        const DISTRACT_MAX = 16;              // Hard cap on simultaneous distractions (GLSL array size): enough
+                                              // for the slider's most, see the note on MEAN and MAX above.
         // How long one lasts, and the floor is not free. The roll has to build before the heading
         // moves at all, on BANK_ROLL_IN_TIME, so the first tau of every distraction buys almost no
         // turn: modelling the bank split in isolation at the shipped 0.35 s, an initiator that
@@ -3640,9 +3644,9 @@
         // measure but reads at murmuration scale; 40 is nearer the field value. 0 = instant.
         // This is SIMULATED time, and only the news part of a reaction: rolling into the turn comes on
         // top (BANK_ROLL_IN_TIME). 20 is 12 real ms per hop (0.6 m) at the shipped TIME_SCALE. With the
-        // roll-in of 0.07 the birds about 1.2 m from one that breaks away are visibly turning after about
-        // 0.08 s, near the 0.076 s startle measured on real starlings (tools/flock-metrics/reaction.mjs;
-        // take eight flocks or more, single ones differ by a factor of three).
+        // roll-in of 0.07 the seven birds nearest to one that breaks away are visibly turning after about
+        // 0.07 s, near the 0.076 s startle measured on real starlings (tools/flock-metrics/reaction.mjs;
+        // take sixteen flocks, single ones differ by a factor of five).
         const REACTION_TIME_MS = 20;        // per hop. Test 10-200.
         const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in the count-shaped wingspan: the typical
                                              // nearest-neighbor spacing (measured 1.4-1.6). Test 1.0-2.5.
@@ -3650,8 +3654,9 @@
         // plus two steps of slack, bounded so a wild setting cannot ask for a huge texture. The
         // slider's 0.1x floor needs ~180 rows at the default timescale; the texture is only
         // DISTRACT_MAX * 2 pixels wide, so 256 rows stays tiny.
+        const FOLLOW_REACH_MOST = 40, REACTION_MOST = 200;   // where the Birds tab's sliders for the two end
         const DISTRACT_HISTORY = Math.max(2, Math.min(256,
-            Math.ceil(DISTRACT_FOLLOW_WINGSPANS / REACTION_HOP_WINGSPANS * REACTION_TIME_MS / SIM_STEP_MS_MIN) + 2));
+            Math.ceil(FOLLOW_REACH_MOST / REACTION_HOP_WINGSPANS * REACTION_MOST / SIM_STEP_MS_MIN) + 2));
 
         // -- Attention to manoeuvring neighbors -- //
         // Birds watch a neighbor that is HAULING ITS WINGS OVER far more closely than one holding
@@ -6462,6 +6467,7 @@
         // Uploaded as (spawnId, which target, sign, unused); an empty slot carries id -1, which no
         // bird can match.
         const distractUniform = Array.from({ length: DISTRACT_MAX }, () => new THREE.Vector4(-1, 0, 1, 0));
+        const distractTop = { value: 0 };   // one past the last slot in use: the flight shader stops looking there
 
         function clearDistractions() {
             for (const d of distractSlots) { d.id = -1; d.msLeft = 0; }
@@ -6472,6 +6478,7 @@
                 const d = distractSlots[i];
                 distractUniform[i].set(d.id, d.dir.x, d.dir.y, d.dir.z);
             }
+            distractTop.value = distractSlots.findLastIndex((d) => d.id >= 0) + 1;
         }
         // Start one distraction on a specific bird, or on a random eligible one. Returns the spawn
         // ID it landed on, or -1 if every slot was busy or no bird was eligible.
@@ -6487,7 +6494,7 @@
                 id = Math.floor(Math.random() * opaque);
             }
             slot.id = id;
-            slot.msLeft = durationMs !== undefined ? durationMs : randRange(DISTRACT_MS_LOW, DISTRACT_MS_HIGH);
+            slot.msLeft = durationMs !== undefined ? durationMs : 1000 * randRange(Math.min(birdKnobs.leadShort, birdKnobs.leadLong), birdKnobs.leadLong);
             // A heading picked without reference to where the bird is already going, so committing
             // to it is a real manoeuvre (see the shader's note). Mostly horizontal: a flock reads a
             // change of direction across the sky, and a bird hauling straight up or down just
@@ -6524,7 +6531,7 @@
             // Little's law: to hold MEAN_CONCURRENT birds distracted at a time when each lasts
             // `mean` on average, start them at MEAN_CONCURRENT / mean per unit time.
             if (birdKnobs.leaders > 0 && opaque >= 1) {
-                const meanMs = Math.max(1, (DISTRACT_MS_LOW + DISTRACT_MS_HIGH) * 0.5);
+                const meanMs = Math.max(1, 500 * (Math.min(birdKnobs.leadShort, birdKnobs.leadLong) + birdKnobs.leadLong));
                 if (Math.random() < (birdKnobs.leaders / meanMs) * stepMs) startDistraction();
             }
             syncDistractUniform();
@@ -7460,7 +7467,7 @@ ${SOLID_GLSL}
         //
         // Rows: [id, group, label, unit, min, max, step, shipped, uniform or null, note]
         const BIRD_KNOBS = [
-            ['alignReach', 'Alignment', 'Alignment reach', 'wingspans', 0.5, 40, 0.5, ALIGNMENT_WINGSPANS, null],
+            ['alignReach', 'Alignment', 'Alignment reach', 'wingspans', 0.5, 80, 0.5, ALIGNMENT_WINGSPANS, null],
             ['alignStrength', 'Alignment', 'Alignment strength', '', 0, 20, 0.1, ALIGNMENT_WEIGHT, 'uAlignWeight',
                 'The three strengths are shares of one steering force. While cohesion and separation are both 0, any alignment strength above 0 flies the same.'],
             ['cohReach', 'Cohesion', 'Cohesion reach', 'wingspans', 1, 80, 0.5, COHESION_WINGSPANS, null,
@@ -7471,7 +7478,7 @@ ${SOLID_GLSL}
                 'With a separation strength of 0 this only sets how early a bird dodges a collision.'],
             ['sepStrength', 'Separation', 'Separation strength', '', 0, 20, 0.1, SEPARATION_WEIGHT, 'uSepWeight'],
             ['sepOverride', 'Separation', 'Collision takes over from', '', 0.3, 0.95, 0.01, SEPARATION_OVERRIDE_START, 'uSepOverrideStart'],
-            ['dualStrength', 'Dual force', 'Dual force strength', '', 0, 3, 0.05, PAIR_FORCE_WEIGHT, 'uPairForce'],
+            ['dualStrength', 'Dual force', 'Dual force strength', '', 0, 6, 0.05, PAIR_FORCE_WEIGHT, 'uPairForce'],
             ['dualSpacing', 'Dual force', 'Spacing (push inside, pull outside)', 'wingspans', 1.1, 12, 0.1, PAIR_FORCE_EQ_WINGSPANS, 'uPairEq'],
             ['dualPush', 'Dual force', 'Push at contact', '', 0, 40, 0.5, PAIR_FORCE_CORE_GAIN, 'uPairCoreGain'],
             ['dualPull', 'Dual force', 'Pull ramp (low is sharper edges)', '', 0.5, 100, 0.5, PAIR_FORCE_ATTRACT_RAMP, 'uPairAttractRamp'],
@@ -7481,7 +7488,7 @@ ${SOLID_GLSL}
             ['speed', 'Flight', 'Flight speed', 'x', 0.3, 2, 0.05, SPEED_MULT, null],
             ['turnForce', 'Flight', 'Steering power', '', 0.01, 0.2, 0.0025, MAX_FORCE, 'uMaxForce'],
             ['gentleTurns', 'Flight', 'Gentle turns', '', 0, 1, 0.05, GENTLE_TURN_SHARE, 'uGentleTurn',
-                'The share of a small change of course that a bird flies. 1 turns at every wish, lower flies straighter. Sharp turns stay as they are.'],
+                'How much of its neighbors\' slight turns a bird copies. Lower flies straighter, 1 keeps the flock turning. Sharp turns are always copied in full.'],
             ['liftLimit', 'Flight', 'Slow birds turn wider', '', 0, 1, 0.01, LIFT_LIMITED_TURNS, 'uLiftLimitedTurns'],
             ['dragUp', 'Up and down', 'Drag when climbing', '', 0, 0.1, 0.001, VERTICAL_DRAG_UP, 'uVerticalDragUp'],
             ['dragDown', 'Up and down', 'Drag when descending', '', 0, 0.1, 0.001, VERTICAL_DRAG_DOWN, 'uVerticalDragDown'],
@@ -7490,8 +7497,21 @@ ${SOLID_GLSL}
             ['turbUp', 'Turbulence', 'Up and down turbulence', '', 0, 0.05, 0.0005, TURBULENCE_Y_WEIGHT, null,
                 'Both have some more on top of this, so 0 is not quite still air.'],
             ['target', 'What leads the flock', 'Pull of the moving target', '', 0, 1.5, 0.01, TARGET_WEIGHT, 'uTargetWeight'],
-            ['leaders', 'What leads the flock', 'Birds breaking away at a time', '', 0, 3, 0.1, DISTRACT_MEAN_CONCURRENT, null],
-            ['follow', 'What leads the flock', 'Pull of a breakaway bird', '', 0, 10, 0.1, DISTRACT_FOLLOW_WEIGHT, 'uFollowWeight'],
+            // The birds that break away (see DISTRACT_*).
+            ['leaders', 'Distracted birds', 'Distracted birds at a time', '', 0, DISTRACT_MOST, 0.1, DISTRACT_MEAN_CONCURRENT, null,
+                'On average. Such a bird leaves the flock for a heading of its own, and the birds around it follow.'],
+            ['leadShort', 'Distracted birds', 'Distracted for at least', 's', 0.1, 10, 0.1, DISTRACT_MS_LOW / 1000, null,
+                'In the flock\'s own time, which runs 1.7 times as fast as the clock.'],
+            ['leadLong', 'Distracted birds', 'Distracted for at most', 's', 0.1, 20, 0.1, DISTRACT_MS_HIGH / 1000, null],
+            ['leadPull', 'Distracted birds', 'Pull of its own heading', '', 0, 10, 0.1, DISTRACT_TARGET_WEIGHT, 'uDistractPull'],
+            ['leadDash', 'Distracted birds', 'Dash', '', 0, 1, 0.05, BURST_ON_DISTRACT, 'uBurstOnDistract',
+                'How far past the flock\'s top speed it may go. 1 is a third faster.'],
+            ['follow', 'Distracted birds', 'Pull on the birds around it', '', 0, 10, 0.1, DISTRACT_FOLLOW_WEIGHT, 'uFollowWeight'],
+            ['followReach', 'Distracted birds', 'Reach of that pull', 'wingspans', 1, FOLLOW_REACH_MOST, 0.5, DISTRACT_FOLLOW_WINGSPANS, null],
+            ['followAlign', 'Distracted birds', 'Fly toward it or along with it', '', 0, 1, 0.05, DISTRACT_FOLLOW_ALIGN, 'uFollowAlign',
+                '0 flies to where it is, 1 flies the way it goes.'],
+            ['reaction', 'Distracted birds', 'Reaction delay', 'ms', 0, REACTION_MOST, 1, REACTION_TIME_MS, null,
+                'For every 1.5 wingspans the news travels, in the flock\'s own time. Rolling into the turn comes on top.'],
             ['box', 'What leads the flock', 'Pull back into the frame', 'x', 0, 3, 0.05, 1, null],
             // The box (see flightBox). Its wireframe is a switch here too.
             ['boxShow', 'Flight box', 'Show the box', '', null, null, null, false, null],
@@ -7540,6 +7560,8 @@ ${SOLID_GLSL}
             const k = birdKnobs.box;
             velocityUniforms["uBoundarySoftWeight"].value.set(BOUNDARY_SOFT_WEIGHT_X * k, BOUNDARY_SOFT_WEIGHT_Y * k, BOUNDARY_SOFT_WEIGHT_Z * k);
             velocityUniforms["uBoundarySoftStart"].value.z = birdKnobs.boxFree;
+            velocityUniforms["uFollowWingspans"].value = birdKnobs.followReach;
+            velocityUniforms["uReactionSteps"].value = Math.min(DISTRACT_HISTORY - 2, birdKnobs.reaction / SIM_STEP_MS);
         }
         // The rest is read every frame by updateDynamicParameters and every step by the flight.
         function setBirdKnob(id, value) {
@@ -7568,7 +7590,7 @@ ${SOLID_GLSL}
             // the ones that are a #define of their own.
             const knob = (name, shipped) => live ? `uniform float ${name};` : `const float ${name} = ${glslFloat(shipped)};`;
             const knobOr = (name, text) => live ? name : text;
-            const liveDefines = !live ? '' : ['uSepWeight', 'uAlignWeight', 'uMaxForce', 'uTargetWeight', 'uFollowWeight', 'uPredatorWeight']
+            const liveDefines = !live ? '' : ['uSepWeight', 'uAlignWeight', 'uMaxForce', 'uTargetWeight', 'uFollowWeight', 'uDistractPull', 'uFollowAlign', 'uPredatorWeight']
                 .map((name) => `\n            uniform float ${name};`).join('');
             const checks = q.maxChecks, neighbors = q.numNeighbors, win = neighborWindow(checks);
             let updateNearestCode = "";
@@ -7641,7 +7663,7 @@ ${SOLID_GLSL}
             const float uBurstCeiling = ${glslFloat(BURST_CEILING)};
             const float uBurstThrust = ${glslFloat(BURST_THRUST)};
             const float uBurstOnPredator = ${glslFloat(BURST_ON_PREDATOR)};
-            const float uBurstOnDistract = ${glslFloat(BURST_ON_DISTRACT)};
+            ${knob('uBurstOnDistract', BURST_ON_DISTRACT)}
             const float uBurstOnDive = ${glslFloat(BURST_ON_DIVE)};
             const float uBurstDiveStartSin = ${glslFloat(BURST_DIVE_START_SIN)};
             const float uBurstDiveFullSin = ${glslFloat(BURST_DIVE_FULL_SIN)};
@@ -7709,9 +7731,9 @@ ${SOLID_GLSL}
             #define BOUNDARY_STRICTNESS ${BOUNDARY_STRICTNESS.toFixed(4)}
             #define TARGET_WEIGHT ${knobOr('uTargetWeight', TARGET_WEIGHT.toFixed(2))}
             #define DISTRACT_MAX ${DISTRACT_MAX}
-            #define DISTRACT_TARGET_WEIGHT ${DISTRACT_TARGET_WEIGHT.toFixed(2)}
+            #define DISTRACT_TARGET_WEIGHT ${knobOr('uDistractPull', DISTRACT_TARGET_WEIGHT.toFixed(2))}
             #define DISTRACT_FOLLOW_WEIGHT ${knobOr('uFollowWeight', DISTRACT_FOLLOW_WEIGHT.toFixed(2))}
-            #define DISTRACT_FOLLOW_ALIGN ${DISTRACT_FOLLOW_ALIGN.toFixed(3)}
+            #define DISTRACT_FOLLOW_ALIGN ${knobOr('uFollowAlign', DISTRACT_FOLLOW_ALIGN.toFixed(3))}
             #define STEER_HOLD_BAND ${(STEER_HOLD_BAND_DEG * Math.PI / 180).toFixed(5)}
             #define BANK_ASTERN_COS ${Math.cos(BANK_ASTERN_DEG * Math.PI / 180).toFixed(5)}
             #define BANK_ASTERN_BIAS ${BANK_ASTERN_BIAS.toFixed(3)}
@@ -7769,6 +7791,7 @@ ${SOLID_GLSL}
             // ...and where each of them is: pixel 2i holds slot i's position, 2i+1 its velocity,
             // .w = 1 where written this step (see distractEnsureState). Read only for live slots.
             uniform sampler2D uDistractState;
+            uniform float uDistractTop;       // slots to look at
             uniform float uDistractRow;       // the history row written this step (see REACTION_TIME_MS)
             uniform float uReactionSteps;     // physics steps per hop of reaction time
             uniform float uReactionHop;       // one hop, in wingspans
@@ -7940,6 +7963,7 @@ ${SOLID_GLSL}
                 // to dash are found, strongest wins, and cashed in at the speed limits below.
                 float burstGate = 0.0;
                 for (int i = 0; i < DISTRACT_MAX; i++) {
+                    if (float(i) >= uDistractTop) break;
                     if (abs(spawnId - uDistract[i].x) < 0.5) {
                         distracted = 1.0;
                         dDir = uDistract[i].yzw;   // the heading it has fixated on
@@ -8324,6 +8348,7 @@ ${updateNearestCode}
                     float followR = uFollowWingspans * wingUnit;
                     float hopDist = max(uReactionHop * wingUnit, 0.001);
                     for (int i = 0; i < DISTRACT_MAX; i++) {
+                        if (float(i) >= uDistractTop) break;
                         if (uDistract[i].x < 0.0) continue;                        // empty slot
                         float px = (float(i) * 2.0 + 0.5) / DISTRACT_STATE_W;
                         // Where it is NOW decides whether this bird is in range at all...
@@ -8638,7 +8663,6 @@ ${updateNearestCode}
                 }
 
                 // Fly around the scene's mills (see SOLID_*): the artwork's three zones, in meters.
-                float dodging = 0.0;   // 0..1, so that a turn away from a wall is never a gentle one
                 if (uSolids > 0.5) {
                     vec3 inScene = (uSolidSpace * vec4(pos, 1.0)).xyz;
                     float room = solidDist(inScene);
@@ -8662,7 +8686,6 @@ ${updateNearestCode}
                                    + steerToward(outDir, vel, visHeading, MAX_FORCE) * (${SOLID_HARD_WEIGHT.toFixed(2)} * hard * hard);
                         acc += dodge;
                         accBehav += dodge;
-                        dodging = max(push, hard);
                     }
                 }
 
@@ -8772,16 +8795,13 @@ ${updateNearestCode}
                     }
                 }
                 if (aliBankCount > 0.0) {
-                    bankCmd = mix(bankCmd, avgAliBanking / aliBankCount, BANK_COUPLING * (1.0 - distracted));
+                    // A gentle turn is copied in part, a hard one in full (see GENTLE_TURN_SHARE).
+                    float copied = avgAliBanking / aliBankCount;
+                    float turnSeen = uBankGEff * tan(copied);
+                    float share = mix(uGentleTurn, 1.0, smoothstep(GENTLE_TURN_BELOW, HARD_TURN_ABOVE, abs(turnSeen) / MAX_FORCE));
+                    copied = atan(turnSeen * share / max(uBankGEff, 1e-6));
+                    bankCmd = mix(bankCmd, copied, BANK_COUPLING * (1.0 - distracted));
                 }
-
-                // Gentle turns at a share of what was asked, hard ones in full (see GENTLE_TURN_SHARE).
-                // After the neighbors' roll, so that a slight roll dies out in the flock instead of
-                // being copied from bird to bird, and a hard one travels on as it is.
-                float turnAsked = uBankGEff * tan(bankCmd);
-                float turnShare = mix(uGentleTurn, 1.0, smoothstep(GENTLE_TURN_BELOW, HARD_TURN_ABOVE, abs(turnAsked) / MAX_FORCE));
-                turnShare = mix(turnShare, 1.0, dodging);
-                bankCmd = atan(turnAsked * turnShare / max(uBankGEff, 1e-6));
 
                 // Roll in fast, out slow - see BANK_ROLL_IN_TIME / BANK_ROLL_OUT_TIME. The slow
                 // half is the bird's angular momentum: with the reason gone it is still banked, so
@@ -10550,6 +10570,7 @@ ${DEBUG_DISTRACT ? `
             // through Vector4.toArray on every upload, so the entries are mutated in place and
             // `value` is never reassigned.
             velocityUniforms["uDistract"] = { value: distractUniform };
+            velocityUniforms["uDistractTop"] = distractTop;
             velocityUniforms["uDistractState"] = { value: null };   // set once the state pass exists
             velocityUniforms["uDistractRow"] = { value: 0.0 };
             // SIM ms, so REACTION_TIME_MS keeps its meaning as a bird's reaction time and the
