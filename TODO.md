@@ -224,7 +224,8 @@ not rendering; the cheap wins below them are already wired up as tunable constan
     materialising 200,000 texels away. Window quality holds at ~25-27% of true-nearest.
     REPLACED in 0.94.1: the odd-even passes fell behind in larger flocks (1 to 3% of the true nearest at
     100,000 birds). Now a bitonic sort of a snapshot of the keys, spread over SORT_FRAMES frames, which
-    then moves all birds at once: 55 to 65% at any count.
+    then moves all birds at once: 55 to 65% at any count. From 0.95.0 each bird also remembers its seven
+    and searches from them (`findNeighbors`): over 90% at 16 to 30 checks.
 [!] The visible flock and the simulated flock were not the same flock. activeBoids is the
     frame-rate CAP, and the simulation count was max(activeBoids, smoothActiveBoids) floored at
     STARTING_BIRDS (MAX_BIRDS/6 = 43,690) - so showing 1,500 birds simulated ~44,000 of them and

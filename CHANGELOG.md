@@ -9,6 +9,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.95.0] - 2027-01-01
+
+### Added
+
+- The Birds tab has a slider for how softly the pull back into the frame builds up.
+
+### Changed
+
+- The flock is spaced more evenly and has sharper edges, and birds almost never overlap. Each bird remembers its seven
+  nearest from one step to the next and looks for nearer ones around itself and around one of them, every step. It now
+  has over 90% of its real seven nearest on every quality level (it was 45 to 65%), and looks at fewer birds for it.
+- New flight settings on both scenes and every quality level: pull ramp 5 (was 95), push at contact 20 (10), gentle
+  turns 0.4 (0.8), and both turbulence sliders at 0 (0.01 and 0.001).
+- The flock turns back from the edges of its space together instead of splattering against them. The push starts at the
+  same distance and is as strong at the edge, but builds up more gently in between. The birds use more of their
+  space for it, so more of them leave the screen for a while, most of all on an upright phone.
+
 ## [0.94.1] - 2027-01-01
 
 ### Added
