@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 
 export const PHASES = 16; // different shifts before they repeat
+const FRESH = 0.2; // the share a fresh sample gets when it falls on the middle of a pixel
 
 function halton(i, b) {
   let f = 1;
@@ -220,7 +221,7 @@ export function createTemporal(pass) {
       uFull: { value: new THREE.Vector2(1, 1) },
       uSmall: { value: new THREE.Vector2(1, 1) },
       uShift: { value: new THREE.Vector2() },
-      uTake: { value: new THREE.Vector4(0.2, 1, 0, 1.25) },
+      uTake: { value: new THREE.Vector4(FRESH, 1, 0, 1.25) },
       uUnproject: { value: new THREE.Matrix4() },
       uPastVP: { value: new THREE.Matrix4() },
       uEye: { value: new THREE.Vector3() },
@@ -279,6 +280,10 @@ export function createTemporal(pass) {
     // This frame's part of the dither of edges (core/shared.js), 0 to 1: steps by the golden section, which fill it evenly.
     get dither() {
       return (phase * 0.6180340) % 1;
+    },
+    // How long frames are gathered, against the usual 1: the share a fresh sample gets goes down as it goes up.
+    set smoothing(k) {
+      u.uTake.value.x = Math.min(1, FRESH / k);
     },
     // Forget what was gathered. frames: as if so many had been gathered already.
     restart(frames = 0) {
