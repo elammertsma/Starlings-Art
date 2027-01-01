@@ -25,8 +25,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 ### Changed
 
 - New flight settings, on both scenes and every quality level. The flock is denser and lines up better: the closest
-  bird is typically 0.50 m away instead of 0.66, the middle one of the seven nearest 0.83 m (2.1 wingspans) instead
-  of about 1.0, and a bird's heading is 9 degrees off its neighbors' instead of 11.
+  bird is typically 0.63 m away instead of 0.66, the middle one of the seven nearest 0.92 m (2.3 wingspans) instead
+  of about 1.0, and a bird's heading is 7 degrees off its neighbors' instead of 11.
 - Birds turn in wider curves, with a radius of typically 12 m instead of 9; the sharpest tenth stays under 5 m. They
   copy 80% of their neighbors' slight turns and all of their sharp ones, and the steering power is 0.07 instead of 0.05.
 - No birds break away from the flock by themselves any more, and the moving target no longer pulls at it. Both are

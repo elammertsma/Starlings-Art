@@ -3035,7 +3035,7 @@
         // gentle, over HARD_TURN_ABOVE hard. 1 = all in full, as until 0.93.0.
         // Measured with the other values of this file on twelve flocks of 1,199 (tools/flock-metrics/
         // turns.mjs): typical radius over a second 12 m, the sharpest tenth under 5 m, a bird's heading
-        // 9 degrees off its neighbors'. 0.92.0 gave 9 m, 4.5 m and 11 degrees.
+        // 7 degrees off its neighbors'. 0.92.0 gave 9 m, 4.5 m and 11 degrees.
         const GENTLE_TURN_SHARE = 0.8;
         const GENTLE_TURN_BELOW = 0.1;
         const HARD_TURN_ABOVE = 0.5;
@@ -3251,8 +3251,8 @@
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
         const PAIR_FORCE_WEIGHT = 1.0;        // 1.5 / Test 0.4-2.0.
-        const PAIR_FORCE_EQ_WINGSPANS = 2.0;  // 2.2 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 0.0;      // 1.0 / Repulsion at contact, relative to the far pull of 1. 0 = no push, only the pull beyond the spacing.
+        const PAIR_FORCE_EQ_WINGSPANS = 2.5;  // 2.2 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_CORE_GAIN = 2.0;      // 1.0 / Repulsion at contact, relative to the far pull of 1. 0 = no push, only the pull beyond the spacing.
         const PAIR_FORCE_ATTRACT_RAMP = 95.0;  // 30.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
 
