@@ -9,6 +9,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.98.0] - 2027-01-02
+
+### Added
+
+- The debug panel has sliders for the distance and the softness of the push that keeps birds off Kinderdijk's front two
+  windmills (Birds tab), and a checkbox that draws the barriers the push starts from (Wireframes tab).
+
+### Changed
+
+- Each of the front two windmills now has a barrier around it, a domed cone in the shape of the mill's body and 1.5 times
+  as large. It pushes birds away as they come near, as the edge of the flight box does. The sails are no longer solid by
+  themselves, so now and then a bird passes between the blades.
+
+### Fixed
+
+- Groups of birds no longer get stuck on the side of the near windmill or slide down it, which happened most on an
+  upright phone.
+
 ## [0.97.0] - 2027-01-02
 
 ### Changed
