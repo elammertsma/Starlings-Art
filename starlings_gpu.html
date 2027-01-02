@@ -3034,7 +3034,7 @@
         // Measured with the other values of this file on twelve flocks of 1,199 (tools/flock-metrics/
         // turns.mjs): typical radius over a second 10 m, the sharpest tenth under 5 m, a bird's heading
         // 10 degrees off its neighbors'. 0.92.0 gave 9 m, 4.5 m and 11 degrees.
-        const GENTLE_TURN_SHARE = 0.7; // 0.8 until 0.95.0
+        const GENTLE_TURN_SHARE = 0.4; // 0.8 until 0.95.0
         const GENTLE_TURN_BELOW = 0.1;
         const HARD_TURN_ABOVE = 0.5;
         const MAX_TURN_ANGLE = 0.0767; // 0.0767 / Higher = tighter turns.
@@ -3149,7 +3149,7 @@
         // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
         // it has no inner deadzone - a bird should match the heading of its closest neighbors most
         // of all - so it is full strength out to half the radius and tapers to zero at the radius.
-        const ALIGNMENT_WINGSPANS = 40.0; // 40.0 / Test 4.0-45.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 60.0; // 40.0 / Test 4.0-45.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
         // Side by side: birds would rather have a neighbor beside them than above or below. Part of
         // alignment, not a force of its own: the heading a bird matches is tilted up or down toward the
@@ -3165,7 +3165,7 @@
         // no preference), and the flock is about a third flatter. The price: headings 10 degrees off instead
         // of 7, the nearest bird at 0.52 m instead of 0.63. Pushing birds sideways as well, so that they
         // do not close in from straight above, was tried and did not help.
-        const ALIGNMENT_LEVEL = 0.15;
+        const ALIGNMENT_LEVEL = 0.5;
         const ALIGNMENT_LEVEL_AHEAD = 45.0;
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -3265,9 +3265,9 @@
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
         const PAIR_FORCE_WEIGHT = 0.5;        // 1.5 / Test 0.4-2.0.
-        const PAIR_FORCE_EQ_WINGSPANS = 2.0;  // 2.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 5.0;     // Repulsion at contact, relative to the far pull of 1. 0 = no push, only the pull beyond the spacing.
-        const PAIR_FORCE_ATTRACT_RAMP = 5.0;  // 95.0 until 0.95.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
+        const PAIR_FORCE_EQ_WINGSPANS = 2.7;  // 2.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
+        const PAIR_FORCE_CORE_GAIN = 20.0;     // Repulsion at contact, relative to the far pull of 1. 0 = no push, only the pull beyond the spacing.
+        const PAIR_FORCE_ATTRACT_RAMP = 1.0;  // 95.0 until 0.95.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
 
 
@@ -3284,14 +3284,14 @@
         //     way), in full from FAR_EDGE_FULL on. Pulling those inside as well packs a large flock: of
         //     20,000 birds 25% overlapped another instead of 19%.
         // Now 96% are in the largest group (8 flocks, tools/flock-metrics/density.mjs), and a flock that
-        // parts mostly closes up again within half a minute. It does fly closer together: 12% of
-        // the birds overlap another instead of 6%, at a push at contact of 5.
-        const FAR_PULL = 1.0;         // a slider, see BIRD_KNOBS. 2 holds it no better and packs it more. 0 = off.
+        // parts mostly closes up again within half a minute. It does fly closer together: with
+        // a push at contact of 5, 12% of the birds overlapped another instead of 6%.
+        const FAR_PULL = 1.5;         // a slider, see BIRD_KNOBS. 0 = off.
         const FAR_PULL_FROM = 20.0;
         const FAR_PULL_FULL = 80.0;
         const FAR_EDGE_NONE = 0.1;
         const FAR_EDGE_FULL = 0.5;
-        const NEIGHBOR_FALLOFF_POWER = 1.0; // 0.8 / Sharpness: w = 0.5 at the mean neighbor distance. 0 = every tracked neighbor counts alike. Test 2.0-6.0; higher = only the very closest matter.
+        const NEIGHBOR_FALLOFF_POWER = 0.0; // 0.8 / Sharpness: w = 0.5 at the mean neighbor distance. 0 = every tracked neighbor counts alike. Test 2.0-6.0; higher = only the very closest matter.
 
 
 
