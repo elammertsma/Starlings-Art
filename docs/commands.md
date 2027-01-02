@@ -405,9 +405,10 @@ degrees up (`CAMERA_FOV`, `CAMERA_ANGLE`), which the page used until 0.83.0. To 
 it was, the camera stands farther back by the ratio of the two lenses (2.56, more on an ultrawide), less
 5% (`FLOCK_CLOSER`), which keeps the average bird as large. The flight and its box know nothing of it.
 In a short, wide window (a phone on its side; `shortWindowFor`: all of it up to 450 CSS pixels high, none
-from 620) the camera comes closer still (`SHORT_WINDOW_CLOSER`) and the pretty flock is 1.5 times as large
-(`SHORT_WINDOW_FLOCK`), since birds are drawn in proportion to the window's height. The device probe times
-the flock without those extra birds (`probeFlock`), so a phone gets the same tier either way up.
+from 620) the camera comes closer still (`SHORT_WINDOW_CLOSER`), since birds are drawn in proportion to the
+window's height. The flight box is as wide as the screen at its far wall and 10% (16:9 and wider) to 40% (9:16 and
+narrower) wider than it at its near wall (`updateFlightBox`). The device probe times a phone's upright flock
+(`probeFlock`), so a phone gets the same tier either way up.
 What was tuned at the old distances and angles (the birds' sheen and glow toward the sun) reads them
 through `uLensReach` and `uLensRatio`, and the photo's water plane, laid against the photo through the
 old lens, is put on the same pixels by `placeOnPhoto`. The Birds tab's "Same lens as the scene" switches
@@ -602,8 +603,9 @@ timed by the frames drawn so a slow first frame cannot skip any of it; the birds
 at its edge, so nothing waits for the reveal. A flock of any size is drawn and flies by the same numbers: bird size,
 neighbor radii, speed and turbulence are constants, so nothing about a bird changes while the flock grows.
 
-The pretty flock is 12,000 birds (`PRETTY_NUMBER`) at 3440x1440 and above, in proportion to the window's CSS
-pixels times its pixel ratio below that, times the quality's `prettyScale`.
+The pretty flock is 24,000 birds (`PRETTY_NUMBER`) at 3440x1440 and above. Below that it is in proportion to the
+window's width and the square root of its shorter side, each in CSS pixels times the root of the pixel ratio, and
+times the quality's `prettyScale` (`prettyBirdsFor`). So a phone has about twice as many on its side as upright.
 
 **The device probe.** On a run that has something to decide, the start runs it once the shaders are
 built and the photo is up: the sim flies this device's frames at the screen's pretty flock, a window of

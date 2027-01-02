@@ -10,7 +10,8 @@
 //        [--every 1] [--renderEvery 600] [--seed 1]
 // Env: STARLINGS_HTML measures a different copy of the page (A/B a change against the shipped one).
 //
-// Reading the numbers. "off screen" counts a bird by its centre; "sides", "top/bottom" and "far"
+// Reading the numbers. "covers" is the birds on screen as squares of their wingspan, added up, and
+// how much of the width nine in ten of them take up. "off screen" counts a bird by its centre; "sides", "top/bottom" and "far"
 // say which edge it left by (far = beyond the camera's far plane, where a bird is not drawn at
 // all); "well off" is the share more than 1.5x the screen's half-width or half-height from its
 // middle. Depth is in the box's own space, along its tilt: 0 is the hinge the box turns about,
@@ -49,6 +50,7 @@ const sample = () => page.evaluate(() => {
   const b = u.boundsData.value, tilt = u.boundsTiltAngle.value;
   const cosT = Math.cos(-tilt), sinT = Math.sin(-tilt), hingeY = (b.y + b.z) * 0.5;
   const zs = [], xs = [], away = [];
+  let cover = 0; const nxs = [];
   let n = 0, off = 0, sides = 0, vert = 0, far = 0, wayOff = 0;
   for (let i = 0; i < N * N; i++) {
     if (!(buf[i * 4 + 3] < shown)) continue;
@@ -60,12 +62,12 @@ const sample = () => page.evaluate(() => {
     const isFar = cw > cam.far, isSide = cw <= 0 || Math.abs(nx) > 1, isVert = cw > 0 && Math.abs(ny) > 1;
     n++;
     if (isFar) far++; else if (isSide) sides++; else if (isVert) vert++;
-    if (isFar || isSide || isVert) off++;
+    if (isFar || isSide || isVert) off++; else { cover += (5.6 * proj[5] / cw / 2) ** 2 * innerHeight / innerWidth; nxs.push(nx); }
     if (cw <= 0 || Math.abs(nx) > 1.5 || Math.abs(ny) > 1.5) wayOff++;
     zs.push((y - hingeY) * sinT + (z - b.w) * cosT); xs.push(Math.abs(x)); away.push(cw);
   }
   const q = (a, p) => { a.sort((m, k) => m - k); return a[Math.min(a.length - 1, Math.floor(p * a.length))]; };
-  return { t: window.__vclock.now / 1000, n, off: off / n, sides: sides / n, vert: vert / n, far: far / n, wayOff: wayOff / n,
+  return { t: window.__vclock.now / 1000, n, cover, span: nxs.length ? (q(nxs, 0.95) - q(nxs, 0.05)) / 2 : 0, off: off / n, sides: sides / n, vert: vert / n, far: far / n, wayOff: wayOff / n,
     z10: q(zs, 0.1), z50: q(zs, 0.5), z90: q(zs, 0.9), zMin: zs[0],
     x50: q(xs, 0.5), x90: q(xs, 0.9), x99: q(xs, 0.99),
     away50: q(away, 0.5), away99: q(away, 0.99) };
@@ -93,7 +95,7 @@ const mean = (k) => rows.reduce((a, r) => a + r[k], 0) / rows.length;
 const most = (k) => Math.max(...rows.map(r => r[k]));
 const result = { name: NAME, variant: variantName, width: W, height: H, dpr: DPR, mobile: MOBILE, quality: QUALITY,
   ...box, seconds: rows[rows.length - 1].t - rows[0].t,
-  offScreen: mean('off'), offScreenWorst: most('off'), offSides: mean('sides'), offTopBottom: mean('vert'), offFar: mean('far'), wayOff: mean('wayOff'),
+  cover: mean('cover'), span: mean('span'), offScreen: mean('off'), offScreenWorst: most('off'), offSides: mean('sides'), offTopBottom: mean('vert'), offFar: mean('far'), wayOff: mean('wayOff'),
   depth: [mean('z10'), mean('z50'), mean('z90')], deepest: Math.min(...rows.map(r => r.zMin)),
   sideways: [mean('x50'), mean('x90'), mean('x99')], away: [mean('away50'), most('away99')],
   wallSec: (Date.now() - t0) / 1000, rows };
@@ -101,7 +103,7 @@ fs.writeFileSync(path.join(OUT, `${NAME}.json`), JSON.stringify(result));
 
 const f = (v, d = 0) => v.toFixed(d), pc = (v) => (100 * v).toFixed(1) + '%';
 console.log(`RESULT ${NAME}: ${box.birds} birds, box ${f(box.halfWidth)} either side at the front, ${f(box.backHalfWidth)} at the back, ` +
-  `depth ${f(box.back)}..${f(box.front)} | off screen ${pc(result.offScreen)} (worst second ${pc(result.offScreenWorst)}; ` +
+  `depth ${f(box.back)}..${f(box.front)} | covers ${pc(result.cover)} of the screen, ${pc(result.span)} of its width | off screen ${pc(result.offScreen)} (worst second ${pc(result.offScreenWorst)}; ` +
   `sides ${pc(result.offSides)}, top/bottom ${pc(result.offTopBottom)}, far ${pc(result.offFar)}; well off ${pc(result.wayOff)}) | ` +
   `depth p10/p50/p90 ${result.depth.map(v => f(v)).join('/')}, deepest ${f(result.deepest)} | ` +
   `|x| p50/p90/p99 ${result.sideways.map(v => f(v)).join('/')} | away p50 ${f(result.away[0])}, p99 at most ${f(result.away[1])} of ${f(box.far)} | ` +

@@ -65,7 +65,7 @@ export function parseArgs(argv) {
 
 // Device emulation. The page branches on the user agent (isMobile: MAX_BIRDS is a quarter, the
 // default tier is High, the FPS governor starts lower) and sizes PRETTY_BIRDS from PHYSICAL pixels
-// and BOUNDARY_X from the aspect, so a phone is the viewport, the DPR AND the user agent together.
+// and the flight box from the aspect, so a phone is the viewport, the DPR AND the user agent together.
 const DESKTOP_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36';
 const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36';
 
