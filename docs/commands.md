@@ -442,10 +442,12 @@ is hidden at 100 m.
 One mirror: the water shows the birds where a mirror would (`drawFlockMirror`): they are drawn again from
 the camera's place under the water, at half the size and every other frame, since ripples blur them.
 
-Mills are solid where the scene names them (`api.solids`, Kinderdijk's two nearest): birds turn away and
-fly around the tower and the disc of the sails (`SOLID_*`, `placeSolids`).
+Mills have barriers where the scene names them (`api.solids`, Kinderdijk's two nearest): a domed cone around
+each, 1.5 times the mill's body, that pushes birds away as the flight box's edge does (`BARRIER_*`,
+`placeBarriers`). It only steers; nothing sets a bird's place. The sails have none of their own. Distance,
+softness and an off switch are in the Birds tab's group "Windmill barriers", the wireframe on the Wireframes tab.
 
-The Birds tab's group "In the scene" switches haze, mirror and mills off one by one.
+The Birds tab's group "In the scene" switches haze and mirror off one by one.
 
 Where a 3D scene's camera is moved (its settings panel), the page's camera makes the same move in the
 flock's space (`followSceneCamera`).

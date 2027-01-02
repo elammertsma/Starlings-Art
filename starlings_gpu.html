@@ -7423,80 +7423,82 @@
             }
         `;
 
-        // --- Solid mills ---
-        // In a 3D scene the birds fly around its mills. The scene names them as simple shapes in
-        // meters (api.solids): a round tower with its cap, and the disc its sails sweep, which is
-        // solid as a whole, whether a blade is there or not: no starling flies between turning
-        // sails. Built like the floating artwork's keep-out (see the SECRET_* config): the
-        // velocity shader bends a bird's path along and around the shape as it comes near, and the
-        // position shader holds the last meter, so that no bird is ever inside. The distances are
-        // worked out in the scene's meters (uSolidSpace carries a place in the flock's space
-        // there). uSolids is 0 over a photo, and nothing of it runs.
-        const SOLID_MAX = 2;                // the mills the flock can reach: Kinderdijk's first two (the third is 400 m away)
-        const SOLID_CLEARANCE = 2.0;        // 2.0 / meters. The nearest a bird means to come.
-        const SOLID_FLOOR = 0.6;            // 0.6 / meters. The nearest it can: about its own wings and its neighbor's.
-        const SOLID_SOFTNESS = 11.0;        // 11 / meters over which paths bend. A bird covers it in 1.2 s, and turns in some 6 m.
-        const SOLID_DEFLECT = 0.75;         // 0.75. How much a bird that heads straight at it slides along instead of turning back.
-        const SOLID_AVOID_WEIGHT = 3.0;     // 3.0. The bending, against MAX_FORCE.
-        const SOLID_HARD_WEIGHT = 8.0;      // 8.0. Rising to this at the floor.
-        const SOLID_SAIL_HALF = 0.8;        // 0.8 / meters. Half the thickness of the sails' disc.
-        const SOLID_EVICT_STEP = 6.0;       // 6 / units a step. How fast a bird caught inside is moved out.
-        const SOLID_GLSL = `
-            uniform float uSolids;                      // how many there are, 0 to ${SOLID_MAX}
-            uniform mat4 uSolidSpace;                   // the flock's space to the scene's meters
-            uniform vec4 uSolidFoot[${SOLID_MAX}];      // xyz: the tower's foot, w: its radius there
-            uniform vec4 uSolidTower[${SOLID_MAX}];     // x: radius at the neck, y: height, cap and all
-            uniform vec4 uSolidHub[${SOLID_MAX}];       // xyz: the sails' hub, w: their radius
-            uniform vec4 uSolidAxis[${SOLID_MAX}];      // xyz: the axis they turn about
-            // Meters to the nearest mill, below 0 inside.
-            float solidDist(vec3 p) {
+        // --- Windmill barriers ---
+        // In a 3D scene the birds stay clear of its mills. The scene names them as simple shapes in
+        // meters (api.solids), and each of the nearest gets a barrier around it: a cone with a domed
+        // top, the shape of the mill's body, BARRIER_SCALE times as large and standing on the same
+        // foot. It works as the flight box does (see BOUNDARY_SOFT_*), turned inside out: a push
+        // that starts some way off the wall, builds up softly to its full strength at the wall, and
+        // grows on past it. It only ever steers. Nothing holds a bird's place: that is what the
+        // mills had until 0.97.0, a wall a bird was set back to while it kept flying at it, and
+        // whole groups hung on the near mill and slid down it. A bird that gets past the
+        // wall still has room to turn before the mill. The sails have no barrier of their own.
+        // Distances are worked out in the scene's meters (uBarrierSpace carries a place in the
+        // flock's space there). uBarriers is 0 over a photo, and nothing of it runs.
+        const BARRIER_MAX = 2;              // the mills the flock can reach: Kinderdijk's first two (the third is 400 m away)
+        const BARRIER_SCALE = 1.5;          // 1.5. The barrier's size, times the mill's body with its cap.
+        const BARRIER_REACH = 8.0;          // 8 / meters off the wall where the push starts (a slider, see BIRD_KNOBS). A bird turns in some 3 m and covers 8 in a second.
+        const BARRIER_RISE = 2.0;           // 2.0. How softly it builds up from there, as BOUNDARY_SOFT_RISE (a slider).
+        const BARRIER_WEIGHT = 6.0;         // 6.0. Its strength at the wall, against MAX_FORCE: the flight box's.
+        const BARRIER_STRICTNESS = 0.5;     // 0.5 / per meter. How fast it grows past the wall.
+        const BARRIER_GLSL = `
+            uniform float uBarriers;                        // how many there are, 0 to ${BARRIER_MAX}
+            uniform mat4 uBarrierSpace;                     // the flock's space to the scene's meters
+            uniform vec4 uBarrierFoot[${BARRIER_MAX}];      // xyz: the middle of its foot, w: its radius there
+            uniform vec4 uBarrierTop[${BARRIER_MAX}];       // x: radius of the dome, y: height of the dome's middle
+            uniform float uBarrierReach;
+            uniform float uBarrierRise;
+            // Meters to the nearest barrier's wall, below 0 inside: a stack of balls that narrows upward.
+            float barrierDist(vec3 p) {
                 float d = 1e6;
-                for (int i = 0; i < ${SOLID_MAX}; i++) {
-                    if (float(i) >= uSolids) break;
-                    // The tower: a stack of balls that narrows upward.
-                    vec3 q = p - uSolidFoot[i].xyz;
-                    float top = uSolidTower[i].y - uSolidTower[i].x;
-                    float up = clamp(q.y, 0.0, top);
-                    d = min(d, length(vec3(q.x, q.y - up, q.z)) - mix(uSolidFoot[i].w, uSolidTower[i].x, up / top));
-                    // The sails' disc.
-                    q = p - uSolidHub[i].xyz;
-                    float along = dot(q, uSolidAxis[i].xyz);
-                    vec2 e = vec2(length(q - along * uSolidAxis[i].xyz) - uSolidHub[i].w, abs(along) - ${SOLID_SAIL_HALF.toFixed(2)});
-                    d = min(d, length(max(e, 0.0)) + min(max(e.x, e.y), 0.0));
+                for (int i = 0; i < ${BARRIER_MAX}; i++) {
+                    if (float(i) >= uBarriers) break;
+                    vec3 q = p - uBarrierFoot[i].xyz;
+                    float up = clamp(q.y, 0.0, uBarrierTop[i].y);
+                    d = min(d, length(vec3(q.x, q.y - up, q.z)) - mix(uBarrierFoot[i].w, uBarrierTop[i].x, up / uBarrierTop[i].y));
                 }
                 return d;
             }
             // The way out, in the flock's space.
-            vec3 solidOut(vec3 p) {
+            vec3 barrierOut(vec3 p) {
                 vec2 h = vec2(0.15, 0.0);
-                vec3 g = vec3(solidDist(p + h.xyy) - solidDist(p - h.xyy),
-                              solidDist(p + h.yxy) - solidDist(p - h.yxy),
-                              solidDist(p + h.yyx) - solidDist(p - h.yyx));
-                g = g * mat3(uSolidSpace);
+                vec3 g = vec3(barrierDist(p + h.xyy) - barrierDist(p - h.xyy),
+                              barrierDist(p + h.yxy) - barrierDist(p - h.yxy),
+                              barrierDist(p + h.yyx) - barrierDist(p - h.yyx));
+                g = g * mat3(uBarrierSpace);
                 float l = length(g);
                 return l > 1e-9 ? g / l : vec3(0.0, 1.0, 0.0);
             }
         `;
-        function addSolidUniforms(u) {
-            const four = () => ({ value: Array.from({ length: SOLID_MAX }, () => new THREE.Vector4(0, 0, 1, 1)) });
-            u.uSolids = { value: 0 };
-            u.uSolidSpace = { value: new THREE.Matrix4() };
-            for (const name of ['uSolidFoot', 'uSolidTower', 'uSolidHub', 'uSolidAxis']) u[name] = four();
+        // The barriers that stand now, in the scene's meters, for the flight and the wireframe.
+        let barriers = [];
+        function addBarrierUniforms(u) {
+            const four = () => ({ value: Array.from({ length: BARRIER_MAX }, () => new THREE.Vector4(0, 0, 1, 1)) });
+            u.uBarriers = { value: 0 };
+            u.uBarrierSpace = { value: new THREE.Matrix4() };
+            u.uBarrierFoot = four();
+            u.uBarrierTop = four();
+            u.uBarrierReach = { value: birdKnobs.barrierReach };
+            u.uBarrierRise = { value: birdKnobs.barrierRise };
         }
-        // solids: the scene's (api.solids), nearest first, or null for none.
-        function placeSolids(solids) {
-            for (const u of [velocityUniforms, positionUniforms]) {
-                if (!u || !u.uSolids) continue;
-                const n = u.uSolids.value = solids ? Math.min(SOLID_MAX, solids.length) : 0;
-                if (n) u.uSolidSpace.value.copy(_flockPlace);
-                for (let i = 0; i < n; i++) {
-                    const m = solids[i];
-                    u.uSolidFoot.value[i].set(...m.foot, m.base);
-                    u.uSolidTower.value[i].set(m.neck, m.top + m.cap, 0, 0);
-                    u.uSolidHub.value[i].set(...m.hub, m.sails);
-                    u.uSolidAxis.value[i].set(...m.axis, 0);
-                }
-            }
+        // solids: the scene's mills (api.solids), nearest first, or null for none.
+        function placeBarriers(solids) {
+            barriers = (solids || []).slice(0, BARRIER_MAX).map((m) => {
+                const dome = m.neck * BARRIER_SCALE;
+                return { foot: m.foot, base: m.base * BARRIER_SCALE, dome, up: (m.top + m.cap) * BARRIER_SCALE - dome };
+            });
+            const u = velocityUniforms;
+            if (!u || !u.uBarriers) return;
+            u.uBarriers.value = barriers.length;
+            if (barriers.length) u.uBarrierSpace.value.copy(_flockPlace);
+            barriers.forEach((b, i) => {
+                u.uBarrierFoot.value[i].set(...b.foot, b.base);
+                u.uBarrierTop.value[i].set(b.dome, b.up, 0, 0);
+            });
+        }
+        // Whether the scene that is drawn has mills to put them around.
+        function sceneHasBarriers() {
+            return scene3d.state === 'on' && !!scene3d.api.solids && scene3d.api.solids.length > 0;
         }
 
         const fragmentShaderPosition = `
@@ -7576,7 +7578,6 @@
 
 ${ID_HASH_GLSL}
 ${DONOR_UV_GLSL}
-${SOLID_GLSL}
 
             // How far a parked bird sits from its donor. Roughly a comfortable neighbor spacing:
             // close enough to be inside the flock on thaw, far enough not to arrive as a collision.
@@ -7665,17 +7666,6 @@ ${SOLID_GLSL}
                         // True 3D correction, capped (see SECRET_EVICT_STEP).
                         float sMove = min(keep - d3, SECRET_EVICT_STEP * uDelta);
                         pos += outDir * sMove;
-                    }
-                }
-
-                // The scene's mills (see SOLID_*): a bird that ends the step too near one is moved
-                // out to the floor, and slides on.
-                if (uSolids > 0.5) {
-                    vec3 inScene = (uSolidSpace * vec4(pos, 1.0)).xyz;
-                    float room = solidDist(inScene);
-                    if (room < ${SOLID_FLOOR.toFixed(2)}) {
-                        float unit = length(uSolidSpace[0].xyz);    // meters
-                        pos += solidOut(inScene) * min((${SOLID_FLOOR.toFixed(2)} - room) / unit, ${SOLID_EVICT_STEP.toFixed(1)} * uDelta);
                     }
                 }
 
@@ -7790,8 +7780,13 @@ ${SOLID_GLSL}
                 'Off: the birds\' old fog of their own, about 30 times as thick.'],
             ['mirror', 'In the scene', 'Water mirrors each bird where it is', '', null, null, null, true, null,
                 'Off: the old mirror image, the picture of the birds turned over, one frame late.'],
-            ['solid', 'In the scene', 'Fly around the mills', '', null, null, null, true, null,
-                'Off: birds fly through the mills and their sails.'],
+            // The barriers around the mills (see BARRIER_*). Their wireframe is on the Wireframes tab.
+            ['solid', 'Windmill barriers', 'Keep clear of the front two mills', '', null, null, null, true, null,
+                'Off: birds fly through the mills.'],
+            ['barrierReach', 'Windmill barriers', 'Distance', 'm', 1, 40, 0.5, BARRIER_REACH, null,
+                'How far from the barrier\'s wall the push starts. The barrier is the shape of the mill\'s body, 1.5 times as large.'],
+            ['barrierRise', 'Windmill barriers', 'Softness', '', 1, 6, 0.1, BARRIER_RISE, null,
+                'How softly the push builds up. Higher is gentler at first. Where it starts and its strength at the wall stay the same.'],
         ];
         const birdKnobs = {};
         for (const row of BIRD_KNOBS) birdKnobs[row[0]] = row[7];
@@ -7810,6 +7805,8 @@ ${SOLID_GLSL}
             velocityUniforms["uBoundarySoftWeight"].value.set(BOUNDARY_SOFT_WEIGHT_X * k, BOUNDARY_SOFT_WEIGHT_Y * k, BOUNDARY_SOFT_WEIGHT_Z * k);
             velocityUniforms["uBoundarySoftStart"].value.z = birdKnobs.boxFree;
             velocityUniforms["uFollowWingspans"].value = birdKnobs.followReach;
+            velocityUniforms["uBarrierReach"].value = birdKnobs.barrierReach;
+            velocityUniforms["uBarrierRise"].value = birdKnobs.barrierRise;
             velocityUniforms["uReactionSteps"].value = Math.min(DISTRACT_HISTORY - 2, birdKnobs.reaction / SIM_STEP_MS);
         }
         // The rest is read every frame by updateDynamicParameters and every step by the flight.
@@ -7826,6 +7823,7 @@ ${SOLID_GLSL}
             return BIRD_KNOBS.map(([id, group, label, unit, min, max, step, shipped, , note]) => ({
                 id: 'birds.' + id, tab: 'Birds', group, label, unit, min, max, step, note, shipped,
                 type: typeof shipped === 'boolean' ? 'toggle' : 'range',
+                when: group === 'Windmill barriers' ? sceneHasBarriers : null,
                 get: () => id === 'boxShow' ? wireframeOn.box : birdKnobs[id],
                 set: (v) => id === 'boxShow' ? setWireframe('box', v) : setBirdKnob(id, v) }));
         }
@@ -8146,7 +8144,7 @@ ${SOLID_GLSL}
 ${ID_HASH_GLSL}
 ${FLAP_DRIVE_GLSL}
 ${DONOR_UV_GLSL}
-${SOLID_GLSL}
+${BARRIER_GLSL}
 
             void main() {
                 vec2 uv = gl_FragCoord.xy / resolution.xy;
@@ -8862,30 +8860,17 @@ ${SOLID_GLSL}
                     }
                 }
 
-                // Fly around the scene's mills (see SOLID_*): the artwork's three zones, in meters.
-                if (uSolids > 0.5) {
-                    vec3 inScene = (uSolidSpace * vec4(pos, 1.0)).xyz;
-                    float room = solidDist(inScene);
-                    const float SOLID_OUTER = ${(SOLID_CLEARANCE + SOLID_SOFTNESS).toFixed(2)};
-                    if (room < SOLID_OUTER) {
-                        vec3 outDir = solidOut(inScene);
-                        float spd = length(vel);
-                        vec3 vDir = spd > 0.0001 ? vel / spd : vec3(1.0, 0.0, 0.0);
-                        float approach = clamp(-dot(vDir, outDir), 0.0, 1.0);
-                        // Along the wall, the way the bird is already going; straight at it, over the
-                        // side it leans to by its own number.
-                        vec3 tang = vDir - outDir * dot(vDir, outDir);
-                        float tl = length(tang);
-                        tang = tl > 0.05 ? tang / tl : normalize(cross(outDir, vec3(0.0, idHash(spawnId, 21.0) > 0.5 ? 1.0 : -1.0, 0.001)));
-                        vec3 slide = normalize(mix(outDir, tang, ${SOLID_DEFLECT.toFixed(2)} * approach));
-                        float nigh = clamp((SOLID_OUTER - room) / ${SOLID_SOFTNESS.toFixed(2)}, 0.0, 1.0);
-                        // A bird that is leaving, or passing by, is let go.
-                        float push = nigh * nigh * (3.0 - 2.0 * nigh) * smoothstep(-0.1, 0.35, approach);
-                        float hard = clamp((${SOLID_CLEARANCE.toFixed(2)} - room) / ${(SOLID_CLEARANCE - SOLID_FLOOR).toFixed(2)}, 0.0, 1.0);
-                        vec3 dodge = steerToward(slide, vel, visHeading, MAX_FORCE) * (${SOLID_AVOID_WEIGHT.toFixed(2)} * push)
-                                   + steerToward(outDir, vel, visHeading, MAX_FORCE) * (${SOLID_HARD_WEIGHT.toFixed(2)} * hard * hard);
-                        acc += dodge;
-                        accBehav += dodge;
+                // The barriers around the scene's mills (see BARRIER_*), as the soft containment above.
+                if (uBarriers > 0.5) {
+                    vec3 inScene = (uBarrierSpace * vec4(pos, 1.0)).xyz;
+                    float room = barrierDist(inScene);
+                    if (room < uBarrierReach) {
+                        float push = room > 0.0 ? pow(smoothstep(0.0, 1.0, 1.0 - room / uBarrierReach), uBarrierRise)
+                                                : exp(min(-room, 20.0) * ${BARRIER_STRICTNESS.toFixed(2)});
+                        // Turn first, then change speed: no braking, as there.
+                        vec3 outDir = barrierOut(inScene);
+                        float speedNoBrake = min(length(vel), uMaxSpeed * dot(outDir, visHeading));
+                        acc += steerToward(outDir, visHeading * speedNoBrake, visHeading, MAX_FORCE) * (${BARRIER_WEIGHT.toFixed(2)} * push);
                     }
                 }
 
@@ -10805,7 +10790,7 @@ ${DEBUG_DISTRACT ? `
             velocityUniforms["uBoundarySoftStart"] = { value: new THREE.Vector3(BOUNDARY_SOFT_START_X, BOUNDARY_SOFT_START_Y, BOUNDARY_SOFT_START_Z) };
             // Secret mode (dormant until the long-press builds the assets; survives a
             // context-loss re-init because secretRefreshUniforms re-reads the built state).
-            addSolidUniforms(velocityUniforms);
+            addBarrierUniforms(velocityUniforms);
             velocityUniforms["uSecretActive"] = { value: 0.0 };
             velocityUniforms["uSecretCenter"] = { value: new THREE.Vector3() };
             velocityUniforms["uSecretEllC"] = { value: new THREE.Vector2(0, 0) };
@@ -10823,7 +10808,6 @@ ${DEBUG_DISTRACT ? `
             positionUniforms["uDelta"] = { value: SIM_STEP_MS / (1000 / 60) };
             
             // Secret mode clearance constraint (see fragmentShaderPosition).
-            addSolidUniforms(positionUniforms);
             positionUniforms["uSecretActive"] = { value: 0.0 };
             positionUniforms["uSecretCenter"] = { value: new THREE.Vector3() };
             positionUniforms["uSecretEllC"] = { value: new THREE.Vector2(0, 0) };
@@ -11388,6 +11372,7 @@ ${DEBUG_DISTRACT ? `
         //                slant are the Photo tab's sliders, and it follows them as they move. Drawn
         //                from the scene's values, so it is there on Low too, which has no water.
         //   box        - the box the flock is held in, as the flight shader has it (flightBox).
+        //   barriers   - the barriers around the front two mills (see placeBarriers), while there are any.
         //   sun        - where the light comes from (sunPosition), brought inside the far plane.
         //   targets    - the two points the flock is drawn to and driven from, red and blue.
         //   turbulence - the turbulence field's turning, as a ball with its axes.
@@ -11402,6 +11387,7 @@ ${DEBUG_DISTRACT ? `
         const WIREFRAMES = [
             ['water', 'Water plane', DEBUG_WATER],
             ['box', 'Flight box', false],
+            ['barriers', 'Windmill barriers', false],
             ['sun', 'Sun', DEBUG_SUN],
             ['targets', 'Flock targets', DEBUG_TARGETS],
             ['turbulence', 'Turbulence', DEBUG_TURBULENCE_BALL],
@@ -11465,6 +11451,27 @@ ${DEBUG_DISTRACT ? `
                 box.userData.unit = points;     // updateWireframes gives the two walls their sizes
                 return box;
             }
+            if (key === 'barriers') {
+                // One each, in the scene's meters about its foot; updateWireframes places them.
+                const set = new THREE.Group();
+                for (const b of barriers) {
+                    // The outline from the foot up and over the dome: [out from the axis, up].
+                    const outline = [], points = [], around = 24;
+                    for (let i = 0; i <= 10; i++) outline.push([b.base + (b.dome - b.base) * i / 10, b.up * i / 10]);
+                    for (let i = 1; i <= 5; i++) outline.push([b.dome * Math.cos(i * Math.PI / 10), b.up + b.dome * Math.sin(i * Math.PI / 10)]);
+                    const at = ([out, up], turn) => [out * Math.cos(turn * 2 * Math.PI / around), up, out * Math.sin(turn * 2 * Math.PI / around)];
+                    outline.forEach((ring, i) => {
+                        for (let k = 0; k < around; k++) {
+                            points.push(...at(ring, k), ...at(ring, k + 1));
+                            if (i) points.push(...at(outline[i - 1], k), ...at(ring, k));
+                        }
+                    });
+                    const wire = segments(points, 0xffa500, 0.7);
+                    wire.matrixAutoUpdate = false;
+                    set.add(wire);
+                }
+                return set;
+            }
             if (key === 'sun') return ball(50, 0xffff00, 0.9);
             if (key === 'targets') {
                 const pair = new THREE.Group();
@@ -11483,7 +11490,8 @@ ${DEBUG_DISTRACT ? `
         function updateWireframes() {
             if (!scene) return;
             for (const [key] of WIREFRAMES) {
-                const on = wireframeOn[key] && !(key === 'water' && scene3d.state === 'on');
+                const on = wireframeOn[key] && !(key === 'water' && scene3d.state === 'on')
+                           && !(key === 'barriers' && !barriers.length);
                 let wire = wireframeObjects[key];
                 if (on && !wire) {
                     if (!wireframeGroup) {
@@ -11520,6 +11528,11 @@ ${DEBUG_DISTRACT ? `
                     }
                     wire.position.set(0, b.middleY, b.middleZ);
                     wire.rotation.x = b.tilt;
+                } else if (key === 'barriers') {
+                    wire.children.forEach((one, i) => {
+                        one.matrix.copy(_flockPlace).invert().multiply(_s3Move.makeTranslation(...barriers[i].foot));
+                        one.matrixWorldNeedsUpdate = true;
+                    });
                 } else if (key === 'sun') {
                     wire.position.copy(camera.position).addScaledVector(toSun, 900 * sceneUniforms.uLensReach.value);
                 } else if (key === 'targets') {
@@ -11644,7 +11657,7 @@ ${DEBUG_DISTRACT ? `
             return WIREFRAMES.map(([key, label, shipped]) => ({
                 id: 'wireframes.' + key, tab: 'Wireframes', group: 'Lines over the picture', label, type: 'toggle', shipped,
                 get: () => wireframeOn[key], set: (v) => setWireframe(key, v),
-                when: key === 'water' ? () => scene3d.state !== 'on' : null }));
+                when: key === 'water' ? () => scene3d.state !== 'on' : key === 'barriers' ? sceneHasBarriers : null }));
         }
 
         // The page's settings and the 3D scene's as one list. Ids are never in both.
@@ -16129,7 +16142,7 @@ ${DEBUG_DISTRACT ? `
         //   cameraMoved   null, or how far it was moved from there (see followSceneCamera)
         //   light         its sun, sky, haze and glare now, and as built (was)
         //   setting(id)   'sky.hazeHeight'; and grade, depth and ctx.uniforms for the picture
-        //   solids        optional: what the birds fly around (see placeSolids)
+        //   solids        optional: what the birds keep clear of (see placeBarriers)
         // true: they are a 3D scene's, and this frame is drawn into it.
         function placeFlock() {
             if (scene3d.state === 'on') {
@@ -16155,7 +16168,7 @@ ${DEBUG_DISTRACT ? `
             lightFlockByScene(view);
             hazeFlockByScene(view);
             aimSunCamera();
-            placeSolids(birdKnobs.solid ? view.solids : null);
+            placeBarriers(birdKnobs.solid ? view.solids : null);
         }
 
         // What the haze fades a bird to over the photo: the photo's own haze, one colour.
