@@ -3,7 +3,7 @@
 // Keep them constants-only so the shader stays the shipped one; the knobs they touch are
 // documented in the config block of the HTML.
 
-// Applied to every run: the 'low' tier carries High-tier physics (30 checks, 8 sort passes) with
+// Applied to every run: the 'low' tier carries High-tier physics (30 checks) with
 // the cheapest render stack; the sort runs every physics step and the render is throttled by the
 // harness (window.__renderIntervalMs) so a SwiftShader run spends its time on the birds. The
 // count-tuned values (updateDynamicParameters) are refreshed every step too: the page does that on
@@ -12,12 +12,11 @@
 export const HARNESS_PATCHES = [
   // Low tier, three field-level patches keyed on the FIELD rather than its current value, so a
   // re-tune of the quality tiers in the page does not silently strand the harness (dev 0.36 moved
-  // low from 12 checks / 4 sort passes / 0.8 scale, and the old literal patches stopped matching).
+  // low from 12 checks / 0.8 scale, and the old literal patches stopped matching).
   // The physics values here are the harness's own research setting, held fixed across runs so
   // results stay comparable; they are deliberately NOT tied to whatever the High tier ships.
   [/(low:\s+\{.*?)bgBlur: [\d.]+,/, "$1bgBlur: 0.5,"],
   [/(low:\s+\{.*?)maxChecks: \d+,(\s*)numNeighbors: 7,/, "$1maxChecks: 30,$2numNeighbors: 7,"],
-  [/(low:\s+\{.*?)sortPasses: \d+,/, "$1sortPasses: 8,"],
   // The wallpaper's frame-rate cap is where the harness hooks in: the sort runs before the
   // readback, and a render is skipped until __renderIntervalMs of virtual time has passed.
   ["if (RENDER_MIN_INTERVAL > 0) {",

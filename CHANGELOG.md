@@ -9,6 +9,53 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.96.0] - 2027-01-01
+
+### Changed
+
+- The flock a screen gets by itself has twice as many birds: 12,000 on a large monitor, and in proportion on smaller
+  screens. Every device calibrates once more, and may pick a lower quality level to fly them smoothly.
+- Birds copy 60% of their neighbors' slight turns instead of 40%, on both scenes and every quality level.
+
+## [0.95.0] - 2027-01-01
+
+### Added
+
+- The Birds tab has a slider for how softly the pull back into the frame builds up, and one for how strongly the flock
+  is held together.
+
+### Changed
+
+- The flock is spaced more evenly and has sharper edges. Each bird remembers its nearest neighbors from one step to the next
+  and looks for nearer ones around itself and around one of them, every step. It now has about 90% of its real
+  nearest ones (it was 45 to 65%), and looks at fewer birds for it.
+- The flock stays together instead of flying as several small ones. A bird goes by its six nearest (it was seven) and by
+  one farther off in the flock, and where it flies at an edge it is pulled toward that one.
+- New flight settings on both scenes and every quality level: dual force strength 0.5 (was 1), push at
+  contact 20 (10), pull ramp 1 (95), alignment reach 60 (45), steering together 10 (8), steering power 0.05 (0.07),
+  gentle turns 0.4 (0.8), and both turbulence sliders at 0 (0.01 and 0.001).
+- The flock turns back from the edges of its space together instead of splattering against them. The push starts at the
+  same distance and is as strong at the edge, but builds up more gently in between. The birds use more of their
+  space for it, so more of them leave the screen for a while, most of all on an upright phone.
+
+## [0.94.1] - 2027-01-01
+
+### Added
+
+- A measuring tool in `tools/flock-metrics`: `density.mjs` (how close together the birds fly at a given count, and
+  how many of its nearest neighbors a bird sees).
+
+### Fixed
+
+- Large flocks no longer clump. A bird looks for its nearest neighbors among the birds next to it in a sorted list, and
+  the sorting fell behind, the further the larger the flock: at 100,000 birds a bird saw 1 to 3% of its real nearest
+  ones, and did not keep its distance from the rest. The list is now always fully sorted, a part of it each frame.
+  Birds fly about 1.8 wingspans apart in a flock of 6,000 (it was 0.7 to 1.5) and 1.1 to 1.4 at 100,000 (it was 0.4).
+- The flock no longer bursts apart every few seconds. That was the list being put in order all at once, whenever the
+  number of birds had changed, by the frame rate control too: every bird found out in the same moment how close the others were.
+- A few more birds fly than are shown, so that a growing flock has the next ones ready. They are now 5% of any flock.
+  It was never fewer than 128, so in a flock of 250 a third of the birds were unseen and the rest looked spread out.
+
 ## [0.94.0] - 2027-01-01
 
 ### Added
@@ -1342,6 +1389,10 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.96.0]: https://github.com/elammertsma/Starlings-Art/pull/158
+[0.95.0]: https://github.com/elammertsma/Starlings-Art/pull/157
+[0.94.1]: https://github.com/elammertsma/Starlings-Art/pull/156
+[0.94.0]: https://github.com/elammertsma/Starlings-Art/pull/153
 [0.93.0]: https://github.com/elammertsma/Starlings-Art/pull/152
 [0.92.0]: https://github.com/elammertsma/Starlings-Art/pull/151
 [0.91.0]: https://github.com/elammertsma/Starlings-Art/pull/147

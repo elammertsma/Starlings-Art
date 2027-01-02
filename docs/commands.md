@@ -577,7 +577,7 @@ less its own shaders is the prefix three adds. `starlingsDebug.loading.prebuild`
 compiled ahead and how many three then built from exactly that source (all of them, on every tier, in
 the headless checks). Without the extension the steps build them as before.
 Then the device probe, when there is one (below), and the go-live: the starting flock is spawned and
-the spatial sort's one full sweep runs, under the bar, in a frame drawn with the flock still invisible.
+a whole spatial sort runs, under the bar, in a frame drawn with the flock still invisible.
 That frame and at least 15 more are the real thing, whole frames of what is about to be seen, drawn under the
 photo until four in a row come in time (`stepSettle`, `SETTLE_MIN_FRAMES`). A 3D scene's first frame is by far
 its longest (1.4 s in a test where the later ones took 0.05), and the crossfade used to begin on it, so it was
@@ -602,7 +602,7 @@ timed by the frames drawn so a slow first frame cannot skip any of it; the birds
 at its edge, so nothing waits for the reveal. A flock of any size is drawn and flies by the same numbers: bird size,
 neighbor radii, speed and turbulence are constants, so nothing about a bird changes while the flock grows.
 
-The pretty flock is 6,000 birds (`PRETTY_NUMBER`) at 3440x1440 and above, in proportion to the window's CSS
+The pretty flock is 12,000 birds (`PRETTY_NUMBER`) at 3440x1440 and above, in proportion to the window's CSS
 pixels times its pixel ratio below that, times the quality's `prettyScale`.
 
 **The device probe.** On a run that has something to decide, the start runs it once the shaders are
@@ -725,7 +725,8 @@ background.
 **Switching quality.** The quality buttons (in the settings, above the speed slider) and the TV
 remote's Up/Down switch the tier on the running page — no
 reload, and the flock flies on — with a short crossfade from the old tier's last frame
-(`QUALITY_FADE_MS`). A tier with another `maxChecks` needs its own velocity shader. Where the browser
+(`QUALITY_FADE_MS`). Every tier flies on the same velocity shader since 0.95.0; what follows is for one that
+has its own (a tier with another `numNeighbors`, or a slider of the Birds tab off its shipped value). Where the browser
 has `KHR_parallel_shader_compile`, the ones the start did not build are compiled in the background
 once the flock is flying, one at a time, so even a tier's first switch commits within a frame or two.
 A switch that comes before its shader is ready waits for it with the old tier still flying (the
