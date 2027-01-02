@@ -602,7 +602,7 @@ timed by the frames drawn so a slow first frame cannot skip any of it; the birds
 at its edge, so nothing waits for the reveal. A flock of any size is drawn and flies by the same numbers: bird size,
 neighbor radii, speed and turbulence are constants, so nothing about a bird changes while the flock grows.
 
-The pretty flock is 6,000 birds (`PRETTY_NUMBER`) at 3440x1440 and above, in proportion to the window's CSS
+The pretty flock is 12,000 birds (`PRETTY_NUMBER`) at 3440x1440 and above, in proportion to the window's CSS
 pixels times its pixel ratio below that, times the quality's `prettyScale`.
 
 **The device probe.** On a run that has something to decide, the start runs it once the shaders are

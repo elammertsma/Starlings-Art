@@ -9,6 +9,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.96.0] - 2027-01-01
+
+### Changed
+
+- The flock a screen gets by itself has twice as many birds: 12,000 on a large monitor, and in proportion on smaller
+  screens. Every device calibrates once more, and may pick a lower quality level to fly them smoothly.
+- Birds copy 60% of their neighbors' slight turns instead of 40%, on both scenes and every quality level.
+
 ## [0.95.0] - 2027-01-01
 
 ### Added
@@ -1381,6 +1389,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.96.0]: https://github.com/elammertsma/Starlings-Art/pull/158
 [0.95.0]: https://github.com/elammertsma/Starlings-Art/pull/157
 [0.94.1]: https://github.com/elammertsma/Starlings-Art/pull/156
 [0.94.0]: https://github.com/elammertsma/Starlings-Art/pull/153
