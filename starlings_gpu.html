@@ -1606,16 +1606,17 @@
         //                  had a dial of their own (renderScale) until 0.92 - see the BG_BLUR block.
         //   dprCap       : device-pixel-ratio cap for those buffers (fragments per pass).
         //   aaSamples    : hardware MSAA samples, for the birds and a 3D scene alike (1 ≈ off, cheapest/shimmery).
-        //   maxChecks : how many birds a bird looks at each step to find its seven nearest (see
+        //   maxChecks : how many birds a bird looks at each step to find its six nearest (see
         //               MAX_CHECKS). A PRECISION dial, and since birds remember their neighbors a
-        //               flat one: of its true seven nearest a bird in a flock of 6,000 has 90% at 16
+        //               flat one: of its true nearest a bird in a flock of 6,000 has 90% at 16
         //               checks, 91% at 20, 93% at 30 and 96% at 50, and flies the same at all of
         //               them. Until 0.95.0 the tiers had 20, 30, 40 and 50 and found 45 to 65%.
         //   numNeighbors is deliberately 7 on every tier. It is the MODEL, not the precision -
         //               starlings interact with ~6-7 neighbors (Ballerini et al.) whatever GPU you
         //               own - so varying it made quality change what the birds ARE rather than how
-        //               accurately they are simulated. Seven is also as many as fit in
-        //               the texel a bird remembers them in (NEIGHBORS_KEPT).
+        //               accurately they are simulated. Six are the nearest and the seventh is
+        //               farther off (NEIGHBORS_NEAR). Seven is also as many as fit in the texel a
+        //               bird remembers them in (NEIGHBORS_KEPT).
         //   maxLod       : the finest bird mesh this tier will use (1 = two triangles, 5 = the
         //                  full 76-triangle mesh). The level still DROPS below this as the birds
         //                  get smaller on screen - see the BIRD_LOD block - so this is a ceiling,
@@ -2649,17 +2650,15 @@
 
         const WIDTH = 512; // Squared = 262,144 max birds. It's a confusing name for the calculation of the birds "texture" as a SQRT
         
-        // Which seven birds a bird flies by is found in a pass of its own before each flight step
-        // (see findNeighbors), and the flight shader only reads the answer. That pass looks at
-        // MAX_CHECKS birds: the seven the bird had a step ago, the seven of one of those, and the
+        // Which birds a bird flies by, its six nearest and one farther off, is found in a pass of its
+        // own before each flight step (see findNeighbors), and the flight shader only reads the
+        // answer. That pass looks at MAX_CHECKS birds: the seven the bird had a step ago, the seven of one of those, and the
         // birds next to it in the sorted array. Neighbors change slowly, so what was found once is
         // kept, and a search that starts from the seven of a near neighbor finds the rest.
         // Until 0.95.0 a bird started over every step with nothing but the array around it. Two birds
-        // side by side can be far apart in any array, so it saw 65% of its true seven nearest at 50
+        // side by side can be far apart in any array, so it saw 65% of its true nearest at 50
         // checks and 47% at 20 (now 90% or more at 16), and the same ones stayed unseen for as long as they flew together.
-        // No check goes to a bird picked at random. Eight used to: they almost never land on a
-        // real neighbor, and where little else was found they filled the seven with birds from
-        // across the flock, which pulled it into a ball.
+        // No check for a near one goes to a bird picked at random: they almost never land on one.
         let MAX_CHECKS = Q.maxChecks; // Per quality mode. Higher = better density awareness, lower FPS.
         // How a tier's maxChecks is spent: its seven, those of one of them (another one each step),
         // and this many birds on either side of it in the array.
@@ -2667,6 +2666,11 @@
             return Math.max(1, Math.floor((maxChecks - 2 * NEIGHBORS_KEPT) / 2));
         }
         const NEIGHBORS_KEPT = 7;       // 18 bits each, in the 128 of one texel: no more fit
+        // The first six are the nearest. The last is a bird from anywhere in the flock, which is what
+        // keeps the flock in one piece (see FAR_PULL). It is kept for FAR_KEPT_STEPS on average, 10
+        // seconds: with a new one every second the flock came apart more often.
+        const NEIGHBORS_NEAR = NEIGHBORS_KEPT - 1;
+        const FAR_KEPT_STEPS = 600;
         let NUM_NEIGHBORS = Q.numNeighbors; // Per quality mode. Higher = increased realism as birds watch more neighbors
 
         // -- Bird population control -- //
@@ -3269,6 +3273,24 @@
 
 
 
+        // What holds the flock together. Nobody's nearest neighbors are in another group, so once the
+        // flock had come apart in two, no bird knew of the other half: of 6,000 birds 66% flew in the
+        // largest group, and the rest in about five more. So a bird watches its six nearest and one
+        // from anywhere in the flock (see NEIGHBORS_NEAR), and the pull of the pair force above acts
+        // on that one in its own way, FAR_PULL as strong as on a neighbor:
+        //   - not from a bird closer than FAR_PULL_FROM wingspans, in full from FAR_PULL_FULL on;
+        //   - only on birds at an edge, whose six are all to one side: nothing under
+        //     FAR_EDGE_NONE (the length of the mean direction to the six: 0 is surrounded, 1 all one
+        //     way), in full from FAR_EDGE_FULL on. Pulling those inside as well packs a large flock: of
+        //     20,000 birds 25% overlapped another instead of 19%.
+        // Now 96% are in the largest group (8 flocks, tools/flock-metrics/density.mjs), and a flock that
+        // parts mostly closes up again within half a minute. It does fly closer together: 12% of
+        // the birds overlap another instead of 6%, at a push at contact of 5.
+        const FAR_PULL = 1.0;         // a slider, see BIRD_KNOBS. 2 holds it no better and packs it more. 0 = off.
+        const FAR_PULL_FROM = 20.0;
+        const FAR_PULL_FULL = 80.0;
+        const FAR_EDGE_NONE = 0.1;
+        const FAR_EDGE_FULL = 0.5;
         const NEIGHBOR_FALLOFF_POWER = 1.0; // 0.8 / Sharpness: w = 0.5 at the mean neighbor distance. 0 = every tracked neighbor counts alike. Test 2.0-6.0; higher = only the very closest matter.
 
 
@@ -5007,7 +5029,7 @@
             sortCount++;
             updatePruneBound();
         }
-        // --- Each bird's seven nearest (see MAX_CHECKS) ---
+        // --- The seven birds each bird flies by (see MAX_CHECKS) ---
         // A texel holds the texels of the seven birds its bird found last, and the next search starts
         // from them. A sort moves the birds to other texels, so the seven are renamed with it
         // (renameNeighbors). A wrong one does no harm: it is a texel like any other, and the search
@@ -5035,6 +5057,7 @@
                 uKnown:   { value: neighborMaps[1].texture },
                 uActive:  { value: 1.0 },
                 uStep:    { value: 0 },
+                uSeed:    { value: 0 },
                 uHalf:    { value: 1 },
             } });
             renameMaterial = new THREE.ShaderMaterial({ ...shared, vertexShader: sortVS, fragmentShader: renameFS, uniforms: {
@@ -5062,7 +5085,9 @@
             u.uPos.value = gpuCompute.getCurrentRenderTarget(positionVariable).texture;
             u.uKnown.value = neighborMaps[0].texture;
             u.uActive.value = velocityUniforms['activeBoids'].value;
-            u.uStep.value = neighborStep = (neighborStep + 1) % 7;
+            neighborStep = (neighborStep + 1) % 65536;
+            u.uStep.value = neighborStep % NEIGHBORS_NEAR;
+            u.uSeed.value = neighborStep;
             u.uHalf.value = neighborWindow(MAX_CHECKS);
             gpuCompute.doRenderTarget(neighborMaterial, neighborMaps[1]);
             u.uPos.value = null;
@@ -7154,7 +7179,7 @@
             }
         `;
 
-        // --- Shaders of each bird's seven nearest (see initNeighbors) ---
+        // --- Shaders of the seven birds each bird flies by (see initNeighbors) ---
         // Seven texel numbers of 18 bits in the 128 of a texel.
         const NEIGHBOR_BITS_GLSL = `
             int neighborAt(uvec4 m, int k) {
@@ -7178,6 +7203,7 @@
             // Written out, not looped: the lists are indexed with constants only, which every
             // driver compiles well.
             const all = (f, sep) => [...Array(NEIGHBORS_KEPT).keys()].map(f).join(sep);
+            const near = (f, sep) => [...Array(NEIGHBORS_NEAR).keys()].map(f).join(sep);
             return `
             precision highp float;
             precision highp int;
@@ -7186,6 +7212,7 @@
             uniform highp usampler2D uKnown;    // the seven of the step before
             uniform float uActive;
             uniform int uStep;
+            uniform uint uSeed;
             uniform int uHalf;
 
             layout(location = 0) out highp uvec4 fragNeighbors;
@@ -7195,7 +7222,7 @@
             int self;
             vec3 here;
             int who[${NEIGHBORS_KEPT}];
-            float dist[${NEIGHBORS_KEPT}];
+            float dist[${NEIGHBORS_NEAR}];
             int farAt;
             float far;
 
@@ -7207,19 +7234,25 @@
                 vec3 off = p.xyz - here;
                 float d = dot(off, off);
                 if (d >= far) return;
-                if (${all((k) => `t == who[${k}]`, ' || ')}) return;
-                ${all((k) => `if (farAt == ${k}) { who[${k}] = t; dist[${k}] = d; }`, ' else ')}
+                if (${near((k) => `t == who[${k}]`, ' || ')}) return;
+                ${near((k) => `if (farAt == ${k}) { who[${k}] = t; dist[${k}] = d; }`, ' else ')}
                 farAt = 0; far = dist[0];
-                ${all((k) => k ? `if (dist[${k}] > far) { farAt = ${k}; far = dist[${k}]; }` : '', '\n                ')}
+                ${near((k) => k ? `if (dist[${k}] > far) { farAt = ${k}; far = dist[${k}]; }` : '', '\n                ')}
             }
             void lookAll(uvec4 m) {
                 ${all((k) => `look(neighborAt(m, ${k}));`, ' ')}
             }
 
+            bool noFarOne(int t) {
+                return t == self || t >= ${WIDTH * WIDTH} || ${near((k) => `t == who[${k}]`, ' || ')}
+                    || texelFetch(uPos, ivec2(t % ${WIDTH}, t / ${WIDTH}), 0).w >= uActive;
+            }
+
             void main() {
                 ivec2 at = ivec2(gl_FragCoord.xy);
                 self = at.y * ${WIDTH} + at.x;
-                ${all((k) => `who[${k}] = self; dist[${k}] = 1e12;`, ' ')}
+                ${near((k) => `who[${k}] = self; dist[${k}] = 1e12;`, ' ')}
+                who[${NEIGHBORS_NEAR}] = self;
                 farAt = 0; far = 1e12;
                 vec4 me = texelFetch(uPos, at, 0);
                 if (me.w < uActive) {
@@ -7227,9 +7260,20 @@
                     uvec4 known = texelFetch(uKnown, at, 0);
                     lookAll(known);
                     // Another of them each step, and birds side by side not the same one.
-                    int t = neighborAt(known, (uStep + self) % ${NEIGHBORS_KEPT});
+                    int t = neighborAt(known, (uStep + self) % ${NEIGHBORS_NEAR});
                     lookAll(texelFetch(uKnown, ivec2(t % ${WIDTH}, t / ${WIDTH}), 0));
                     for (int o = 1; o <= uHalf; o++) { look(self - o); look(self + o); }
+                    // The one farther off (see NEIGHBORS_NEAR): the same as before, or by chance, or
+                    // where that one is gone or among the six, any other. None for a step if that is no good.
+                    int one = neighborAt(known, ${NEIGHBORS_NEAR});
+                    uint h = uint(self) * 747796405u + uSeed * 2891336453u;
+                    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+                    h = (h >> 22u) ^ h;
+                    if (h % ${FAR_KEPT_STEPS}u == 0u || noFarOne(one)) {
+                        one = int((h / ${FAR_KEPT_STEPS}u) % uint(max(uActive, 1.0)));     // the live birds come first in the array
+                        if (noFarOne(one)) one = self;
+                    }
+                    who[${NEIGHBORS_NEAR}] = one;
                 }
                 fragNeighbors = packNeighbors(who);
             }
@@ -7659,6 +7703,8 @@ ${SOLID_GLSL}
             ['dualSpacing', 'Dual force', 'Spacing (push inside, pull outside)', 'wingspans', 1.1, 12, 0.1, PAIR_FORCE_EQ_WINGSPANS, 'uPairEq'],
             ['dualPush', 'Dual force', 'Push at contact', '', 0, 40, 0.5, PAIR_FORCE_CORE_GAIN, 'uPairCoreGain'],
             ['dualPull', 'Dual force', 'Pull ramp (low is sharper edges)', '', 0.5, 100, 0.5, PAIR_FORCE_ATTRACT_RAMP, 'uPairAttractRamp'],
+            ['dualFar', 'Dual force', 'Hold the flock together', '', 0, 5, 0.1, FAR_PULL, 'uFarPull',
+                'Each bird also keeps an eye on one bird farther off. This is how hard the birds at an edge are pulled toward theirs. 0 is off. Needs a dual force strength above 0.'],
             ['blendStrength', 'Neighbors', 'Strength of the three together', '', 0, 20, 0.1, NEIGHBOR_BLEND_WEIGHT, 'uBlendWeight'],
             ['urgency', 'Neighbors', 'Neighbors needed for full strength', '', 0.5, 7, 0.1, NEIGHBOR_URGENCY_REFERENCE, 'uUrgencyRef'],
             ['falloff', 'Neighbors', 'Focus on the closest', '', 0, 6, 0.1, NEIGHBOR_FALLOFF_POWER, 'uFalloffPower'],
@@ -7808,6 +7854,7 @@ ${SOLID_GLSL}
             ${knob('uPairEq', PAIR_FORCE_EQ_WINGSPANS)}
             ${knob('uPairCoreGain', PAIR_FORCE_CORE_GAIN)}
             ${knob('uPairAttractRamp', PAIR_FORCE_ATTRACT_RAMP)}
+            ${knob('uFarPull', FAR_PULL)}
             uniform float uCohesionWeight;
             uniform float uTurbulenceWeightXZ;
             uniform float uTurbulenceWeightY;
@@ -7836,7 +7883,7 @@ ${SOLID_GLSL}
             ${knob('uGentleTurn', GENTLE_TURN_SHARE)}
             ${knob('uFalloffPower', NEIGHBOR_FALLOFF_POWER)}
             const float uBoundariesOn = ${glslFloat(BOUNDARIES_ENABLED ? 1.0 : 0.0)};
-            uniform highp usampler2D uNeighbors;    // each bird's seven nearest (see findNeighbors)
+            uniform highp usampler2D uNeighbors;    // each bird's six nearest and one farther off (see findNeighbors)
             ${NEIGHBOR_BITS_GLSL}
             ${knob('uVerticalDragUp', VERTICAL_DRAG_UP)}
             ${knob('uVerticalDragDown', VERTICAL_DRAG_DOWN)}
@@ -7857,6 +7904,7 @@ ${SOLID_GLSL}
             #define MAX_FORCE ${knobOr('uMaxForce', MAX_FORCE.toFixed(4))}
             #define TARGET_JITTER_SPREAD ${TARGET_JITTER_SPREAD.toFixed(1)}
             #define NUM_NEIGHBORS ${neighbors}
+            #define NEIGHBORS_NEAR ${NEIGHBORS_NEAR}
             
             
             #define SEPARATION_WEIGHT ${knobOr('uSepWeight', SEPARATION_WEIGHT.toFixed(2))}
@@ -8138,7 +8186,7 @@ ${SOLID_GLSL}
                 // sampling index / hashes below (recomputing this per loop iteration was wasteful).
                 float tWrapped = mod(time, 300.0);
 
-                // The seven nearest, as found just before this step. A place left empty holds this
+                // The six nearest and one farther off, as found just before this step. A place left empty holds this
                 // bird's own texel, and stays at a distance that counts as no neighbor.
                 float nearestDists[NUM_NEIGHBORS];
                 vec3 nearestDiffs[NUM_NEIGHBORS];
@@ -8170,15 +8218,20 @@ ${SOLID_GLSL}
                     nearestVels[j] = texelFetch(textureVelocity, ref, 0);
                 }
 
-                // Mean distance to the tracked neighbors. This is the yardstick the relative
+                // Mean distance to the six nearest. This is the yardstick the relative
                 // falloff below measures against, which is what makes the interaction scale-free:
                 // it adapts to whatever local density this bird happens to be in.
                 float dbar = 0.0;
                 float dbarN = 0.0;
-                for (int j = 0; j < NUM_NEIGHBORS; j++) {
-                    if (nearestDists[j] < 999999.0) { dbar += sqrt(nearestDists[j]); dbarN += 1.0; }
+                vec3 openSide = vec3(0.0);     // away from the six: nothing for a bird with neighbors all around
+                for (int j = 0; j < NEIGHBORS_NEAR; j++) {
+                    if (nearestDists[j] >= 999999.0) continue;
+                    float dN = sqrt(nearestDists[j]);
+                    dbar += dN; dbarN += 1.0;
+                    openSide += nearestDiffs[j] / dN;
                 }
                 dbar = (dbarN > 0.0) ? (dbar / dbarN) : 1.0;
+                float atEdge = smoothstep(${glslFloat(FAR_EDGE_NONE)}, ${glslFloat(FAR_EDGE_FULL)}, length(openSide) / float(NEIGHBORS_NEAR));   // (see FAR_PULL)
 
                 vec3 acc = vec3(0.0);
 
@@ -8266,6 +8319,7 @@ ${SOLID_GLSL}
 
                         float relB = dN / max(dbar, 0.0001);
                         float topo = 1.0 / (1.0 + pow(relB, uFalloffPower));
+                        if (j == NEIGHBORS_NEAR) topo = 0.5;    // the one farther off counts as one at the mean distance
                         cohW *= topo;
                         aliW *= topo;
                         // ...but a distracted bird has stopped caring. Cohesion and alignment go;
@@ -8404,6 +8458,8 @@ ${SOLID_GLSL}
                             if (f < 0.0) f *= (1.0 - distracted);
                             float relP = dP / max(dbar, 0.0001);
                             float topoP = 1.0 / (1.0 + pow(relP, uFalloffPower));
+                            // What holds the flock together (see FAR_PULL).
+                            if (j == NEIGHBORS_NEAR) topoP = (f < 0.0) ? uFarPull * atEdge * smoothstep(${glslFloat(FAR_PULL_FROM)}, ${glslFloat(FAR_PULL_FULL)}, dP / coreP) : 1.0;
                             pairAcc += away * f * topoP;
                         }
                         acc += pairAcc * (MAX_FORCE * uPairForce);
@@ -12811,7 +12867,7 @@ ${DEBUG_DISTRACT ? `
                     ? -1 : Math.min(BIRD_LOD_MESHES.length, level | 0);
                 return birdLodForced < 0 ? 'automatic' : BIRD_LOD_MESHES[birdLodForced - 1].name;
             },
-            get neighborMap()     { return neighborMaps && neighborMaps[0]; },     // seven texel numbers a bird (see NEIGHBOR_BITS_GLSL)
+            get neighborMap()     { return neighborMaps && neighborMaps[0]; },     // six nearest and one farther off: seven texel numbers a bird (see NEIGHBOR_BITS_GLSL)
             get drawBound()       { return sortBound(); },
             get fpsCapBirds()     { return activeBoids; },
             get userBirdCount()   { return userBirdCount; },

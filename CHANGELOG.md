@@ -13,14 +13,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ### Added
 
-- The Birds tab has a slider for how softly the pull back into the frame builds up.
+- The Birds tab has a slider for how softly the pull back into the frame builds up, and one for how strongly the flock
+  is held together.
 
 ### Changed
 
-- The flock is spaced more evenly and has sharper edges, and birds almost never overlap. Each bird remembers its seven
-  nearest from one step to the next and looks for nearer ones around itself and around one of them, every step. It now
-  has over 90% of its real seven nearest on every quality level (it was 45 to 65%), and looks at fewer birds for it.
-  A flock of 100,000 now flies nearly as loose as a small one: 1.7 to 1.8 wingspans apart (it was 1.1 to 1.4).
+- The flock is spaced more evenly and has sharper edges. Each bird remembers its nearest neighbors from one step to the next
+  and looks for nearer ones around itself and around one of them, every step. It now has about 90% of its real
+  nearest ones (it was 45 to 65%), and looks at fewer birds for it.
+- The flock stays together instead of flying as several small ones. A bird goes by its six nearest (it was seven) and by
+  one farther off in the flock, and where it flies at an edge it is pulled toward that one.
 - New flight settings on both scenes and every quality level: spacing 2 wingspans (was 2.7), dual force strength 0.5
   (1), push at contact 5 (10), pull ramp 5 (95), alignment reach 40 (45), fly side by side 0.15 (0.5), steering together
   10 (8), nearer neighbors counting more (1, was 0), steering power 0.05 (0.07), gentle turns 0.7 (0.8), and both
