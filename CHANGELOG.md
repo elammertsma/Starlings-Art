@@ -9,6 +9,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.94.1] - 2027-01-01
+
+### Added
+
+- A measuring tool in `tools/flock-metrics`: `density.mjs` (how close together the birds fly at a given count, and
+  how many of its nearest neighbors a bird sees).
+
+### Fixed
+
+- Large flocks no longer clump. A bird looks for its nearest neighbors among the birds next to it in a sorted list, and
+  the sorting fell behind, the further the larger the flock: at 100,000 birds a bird saw 1 to 3% of its real nearest
+  ones, and did not keep its distance from the rest. The list is now always fully sorted, a part of it each frame.
+  Birds fly about 1.8 wingspans apart in a flock of 6,000 (it was 0.7 to 1.5) and 1.1 to 1.4 at 100,000 (it was 0.4).
+- The flock no longer bursts apart every few seconds. That was the list being put in order all at once, whenever the
+  number of birds had changed, by the frame rate control too: every bird found out in the same moment how close the others were.
+- A few more birds fly than are shown, so that a growing flock has the next ones ready. They are now 5% of any flock.
+  It was never fewer than 128, so in a flock of 250 a third of the birds were unseen and the rest looked spread out.
+
 ## [0.94.0] - 2027-01-01
 
 ### Added
@@ -1342,6 +1360,8 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.94.1]: https://github.com/elammertsma/Starlings-Art/pull/156
+[0.94.0]: https://github.com/elammertsma/Starlings-Art/pull/153
 [0.93.0]: https://github.com/elammertsma/Starlings-Art/pull/152
 [0.92.0]: https://github.com/elammertsma/Starlings-Art/pull/151
 [0.91.0]: https://github.com/elammertsma/Starlings-Art/pull/147
