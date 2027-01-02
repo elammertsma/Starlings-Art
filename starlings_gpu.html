@@ -4279,12 +4279,13 @@
         // More room at the back than at the front: the camera sees more the further away it
         // looks, and birds near the front leave the screen soonest. How much of the flock is on
         // screen for a given shape: tools/flock-metrics/room.mjs.
-        const BOUNDARY_NEAR_WIDTH = 1.0;  // 1.0. The front wall's width, times what BOX_NEAR_* make it.
-        const BOUNDARY_FAR_WIDTH = 1.0;   // 1.0. The back wall's, times the width of the screen there.
-        // How much wider than the screen the front wall is, where it stands: this on a 9:16 screen or
-        // a narrower one, this on a 16:9 one or a wider one, and by the shape in between.
-        const BOX_NEAR_UPRIGHT = 1.4, BOX_UPRIGHT = 9 / 16;
-        const BOX_NEAR_WIDE = 1.1, BOX_WIDE = 16 / 9;
+        const BOUNDARY_NEAR_WIDTH = 1.0;  // 1.0. The front wall's width, times what BOX_UPRIGHT and BOX_WIDE make it.
+        const BOUNDARY_FAR_WIDTH = 1.0;   // 1.0. The back wall's.
+        // The walls' widths against the screen's, where each stands: these on a 9:16 screen or a narrower
+        // one, these on a 16:9 one or a wider one, and by the shape in between (see boxWidthFor). An
+        // upright phone shows too narrow a strip for a flock to fly in, so there they reach past it.
+        const BOX_UPRIGHT = { aspect: 9 / 16, near: 1.4, far: 1.2 };
+        const BOX_WIDE = { aspect: 16 / 9, near: 1.1, far: 1.0 };
         const BOX_LEAST_AWAY = 50;        // a wall nearer the camera than this, or behind it, is as wide as one here
         const BOUNDARY_NEAR_HEIGHT = 1.3; // 1.3. The front wall's height.
         const BOUNDARY_FAR_HEIGHT = 2.0;  // 2.0. The back wall's.
@@ -4324,7 +4325,7 @@
             const along = BOX_FRONT - b.depth * 0.5;
             b.hingeY = b.middleY + along * Math.sin(b.tilt);
             b.hingeZ = b.middleZ - along * Math.cos(b.tilt);
-            // The walls are as wide as the screen where they stand, times what BOX_NEAR_* and the
+            // The walls are as wide as the screen where they stand, times what boxWidthFor and the
             // sliders say. Through the flock's own camera, also while the Birds tab's switch
             // shows the flock through the old one.
             const cam = flockCameraFor(windowAspect);
@@ -4333,13 +4334,13 @@
                 const off = (cam.z - z) * Math.cos(cam.pitch) + (y - cam.y) * Math.sin(cam.pitch);
                 return Math.max(off, BOX_LEAST_AWAY) * Math.tan(cam.fov * Math.PI / 360) * windowAspect;
             };
-            b.halfNear = halfSeen(BOX_FRONT) * boxNearFor(windowAspect) * k.boxNearWidth;
-            b.halfFar = halfSeen(b.back) * k.boxFarWidth;
+            b.halfNear = halfSeen(BOX_FRONT) * boxWidthFor(windowAspect, 'near') * k.boxNearWidth;
+            b.halfFar = halfSeen(b.back) * boxWidthFor(windowAspect, 'far') * k.boxFarWidth;
         }
-        // How much wider than the screen the near wall is, by the window's shape.
-        function boxNearFor(aspect) {
-            const wide = (aspect - BOX_UPRIGHT) / (BOX_WIDE - BOX_UPRIGHT);
-            return BOX_NEAR_UPRIGHT + (BOX_NEAR_WIDE - BOX_NEAR_UPRIGHT) * Math.max(0, Math.min(1, wide));
+        // A wall's width against the screen's, by the window's shape.
+        function boxWidthFor(aspect, wall) {
+            const wide = (aspect - BOX_UPRIGHT.aspect) / (BOX_WIDE.aspect - BOX_UPRIGHT.aspect);
+            return BOX_UPRIGHT[wall] + (BOX_WIDE[wall] - BOX_UPRIGHT[wall]) * Math.max(0, Math.min(1, wide));
         }
         // The box as the flight shader reads it.
         function pushFlightBox() {
@@ -7765,7 +7766,7 @@ ${SOLID_GLSL}
             ['boxNearWidth', 'Flight box', 'Near width', 'x', 0.1, 2, 0.05, BOUNDARY_NEAR_WIDTH, null,
                 'Times its own width for this screen: 1.4 times what is on screen there on an upright phone, 1.1 times on a wide screen.'],
             ['boxFarWidth', 'Flight box', 'Far width', 'x', 0.1, 3, 0.05, BOUNDARY_FAR_WIDTH, null,
-                'Times the width of the screen there.'],
+                'Times its own width for this screen: 1.2 times what is on screen there on an upright phone, as wide as the screen on a wide one.'],
             ['boxNearHeight', 'Flight box', 'Near height', 'x', 0.1, 4, 0.05, BOUNDARY_NEAR_HEIGHT, null],
             ['boxFarHeight', 'Flight box', 'Far height', 'x', 0.1, 4, 0.05, BOUNDARY_FAR_HEIGHT, null],
             ['boxDepth', 'Flight box', 'Depth', '', 100, 2500, 10, BOUNDARY_DEPTH, null,

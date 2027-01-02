@@ -16,9 +16,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 - Twice as many birds by default again, 24,000 on a large monitor, and the number now follows the screen's width more
   than its area: a phone has about 3,000 upright and 5,800 on its side (it was 1,900 and 2,600). Every device
   calibrates once more.
-- The flock stays on the screen. The space it flies in is as wide as the screen at the far end, and 10% (wide screens)
-  to 40% (upright phones) wider than the screen at the near end. On an upright phone about 9% of the birds are out of
-  sight at a time; it was more than half.
+- The flock stays on the screen. The space it flies in now follows the screen's width: on a wide screen as wide as the
+  screen at the far end and 10% wider at the near end, on an upright phone 20% and 40% wider. There about a quarter of
+  the birds are out of sight at a time; it was more than half.
 - New flight settings on both scenes and every quality level: now and then a bird breaks away and others follow it, turns
   depend fully on speed, news crosses the flock a little slower, and the flock gathers nearer.
 

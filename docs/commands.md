@@ -406,8 +406,8 @@ it was, the camera stands farther back by the ratio of the two lenses (2.56, mor
 5% (`FLOCK_CLOSER`), which keeps the average bird as large. The flight and its box know nothing of it.
 In a short, wide window (a phone on its side; `shortWindowFor`: all of it up to 450 CSS pixels high, none
 from 620) the camera comes closer still (`SHORT_WINDOW_CLOSER`), since birds are drawn in proportion to the
-window's height. The flight box is as wide as the screen at its far wall and 10% (16:9 and wider) to 40% (9:16 and
-narrower) wider than it at its near wall (`updateFlightBox`). The device probe times a phone's upright flock
+window's height. On a 16:9 or wider screen the flight box is as wide as the screen at its far wall and 10%
+wider at its near wall; on a 9:16 or narrower one 20% and 40% wider; in between by the shape (`boxWidthFor`). The device probe times a phone's upright flock
 (`probeFlock`), so a phone gets the same tier either way up.
 What was tuned at the old distances and angles (the birds' sheen and glow toward the sun) reads them
 through `uLensReach` and `uLensRatio`, and the photo's water plane, laid against the photo through the
