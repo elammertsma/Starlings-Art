@@ -9,6 +9,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.95.0] - 2027-01-01
+
+### Added
+
+- The Birds tab has a slider for how softly the pull back into the frame builds up, and one for how strongly the flock
+  is held together.
+
+### Changed
+
+- The flock is spaced more evenly and has sharper edges. Each bird remembers its nearest neighbors from one step to the next
+  and looks for nearer ones around itself and around one of them, every step. It now has about 90% of its real
+  nearest ones (it was 45 to 65%), and looks at fewer birds for it.
+- The flock stays together instead of flying as several small ones. A bird goes by its six nearest (it was seven) and by
+  one farther off in the flock, and where it flies at an edge it is pulled toward that one.
+- New flight settings on both scenes and every quality level: dual force strength 0.5 (was 1), push at
+  contact 20 (10), pull ramp 1 (95), alignment reach 60 (45), steering together 10 (8), steering power 0.05 (0.07),
+  gentle turns 0.4 (0.8), and both turbulence sliders at 0 (0.01 and 0.001).
+- The flock turns back from the edges of its space together instead of splattering against them. The push starts at the
+  same distance and is as strong at the edge, but builds up more gently in between. The birds use more of their
+  space for it, so more of them leave the screen for a while, most of all on an upright phone.
+
 ## [0.94.1] - 2027-01-01
 
 ### Added
@@ -1360,6 +1381,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.95.0]: https://github.com/elammertsma/Starlings-Art/pull/157
 [0.94.1]: https://github.com/elammertsma/Starlings-Art/pull/156
 [0.94.0]: https://github.com/elammertsma/Starlings-Art/pull/153
 [0.93.0]: https://github.com/elammertsma/Starlings-Art/pull/152

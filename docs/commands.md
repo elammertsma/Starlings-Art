@@ -725,7 +725,8 @@ background.
 **Switching quality.** The quality buttons (in the settings, above the speed slider) and the TV
 remote's Up/Down switch the tier on the running page — no
 reload, and the flock flies on — with a short crossfade from the old tier's last frame
-(`QUALITY_FADE_MS`). A tier with another `maxChecks` needs its own velocity shader. Where the browser
+(`QUALITY_FADE_MS`). Every tier flies on the same velocity shader since 0.95.0; what follows is for one that
+has its own (a tier with another `numNeighbors`, or a slider of the Birds tab off its shipped value). Where the browser
 has `KHR_parallel_shader_compile`, the ones the start did not build are compiled in the background
 once the flock is flying, one at a time, so even a tier's first switch commits within a frame or two.
 A switch that comes before its shader is ready waits for it with the old tier still flying (the
