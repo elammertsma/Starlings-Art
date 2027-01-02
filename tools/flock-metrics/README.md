@@ -91,7 +91,7 @@ STARLINGS_HTML=/path/base.html node bounce.mjs --w 412 --h 915 --dpr 2.625 --mob
 ```
 
 A phone is not just a small viewport: the page branches on the user agent (`MAX_BIRDS` is a
-quarter, the default tier is High), sizes `PRETTY_BIRDS` from PHYSICAL pixels and `BOUNDARY_X`
+quarter, the default tier is High), sizes `PRETTY_BIRDS` from its pixel ratio and the flight box
 from the aspect. `boot.mjs` takes `dpr` and `mobile` for that, and `birds = 0` runs pretty mode so
 the count is the device's own. The FPS governor is frozen by default (`FREEZE_GOVERNOR`), so the
 run measures the screen, not the harness's throttled render rate; `--governor` puts it back.

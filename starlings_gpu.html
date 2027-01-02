@@ -1673,6 +1673,7 @@
         // own: what fits in two thirds of the device is not what the page should fly. Versioned:
         // bump DEVICE_PROBE_VERSION when the probe's rules change and every device decides again.
         const QUALITY_AUTO_STORAGE_KEY = WALLPAPER_MODE ? 'starlings_quality_auto_wallpaper' : 'starlings_quality_auto';
+        // 15: twice the pretty flock again, and by the screen's width more than its area.
         // 14: the screen's pretty flock is twice what it was (PRETTY_NUMBER 12000, was 6000), so a tier
         // that 13 stored may be more than the device can hold.
         // 13: High and Ultra draw more of a 3D scene (drawScale, cloudScale and full in the scenes'
@@ -1703,7 +1704,7 @@
         // phone before it had clocked up, and picked a tier below what a reload after clearing its
         // data did. 3: frames timed as the loop flies them; 2 read each
         // one back before the next and picked tiers below what a phone could fly.
-        const DEVICE_PROBE_VERSION = 14;
+        const DEVICE_PROBE_VERSION = 15;
 
         // What the probe stored on an earlier run, or null.
         // A scene that opens on a 3D backdrop (see "The 3D backdrop") is another load than a
@@ -2637,7 +2638,7 @@
             return Math.min(MAX_BIRDS, Math.max(1, Math.ceil(shown * (1 + UNSEEN_SHARE))));
         }
         let PRETTY_BIRDS = 0; // Gets dynamically updated based on available pixels.
-        const PRETTY_NUMBER = 12000; // The target number of birds that looks good at large resolutions.
+        const PRETTY_NUMBER = 24000; // The target number of birds that looks good at large resolutions.
         let PRETTY_MODE = true; // Default to Pretty Mode on
 
         // `birds=N` opens at a fixed count chosen by the user when setting the wallpaper.
@@ -3350,7 +3351,7 @@
         // how cohesion reels a straggler back in, keeps the full budget, so flock tightness and
         // the tuned look are preserved. Measured against the current build this removes ~99% of
         // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
-        const LIFT_LIMITED_TURNS = 0.5; // 0.1 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
+        const LIFT_LIMITED_TURNS = 1.0; // 0.1 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
 
         // -- Don't command a turn you don't need (see steerToward in the velocity shader) --
         // Every "match this desired velocity" behaviour here builds (desiredDir x maxSpeed - vel)
@@ -3620,7 +3621,7 @@
         // Raising MEAN toward MAX does not get you MAX: slots are often busy when the next one
         // would start, and those attempts are dropped (starlingsDebug.distractions.blocked counts
         // them). Measured, MEAN 3.0 against MAX 3 delivers 1.55. Raise MAX with it.
-        const DISTRACT_MEAN_CONCURRENT = 0.0; // 1.0 / Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
+        const DISTRACT_MEAN_CONCURRENT = 1.0; // 1.0 / Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
         const DISTRACT_MOST = 10;             // Where the slider for that ends.
         const DISTRACT_MAX = 16;              // Hard cap on simultaneous distractions (GLSL array size): enough
                                               // for the slider's most, see the note on MEAN and MAX above.
@@ -3636,8 +3637,8 @@
         // actually gates the turn is BANK_ROLL_IN_TIME, and at 0.35 s that is slow against the
         // 25-100 ms neighbor-to-neighbor transfer measured in the field (Attanasi 2014) and
         // against this file's own REACTION_TIME_MS.
-        const DISTRACT_MS_LOW = 300;          // 600 / Test 100-1000.
-        const DISTRACT_MS_HIGH = 1700;        // 3000 / Test 1700-8000.
+        const DISTRACT_MS_LOW = 1000;          // 600 / Test 100-1000.
+        const DISTRACT_MS_HIGH = 2700;        // 3000 / Test 1700-8000.
         // The initiator's own pull, against TARGET_WEIGHT for everyone else. This is the ratio
         // that matters: at 4x the flock's weight the initiator commits visibly while the flock
         // keeps only a gentle lean toward the attractors.
@@ -3681,7 +3682,7 @@
         // roll-in of 0.07, the seven birds nearest to one that breaks away are visibly turning after about
         // 0.07 s, near the 0.076 s startle measured on real starlings (tools/flock-metrics/reaction.mjs;
         // take sixteen flocks, single ones differ by a factor of five).
-        const REACTION_TIME_MS = 15;        // per hop. Test 10-200.
+        const REACTION_TIME_MS = 25;        // per hop. Test 10-200.
         const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in wingspans: the typical
                                              // nearest-neighbor spacing (measured 1.4-1.6). Test 1.0-2.5.
         // Rows of initiator history the state texture keeps: the far edge of the follow radius
@@ -3773,13 +3774,13 @@
         const TURB_TWO_FIELDS = (TURBULENCE_Y_SPEED !== TURBULENCE_XZ_SPEED) ||
                                 (TURBULENCE_Y_FREQUENCY !== TURBULENCE_XZ_FREQUENCY);
         // Box-relative along X. The frequencies above are in WORLD units, but the box is not:
-        // BOUNDARY_X follows the screen's aspect, from 1,084 units either side on any screen wide
+        // its width as it was tuned follows the screen's aspect, from 1,084 units either side on any screen wide
         // enough to hit the cap down to ~400 on a portrait phone. At 0.003 one swell is ~2,100
         // units, so a landscape box holds a full wavelength between its walls and a portrait box
         // well under half of one - the whole box sat inside a single gust, which only drifted the
         // flock one way while the bowl turned it back, and the flock shuttled wall to wall.
         // Compressing x by however much the box narrowed keeps the same pattern of swells between
-        // the walls on every screen. Exactly 1.0 wherever BOUNDARY_X is at its cap, so landscape
+        // the walls on every screen. Exactly 1.0 wherever that width is at its cap, so landscape
         // and desktop are untouched.
         // Measured on a 412x915 phone, 11,537 birds, 150 s: time spent heading straight along x
         // 44% -> 28%, and the flock's centre stays inside 65% of the half-width instead of 85%.
@@ -4246,7 +4247,7 @@
         // field and the target orbits are both defined in box space.
         const BOUNDARIES_ENABLED = true; // true = normal. false = no bowl and no wall (diagnostic).
         // To configure how far the birds fly horizontally, adjust these multipliers.
-        // BOUNDARY_X is calculated dynamically based on screen size using these values.
+        // The turbulence still goes by them (TURB_BOX_SCALE_X); the walls follow the camera's view.
         const BOUNDARY_WEIGHT = 0.03; // 0.04. Keeps birds in bounds without being too jarring.
         const BOUNDARY_STRICTNESS = 0.03; // 0.04. Exponential growth factor for boundary force
         // Soft containment "bowl" (new): a gentle center-facing nudge that begins INSIDE the box, so
@@ -4263,7 +4264,7 @@
         const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // 4.0 / depth centering strength.
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.6;   // 0.6. vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.6;   // 0.6. depth free-zone fraction, of half the depth, either side of where the flock gathers (a slider, see BIRD_KNOBS).
+        const BOUNDARY_SOFT_START_Z = 0.4;   // 0.6. depth free-zone fraction, of half the depth, either side of where the flock gathers (a slider, see BIRD_KNOBS).
         // How softly that force builds up between START and the wall; where it starts and how
         // strong it is at the wall stay the same. At 1 (until 0.95.0) it outweighed everything else a
         // bird steers by from a quarter of the way on, and each bird then turned back on the side
@@ -4273,13 +4274,19 @@
         const BOUNDARY_SOFT_RISE = 4.0;      // a slider, see BIRD_KNOBS
         // The box: a front wall near the viewer and a back wall far off, each of its own width and
         // height, tilted about the box's own middle. Every one of these is a slider on the Birds tab
-        // (see BIRD_KNOBS). The widths and heights are times the size updateBoundaries fits to the
-        // screen, the lengths are units of the flock's space (1,000 are about 70 m of a 3D scene).
+        // (see BIRD_KNOBS). The widths are times the width of the screen, as far off as the wall is
+        // (see updateFlightBox), the heights times the size updateBoundaries gives, the lengths are units of the flock's space (1,000 are about 70 m of a 3D scene).
         // More room at the back than at the front: the camera sees more the further away it
         // looks, and birds near the front leave the screen soonest. How much of the flock is on
         // screen for a given shape: tools/flock-metrics/room.mjs.
-        const BOUNDARY_NEAR_WIDTH = 1.0;  // 1.0. The front wall's width.
-        const BOUNDARY_FAR_WIDTH = 1.6;   // 1.6. The back wall's. As near = straight sides.
+        const BOUNDARY_NEAR_WIDTH = 1.0;  // 1.0. The front wall's width, times what BOX_UPRIGHT and BOX_WIDE make it.
+        const BOUNDARY_FAR_WIDTH = 1.0;   // 1.0. The back wall's.
+        // The walls' widths against the screen's, where each stands: these on a 9:16 screen or a narrower
+        // one, these on a 16:9 one or a wider one, and by the shape in between (see boxWidthFor). An
+        // upright phone shows too narrow a strip for a flock to fly in, so there they reach past it.
+        const BOX_UPRIGHT = { aspect: 9 / 16, near: 1.4, far: 1.2 };
+        const BOX_WIDE = { aspect: 16 / 9, near: 1.1, far: 1.0 };
+        const BOX_LEAST_AWAY = 50;        // a wall nearer the camera than this, or behind it, is as wide as one here
         const BOUNDARY_NEAR_HEIGHT = 1.3; // 1.3. The front wall's height.
         const BOUNDARY_FAR_HEIGHT = 2.0;  // 2.0. The back wall's.
         const BOUNDARY_DEPTH = 2500;      // 2500. From the front wall to the back wall.
@@ -4290,7 +4297,7 @@
         // and not the front wall, is what sets how near the birds fly: they are drawn back to it
         // from either side. At 0.5, the middle, a deeper box sends the flock farther off, however
         // near its front comes.
-        const BOUNDARY_GATHER = 0.3;      // 0.3.
+        const BOUNDARY_GATHER = 0.25;      // 0.3.
         // Where it was tuned: the front wall's place along the view while the box is level, and
         // the rise of the box's middle over that of its walls.
         const BOUNDARY_NEAR_Z = 147.6;
@@ -4307,8 +4314,6 @@
                             hingeY: 0, hingeZ: 0, tilt: 0, middleY: 0, middleZ: 0 };
         function updateFlightBox() {
             const b = flightBox, k = birdKnobs;
-            b.halfNear = BOUNDARY_X * k.boxNearWidth;
-            b.halfFar = BOUNDARY_X * k.boxFarWidth;
             b.heightNear = BOUNDARY_HEIGHT * k.boxNearHeight;
             b.heightFar = BOUNDARY_HEIGHT * k.boxFarHeight;
             b.depth = k.boxDepth;
@@ -4320,6 +4325,22 @@
             const along = BOX_FRONT - b.depth * 0.5;
             b.hingeY = b.middleY + along * Math.sin(b.tilt);
             b.hingeZ = b.middleZ - along * Math.cos(b.tilt);
+            // The walls are as wide as the screen where they stand, times what boxWidthFor and the
+            // sliders say. Through the flock's own camera, also while the Birds tab's switch
+            // shows the flock through the old one.
+            const cam = flockCameraFor(windowAspect);
+            const halfSeen = (at) => {      // half the width on screen, at the wall so far from the hinge
+                const y = b.hingeY - at * Math.sin(b.tilt), z = b.hingeZ + at * Math.cos(b.tilt);
+                const off = (cam.z - z) * Math.cos(cam.pitch) + (y - cam.y) * Math.sin(cam.pitch);
+                return Math.max(off, BOX_LEAST_AWAY) * Math.tan(cam.fov * Math.PI / 360) * windowAspect;
+            };
+            b.halfNear = halfSeen(BOX_FRONT) * boxWidthFor(windowAspect, 'near') * k.boxNearWidth;
+            b.halfFar = halfSeen(b.back) * boxWidthFor(windowAspect, 'far') * k.boxFarWidth;
+        }
+        // A wall's width against the screen's, by the window's shape.
+        function boxWidthFor(aspect, wall) {
+            const wide = (aspect - BOX_UPRIGHT.aspect) / (BOX_WIDE.aspect - BOX_UPRIGHT.aspect);
+            return BOX_UPRIGHT[wall] + (BOX_WIDE[wall] - BOX_UPRIGHT[wall]) * Math.max(0, Math.min(1, wide));
         }
         // The box as the flight shader reads it.
         function pushFlightBox() {
@@ -4365,12 +4386,11 @@
         // A short, wide window, such as a phone on its side. Birds are drawn in proportion to the
         // window's height, so there each was about half as large as on the phone held upright, in
         // about as small a flock, in a much wider picture: often barely visible. So the flock
-        // comes closer there, and is a larger one. By the window's shape alone, so it is the same
+        // comes closer there, and is a larger one (see prettyBirdsFor). By the window's shape alone, so it is the same
         // on every quality and in every scene (see shortWindowFor).
         const SHORT_WINDOW_FULL = 450;      // 450. CSS pixels high: at this and below, all of it
         const SHORT_WINDOW_NONE = 620;      // 620. ...and at this and above, none
         const SHORT_WINDOW_CLOSER = 0.75;   // 0.75. FLOCK_CLOSER there. At 0.6 a quarter of the birds were off screen, half in one run of three.
-        const SHORT_WINDOW_FLOCK = 1.5;     // 1.5. Times the pretty flock there
         const PHOTO_ASPECT = 2752 / 1536;
         // A field of view for a window of this shape: a window wider than the photos cuts them at
         // the top and bottom, and sees that much less.
@@ -4664,18 +4684,19 @@
         const SECRET_FADE_SECONDS = 1.6;   // fade in/out of both the artwork and its keep-out force
         const SECRET_INK = '#221c17';      // near-black warm ink, matching the birds against the sunset
 
-        let BOUNDARY_X = 0; // Half the width of the front wall. Overwritten dynamically in updateBoundaries()
+        let windowAspect = 1;   // the window's width over its height, set in updateBoundaries()
 
         // The pretty flock for a screen of this size on this tier: PRETTY_NUMBER at my ultra-wide
-        // monitor's pixel count and above, in proportion below it. CSS pixels times dpr once rather
-        // than squared (physical pixels): a denser screen earns a somewhat fuller flock, but dpr
-        // squared (~9x on a dpr 3 phone, 4x on a Retina monitor) overshot it. Scaled per quality tier: bird count is the
-        // one lever measured to move cost linearly, and every tier used to target the same flock.
+        // monitor's size and above. Below it, in proportion to the width, and to the square root of the
+        // shorter side: of two screens as high the wider has more birds, and a phone on its side about
+        // twice what it has upright, where the sky it shows is as much narrower. By area, as until
+        // 0.97.0, it was the same flock both ways up. Each side counts in CSS pixels times the square root of
+        // dpr: a denser screen earns a somewhat fuller flock, but physical pixels overshot it. Scaled
+        // per quality tier: bird count is the one lever measured to move cost linearly.
         function prettyBirdsFor(width, height, q = Q) {
-            const dpr = window.devicePixelRatio || 1;
-            const pixels = width * height * dpr;
-            const prettyRatio = Math.min(pixels / (3440 * 1440), 1.0);
-            return Math.round(prettyRatio * PRETTY_NUMBER * q.prettyScale);
+            const dense = Math.sqrt(window.devicePixelRatio || 1);
+            const wide = width * dense / 3440, short = Math.min(width, height) * dense / 1440;
+            return Math.round(Math.min(wide * Math.sqrt(short), 1) * PRETTY_NUMBER * q.prettyScale);
         }
 
         // How much of a short, wide window this is (see SHORT_WINDOW_FULL): 0 for an upright or
@@ -4707,12 +4728,11 @@
             const visibleHeight = 2 * avgDist * Math.tan(fovRad / 2);
             const visibleWidth = visibleHeight * aspect;
             
-            // BOUNDARY_X to be slightly wider than the width for mobile, capped at X% of the height for widescreen.
+            // What the turbulence goes by: slightly wider than the width for mobile, capped at X% of the height for widescreen.
             const targetBoundaryX = visibleWidth * BOUNDARY_WIDTH_MULT;
             const maxBoundaryX = visibleHeight * BOUNDARY_HEIGHT_CAP_MULT;
             
-            BOUNDARY_X = Math.min(targetBoundaryX, maxBoundaryX);
-            TURB_BOX_SCALE_X = maxBoundaryX / Math.max(BOUNDARY_X, 1e-6);
+            TURB_BOX_SCALE_X = maxBoundaryX / Math.max(Math.min(targetBoundaryX, maxBoundaryX), 1e-6);
             BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT;
             if (aspect < 1) {
                 BOUNDARY_HEIGHT = BASE_BOUNDARY_HEIGHT + (1-aspect) * BASE_BOUNDARY_HEIGHT * 0.3;
@@ -4722,6 +4742,8 @@
             currentVarYoffset = (2752 / 1536) >= (width / height) ? 0 : (((2752 / 1536) - (width / height)) / (width / height) * 230);
             BOUNDARY_Y_OFFSET = BASE_BOUNDARY_Y_MIN + currentVarYoffset * 0.5;
             
+            windowAspect = aspect;
+            shortWindow = shortWindowFor(width, height);
             updateFlightBox();
 
             WATER_Y = SCENE.water.y + currentVarYoffset * 1.0;
@@ -4745,8 +4767,7 @@
             // pixel density (dpr) so we *do* need to factor that in to avoid crazy numbers of birds
             // on lower-powered devices.
             const oldPretty = PRETTY_BIRDS;
-            shortWindow = shortWindowFor(width, height);
-            PRETTY_BIRDS = Math.round(prettyBirdsFor(width, height) * (1 + (SHORT_WINDOW_FLOCK - 1) * shortWindow));
+            PRETTY_BIRDS = prettyBirdsFor(width, height);
 
             if (PRETTY_BIRDS !== oldPretty) {
                 PERF_CAP_HIT = false; // Screen size changed, reset cap
@@ -7743,8 +7764,9 @@ ${SOLID_GLSL}
             // The box (see flightBox). Its wireframe is a switch here too.
             ['boxShow', 'Flight box', 'Show the box', '', null, null, null, false, null],
             ['boxNearWidth', 'Flight box', 'Near width', 'x', 0.1, 2, 0.05, BOUNDARY_NEAR_WIDTH, null,
-                'Times the width fitted to the screen, which is a good deal wider than it.'],
-            ['boxFarWidth', 'Flight box', 'Far width', 'x', 0.1, 3, 0.05, BOUNDARY_FAR_WIDTH, null],
+                'Times its own width for this screen: 1.4 times what is on screen there on an upright phone, 1.1 times on a wide screen.'],
+            ['boxFarWidth', 'Flight box', 'Far width', 'x', 0.1, 3, 0.05, BOUNDARY_FAR_WIDTH, null,
+                'Times its own width for this screen: 1.2 times what is on screen there on an upright phone, as wide as the screen on a wide one.'],
             ['boxNearHeight', 'Flight box', 'Near height', 'x', 0.1, 4, 0.05, BOUNDARY_NEAR_HEIGHT, null],
             ['boxFarHeight', 'Flight box', 'Far height', 'x', 0.1, 4, 0.05, BOUNDARY_FAR_HEIGHT, null],
             ['boxDepth', 'Flight box', 'Depth', '', 100, 2500, 10, BOUNDARY_DEPTH, null,
@@ -16031,22 +16053,25 @@ ${DEBUG_DISTRACT ? `
         const _flockEye = { fov: 0, y: 0, z: 0, pitch: 0 };
         // From the wide camera's view space to this one's: each point where it is on the same pixel.
         const _wideToFlock = new THREE.Matrix4();
+        function flockCameraFor(aspect) {
+            const own = -CAMERA_ANGLE * Math.PI / 180;
+            const c = { y: BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5 + FLOCK_MIDDLE_UP, z: FLOCK_MIDDLE_Z };
+            // The middle of the box, as it was tuned, as the wide camera sees it: how far off, how high.
+            const away = (c.y - CAMERA_Y) * Math.sin(own) - (c.z - CAMERA_Z) * Math.cos(own);
+            const high = (c.y - CAMERA_Y) * Math.cos(own) + (c.z - CAMERA_Z) * Math.sin(own);
+            const fov = coverFov(FLOCK_FOV, aspect);
+            const pitch = FLOCK_PITCH * Math.PI / 180;
+            const closer = FLOCK_CLOSER + (SHORT_WINDOW_CLOSER - FLOCK_CLOSER) * shortWindow;
+            const ratio = Math.tan(CAMERA_FOV * Math.PI / 360) / Math.tan(fov * Math.PI / 360);
+            const reach = ratio * closer;
+            return { fov, pitch, closer, ratio, reach,
+                     y: c.y - high * closer * Math.cos(pitch) - away * reach * Math.sin(pitch),
+                     z: c.z - high * closer * Math.sin(pitch) + away * reach * Math.cos(pitch) };
+        }
         function aimFlockCamera() {
             const own = -CAMERA_ANGLE * Math.PI / 180;
-            let fov = CAMERA_FOV, y = CAMERA_Y, z = CAMERA_Z, pitch = own, reach = 1, ratio = 1, closer = 1;
-            if (birdKnobs.lens) {
-                const c = { y: BOUNDARY_Y_OFFSET + BOUNDARY_HEIGHT * 0.5 + FLOCK_MIDDLE_UP, z: FLOCK_MIDDLE_Z };
-                // The middle of the box, as it was tuned, as the wide camera sees it: how far off, how high.
-                const away = (c.y - CAMERA_Y) * Math.sin(own) - (c.z - CAMERA_Z) * Math.cos(own);
-                const high = (c.y - CAMERA_Y) * Math.cos(own) + (c.z - CAMERA_Z) * Math.sin(own);
-                fov = coverFov(FLOCK_FOV, camera.aspect);
-                pitch = FLOCK_PITCH * Math.PI / 180;
-                closer = FLOCK_CLOSER + (SHORT_WINDOW_CLOSER - FLOCK_CLOSER) * shortWindow;
-                ratio = Math.tan(CAMERA_FOV * Math.PI / 360) / Math.tan(fov * Math.PI / 360);
-                reach = ratio * closer;
-                y = c.y - high * closer * Math.cos(pitch) - away * reach * Math.sin(pitch);
-                z = c.z - high * closer * Math.sin(pitch) + away * reach * Math.cos(pitch);
-            }
+            const { fov, y, z, pitch, reach, ratio, closer } = birdKnobs.lens ? flockCameraFor(camera.aspect)
+                : { fov: CAMERA_FOV, y: CAMERA_Y, z: CAMERA_Z, pitch: own, reach: 1, ratio: 1, closer: 1 };
             const e = _flockEye;
             if (fov === e.fov && y === e.y && z === e.z && pitch === e.pitch) return;
             e.fov = fov; e.y = y; e.z = z; e.pitch = pitch;
@@ -17298,17 +17323,17 @@ ${DEBUG_DISTRACT ? `
         // loading bar moves between them.
         let deviceProbeState = null;
 
-        // The flock the probe times: the screen's pretty flock on the running tier, without what a
-        // short window adds to it (SHORT_WINDOW_FLOCK). A phone's tier is then the same whichever
-        // way up it was held on its first run, and what it stored stands both ways up. The birds
-        // a short window adds are the governor's to take away again where the frame rate drops.
+        // The flock the probe times: the screen's pretty flock on the running tier, for a phone the
+        // one it has held upright. A phone's tier is then the same whichever way up it was held on
+        // its first run, and what it stored stands both ways up. The birds it has more on its side
+        // are the governor's to take away again where the frame rate drops.
         // Worked out from the screen, since whether a run probes is decided before init() has set
         // PRETTY_BIRDS (see the boot at the end).
         function probeFlock() {
             const c = document.getElementById('webgl-container');
             const w = c && c.clientWidth > 0 ? c.clientWidth : window.innerWidth;
             const h = c && c.clientHeight > 0 ? c.clientHeight : window.innerHeight;
-            return prettyBirdsFor(w, h);
+            return isMobile ? prettyBirdsFor(Math.min(w, h), Math.max(w, h)) : prettyBirdsFor(w, h);
         }
 
         // What an earlier run's probe found for this tier's pretty flock (see storeDeviceProbe),
