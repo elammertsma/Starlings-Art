@@ -3037,7 +3037,7 @@
         // Measured with the other values of this file on twelve flocks of 1,199 (tools/flock-metrics/
         // turns.mjs): typical radius over a second 10 m, the sharpest tenth under 5 m, a bird's heading
         // 10 degrees off its neighbors'. 0.92.0 gave 9 m, 4.5 m and 11 degrees.
-        const GENTLE_TURN_SHARE = 0.6; // 0.8 until 0.95.0
+        const GENTLE_TURN_SHARE = 0.75; // 0.8 until 0.95.0
         const GENTLE_TURN_BELOW = 0.1;
         const HARD_TURN_ABOVE = 0.5;
         const MAX_TURN_ANGLE = 0.0767; // 0.0767 / Higher = tighter turns.
@@ -3152,7 +3152,7 @@
         // Alignment radius in WINGSPANS, per pair, like separation and cohesion. Unlike those two
         // it has no inner deadzone - a bird should match the heading of its closest neighbors most
         // of all - so it is full strength out to half the radius and tapers to zero at the radius.
-        const ALIGNMENT_WINGSPANS = 60.0; // 40.0 / Test 4.0-45.0. Fuzzy if low, streaky if high.
+        const ALIGNMENT_WINGSPANS = 80.0; // 40.0 / Test 4.0-45.0. Fuzzy if low, streaky if high.
         const ALIGNMENT_WEIGHT = 10.0; // 10.0 / Causes uniformity if value is too high.
         // Side by side: birds would rather have a neighbor beside them than above or below. Part of
         // alignment, not a force of its own: the heading a bird matches is tilted up or down toward the
@@ -3168,7 +3168,7 @@
         // no preference), and the flock is about a third flatter. The price: headings 10 degrees off instead
         // of 7, the nearest bird at 0.52 m instead of 0.63. Pushing birds sideways as well, so that they
         // do not close in from straight above, was tried and did not help.
-        const ALIGNMENT_LEVEL = 0.5;
+        const ALIGNMENT_LEVEL = 1.5;
         const ALIGNMENT_LEVEL_AHEAD = 45.0;
         // One value each, no longer a min/max ramp over bird count. The ramp existed to compensate
         // for density changing with the flock size, but numBirdFactor = t^0.175 and BIRD_SIZE =
@@ -3267,10 +3267,10 @@
         // summed over the tracked neighbors and scaled by PAIR_FORCE_WEIGHT x MAX_FORCE. Meant to
         // run with SEPARATION_WEIGHT and COHESION_WEIGHT_BASE at 0 so the blend carries alignment
         // alone (the contact override still fires from the separation weights). 0.0 = off.
-        const PAIR_FORCE_WEIGHT = 0.5;        // 1.5 / Test 0.4-2.0.
+        const PAIR_FORCE_WEIGHT = 0.4;        // 1.5 / Test 0.4-2.0.
         const PAIR_FORCE_EQ_WINGSPANS = 2.7;  // 2.5 / Preferred spacing in core widths. Real flocks: 1.7-3.8.
-        const PAIR_FORCE_CORE_GAIN = 20.0;     // Repulsion at contact, relative to the far pull of 1. 0 = no push, only the pull beyond the spacing.
-        const PAIR_FORCE_ATTRACT_RAMP = 1.0;  // 95.0 until 0.95.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
+        const PAIR_FORCE_CORE_GAIN = 10.0;     // Repulsion at contact, relative to the far pull of 1. 0 = no push, only the pull beyond the spacing.
+        const PAIR_FORCE_ATTRACT_RAMP = 0.5;  // 95.0 until 0.95.0 / How gradually the pull builds beyond the spacing. Shapens edges between 0 - 100. Lower is sharper, higher is softer and whispier.
 
 
 
@@ -3289,7 +3289,7 @@
         // Now 96% are in the largest group (8 flocks, tools/flock-metrics/density.mjs), and a flock that
         // parts mostly closes up again within half a minute. It does fly closer together: with
         // a push at contact of 5, 12% of the birds overlapped another instead of 6%.
-        const FAR_PULL = 1.5;         // a slider, see BIRD_KNOBS. 0 = off.
+        const FAR_PULL = 2.0;         // a slider, see BIRD_KNOBS. 0 = off.
         const FAR_PULL_FROM = 20.0;
         const FAR_PULL_FULL = 80.0;
         const FAR_EDGE_NONE = 0.1;
@@ -3351,7 +3351,7 @@
         // how cohesion reels a straggler back in, keeps the full budget, so flock tightness and
         // the tuned look are preserved. Measured against the current build this removes ~99% of
         // closed vertical loops while *increasing* mean pitch (birds swoop more, orbit less).
-        const LIFT_LIMITED_TURNS = 1.0; // 0.1 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
+        const LIFT_LIMITED_TURNS = 0.5; // 0.1 / 0.0 = original constant cap (neutral); 1.0 = pure v^2 scaling
 
         // -- Don't command a turn you don't need (see steerToward in the velocity shader) --
         // Every "match this desired velocity" behaviour here builds (desiredDir x maxSpeed - vel)
@@ -3388,8 +3388,8 @@
         // This is one of the rectifiers that turns separation pressure into HORIZONTAL BANDS - it
         // bleeds vertical velocity so level flight is an attractor, and the pressure then
         // stratifies along y. Raise with care and watch for banding at high counts.
-        const VERTICAL_DRAG_UP = 0.06;    // 0.025 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.050.
-        const VERTICAL_DRAG_DOWN = 0.015; // 0.035 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.035.
+        const VERTICAL_DRAG_UP = 0.048;    // 0.025 / Bleed on climbing velocity per step. 0.0 = off. Test 0.004-0.050.
+        const VERTICAL_DRAG_DOWN = 0.048; // 0.035 / Bleed on descending velocity. 0.0 = off. Test 0.0-0.035.
 
         // Flock-scale vertical damping. Fixes the whole flock visibly bouncing up and
         // down about once a second. Measured: every bird carries a ~0.5 Hz vertical oscillation
@@ -3421,7 +3421,7 @@
         // variance. 0.08 measured no better than 0.05, and past critical damping it only starts
         // to drag legitimate collective travel, so it was 0.05
         // until 0.93.0. 0.1 is picked by eye.
-        const FLOCK_VERTICAL_DAMP = 0.1; // 0.05 / 0.0 = off. Damping per frame against the local mean vy.
+        const FLOCK_VERTICAL_DAMP = 0.2; // 0.05 / 0.0 = off. Damping per frame against the local mean vy.
 
         // --- Unified neighbor blend ---------------------------------------------------------
         // The three neighbor behaviours resolved as ONE weighted average of desired directions
@@ -3621,7 +3621,7 @@
         // Raising MEAN toward MAX does not get you MAX: slots are often busy when the next one
         // would start, and those attempts are dropped (starlingsDebug.distractions.blocked counts
         // them). Measured, MEAN 3.0 against MAX 3 delivers 1.55. Raise MAX with it.
-        const DISTRACT_MEAN_CONCURRENT = 1.0; // 1.0 / Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
+        const DISTRACT_MEAN_CONCURRENT = 0.0; // 1.0 / Birds distracted at once, on average. 0 = off. Test 0.0-3.0.
         const DISTRACT_MOST = 10;             // Where the slider for that ends.
         const DISTRACT_MAX = 16;              // Hard cap on simultaneous distractions (GLSL array size): enough
                                               // for the slider's most, see the note on MEAN and MAX above.
@@ -3682,7 +3682,7 @@
         // roll-in of 0.07, the seven birds nearest to one that breaks away are visibly turning after about
         // 0.07 s, near the 0.076 s startle measured on real starlings (tools/flock-metrics/reaction.mjs;
         // take sixteen flocks, single ones differ by a factor of five).
-        const REACTION_TIME_MS = 25;        // per hop. Test 10-200.
+        const REACTION_TIME_MS = 20;        // per hop. Test 10-200.
         const REACTION_HOP_WINGSPANS = 1.5;  // one hop, in wingspans: the typical
                                              // nearest-neighbor spacing (measured 1.4-1.6). Test 1.0-2.5.
         // Rows of initiator history the state texture keeps: the far edge of the follow radius
@@ -4262,16 +4262,17 @@
         const BOUNDARY_SOFT_WEIGHT_X = 4.0; // 4.0 / horizontal centering strength - the main knob.
         const BOUNDARY_SOFT_WEIGHT_Y = 6.0; // 6.0 / vertical centering strength - lowered so birds can dip toward the horizon.
         const BOUNDARY_SOFT_WEIGHT_Z = 6.0; // 4.0 / depth centering strength.
+        const BOUNDARY_PULL = 0.2;           // 1.0 until 0.98.0. All three times this (a slider, see BIRD_KNOBS).
         const BOUNDARY_SOFT_START_X = 0.3;   // 0.3. horizontal free-zone fraction.
         const BOUNDARY_SOFT_START_Y = 0.6;   // 0.6. vertical free-zone fraction.
-        const BOUNDARY_SOFT_START_Z = 0.4;   // 0.6. depth free-zone fraction, of half the depth, either side of where the flock gathers (a slider, see BIRD_KNOBS).
+        const BOUNDARY_SOFT_START_Z = 0.3;   // 0.6. depth free-zone fraction, of half the depth, either side of where the flock gathers (a slider, see BIRD_KNOBS).
         // How softly that force builds up between START and the wall; where it starts and how
         // strong it is at the wall stay the same. At 1 (until 0.95.0) it outweighed everything else a
         // bird steers by from a quarter of the way on, and each bird then turned back on the side
         // nearest to it: a flock flying at a wall came apart in all directions. At 2 the birds have
         // turned a good way together by then. In flocks of 6,000, the birds more than 45 degrees off
         // their neighbors' heading at the worst moment: 14% at 1, 6% at 2, 7% at 3.
-        const BOUNDARY_SOFT_RISE = 4.0;      // a slider, see BIRD_KNOBS
+        const BOUNDARY_SOFT_RISE = 6.0;      // a slider, see BIRD_KNOBS
         // The box: a front wall near the viewer and a back wall far off, each of its own width and
         // height, tilted about the box's own middle. Every one of these is a slider on the Birds tab
         // (see BIRD_KNOBS). The widths are times the width of the screen, as far off as the wall is
@@ -4297,7 +4298,7 @@
         // and not the front wall, is what sets how near the birds fly: they are drawn back to it
         // from either side. At 0.5, the middle, a deeper box sends the flock farther off, however
         // near its front comes.
-        const BOUNDARY_GATHER = 0.25;      // 0.3.
+        const BOUNDARY_GATHER = 0.2;      // 0.3.
         // Where it was tuned: the front wall's place along the view while the box is level, and
         // the rise of the box's middle over that of its walls.
         const BOUNDARY_NEAR_Z = 147.6;
@@ -7439,7 +7440,7 @@
         const BARRIER_SCALE = 1.5;          // 1.5. The barrier's size, times the mill's body with its cap.
         const BARRIER_REACH = 8.0;          // 8 / meters off the wall where the push starts (a slider, see BIRD_KNOBS). A bird turns in some 3 m and covers 8 in a second.
         const BARRIER_RISE = 2.0;           // 2.0. How softly it builds up from there, as BOUNDARY_SOFT_RISE (a slider).
-        const BARRIER_WEIGHT = 6.0;         // 6.0. Its strength at the wall, against MAX_FORCE: the flight box's.
+        const BARRIER_WEIGHT = 6.0;         // 6.0. Its strength at the wall, against MAX_FORCE: the flight box's with a BOUNDARY_PULL of 1.
         const BARRIER_STRICTNESS = 0.5;     // 0.5 / per meter. How fast it grows past the wall.
         const BARRIER_GLSL = `
             uniform float uBarriers;                        // how many there are, 0 to ${BARRIER_MAX}
@@ -7748,7 +7749,7 @@ ${DONOR_UV_GLSL}
                 '0 flies to where it is, 1 flies the way it goes.'],
             ['reaction', 'Distracted birds', 'Reaction delay', 'ms', 0, REACTION_MOST, 1, REACTION_TIME_MS, null,
                 'For every 1.5 wingspans the news travels, in the flock\'s own time. Rolling into the turn comes on top.'],
-            ['box', 'What leads the flock', 'Pull back into the frame', 'x', 0, 3, 0.05, 1, null],
+            ['box', 'What leads the flock', 'Pull back into the frame', 'x', 0, 3, 0.05, BOUNDARY_PULL, null],
             ['boxRise', 'What leads the flock', 'How softly that pull builds up', '', 1, 6, 0.1, BOUNDARY_SOFT_RISE, 'uBoundaryRise',
                 'Higher is gentler at first. Where it starts and its full strength stay the same.'],
             // The box (see flightBox). Its wireframe is a switch here too.

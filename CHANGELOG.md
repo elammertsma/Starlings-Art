@@ -9,6 +9,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
 
 ## [Unreleased]
 
+## [0.99.0] - 2027-01-02
+
+### Changed
+
+- New flight settings on both scenes and every quality level. Birds line up with others farther off and fly more side by
+  side, climb and sink less, and are held together more firmly. The pull back into the frame is a fifth of what it was
+  and builds up later. No bird breaks away by itself any more.
+
 ## [0.98.0] - 2027-01-02
 
 ### Added
@@ -1420,6 +1428,7 @@ Built on the `shoreline` branch in [#66](https://github.com/elammertsma/Starling
   evaluate `sin()` of large arguments at reduced precision.
 - The FPS and bird readout disappearing on a phone after a tap on the quality menu.
 
+[0.99.0]: https://github.com/elammertsma/Starlings-Art/pull/164
 [0.98.0]: https://github.com/elammertsma/Starlings-Art/pull/162
 [0.97.0]: https://github.com/elammertsma/Starlings-Art/pull/160
 [0.96.0]: https://github.com/elammertsma/Starlings-Art/pull/158
