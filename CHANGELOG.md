@@ -21,8 +21,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A version
   nearest from one step to the next and looks for nearer ones around itself and around one of them, every step. It now
   has over 90% of its real seven nearest on every quality level (it was 45 to 65%), and looks at fewer birds for it.
   A flock of 100,000 now flies nearly as loose as a small one: 1.7 to 1.8 wingspans apart (it was 1.1 to 1.4).
-- New flight settings on both scenes and every quality level: pull ramp 5 (was 95), push at contact 20 (10), gentle
-  turns 0.4 (0.8), and both turbulence sliders at 0 (0.01 and 0.001).
+- New flight settings on both scenes and every quality level: spacing 2 wingspans (was 2.7), dual force strength 0.5
+  (1), push at contact 5 (10), pull ramp 5 (95), alignment reach 40 (45), fly side by side 0.15 (0.5), steering together
+  10 (8), nearer neighbors counting more (1, was 0), steering power 0.05 (0.07), gentle turns 0.7 (0.8), and both
+  turbulence sliders at 0 (0.01 and 0.001).
 - The flock turns back from the edges of its space together instead of splattering against them. The push starts at the
   same distance and is as strong at the edge, but builds up more gently in between. The birds use more of their
   space for it, so more of them leave the screen for a while, most of all on an upright phone.
